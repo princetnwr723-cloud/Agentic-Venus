@@ -237,3 +237,38 @@
     animation: none !important;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Chat page: calm, flat black (like the Claude app). Dark theme only.  */
+/* No colored glow, no glass: a near-black page, a slightly lighter     */
+/* header and message box, thin grey borders, warm off-white text.      */
+/* ------------------------------------------------------------------ */
+html[data-dash]:not([data-theme="light"]) {
+  --c-bg: 18 18 18;
+  --c-panel: 31 31 30;
+  --c-panel2: 45 45 43;
+  --c-line: 58 58 56;
+  --c-ink: 236 235 228;
+  --c-muted: 160 159 152;
+  --c-faint: 112 111 105;
+}
+html[data-dash]:not([data-theme="light"]) body { background: rgb(var(--c-bg)); }
+
+@media (max-width: 767px) {
+  html[data-dash]:not([data-theme="light"]) body { background: rgb(var(--c-bg)); }
+  html[data-dash]:not([data-theme="light"]) body::before { display: none; animation: none; }
+  html[data-dash]:not([data-theme="light"]) .h-screen.bg-bg { background: rgb(var(--c-bg)); }
+  /* glass becomes a plain solid surface */
+  html[data-dash]:not([data-theme="light"]) .glass-m {
+    background: rgb(var(--c-panel));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid rgb(var(--c-line));
+    box-shadow: none;
+  }
+  /* the header is one flat bar, only a line under it */
+  html[data-dash]:not([data-theme="light"]) header.glass-m {
+    background: rgb(var(--c-panel));
+    border-width: 0 0 1px 0;
+  }
+}
