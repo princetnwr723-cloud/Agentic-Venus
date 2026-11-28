@@ -1,338 +1,358 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, Repeat, Reply, RotateCcw, Wrench, XCircle } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import type { ChatMessage } from "@/lib/chats";
-import Markdown from "@/components/Markdown";
-import { splitSuggestions } from "@/lib/suggest";
-import { extractToolCalls } from "@/lib/tools/prompt";
-import { splitAttachmentBlock, type AttachKind } from "@/lib/attachments";
-import { previewFor } from "@/lib/attach-client";
-import { parseWork } from "@/lib/chat-files";
-import AttachCard from "@/components/dashboard/AttachCard";
-import FileCard from "@/components/dashboard/FileCard";
-import { CodeCard, LiveComputerCard, ReplayCard, VideoCard } from "@/components/dashboard/WorkCards";
-import FountFeedback from "@/components/fount/FountFeedback";
-import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
-import PayCards from "@/components/dashboard/PayCard";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Activity,
+  Bell,
+  Brain,
+  Clock,
+  Code2,
+  Film,
+  KeyRound,
+  Maximize2,
+  Menu,
+  Minimize2,
+  Monitor,
+  MapPin,
+  MoreHorizontal,
+  Plug,
+  Settings2,
+  User,
+  Users,
+} from "lucide-react";
+import BotAvatar from "@/components/BotAvatar";
+import AboutModal from "@/components/dashboard/AboutModal";
+import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
+import ToolsMenu, { type ToolGroup, type ToolItem, type ToolTone } from "@/components/dashboard/ToolsMenu";
+import DeckStudio from "@/components/decks/DeckStudio";
+import { DeckIcon } from "@/components/icons";
+import GlassSheet from "@/components/ui/GlassSheet";
+import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
+import type { AvatarColor } from "@/lib/bots";
+import { openDrawer, useDashFlag, useIsMobile } from "@/lib/mobile-ui";
+import { useHeaderButtons } from "@/lib/header-prefs";
 
-// runs before the screen is painted (so a chat never flashes at its top), and falls back to useEffect where there is no screen
-const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+/** Below this header width the less-used buttons are only reachable through the three dots, so nothing ever overlaps the avatar. */
+const COMPACT_BELOW = 720;
 
-function Tool({ label, onClick, active, children }: { label: string; onClick: (e: React.MouseEvent) => void; active?: boolean; children: React.ReactNode }) {
+type Def = {
+  key: string;
+  label: string;
+  hint: string;
+  tone: ToolTone;
+  icon: (size: number) => React.ReactNode;
+  onClick: () => void;
+  active?: boolean;
+  dot?: boolean;
+  /** stays on the header even when it is narrow */
+  pinned?: boolean;
+  words?: string;
+  /** only shown on a computer */
+  desktopOnly?: boolean;
+};
+
+function IconBtn({ d }: { d: Def }) {
   return (
     <button
       type="button"
-      title={label}
-      aria-label={label}
-      onMouseDown={(e) => e.preventDefault()} // keeps the text selection alive so "reply to the selected part" works
-      onClick={onClick}
-      className={`rounded-md p-1.5 transition-colors ${active ? "bg-goldSoft text-gold" : "text-faint hover:bg-panel2 hover:text-ink"}`}
+      onClick={d.onClick}
+      title={d.label}
+      aria-label={d.label}
+      aria-pressed={d.active}
+      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
+        d.active ? "bg-panel2 text-ink" : "text-muted"
+      }`}
     >
-      {children}
+      {d.icon(16)}
+      {d.dot && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold" />}
     </button>
   );
 }
 
-/** The selected text inside this message, or the whole reply when nothing is selected. */
-function quoteOf(e: React.MouseEvent, body: string): string {
-  try {
-    const sel = window.getSelection();
-    const txt = sel ? sel.toString().trim() : "";
-    const host = (e.currentTarget as HTMLElement).closest("[data-msg]");
-    if (txt.length > 1 && host && sel && sel.anchorNode && host.contains(sel.anchorNode)) return txt.slice(0, 1200);
-  } catch { /* use the whole reply */ }
-  return body.trim().slice(0, 1200);
-}
-
-/** What to show for one message: the text without any tool-call markers, the next-step chips, and whether it is just noise. */
-function viewOf(m: ChatMessage) {
-  if (m.role !== "assistant") return { body: m.content, next: [] as string[], empty: false, toolName: "" };
-  const split = splitSuggestions(m.content);
-  const body = extractToolCalls(split.body).clean; // old messages that still hold a raw [[TOOL:...]] show clean
-  const tool = /^🔧\s*Using\s+(.+?)…?$/.exec(body.trim());
-  return { body, next: split.next, empty: /^[.\u2026\s]*$/.test(body), toolName: tool ? tool[1] : "" };
-}
-
-// A reply that starts with ✅ / ⚠️ / ❌ gets a clear status line on top instead of a loose emoji.
-const STATUS: Array<{ re: RegExp; label: string; cls: string; Icon: LucideIcon }> = [
-  { re: /^\s*(?:✅|✔️|☑️)\s*/u, label: "Done", cls: "border-avatar-teal/30 bg-avatar-teal/10 text-avatar-teal", Icon: CheckCircle2 },
-  { re: /^\s*(?:⚠️|⚠)\s*/u, label: "Needs your attention", cls: "border-avatar-amber/30 bg-avatar-amber/10 text-avatar-amber", Icon: AlertTriangle },
-  { re: /^\s*(?:❌|⛔|🚫)\s*/u, label: "Could not finish", cls: "border-red-400/30 bg-red-400/10 text-red-300", Icon: XCircle },
-];
-
-function statusOf(text: string): { text: string; s: (typeof STATUS)[number] | null } {
-  for (const s of STATUS) {
-    const m = s.re.exec(text);
-    if (m && text.length > m[0].length + 2) return { text: text.slice(m[0].length), s };
-  }
-  return { text, s: null };
-}
-
-export default function ChatThread({
-  chatId,
-  messages,
-  pending,
-  busy,
-  onSaveAsRoutine,
-  onSuggest,
-  onReply,
-  onRetry,
-  replyingAt,
-  agentName,
+export default function ChatHeader({
+  name,
+  color,
+  focusMode,
+  onToggleFocus,
+  onIdentity,
+  onCode,
+  onVenus,
+  onSkills,
+  onRuns,
+  onVpassword,
+  onConnectors,
+  hasConnectors,
+  onRoutines,
+  hasRoutines,
+  onTeam,
+  teamOpen,
+  teamRunning,
+  onPc,
+  pcOpen,
+  hasComputer,
+  pcPaused,
+  minimal = false,
 }: {
-  chatId?: string;
-  messages: ChatMessage[];
-  pending?: boolean;
-  busy?: boolean;
-  onSaveAsRoutine?: (text: string) => void;
-  onSuggest?: (text: string) => void;
-  onReply?: (preview: string, at: number) => void;
-  onRetry?: (text: string) => void;
-  replyingAt?: number | null;
-  agentName?: string;
+  name: string;
+  color: AvatarColor;
+  focusMode: boolean;
+  onToggleFocus: () => void;
+  onIdentity: () => void;
+  onCode: () => void;
+  onVenus: () => void;
+  onSkills: () => void;
+  onRuns: () => void;
+  onVpassword: () => void;
+  onConnectors: () => void;
+  hasConnectors: boolean;
+  onRoutines: () => void;
+  hasRoutines: boolean;
+  onTeam: () => void;
+  teamOpen: boolean;
+  teamRunning: boolean;
+  onPc: () => void;
+  pcOpen: boolean;
+  hasComputer: boolean;
+  pcPaused: boolean;
+  /** a brand-new chat on a phone: only the menu and the avatar, like the start screen of Claude */
+  minimal?: boolean;
 }) {
-  const [copied, setCopied] = useState<number | null>(null);
-  const [showDown, setShowDown] = useState(false); // true = the reader scrolled up, so the "scroll to latest" button is shown
+  const busy = useAnyActivity();
+  useAvatarStore();
+  useDashFlag();
+  const mobile = useIsMobile();
+  const shownKeys = useHeaderButtons();
+  const router = useRouter();
+  const shown = avatarFor(getActiveChat(), color);
+  const working = busy || teamRunning;
 
-  // ---- the chat always opens at its LATEST message, and follows new ones while you are at the bottom
-  const root = useRef<HTMLDivElement>(null);
-  const stick = useRef(true); // true = the reader is at (or near) the bottom, so new content keeps the view at the bottom
-  const seen = useRef(0);
-  const smoothing = useRef(false); // true while the button's smooth scroll is running (so it is not mistaken for the reader scrolling up)
+  const headerRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [deckOpen, setDeckOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
-  const scroller = useCallback((): HTMLElement | null => {
-    let el = root.current?.parentElement ?? null;
-    while (el) {
-      const oy = getComputedStyle(el).overflowY;
-      if (oy === "auto" || oy === "scroll") return el;
-      el = el.parentElement;
-    }
-    return null;
-  }, []);
-  const toBottom = useCallback(() => {
-    const el = scroller();
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [scroller]);
-
-  // the round button: glide down to the latest message and follow new ones again
-  const goLatest = useCallback(() => {
-    const el = scroller();
-    if (!el) return;
-    stick.current = true;
-    smoothing.current = true;
-    setShowDown(false);
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-    window.setTimeout(() => { smoothing.current = false; if (stick.current) toBottom(); }, 600);
-  }, [scroller, toBottom]);
-
-  // another chat was opened: jump to the bottom at once, and once more while cards, images and long replies finish drawing
-  useIsoLayoutEffect(() => {
-    stick.current = true;
-    seen.current = messages.length;
-    toBottom();
-    const timers = [60, 220, 600, 1300].map((ms) => window.setTimeout(() => { if (stick.current) toBottom(); }, ms));
-    return () => timers.forEach((id) => window.clearTimeout(id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatId]);
-
-  // remember whether the reader scrolled up (then new content must not pull them down) or is back at the bottom
+  // measure the header itself (not the screen): the chat column gets narrow when the computer panel is open
   useEffect(() => {
-    const el = scroller();
+    const el = headerRef.current;
     if (!el) return;
-    const onScroll = () => {
-      const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (!smoothing.current) stick.current = gap < 140;
-      setShowDown(smoothing.current ? false : gap > 240);
-    };
-    onScroll();
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [chatId, scroller]);
-
-  // the content grows after the first paint (markdown, cards, the live computer, the run bar): stay at the bottom while it does
-  useEffect(() => {
+    const apply = (w: number) => setCompact(w < COMPACT_BELOW);
+    apply(el.getBoundingClientRect().width);
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (stick.current) toBottom();
-      else { const el = scroller(); if (el && !smoothing.current) setShowDown(el.scrollHeight - el.scrollTop - el.clientHeight > 240); }
-    });
-    if (root.current) ro.observe(root.current);
-    const wrap = scroller()?.firstElementChild;
-    if (wrap) ro.observe(wrap);
+    const ro = new ResizeObserver((entries) => apply(entries[0]?.contentRect.width ?? el.getBoundingClientRect().width));
+    ro.observe(el);
     return () => ro.disconnect();
-  }, [chatId, scroller, toBottom]);
+  }, []);
 
-  // a new message (or a streaming reply): sending a message always brings you down to it
-  useIsoLayoutEffect(() => {
-    const n = messages.length;
-    if (n > seen.current && messages[n - 1]?.role === "user") stick.current = true;
-    seen.current = n;
-    if (stick.current) toBottom();
-  }, [messages, pending, busy, toBottom]);
+  // the popover closes on an outside tap and on Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [menuOpen]);
+  useEffect(() => { if (!mobile) setSheet(false); else setMenuOpen(false); }, [mobile]);
+
+  const pcHint = !hasComputer ? "Not created yet" : pcPaused ? "Off · saved" : "On";
+  const pcLabel = !hasComputer ? "Computer (not created yet)" : pcPaused ? "Computer (off · saved)" : "Computer";
+
+  const defs: Def[] = [
+    { key: "pc", label: pcLabel, hint: pcHint, tone: "teal", icon: (s) => <Monitor size={s} />, onClick: onPc, active: pcOpen, dot: hasComputer && !pcPaused, pinned: true, words: "computer pc browser screen" },
+    { key: "team", label: "Team", hint: teamRunning ? "Working" : "Add teammates", tone: "violet", icon: (s) => <Users size={s} />, onClick: onTeam, active: teamOpen, dot: teamRunning, pinned: true, words: "agents members" },
+    { key: "routines", label: "Routines", hint: hasRoutines ? "Active" : "Schedule tasks", tone: "gold", icon: (s) => <Clock size={s} />, onClick: onRoutines, dot: hasRoutines, words: "schedule repeat" },
+    { key: "autopilot", label: "Autopilot", hint: "Proposals, meetings, team", tone: "gold", icon: (s) => <Bell size={s} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")), words: "proposals suggestions meetings notetaker workspace" },
+    { key: "runs", label: "Runs", hint: "Background tasks", tone: "sky", icon: (s) => <Activity size={s} />, onClick: onRuns, words: "missions jobs" },
+    { key: "vmaps", label: "Vmaps", hint: "Maps & leads", tone: "teal", icon: (s) => <MapPin size={s} />, onClick: () => router.push("/vmaps"), words: "map leads places" },
+    { key: "code", label: "Venus Code", hint: "Build & deploy", tone: "sky", icon: (s) => <Code2 size={s} />, onClick: onCode, words: "code website app project" },
+    { key: "venus", label: "Venus Pro", hint: "Video studio", tone: "violet", icon: (s) => <Film size={s} />, onClick: onVenus, words: "video reel editor" },
+    { key: "decks", label: "Decks", hint: "Make presentations", tone: "violet", icon: (s) => <DeckIcon size={s + 1} />, onClick: () => setDeckOpen(true), active: deckOpen, words: "slides presentation ppt" },
+    { key: "skills", label: "Memory & Skills", hint: "What it knows", tone: "gold", icon: (s) => <Brain size={s} />, onClick: onSkills, words: "brain memory skills" },
+    { key: "connectors", label: "Connectors", hint: hasConnectors ? "Connected" : "Link your tools", tone: "teal", icon: (s) => <Plug size={s} />, onClick: onConnectors, dot: hasConnectors, words: "gmail github shopify mcp" },
+    { key: "vpassword", label: "vPassword", hint: "Logins & cards vault", tone: "sky", icon: (s) => <KeyRound size={s} />, onClick: onVpassword, words: "password card vault login" },
+    { key: "profile", label: "Profile & email", hint: "Avatar, role, inbox", tone: "gold", icon: (s) => <User size={s} />, onClick: onIdentity, words: "identity avatar" },
+    {
+      key: "focus",
+      label: focusMode ? "Exit focus mode" : "Focus mode",
+      hint: focusMode ? "Show the chat list again" : "Hide the chat list",
+      tone: "coral",
+      icon: (s) => (focusMode ? <Minimize2 size={s} /> : <Maximize2 size={s} />),
+      onClick: onToggleFocus,
+      active: focusMode,
+      pinned: true,
+      desktopOnly: true,
+    },
+  ];
+
+  const byKey = new Map(defs.map((d) => [d.key, d]));
+  const toItem = (d: Def): ToolItem => ({ key: d.key, label: d.label, hint: d.hint, tone: d.tone, icon: d.icon(18), onClick: d.onClick, dot: d.dot, active: d.active, words: d.words });
+  const groupOf = (title: string, keys: string[]): ToolGroup => ({
+    title,
+    items: keys
+      .map((k) => byKey.get(k))
+      .filter((d): d is Def => Boolean(d) && (!d!.desktopOnly || !mobile))
+      .map(toItem),
+  });
+  const groups: ToolGroup[] = [
+    groupOf("Work", ["pc", "team", "routines", "autopilot", "runs", "vmaps"]),
+    groupOf("Create", ["code", "venus", "decks"]),
+    groupOf("Brain & access", ["skills", "connectors", "vpassword"]),
+    groupOf("Agent", ["profile", "focus"]),
+  ].filter((g) => g.items.length > 0);
+
+  // the owner picks the header buttons in About → "Header buttons"; every tool is always in the three dots too
+  const onHeader = (d: Def) => shownKeys.includes(d.key) && (!compact || d.pinned) && (!d.desktopOnly || !mobile);
+  const visible = defs.filter((d) => d.key !== "pc" && onHeader(d));
+  const hiddenDot = defs.some((d) => d.key !== "pc" && !visible.includes(d) && d.dot);
+
+  const pcDef = byKey.get("pc") as Def;
+
+  // pick a tool: the sheet / popover slides away first, then the tool opens
+  const pick = (fn: () => void) => {
+    setSheet(false);
+    setMenuOpen(false);
+    window.setTimeout(fn, mobile ? 170 : 0);
+  };
+
+  const customize = (
+    <button
+      type="button"
+      onClick={() => { setMenuOpen(false); setSheet(false); setAboutOpen(true); }}
+      className="press mt-1 flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-muted transition-colors hover:bg-panel2 hover:text-ink"
+    >
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center"><Settings2 size={16} /></span>
+      Customize header buttons
+    </button>
+  );
+
+  const shellCls =
+    "glass-m relative z-30 flex items-center justify-between gap-2 border-b border-line bg-panel/80 px-3 pb-2.5 pt-[calc(var(--sat)+0.625rem)] backdrop-blur sm:px-5 sm:pb-3 sm:pt-[calc(var(--sat)+0.75rem)]";
 
   return (
-    <div ref={root} className="space-y-5">
-      {messages.map((m, i) => {
-        const isAssistant = m.role === "assistant";
-        const { body, next, empty, toolName } = viewOf(m);
-        const isLast = i === messages.length - 1;
-        // an empty "…" bubble or an old "Using tool…" line is only a placeholder: once anything follows it, it is gone
-        if (isAssistant && (empty || toolName) && !(isLast && (busy || pending))) return null;
-        if (isAssistant && toolName) {
-          return (
-            <div key={i} data-msg={i} className="flex flex-col items-start">
-              <div className="flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-muted">
-                <Wrench size={13} className="text-gold" aria-hidden="true" />
-                <span>Using <span className="font-mono text-ink">{toolName}</span>…</span>
-              </div>
-            </div>
-          );
-        }
-        const active = replyingAt != null && replyingAt === m.at;
-        // The agent asked to connect a service: show the logo card with a Connect button instead of text.
-        const card = isAssistant ? parseConnectCard(m.content) : null;
-        // Finished work and files: the text is cleaned and the files / video / replay / code preview become cards of their own.
-        const work = isAssistant && !card ? parseWork(body) : null;
-        const st = work ? statusOf(work.text) : { text: "", s: null };
-        const shownText = work ? st.text : body;
-        const cardCount = work ? work.files.length + (work.replay ? 1 : 0) + (work.video ? 1 : 0) + (work.code ? 1 : 0) : 0;
-        const showBubble = Boolean(card) || Boolean(shownText.trim()) || cardCount === 0;
-        const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
-        const sameSpeaker = i > 0 && messages[i - 1].role === "assistant";
-        return (
-          <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
-            {m.role === "user" ? (
-              <div className="flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[80%]">
-                {m.replyTo && (
-                  <div className="flex max-w-full items-start gap-1.5 rounded-lg border-l-2 border-gold/70 bg-panel px-2.5 py-1.5 text-[11px] text-muted">
-                    <CornerUpLeft size={12} className="mt-0.5 shrink-0 text-gold" />
-                    <span className="line-clamp-2 break-words">{m.replyTo.preview}</span>
-                  </div>
-                )}
-                {(() => {
-                  const sent = splitAttachmentBlock(m.content);
-                  return (
-                    <>
-                      {sent.files.length > 0 && (
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {sent.files.map((f, k) => <AttachCard key={k} name={f.name} kind={f.kind as AttachKind} preview={f.id ? previewFor(f.id) : undefined} />)}
-                        </div>
-                      )}
-                      {(sent.text.trim() || sent.files.length === 0) && <div className="whitespace-pre-wrap break-words rounded-[22px] bg-panel2 px-4 py-2.5 text-[15px] leading-relaxed text-ink">{sent.text}</div>}
-                    </>
-                  );
-                })()}
+    <>
+      <PaymentApprovals />
+      <header ref={headerRef} className={shellCls}>
+        {mobile && (
+          <button
+            type="button"
+            onClick={openDrawer}
+            aria-label="Chats"
+            className="press -ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink"
+          >
+            <Menu size={22} />
+          </button>
+        )}
+
+        {mobile && minimal ? (
+          <>
+            <span className="min-w-0 flex-1" />
+            <button
+              type="button"
+              onClick={onIdentity}
+              aria-label={`Open ${name}'s profile`}
+              title={`${name} · profile`}
+              className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+            >
+              <BotAvatar color={shown} size={32} working={working} />
+            </button>
+          </>
+        ) : (
+          <>
+            {/* the avatar never shrinks, so the buttons can never slide over it */}
+            <button
+              type="button"
+              onClick={onIdentity}
+              title="Open profile · change avatar"
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-0.5 pl-1 pr-2 text-left hover:bg-panel2/60"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                <BotAvatar color={shown} size={40} working={working} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[15px] font-medium text-ink md:text-sm">{name}</span>
+                <span className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <span className={`h-1.5 w-1.5 rounded-full ${working ? "animate-pulse bg-gold" : "bg-avatar-teal"}`} />
+                  {working ? "Working…" : "Online"}
+                </span>
+              </span>
+            </button>
+
+            {mobile ? (
+              /* phone: the computer button and the three dots, nothing else */
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={pcDef.onClick}
+                  aria-label={pcDef.label}
+                  title={pcDef.label}
+                  className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${
+                    pcDef.active ? "bg-white/15 text-ink" : "text-muted"
+                  }`}
+                >
+                  <Monitor size={20} />
+                  {pcDef.dot && (
+                    <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(231,178,77,0.9)]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheet(true)}
+                  aria-label="All tools"
+                  title="All tools"
+                  className="press relative flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-ink"
+                >
+                  <MoreHorizontal size={21} />
+                  {hiddenDot && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold" />}
+                </button>
               </div>
             ) : (
-              <div className="w-full max-w-full">
-                {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[11px] font-medium tracking-wide text-faint">{agentName}</p>}
-                {showBubble && (
-                  <div className={`rounded-2xl text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-3 py-2 ring-1 ring-gold/50" : "px-0.5 py-1"}`}>
-                    {st.s && (
-                      <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
-                        <st.s.Icon size={13} /> {st.s.label}
-                      </div>
-                    )}
-                    {card ? <ConnectCard card={card} /> : <Markdown text={shownText || "…"} />}
-                  </div>
-                )}
+              <div className="flex shrink-0 items-center justify-end gap-0.5">
+                {visible.map((d) => <IconBtn key={d.key} d={d} />)}
+                <IconBtn d={pcDef} />
 
-                {work && cardCount > 0 && (
-                  <div className={`${showBubble ? "mt-2.5" : ""} space-y-2.5`}>
-                    {work.code && <CodeCard chatId={work.code.chatId} status={work.code.status} fresh={fresh} />}
-                    {work.video && <VideoCard path={work.video.path} projectId={work.video.projectId} title={work.video.title} />}
-                    {work.replay && <ReplayCard path={work.replay.path} />}
-                    {work.files.map((f) => <FileCard key={f.path} file={f} />)}
-                  </div>
-                )}
-
-                <div className="mt-1 flex items-center gap-0.5">
-                  {onReply && (
-                    <Tool label="Reply to this message (select text first to reply to a part)" active={active} onClick={(e) => onReply(quoteOf(e, body), m.at)}>
-                      <Reply size={14} />
-                    </Tool>
-                  )}
-                  {!card && (
-                  <Tool
-                    label="Copy"
-                    onClick={() => { navigator.clipboard?.writeText(work ? work.text : body); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1200); }}
+                <div ref={menuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen((v) => !v)}
+                    title="All tools"
+                    aria-label="All tools"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
+                      menuOpen ? "bg-panel2 text-ink" : "text-muted"
+                    }`}
                   >
-                    {copied === i ? <Check size={14} className="text-avatar-teal" /> : <Copy size={14} />}
-                  </Tool>
-                  )}
-                  {onRetry && (
-                    <Tool
-                      label="Ask again"
-                      onClick={() => {
-                        for (let k = i - 1; k >= 0; k--) {
-                          if (messages[k].role === "user") { onRetry(messages[k].content); return; }
-                        }
-                      }}
+                    <MoreHorizontal size={18} />
+                    {hiddenDot && !menuOpen && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold" />}
+                  </button>
+
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      className="cc-in absolute right-0 top-full z-50 mt-2 max-h-[min(78vh,640px)] w-[360px] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-3xl border border-line bg-panel p-3 shadow-2xl"
                     >
-                      <RotateCcw size={14} />
-                    </Tool>
+                      <ToolsMenu groups={groups} onPick={pick} footer={customize} compact />
+                    </div>
                   )}
-                  {isLast && chatId && !empty && <FountFeedback chatId={chatId} />}
                 </div>
               </div>
             )}
-            {m.role === "user" && onSaveAsRoutine && (
-              <button
-                onClick={() => onSaveAsRoutine(m.content)}
-                className="mt-1 flex items-center gap-1 text-[11px] text-faint hover:text-muted"
-              >
-                <Repeat size={11} /> Repeat this on a schedule
-              </button>
-            )}
-            {isAssistant && isLast && next.length > 0 && onSuggest && (
-              <div className="mt-2 flex max-w-full flex-wrap gap-2">
-                {next.map((n) => (
-                  <button
-                    key={n}
-                    disabled={busy}
-                    onClick={() => onSuggest(n)}
-                    className="rounded-full border border-line bg-panel px-3 py-1.5 text-left text-xs text-ink transition-colors hover:border-gold hover:bg-panel2 disabled:opacity-40"
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+          </>
+        )}
+      </header>
 
-      {pending && (
-        <div className="flex justify-start">
-          <div className="flex items-center gap-1.5 px-1 py-3">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-faint" />
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-faint [animation-delay:150ms]" />
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-faint [animation-delay:300ms]" />
-          </div>
-        </div>
-      )}
+      <GlassSheet open={sheet} onClose={() => setSheet(false)} title="Tools">
+        <ToolsMenu groups={groups} onPick={pick} footer={customize} />
+      </GlassSheet>
 
-      {/* The computer starts working: its live screen appears right here in the chat, and goes away when the task ends */}
-      {chatId && <LiveComputerCard chatId={chatId} agentName={agentName} />}
-
-      {/* The agent wants to pay: its message and the order card (product, card, total, Allow / Deny) right here in the chat */}
-      {chatId && <PayCards chatId={chatId} agentName={agentName} />}
-
-      {/* "scroll to latest" button: sticks to the bottom of the chat window while the reader is up in older messages */}
-      <div className="pointer-events-none sticky bottom-2 z-10 !mt-0 h-0">
-        <button
-          type="button"
-          onClick={goLatest}
-          title="Scroll to latest"
-          aria-label="Scroll to latest message"
-          tabIndex={showDown ? 0 : -1}
-          className={`pointer-events-auto absolute bottom-0 left-1/2 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-panel2 text-ink shadow-panel transition-all duration-200 hover:border-gold hover:text-gold ${showDown ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-2 opacity-0"}`}
-        >
-          <ArrowDown size={16} />
-        </button>
-      </div>
-    </div>
+      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <DeckStudio open={deckOpen} onClose={() => setDeckOpen(false)} />
+    </>
   );
 }
