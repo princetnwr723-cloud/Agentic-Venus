@@ -100,15 +100,17 @@ export default function AutopilotPanel() {
       await loadCalendar();
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save."); } finally { setBusy(""); }
   }
+  // The floating green button used to sit on top of the message box. Autopilot now opens from the three dots (Tools) in the chat header.
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener("venus:open-autopilot", onOpen);
+    return () => window.removeEventListener("venus:open-autopilot", onOpen);
+  }, []);
   if (!user) return null;
-  const pending = props.filter((p) => p.status === "pending").length;
   const org = orgs[0];
 
   return (
     <>
-      <button onClick={() => setOpen(true)} className="fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white shadow-lg hover:bg-emerald-500" aria-label="Open Autopilot">
-        <Bell size={15} /> Autopilot{pending > 0 && <span className="rounded-full bg-white/90 px-1.5 text-xs font-semibold text-emerald-700">{pending}</span>}
-      </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setOpen(false)}>
           <div className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-white/10 bg-zinc-900 p-4 text-sm text-zinc-100 shadow-2xl" onClick={(e) => e.stopPropagation()}>
