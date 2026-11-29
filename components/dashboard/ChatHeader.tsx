@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  Bell,
   Brain,
   Clock,
   Code2,
@@ -166,6 +167,7 @@ export default function ChatHeader({
     { key: "pc", label: pcLabel, hint: pcHint, tone: "teal", icon: (s) => <Monitor size={s} />, onClick: onPc, active: pcOpen, dot: hasComputer && !pcPaused, pinned: true, words: "computer pc browser screen" },
     { key: "team", label: "Team", hint: teamRunning ? "Working" : "Add teammates", tone: "violet", icon: (s) => <Users size={s} />, onClick: onTeam, active: teamOpen, dot: teamRunning, pinned: true, words: "agents members" },
     { key: "routines", label: "Routines", hint: hasRoutines ? "Active" : "Schedule tasks", tone: "gold", icon: (s) => <Clock size={s} />, onClick: onRoutines, dot: hasRoutines, words: "schedule repeat" },
+    { key: "autopilot", label: "Autopilot", hint: "Proposals, meetings, team", tone: "gold", icon: (s) => <Bell size={s} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")), words: "proposals suggestions meetings notetaker workspace" },
     { key: "runs", label: "Runs", hint: "Background tasks", tone: "sky", icon: (s) => <Activity size={s} />, onClick: onRuns, words: "missions jobs" },
     { key: "vmaps", label: "Vmaps", hint: "Maps & leads", tone: "teal", icon: (s) => <MapPin size={s} />, onClick: () => router.push("/vmaps"), words: "map leads places" },
     { key: "code", label: "Venus Code", hint: "Build & deploy", tone: "sky", icon: (s) => <Code2 size={s} />, onClick: onCode, words: "code website app project" },
@@ -198,7 +200,7 @@ export default function ChatHeader({
       .map(toItem),
   });
   const groups: ToolGroup[] = [
-    groupOf("Work", ["pc", "team", "routines", "runs", "vmaps"]),
+    groupOf("Work", ["pc", "team", "routines", "autopilot", "runs", "vmaps"]),
     groupOf("Create", ["code", "venus", "decks"]),
     groupOf("Brain & access", ["skills", "connectors", "vpassword"]),
     groupOf("Agent", ["profile", "focus"]),
