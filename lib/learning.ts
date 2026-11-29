@@ -2,7 +2,7 @@
 // recall over the whole history, and the self-improvement loop that runs after every task.
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { hybrid } from "@/lib/bm25";
+import { semanticRank } from "@/lib/semantic-server";
 import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent, type Agent } from "@/lib/voice-calls";
 import { categoriesOf, rankSkillList, scoreSkills, skillsPromptBlock, SKILL_FULL_MIN } from "@/lib/skills-core";
@@ -350,9 +350,10 @@ export async function outcomeSkills(uid: string, chatId: string, ids: string[], 
 }
 
 // ---------------- what goes into every agent prompt (chat apps, calls, missions) ----------------
-function pick(list: Mem[], query: string, max: number): Mem[] {
+async function pick(uid: string, chatId: string, list: Mem[], query: string, max: number): Promise<Mem[]> {
   if (list.length <= max) return list;
-  const top = query.trim() ? hybrid(list, (m) => m.text, query, { limit: Math.ceil(max * 0.6) }).map((x) => x.doc) : [];
+  // keywords + meaning ("mera budget kam hai" finds "monthly spend limit 30000"); plain keywords when no embedding key is available
+  const top = query.trim() ? (await semanticRank(uid, chatId, list, (m) => m.text, query, { limit: Math.ceil(max * 0.6) })).map((x) => x.doc) : [];
   const heavy = list.filter((m) => (m.weight ?? 1) >= 3).slice(-4);
   return [...top, ...heavy, ...list.slice(-4)].filter((m, i, a) => a.findIndex((x) => x.id === m.id) === i).slice(0, max);
 }
@@ -367,10 +368,10 @@ export async function brainContext(uid: string, chatId: string, query = ""): Pro
   const seen = new Set<string>();
   const profile = [...owner, ...mems.filter((i) => i.kind === "profile")].filter((m) => { const k = norm(m.text); if (seen.has(k)) return false; seen.add(k); return true; });
   const list = mems.filter((i) => i.kind !== "role" && i.kind !== "profile");
-  const shown = list.length > 12 ? pick(list, query, 18) : list;
+  const shown = list.length > 12 ? await pick(uid, chatId, list, query, 18) : list;
   const parts: string[] = [];
   if (files) parts.push(agentFilesPrompt(files)); // soul.md + memory.md are read before every task
-  if (profile.length) parts.push("WHAT YOU KNOW ABOUT YOUR OWNER (use it naturally, never recite it):\n" + pick(profile, query, 30).map((m) => `- ${m.text}`).join("\n"));
+  if (profile.length) parts.push("WHAT YOU KNOW ABOUT YOUR OWNER (use it naturally, never recite it):\n" + (await pick(uid, chatId, profile, query, 30)).map((m) => `- ${m.text}`).join("\n"));
   if (shown.length) parts.push(shown.map((m) => `- ${m.kind === "lesson" ? "(lesson) " : ""}${m.text}`).join("\n"));
   parts.push(...skillsPromptBlock(skills, query, { full: 2, fullChars: 3000 }));
   return { role, mem: parts.join("\n\n") };
@@ -393,7 +394,7 @@ export async function recallSearch(uid: string, chatId: string, query: string, o
   for (const d of ep?.docs ?? []) { const x = d.data(); docs.push({ src: `task (${x.verdict ?? "?"})`, text: clip(`${x.task ?? ""}\n${x.outcome ?? ""}`, 1500), at: Number(x.at) || 0 }); }
 
   const now = Date.now();
-  const hits = hybrid(docs, (d) => d.text, query)
+  const hits = (await semanticRank(uid, chatId, docs, (d) => d.text, query, { limit: 40, priority: (d) => d.at }))
     .map((h) => ({ ...h, score: h.score * (1 + 0.25 * Math.exp(-(h.doc.at ? (now - h.doc.at) / 86_400_000 : 365) / 60)) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, 8);
