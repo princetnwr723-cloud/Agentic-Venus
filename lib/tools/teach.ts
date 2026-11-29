@@ -1,0 +1,51 @@
+// Teach-a-task tools: the owner shows a job ONCE on the cloud computer, the agent turns it into a skill and can repeat it
+// (also on a schedule: a routine whose instructions say "teach.run ..."). Server code is imported lazily to avoid import cycles.
+import type { Def } from "./plugins";
+
+const s = (v: unknown, n = 2000) => String(v ?? "").trim().slice(0, n);
+const need = <T,>(ctx: T | undefined): T => { if (!ctx) throw new Error("This only works from a chat."); return ctx; };
+const strList = (v: unknown) => (Array.isArray(v) ? v.map((x) => s(x, 40)).filter(Boolean).slice(0, 10) : undefined);
+
+export const TEACH_TOOLS: Def[] = [
+  {
+    name: "teach.start", risk: "write",
+    params: "name:string (short, e.g. 'Send invoice'), goal:string (one sentence: what the task achieves), fixed?:string[] (labels of fields whose value must stay the SAME every time, e.g. ['Currency'])",
+    description: "TEACH-A-TASK: start recording while the owner does a job ONCE in the cloud computer's browser. Use it for 'main dikhata hoon, tum seekh lo', 'learn how I do this', 'record my workflow'. Everything the owner types becomes an input the agent asks for next time; passwords, OTPs and card numbers are never recorded. Tell the owner to open the Computer panel, do the task, then say 'stop'.",
+    run: async (a, _c, ctx) => {
+      const c = need(ctx);
+      const { startTeach } = await import("@/lib/teach-server");
+      return startTeach(c.uid, c.chatId, { name: s(a.name, 60), goal: s(a.goal, 300), fixed: strList(a.fixed) });
+    },
+  },
+  {
+    name: "teach.stop", risk: "write",
+    params: "name?:string, goal?:string, fixed?:string[] (only to change what teach.start got)",
+    description: "Finish the recording the owner made with teach.start: the steps become a saved skill (with inputs). Show the owner the steps it returns and ask them to check the inputs.",
+    run: async (a, _c, ctx) => {
+      const c = need(ctx);
+      const { stopTeach } = await import("@/lib/teach-server");
+      return stopTeach(c.uid, c.chatId, { name: a.name === undefined ? undefined : s(a.name, 60), goal: a.goal === undefined ? undefined : s(a.goal, 300), fixed: strList(a.fixed) });
+    },
+  },
+  {
+    name: "teach.cancel", risk: "read", params: "",
+    description: "Throw away the recording in progress. Nothing is saved.",
+    run: async (_a, _c, ctx) => { const c = need(ctx); const { cancelTeach } = await import("@/lib/teach-server"); return cancelTeach(c.uid, c.chatId); },
+  },
+  {
+    name: "teach.list", risk: "read", params: "",
+    description: "List the tasks the owner has taught (steps, inputs, how often they worked).",
+    run: async (_a, _c, ctx) => { const c = need(ctx); const { listTaught } = await import("@/lib/teach-server"); return listTaught(c.uid, c.chatId); },
+  },
+  {
+    name: "teach.run", risk: "write",
+    params: "name:string, values?:object (one entry per input, e.g. {\"customer\":\"Rahul Traders\",\"amount\":\"4500\"}), use_samples?:boolean (true ONLY when the owner says to reuse the recorded example values)",
+    description: "Run a taught task on the cloud computer. If inputs are missing the answer lists them: ask the owner and call again (never invent values). Steps that send, pay, delete or publish always ask the owner first. To run it on a schedule, create a routine whose instructions call teach.run with the values.",
+    run: async (a, _c, ctx) => {
+      const c = need(ctx);
+      const { runTaught } = await import("@/lib/teach-server");
+      const values = a.values && typeof a.values === "object" && !Array.isArray(a.values) ? (a.values as Record<string, unknown>) : undefined;
+      return (await runTaught(c.uid, c.chatId, { name: s(a.name, 80), values, useSamples: a.use_samples === true || a.use_samples === "true" })).message;
+    },
+  },
+];
