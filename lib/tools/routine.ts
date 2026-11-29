@@ -1,12 +1,14 @@
 // Lets the agent create and manage routines from the chat ("every morning at 9 send me the news").
 // Server code is imported lazily to avoid an import cycle with the mission engine.
 import type { Def } from "./plugins";
+import { BRIEF_TOOLS } from "./brief";
+import { TEACH_TOOLS } from "./teach";
 
 const s = (v: unknown, n = 4000) => String(v ?? "").trim().slice(0, n);
 const need = <T,>(ctx: T | undefined): T => { if (!ctx) throw new Error("Routines can only be managed from a chat."); return ctx; };
 const optBool = (v: unknown) => (v === undefined ? undefined : v === true || String(v).toLowerCase() === "true");
 
-export const ROUTINE_TOOLS: Def[] = [
+const ROUTINE_BASE: Def[] = [
   {
     name: "routine.create", risk: "write",
     params: 'name:string, instructions:string (what to do on EVERY run, self-contained), schedule:string ("every day at 09:00", "weekdays 18:30", "every monday at 8am", "every 2 hours", "in 20 minutes", "at 2026-11-01 18:30" or a cron like "0 9 * * 1-5"), timezone?:string (IANA, e.g. Asia/Kolkata: ask the owner if you do not know it), notify?:"always"|"changes"|"smart" (smart = stay silent when nothing is new), channels?:string[] (extra delivery: telegram, whatsapp, sms, slackbot, email, webhook), mode?:"auto"|"lite"|"agent" (agent = may use connected tools), allow_writes?:boolean, quiet_start?:"22:00", quiet_end?:"07:00", webhook?:boolean (also start it from a URL), then_run?:string[] (routine ids to run after this one), max_runs?:number',
@@ -106,3 +108,6 @@ export const ROUTINE_TOOLS: Def[] = [
     },
   },
 ];
+
+// Morning brief + self-wake and teach-a-task ride along with the routine tools: one registration point, no change to registry.ts.
+export const ROUTINE_TOOLS: Def[] = [...ROUTINE_BASE, ...BRIEF_TOOLS, ...TEACH_TOOLS];
