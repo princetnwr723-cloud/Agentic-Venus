@@ -98,6 +98,7 @@ export function toolPrompt(specs: ToolSpec[]): string {
     `phone a person → voice.call (approved first; you talk live and the summary comes back); ` +
     `phone the owner after the work is done → voice.call_me; ` +
     `tell the owner something → notify.send; ` +
+    `the owner's business, shop, restaurant, salon, clinic, gym or work: a dashboard, tracker, orders, bookings, menu, stock, customers, money, QR ordering, an app for them (any language, no button needed) → vapp.create first, then vapp.update / vapp.data_add / vapp.publish; the app shows in the chat as a live card; numbers come from vapp.query, never from your head; ` +
     `long task → plan.set first; ` +
     `remember a lasting fact → memory.save; something about the owner → profile.save; something from earlier → recall.search; ` +
     `a procedure you just worked out that will repeat → skill.save; a skill someone shared → skill.install; a job that fits a skill → skill.read first; ` +
