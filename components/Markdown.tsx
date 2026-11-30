@@ -7,6 +7,7 @@ import { Collage, RICH_LANGS, RICH_LOADING, RichFence } from "@/components/rich/
 import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
 import VCalendarCard from "@/components/rich/VCalendarCard";
+import VAppCard from "@/components/rich/VAppCard";
 
 /* ------------------------------------------------------------------ */
 /* Images                                                              */
@@ -435,6 +436,10 @@ function FenceBlock({ lang, code, closed }: { lang: string; code: string; closed
   if (lang === "vleads") {
     if (!closed) return <Drawing what="Building lead list…" />;
     return <VLeadsCard code={code} fallback={<CodeBlock code={code} lang="vleads (could not draw)" />} />;
+  }
+  if (lang === "vapp") {
+    if (!closed) return <Drawing what="Opening your app…" />;
+    return <VAppCard code={code} fallback={<CodeBlock code={code} lang="vapp (could not draw)" />} />;
   }
   if (lang === "vcal") {
     if (!closed) return <Drawing what="Building calendar…" />;
