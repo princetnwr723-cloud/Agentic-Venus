@@ -276,6 +276,6 @@ export function wantsBusinessHub(text: string): string | null {
   if (cmd) return (cmd[1] ?? "").trim();
   if (/^(what|kya|how|why|explain|kaise|kyu|kyun)\b/i.test(t)) return null;
   if (/\bbusiness[\s-]?hub\b/i.test(t)) return t;
-  if (/\b(my|mera|meri|apna|apne|our|humara)\s+business\b/i.test(t) && /\b(team|set\s?up|setup|agents?|assemble|hub|bana\w*|bna\w*|banao|laga\w*)\b/i.test(t) && t.length <= 600) return t;
+  if (/\b(my|mera|meri|apna|apne|our|humara)\s+business\b/i.test(t) && /\b(team|agents?|assemble|hub)\b/i.test(t) && t.length <= 600) return t;
   return null;
 }
