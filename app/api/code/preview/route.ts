@@ -27,9 +27,10 @@ export async function POST(req: Request) {
         const files = await listProjectFiles(sb, ws);
         return NextResponse.json({ kind: detectProject(files), count: files.length });
       }
-      case "serve":
-        await startServe(sb, ws);
-        return NextResponse.json({ ok: true });
+      case "serve": {
+        const plan = await startServe(sb, ws);
+        return NextResponse.json({ ok: true, plan: { label: plan.label, dir: plan.dir, cmd: plan.cmd, note: plan.note } });
+      }
       case "serve_status":
         return NextResponse.json(await serveStatus(sb));
       case "serve_stop":
