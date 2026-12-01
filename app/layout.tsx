@@ -6,6 +6,7 @@ import LimitModal from "@/components/LimitModal";
 import NativeBridge from "@/components/NativeBridge";
 import RunKeeper from "@/components/agent/RunKeeper";
 import ThemeProvider from "@/components/ThemeProvider";
+import AutoRepair, { FixBoundary } from "@/components/autorepair/AutoRepair";
 import "./globals.css";
 import "./mobile.css";
 import "./theme.css";
@@ -44,7 +45,10 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased">
         <AuthProvider>
-          <KeysProvider>{children}</KeysProvider>
+          <KeysProvider>
+            <FixBoundary>{children}</FixBoundary>
+            <AutoRepair />
+          </KeysProvider>
           <LimitModal />
           <NativeBridge />
           <RunKeeper />
