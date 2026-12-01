@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const e2bKey = String(b.e2bKey || "");
     const sandboxId = String(b.sandboxId || "");
     const token = String(b.vercelToken || "").trim();
-    if (!e2bKey || !sandboxId) return fail("This chat's computer is not available.", 400);
+    if (!sandboxId) return fail("This chat's computer is not available.", 400);
     if (!token) return fail("Connect Vercel first (Connectors button).", 400);
 
     const ws = String(b.ws || "");
