@@ -21,9 +21,6 @@ export async function POST(req: Request) {
   try {
     const body = await readBody(req);
     const apiKey = String(body.apiKey || "");
-    if (!apiKey) {
-      return NextResponse.json({ error: "No E2B API key on file." }, { status: 400 });
-    }
     const { sandboxId, persistence } = await createSandbox(apiKey);
     let restored = false;
     const recoveryPath = typeof body.recoveryPath === "string" ? body.recoveryPath : "";
