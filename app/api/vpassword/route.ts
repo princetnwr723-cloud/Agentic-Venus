@@ -216,7 +216,7 @@ export async function POST(req: Request) {
       case "capture_session": {
         const site = normSite(s(body.site, 200));
         if (!site) return fail("Enter the site (for example github.com).", 400);
-        if (!body.e2bKey || !body.sandboxId) return fail("Pick a chat that has a computer.", 400);
+        if (!body.sandboxId) return fail("Pick a chat that has a computer.", 400);
         const sb = await connect(String(body.e2bKey), String(body.sandboxId));
         const have = await exec(sb, `test -d ${RDIR}/node_modules/playwright-core && echo yes || echo no`, 10_000);
         if (!have.stdout.includes("yes")) return fail("Run any computer task in that chat once first, so the browser tools get installed. Then log in on the computer's screen (Take control) and try again.", 400);
