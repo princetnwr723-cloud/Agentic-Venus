@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle, ArrowUp, AtSign, Check, CornerUpLeft, File as FileIcon, FileArchive, FileCode2, FileSpreadsheet, FileText,
-  Film, Hand, Image as ImageIcon, Loader2, Mic, Music, Paperclip, Plus, Presentation, UploadCloud, X, Zap,
+  Film, Hand, Image as ImageIcon, LayoutDashboard, Loader2, Mic, Music, Paperclip, Plus, Presentation, UploadCloud, X, Zap,
 } from "lucide-react";
 import { MAX_ATTACH_FILES, badgeOf, humanSize, shortName, type Attachment, type AttachKind } from "@/lib/attachments";
 import CallButton from "@/components/dashboard/CallButton";
@@ -328,6 +328,8 @@ export default function ChatComposer({
   const overall = counted.length ? pct(counted.reduce((s, a) => s + (a.status === "ready" ? 1 : a.progress), 0) / counted.length) : 0;
   const canSend = (Boolean(draft.trim()) || hasReady) && !sending && !uploading;
   const full = attach.length >= MAX_ATTACH_FILES;
+  // the box starts with /app: the App button is lit and the message goes to the Venus Apps tools
+  const appMode = /^\s*\/(?:app|vapp)\b/i.test(draft);
   // an empty box shows the voice-call button where the send arrow will be (like the waveform button in Claude)
   const showCall = !canSend && !sending && !uploading;
 
@@ -457,6 +459,12 @@ export default function ChatComposer({
                 <span className="min-w-0 flex-1"><span className="block">Make a presentation</span><span className="block text-[11px] text-faint">Slides in one or two minutes</span></span>
               </button>
             )}
+            {chatId && (
+              <button type="button" role="menuitem" onClick={() => seed("/app ")} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
+                <LayoutDashboard size={17} className="text-muted" />
+                <span className="min-w-0 flex-1"><span className="block">Make an app for my business</span><span className="block text-[11px] text-faint">Dashboard, orders, bookings, QR ordering</span></span>
+              </button>
+            )}
             {mentionables.length > 0 && (
               <button type="button" role="menuitem" onClick={() => seed("@")} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
                 <AtSign size={17} className="text-muted" />
@@ -556,6 +564,19 @@ export default function ChatComposer({
 
             <div className="min-w-0 shrink">{modelSlot}</div>
 
+            {chatId && (
+              <button
+                type="button"
+                onClick={() => (appMode ? setDraft(draft.replace(/^\s*\/(?:app|vapp)\s*/i, "")) : seed("/app "))}
+                aria-pressed={appMode}
+                title="Venus App: make a dashboard, orders, bookings or QR ordering for your business, right in this chat. Click, then say what your business is."
+                className={`press flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${appMode ? "border-gold/50 bg-gold/10 text-gold" : "border-line bg-transparent text-muted hover:text-ink"}`}
+              >
+                <LayoutDashboard size={13} />
+                <span>App</span>
+              </button>
+            )}
+
             {onToggleAuto && (
               <button
                 type="button"
@@ -595,7 +616,7 @@ export default function ChatComposer({
 
       {!hero && !draft && !attach.length && !replyTo && (
         <p className="mt-1.5 hidden truncate px-12 text-center text-[11px] text-faint sm:block">
-          @agent · /deck (or just ask for a presentation) · /code · /video · /team · /business · /deploy · /recipe &nbsp;—&nbsp; Shift+Enter for a new line
+          @agent · /deck (or just ask for a presentation) · /app · /code · /video · /team · /business · /deploy · /recipe &nbsp;—&nbsp; Shift+Enter for a new line
         </p>
       )}
     </div>
