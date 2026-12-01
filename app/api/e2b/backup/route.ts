@@ -12,8 +12,8 @@ export async function POST(req: Request) {
     const sandboxId = String(body.sandboxId || "");
     const uid = String(body.uid || "");
     const chatId = String(body.chatId || "");
-    if (!apiKey || !sandboxId || !uid || !chatId) {
-      return NextResponse.json({ error: "apiKey, sandboxId, uid and chatId are required." }, { status: 400 });
+    if (!sandboxId || !uid || !chatId) {
+      return NextResponse.json({ error: "sandboxId, uid and chatId are required." }, { status: 400 });
     }
     const path = await backupComputerState(apiKey, sandboxId, uid, chatId);
     return NextResponse.json({ ok: true, path, savedAt: Date.now() });
