@@ -5,6 +5,7 @@ import { createHash, createHmac } from "crypto";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import type { VoiceSettings } from "@/lib/voice-server";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 export const LOCAL_PORT = 8787;
 const SERVER_VERSION = "2026.10.1";
@@ -322,7 +323,6 @@ def main():
 if __name__ == "__main__":
     main()
 `;
-import { pickE2bKey } from "@/lib/e2b-key";
 
 const SETUP_SH = String.raw`#!/bin/bash
 # Venus local voice: installs Piper once, then (re)starts the voice server. Safe to run many times.
