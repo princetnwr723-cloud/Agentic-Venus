@@ -41,7 +41,7 @@ function DiffBox({ lines }: { lines: NonNullable<CodeProject["log"][number]["lin
   );
 }
 
-type Live = { state: "idle" | "starting" | "ready" | "failed"; url: string | null; log: string };
+type Live = { state: "idle" | "starting" | "ready" | "failed"; url: string | null; log: string ; plan?: { label: string; dir: string; cmd: string; note: string } | null };
 type Tab = "preview" | "files" | "terminal" | "checkpoints" | "repo";
 
 export default function CodePage() {
@@ -69,6 +69,8 @@ export default function CodePage() {
   const [live, setLive] = useState<Live>({ state: "idle", url: null, log: "" });
   // the kind of project (HTML, Node, Python, PHP, Java ...) decides how it can be previewed; Python / PHP / Go / Ruby web apps need Vercel
   const [kind, setKind] = useState<ProjectKind | null>(null);
+  const [runWeb, setRunWeb] = useState(false); // a "run" language (Java, Rust ...) that the owner asked to start as a web server
+  const autoFor = useRef("");
   const [vInput, setVInput] = useState("");
   const [vBusy, setVBusy] = useState<"saving" | "deploying" | null>(null);
   const [vMsg, setVMsg] = useState("");
@@ -139,7 +141,7 @@ export default function CodePage() {
 
   useEffect(() => {
     if (!user || !wsId) return;
-    setProj(null); setTree([]); setFile(null); setChecks([]); setPage(null); setEntry(""); setZipUrl(""); setRepoOut(null); setKind(null); setVOut(null); setVMsg("");
+    setProj(null); setTree([]); setFile(null); setChecks([]); setPage(null); setEntry(""); setZipUrl(""); setRepoOut(null); setKind(null); setVOut(null); setVMsg(""); setRunWeb(false);
     setLive({ state: "idle", url: null, log: "" });
     return watchCodeProject(user.uid, wsId, setProj);
   }, [user, wsId]);
@@ -165,7 +167,17 @@ export default function CodePage() {
 
   async function refreshPreview(en = entry) {
     try { setPage(await pv("html", { entry: en || undefined })); setErr(""); } catch (x) { setErr(x instanceof Error ? x.message : "Preview failed."); }
-    try { const d = await pv("detect"); if (d?.kind) setKind(d.kind as ProjectKind); } catch { /* the instant preview keeps working */ }
+    try { const d = await pv("detect"); if (d?.kind) { setKind(d.kind as ProjectKind); maybeAutoLive(d.kind as ProjectKind); } } catch { /* the instant preview keeps working */ }
+  }
+
+  // An app (Vite, Next.js, Flask, Laravel ...) cannot be shown as a static page: switch to the live server by itself, once per workspace,
+  // and reuse a server that is already running instead of restarting it.
+  function maybeAutoLive(k: ProjectKind) {
+    const key = String(wsId ?? "");
+    if (k.mode !== "live" || autoFor.current === key) return;
+    autoFor.current = key;
+    setMode("live");
+    pv("serve_status").then((r) => { if (r.ready) setLive({ state: "ready", url: r.url ?? null, log: r.log ?? "", plan: r.plan ?? null }); else startLive(); }).catch(() => startLive());
   }
 
   const vToken = (chat?.connectors as Record<string, string> | undefined)?.vercel ?? "";
@@ -222,7 +234,7 @@ export default function CodePage() {
   // live server: detect an already running server when switching to it
   useEffect(() => {
     if (mode !== "live" || !sandboxId || !user || !e2bKey) return;
-    pv("serve_status").then((r) => { if (r.ready) setLive({ state: "ready", url: r.url ?? null, log: r.log ?? "" }); }).catch(() => {});
+    pv("serve_status").then((r) => { if (r.ready) setLive({ state: "ready", url: r.url ?? null, log: r.log ?? "", plan: r.plan ?? null }); }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, sandboxId, wsId, user, e2bKey]);
 
@@ -233,9 +245,9 @@ export default function CodePage() {
       n++;
       try {
         const r = await pv("serve_status");
-        if (r.ready) setLive({ state: "ready", url: r.url ?? null, log: r.log ?? "" });
-        else if (r.exited || n > 80) setLive({ state: "failed", url: null, log: r.log ?? "" });
-        else setLive((l) => ({ ...l, log: r.log ?? l.log }));
+        if (r.ready) setLive((l) => ({ state: "ready", url: r.url ?? null, log: r.log ?? "", plan: r.plan ?? l.plan ?? null }));
+        else if (r.exited || n > 80) setLive((l) => ({ state: "failed", url: null, log: r.log ?? "", plan: r.plan ?? l.plan ?? null }));
+        else setLive((l) => ({ ...l, log: r.log ?? l.log, plan: r.plan ?? l.plan ?? null }));
       } catch (x) {
         setLive({ state: "failed", url: null, log: x instanceof Error ? x.message : "failed" });
       }
@@ -246,7 +258,7 @@ export default function CodePage() {
 
   async function startLive() {
     setLive({ state: "starting", url: null, log: "Starting the dev server…" });
-    try { await pv("serve"); } catch (x) { setLive({ state: "failed", url: null, log: x instanceof Error ? x.message : "failed" }); }
+    try { const r = await pv("serve"); if (r?.plan) setLive((l) => ({ ...l, plan: r.plan })); } catch (x) { setLive({ state: "failed", url: null, log: x instanceof Error ? x.message : "failed" }); }
   }
   async function stopLive() {
     try { await pv("serve_stop"); } catch { /* ignore */ }
@@ -367,12 +379,15 @@ export default function CodePage() {
   const term = log.filter((e) => e.kind === "term");
   const devW = device === "mobile" ? 390 : device === "tablet" ? 768 : undefined;
   const frameCls = `mx-auto rounded-md border border-line bg-white ${full ? "h-[calc(100vh-24px)]" : "h-full min-h-[420px]"}`;
-  const vercelPanel = kind && (kind.mode === "vercel" || kind.mode === "run") ? (
+  const vercelPanel = kind && (kind.mode === "vercel" || (kind.mode === "run" && !runWeb)) ? (
     kind.mode === "run" ? (
       <div className="mx-auto mt-10 max-w-sm space-y-3 text-center text-xs text-muted">
         <p className="text-sm text-ink">{kind.label} project</p>
         <p>{kind.note}</p>
-        <button onClick={() => setTab("terminal")} className="rounded-md border border-line px-3 py-1.5 text-ink hover:bg-panel2">Open the Terminal tab</button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button onClick={() => setTab("terminal")} className="rounded-md border border-line px-3 py-1.5 text-ink hover:bg-panel2">Open the Terminal tab</button>
+          <button onClick={() => { setRunWeb(true); setMode("live"); startLive(); }} className="rounded-md bg-white px-3 py-1.5 font-medium text-bg">Run it as a web server</button>
+        </div>
       </div>
     ) : vOut?.url ? (
       <div className="flex h-full flex-col gap-2">
@@ -528,6 +543,7 @@ export default function CodePage() {
                           <button onClick={startLive} disabled={live.state === "starting"} className="rounded border border-line px-2 py-0.5 text-ink hover:bg-panel2 disabled:opacity-50">{live.state === "ready" ? "Restart" : live.state === "starting" ? "Starting…" : "Start server"}</button>
                           {live.state !== "idle" && <button onClick={stopLive} className="text-muted underline">Stop</button>}
                           {live.url && <a href={live.url} target="_blank" rel="noreferrer" className="text-gold underline">Open in new tab</a>}
+                          {live.plan && <span className="max-w-[16rem] truncate text-faint" title={live.plan.note}>{live.plan.label}{live.plan.dir ? ` · ${live.plan.dir}/` : ""}</span>}
                         </>
                       )}
                       <span className="ml-auto flex gap-1">{(["desktop", "tablet", "mobile"] as const).map((d) => <button key={d} onClick={() => setDevice(d)} className={`rounded px-1.5 py-0.5 ${device === d ? "bg-panel2 text-ink" : "text-muted"}`}>{d === "desktop" ? "🖥" : d === "tablet" ? "▭" : "📱"}</button>)}</span>
@@ -547,7 +563,7 @@ export default function CodePage() {
                         <iframe key={live.url} src={live.url} sandbox="allow-scripts allow-forms allow-popups allow-same-origin" title="Live preview" style={{ width: devW ?? "100%", maxWidth: "100%" }} className={frameCls} />
                       ) : (
                         <div className="mx-auto mt-10 max-w-sm space-y-2 text-center text-xs text-muted">
-                          <p>{live.state === "starting" ? "Starting the dev server… the first start can take a minute (it installs packages)." : live.state === "failed" ? "The server did not start. Last output:" : "Runs your project on port 3000 inside the computer (Next.js, Vite, npm dev, or a static server)."}</p>
+                          <p>{live.state === "starting" ? "Starting the dev server… the first start can take a minute (it installs packages)." : live.state === "failed" ? "The server did not start. Last output:" : "Runs your project on port 3000 inside the computer: Next.js, Vite, React, Vue, Flask, FastAPI, Django, Laravel, Rails, PHP, Go, Spring and more (it can sit in a subfolder)."}</p>
                           {live.log && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 text-left font-mono text-[10px] text-faint">{live.log}</pre>}
                           {live.state === "idle" && <button onClick={startLive} className="rounded-md bg-white px-3 py-1.5 font-medium text-bg">Start live server</button>}
                         </div>
