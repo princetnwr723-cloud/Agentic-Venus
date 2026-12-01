@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import type { ProviderId } from "@/lib/providers";
 import { phoneComputerKey, subscribeComputer } from "@/lib/native-computer";
+import { MANAGED_E2B_KEY } from "@/lib/e2b-key";
 
 // Both fields are vault placeholders ("vault:cred.site.e"), never the real login.
 export type SavedLogin = { email: string; password: string };
@@ -66,7 +67,8 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
   const phoneKeyRef = useRef<string | null>(null);
   const { user } = useAuth();
   const [apiKeys, setApiKeys] = useState<Partial<Record<ProviderId, string>>>({});
-  const [savedE2bKey, setE2bKey] = useState<string | null>(null);
+  // The E2B key now lives on the server (E2B_API_KEY), so there is always a cloud computer to use: this is just the marker for it.
+  const [savedE2bKey, setE2bKey] = useState<string | null>(MANAGED_E2B_KEY);
   // Inside the Android app, once the phone computer is set up and switched on, its key replaces the cloud computer key. Elsewhere: always null.
   const [phoneKey, setPhoneKey] = useState<string | null>(null);
   const [pcSandboxId, setPcSandboxId] = useState<string | null>(null);
@@ -75,7 +77,7 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user) {
-      setApiKeys({}); setE2bKey(null); setPhoneKey(null); setPcSandboxId(null); setPcCredentials({}); setLoading(false);
+      setApiKeys({}); setE2bKey(MANAGED_E2B_KEY); setPhoneKey(null); setPcSandboxId(null); setPcCredentials({}); setLoading(false);
       return;
     }
     let alive = true;
@@ -91,7 +93,7 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
       }
       if (!alive) return;
       setApiKeys(d?.apiKeys ?? {});
-      setE2bKey(desktopLocalKey() ?? d?.e2bKey ?? null);
+      setE2bKey(desktopLocalKey() ?? d?.e2bKey ?? MANAGED_E2B_KEY);
       setPcSandboxId(d?.pcSandboxId ?? null);
       setPcCredentials(d?.pcCredentials ?? {});
       setLoading(false);
@@ -126,7 +128,7 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
     void fetch("/api/local", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "prefer", source: s === "cloud" ? "cloud" : "auto" }) }).catch(() => {});
   }
   const useCloud = pcSource === "cloud" && Boolean(savedE2bKey);
-  const e2bKey = desktopLocalKey() ? savedE2bKey : (useCloud ? savedE2bKey : (phoneKey ?? savedE2bKey));
+  const e2bKey: string | null = desktopLocalKey() ? savedE2bKey : (useCloud ? savedE2bKey : (phoneKey ?? savedE2bKey ?? MANAGED_E2B_KEY));
 
   async function saveProviderKey(provider: ProviderId, key: string) {
     if (!user) return;

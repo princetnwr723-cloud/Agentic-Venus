@@ -7,6 +7,7 @@ import { listTree, q, resolvePath } from "@/lib/code-server";
 import { bm25 } from "@/lib/bm25";
 import { splitSuggestions } from "@/lib/suggest";
 import { rankSkillList } from "@/lib/skills-core";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 type Msg = { role: string; content: string; at: number };
 type Mem = { id: string; text: string; kind?: string; weight?: number };
@@ -77,8 +78,8 @@ async function openWorkspace(uid: string, id: string): Promise<{ sb: Awaited<Ret
   const user = (await userRef(uid).get()).data() as { e2bKey?: string } | undefined;
   const chat = (await chatRef(uid, id).get()).data() as { computers?: Record<string, string> } | undefined;
   const sid = chat?.computers?.code;
-  if (!user?.e2bKey || !sid) return null;
-  const key = await resolveValue(uid, user.e2bKey);
+  if (!sid) return null;
+  const key = pickE2bKey(user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
   const proj = (await userRef(uid).collection("codeProjects").doc(id).get().catch(() => null))?.data() as { running?: boolean } | undefined;
   const sb = await withTimeout(connect(key, sid), 14_000);
   // wake it for a moment only; pause again unless that agent is working on it right now

@@ -26,6 +26,7 @@ const RT_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", 
 // ---------------- the bridge (runs on the cloud PC) ----------------
 const BRIDGE_JS = String.raw`import http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 const APP = process.env.VENUS_APP || "";
 const KID = process.env.VENUS_KID || "";
@@ -210,8 +211,8 @@ export async function ensureBridge(uid: string, chatId: string | undefined, base
       const chat = (await userRef.collection("chats").doc(chatId).get()).data() as { pcSandboxId?: string | null } | undefined;
       if (chat?.pcSandboxId) sandboxId = chat.pcSandboxId;
     }
-    if (!user?.e2bKey || !sandboxId) return null;
-    const e2bKey = await resolveValue(uid, user.e2bKey);
+    if (!sandboxId) return null;
+    const e2bKey = pickE2bKey(user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
     const { connect, exec } = await import("@/lib/e2b-server");
     const sb = await Promise.race([
       connect(e2bKey, sandboxId),

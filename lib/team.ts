@@ -5,6 +5,7 @@ import { ensureNode, followPcJob, proofUrl, startPcJob, type PcPending } from "@
 import { providerMeta, PROVIDERS, type ProviderId } from "@/lib/providers";
 import { CATALOG, byId, personaOf, type Member } from "@/lib/team-catalog";
 import type { TeamRunDoc, TeamStepDoc } from "@/lib/steps";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 export type TMsg = { role: "user" | "assistant"; content: string; at: number };
 export type Feed = { from: string; to: string; text: string; at: number; kind: "task" | "result" | "note" };
@@ -203,7 +204,6 @@ async function loadWorkerEnv(uid: string, chatId: string): Promise<WorkerEnv | n
     const u = (await getDoc(doc(db, "users", uid))).data() as { e2bKey?: string; apiKeys?: Partial<Record<ProviderId, string>>; pcCredentials?: Record<string, unknown> } | undefined;
     const c = (await getDoc(doc(db, "users", uid, "chats", chatId))).data() as { provider?: ProviderId; model?: string } | undefined;
     const keys = u?.apiKeys ?? {};
-    if (!u?.e2bKey) return null;
     let provider = c?.provider as ProviderId | undefined;
     let model = c?.model;
     if (!provider || !keys[provider]) {
@@ -213,7 +213,7 @@ async function loadWorkerEnv(uid: string, chatId: string): Promise<WorkerEnv | n
       model = providerMeta(alt.id).models[0];
     }
     if (!model) model = providerMeta(provider).models[0];
-    return { e2bKey: u.e2bKey, provider, model, apiKey: keys[provider] as string, creds: u.pcCredentials ?? {} };
+    return { e2bKey: pickE2bKey(u?.e2bKey), provider, model, apiKey: keys[provider] as string, creds: u.pcCredentials ?? {} };
   } catch { return null; }
 }
 

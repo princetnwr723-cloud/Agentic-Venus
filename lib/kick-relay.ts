@@ -5,6 +5,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import { connect, exec } from "@/lib/e2b-server";
 import { relayCommand, relayCandidates } from "@/lib/kick-relay-core";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 type Slots = { computers?: Record<string, string>; pcSandboxId?: string | null };
 export { relayCommand, relayCandidates };
@@ -18,8 +19,7 @@ export async function relayKick(uid: string, chatId: string, url: string, token:
     const u = db.collection("users").doc(uid);
     const [user, chat] = await Promise.all([u.get(), chatId ? u.collection("chats").doc(chatId).get() : Promise.resolve(null)]);
     const raw = String((user.data() as { e2bKey?: string } | undefined)?.e2bKey ?? "");
-    if (!raw) return false;
-    const key = await resolveValue(uid, raw);
+    const key = pickE2bKey(raw ? await resolveValue(uid, raw) : "");
     for (const id of relayCandidates(user.data() as { scoutSandboxId?: string } | undefined, chat?.data() as Slots | undefined)) {
       try {
         const sb = await connect(key, id);

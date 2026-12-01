@@ -322,6 +322,7 @@ def main():
 if __name__ == "__main__":
     main()
 `;
+import { pickE2bKey } from "@/lib/e2b-key";
 
 const SETUP_SH = String.raw`#!/bin/bash
 # Venus local voice: installs Piper once, then (re)starts the voice server. Safe to run many times.
@@ -389,8 +390,8 @@ async function doEnsure(uid: string, chatId: string | undefined, budgetMs: numbe
       const chat = (await userRef.collection("chats").doc(chatId).get()).data() as { pcSandboxId?: string | null } | undefined;
       if (chat?.pcSandboxId) sandboxId = chat.pcSandboxId;
     }
-    if (!user?.e2bKey || !sandboxId) return { state: "no_computer", detail: "Is chat ka cloud PC abhi bana nahi hai (ya E2B key saved nahi hai). Pehle PC kholo." };
-    const e2bKey = await resolveValue(uid, user.e2bKey);
+    if (!sandboxId) return { state: "no_computer", detail: "Is chat ka cloud PC abhi bana nahi hai. Pehle PC kholo." };
+    const e2bKey = pickE2bKey(user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
     const { connect, exec } = await import("@/lib/e2b-server");
     // A paused cloud PC can need a while to resume: wait as long as the budget allows (up to 40 s).
     const sb = await withTimeout(connect(e2bKey, sandboxId), Math.max(4000, Math.min(budgetMs - 4000, 40_000)), "Waking the cloud PC");

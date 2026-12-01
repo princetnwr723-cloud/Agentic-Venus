@@ -9,6 +9,7 @@ import { getSkill, listSkills, saveSkillServer } from "@/lib/learning";
 import { queuePcTask } from "@/lib/pc-start-server";
 import { TEACH_RECORDER_SOURCE, TEACH_RECORDER_VERSION } from "@/lib/teach-recorder-script";
 import { STEPS_FILE, buildReplayTask, compile, fillValues, parseJsonl, parseStepsFile, stepsFile, summarize, type Param } from "@/lib/teach-core";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 const db = () => getAdminDb();
 const userDoc = (uid: string) => db().collection("users").doc(uid);
@@ -21,8 +22,7 @@ type Session = { id: string; name: string; goal: string; fixed: string[]; starte
 /** The chat's cloud computer (the same one pc.run uses). It must already exist: recording a computer that was never created makes no sense. */
 async function sandboxOf(uid: string, chatId: string): Promise<{ sb: Sb; sandboxId: string }> {
   const raw = ((await userDoc(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
-  if (!raw) throw new Error("No cloud computer key is saved (Settings → E2B key). Teach-a-task records on the cloud computer.");
-  const e2bKey = await resolveValue(uid, raw);
+  const e2bKey = pickE2bKey(raw ? await resolveValue(uid, raw) : "");
   const chat = ((await userDoc(uid).collection("chats").doc(chatId).get()).data() ?? {}) as { pcSandboxId?: string | null };
   if (!chat.pcSandboxId) throw new Error("This chat has no cloud computer yet. Open the Computer panel (or run any computer task once) so it exists, then start teaching again.");
   try { return { sb: await connect(e2bKey, chat.pcSandboxId), sandboxId: chat.pcSandboxId }; }

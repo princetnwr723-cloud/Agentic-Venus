@@ -7,6 +7,7 @@ import { connect, createSandbox, exec, GONE_PREFIX } from "@/lib/e2b-server";
 import { runBrowser, type BrowserOp } from "@/lib/browser-server";
 import { SCOUT_DAEMON } from "./scout-script.ts";
 import { SCOUT_PORT, cleanOps, cleanSession, formatPages, healthCommand, parseReply, scoutCommand, scoutState, splitUrls, type ScoutOp, type ScoutPage, type ScoutReply } from "./scout-core.ts";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 const userRef = (uid: string) => getAdminDb().collection("users").doc(uid);
 
@@ -41,12 +42,11 @@ async function startSetup(sb: Box): Promise<void> {
   await exec(sb, `echo '${b64}' | base64 -d > /tmp/scout-setup.sh && (nohup bash /tmp/scout-setup.sh > /tmp/scout-setup.log 2>&1 < /dev/null &) ; echo started`, 20_000);
 }
 
-/** The Scout computer of this owner: found or created. Throws a plain sentence when there is no E2B key. */
+/** The Scout computer of this owner: found or created. Uses the server-wide E2B key. */
 async function scoutBox(uid: string): Promise<Box> {
   const ref = userRef(uid);
   const u = (await ref.get()).data() as { e2bKey?: string; scoutSandboxId?: string } | undefined;
-  if (!u?.e2bKey) throw new Error("The research browser runs in your own E2B account: add the E2B key first (Settings, API keys).");
-  const key = await resolveValue(uid, u.e2bKey);
+  const key = pickE2bKey(u?.e2bKey ? await resolveValue(uid, u.e2bKey) : "");
   if (u.scoutSandboxId) {
     try { return await connect(key, u.scoutSandboxId); }
     catch (e) { if (!String((e as Error).message).startsWith(GONE_PREFIX)) throw e; }

@@ -12,6 +12,7 @@ import type { DbLike } from "@/lib/agent/store";
 import type { VenusProject } from "@/lib/venus";
 import { createVenusStore, DEFAULT_TIMING, planVenusTick, runVenusSlice, type Raw, type VenusRunDoc, type VenusStore } from "@/lib/venus-run";
 import { seededRandom } from "@/lib/venus-journal";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 let cached: VenusStore | null = null;
 export const venusStore = (): VenusStore => (cached ??= createVenusStore(getAdminDb() as unknown as DbLike));
@@ -81,8 +82,7 @@ export async function saveProjectServer(uid: string, p: VenusProject): Promise<v
 // ---------------------------------------------------------------- the studio computer
 async function e2bKeyOf(uid: string): Promise<{ placeholder: string; real: string }> {
   const raw = String(((await userDoc(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey ?? "");
-  if (!raw) throw new Error("Venus Pro needs an E2B key. Add it under API keys first.");
-  return { placeholder: raw, real: await resolveValue(uid, raw) };
+  return { placeholder: pickE2bKey(raw), real: pickE2bKey(raw ? await resolveValue(uid, raw) : "") };
 }
 async function acquireStudio(uid: string, chatId: string, slot: string): Promise<string> {
   const { real } = await e2bKeyOf(uid);
@@ -127,7 +127,6 @@ export async function startVenusRun(uid: string, project: VenusProject, o: { ori
   const S = venusStore();
   if (!supabaseConfigured()) throw new VenusStartError("Venus Pro needs Supabase for video storage. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy.");
   const u = (await userDoc(uid).get()).data() as { apiKeys?: Record<string, string>; e2bKey?: string } | undefined;
-  if (!u?.e2bKey) throw new VenusStartError("Venus Pro needs an E2B key. Add it under API keys first.");
   // claudeDriven (MCP): Claude wrote the storyboard, so the script and design steps are skipped and no server model or key is needed
   if (!o.claudeDriven && !u.apiKeys?.[project.provider]) throw new VenusStartError("No API key is saved for this chat's model.");
   if (!project.chatId) throw new VenusStartError("A background video belongs to a chat.");
@@ -186,7 +185,7 @@ export async function runSliceServer(uid: string, pid: string, o: { origin: stri
     saveProject: (p) => saveProjectServer(uid, p),
     makeRand: seededRandom,
     makeEnv: (parts, project) => ({
-      uid, token: async () => "", e2bKey: String(u.e2bKey ?? ""), apiKeys: (u.apiKeys ?? {}) as any, pexels: Boolean(process.env.PEXELS_API_KEY),
+      uid, token: async () => "", e2bKey: pickE2bKey(u.e2bKey), apiKeys: (u.apiKeys ?? {}) as any, pexels: Boolean(process.env.PEXELS_API_KEY),
       io: {
         api: parts.api,
         saveProject: parts.saveProject,

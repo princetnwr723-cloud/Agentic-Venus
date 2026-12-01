@@ -3,6 +3,7 @@ import type { Sandbox as SandboxClass } from "@e2b/desktop";
 import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server";
 import { assertDeviceOnline, localSandbox } from "@/lib/local-relay";
 import { deviceFromKey, isLocalKey, isLocalSandboxId, sandboxIdOf } from "@/lib/local-relay-core";
+import { E2B_NOT_CONFIGURED, resolveE2bKey } from "@/lib/e2b-key";
 
 // How long a cloud computer may sit unused before E2B pauses it (every connect() pushes this forward again). Default 60 minutes;
 // E2B_IDLE_MINUTES lowers it to save money (minimum 5, maximum 240). Lower only if no long background job runs without calls.
@@ -50,8 +51,10 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+// The real E2B key comes from the server environment (E2B_API_KEY); whatever the caller passes is only a marker
+// ("venus-managed") or a local computer key. See lib/e2b-key.ts.
 function cleanKey(apiKey: string): string {
-  return apiKey.trim().replace(/^['"]|['"]$/g, "");
+  return resolveE2bKey(apiKey);
 }
 
 export const GONE_PREFIX = "SANDBOX_GONE";
@@ -66,6 +69,7 @@ export async function connect(apiKey: string, sandboxId: string): Promise<Deskto
   // The key is a local computer's key (desktop app or phone) but this chat still remembers an old CLOUD computer: it can never work
   // with that key, so say "gone" and the app starts a new computer on the local one.
   if (isLocalKey(cleanKey(apiKey))) throw new Error(`${GONE_PREFIX}: this chat's computer was a cloud computer; the computer on your own device is used now.`);
+  if (!cleanKey(apiKey)) throw new Error(E2B_NOT_CONFIGURED);
   const { Sandbox } = await loadSdk();
   try {
     return (await Sandbox.connect(sandboxId, { apiKey: cleanKey(apiKey), timeoutMs: SANDBOX_TIMEOUT_MS } as never)) as unknown as DesktopSandbox;
@@ -194,7 +198,7 @@ export async function createSandbox(
     await assertDeviceOnline(deviceId);
     return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle" };
   }
-  if (!apiKey) throw new Error("The E2B API key is empty after trimming — re-save it in Settings.");
+  if (!apiKey) throw new Error(E2B_NOT_CONFIGURED);
 
   const { Sandbox } = await loadSdk();
   const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS };
