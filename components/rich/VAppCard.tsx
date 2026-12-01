@@ -310,5 +310,5 @@ export default function VAppCard({ code, fallback }: { code: string; fallback: R
       )}
     </div>
   );
-  return full && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-50 overflow-y-auto bg-bg"><div className="mx-auto max-w-5xl">{body}</div></div>, document.body) : body;
+  return full && typeof document !== "undefined" ? createPortal(<div className="fixed inset-0 z-[90] overflow-y-auto bg-bg"><div className="mx-auto max-w-5xl">{body}</div></div>, document.body) : body;
 }
