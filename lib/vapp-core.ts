@@ -579,6 +579,18 @@ export function publicFields(spec: VApp): Field[] {
   return col.fields.filter((f) => !hide.has(f.key) && f.type !== "lines");
 }
 
+// ---------------- summary for the "Apps" list ----------------
+export type AppSummaryInfo = { collections: Array<{ key: string; label: string; fields: number }>; pages: string[]; publicKind: PublicKind | null; upi: boolean; tables: number };
+export function summarizeSpec(spec: VApp): AppSummaryInfo {
+  return {
+    collections: Object.entries(spec.collections).map(([key, c]) => ({ key, label: c.label, fields: c.fields.length })),
+    pages: spec.pages.map((p) => p.title),
+    publicKind: spec.public?.enabled ? spec.public.kind : null,
+    upi: !!spec.public?.upi,
+    tables: spec.public?.tables ?? 0,
+  };
+}
+
 // ---------------- gap audit ----------------
 export type Gap = { id: string; title: string; why: string; fix: string; done: boolean };
 export function audit(spec: VApp, recs: Rec[]): Gap[] {

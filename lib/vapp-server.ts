@@ -7,8 +7,8 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import {
-  LIMITS, buildOrderLines, cleanRecord, cleanSpec, newId, orderCode, publicFields, safeAppId, slugify, statusOf, upiLink,
-  type Rec, type VApp,
+  LIMITS, buildOrderLines, cleanRecord, cleanSpec, newId, orderCode, publicFields, safeAppId, slugify, statusOf, summarizeSpec, upiLink,
+  type AppSummaryInfo, type Rec, type VApp,
 } from "@/lib/vapp-core";
 
 export type AppDoc = { spec: VApp; version: number; rev: number; n: number; chatId: string; slug?: string; createdAt: number; updatedAt: number };
@@ -25,6 +25,18 @@ export async function getApp(uid: string, appId: string): Promise<AppDoc | null>
   if (!s.exists) return null;
   const d = s.data() as Partial<AppDoc>;
   return { spec: cleanSpec(d.spec), version: d.version ?? 1, rev: d.rev ?? 0, n: d.n ?? 0, chatId: d.chatId ?? "", slug: d.slug, createdAt: d.createdAt ?? 0, updatedAt: d.updatedAt ?? 0 };
+}
+export type AppSummary = AppSummaryInfo & { appId: string; chatId: string; title: string; icon: string; kind: string; accent: string; version: number; records: number; slug: string | null; createdAt: number; updatedAt: number };
+/** Every app of this owner, newest change first: what the "Apps" button in the chat header shows. */
+export async function listApps(uid: string, limit = 60): Promise<AppSummary[]> {
+  const q = await db().collection("users").doc(uid).collection("vapps").orderBy("updatedAt", "desc").limit(Math.min(limit, 100)).get();
+  return q.docs.map((d) => {
+    const x = d.data() as Partial<AppDoc>, spec = cleanSpec(x.spec);
+    return {
+      appId: d.id, chatId: x.chatId ?? "", title: spec.title, icon: spec.icon, kind: spec.kind, accent: spec.accent, version: x.version ?? 1,
+      records: Math.max(0, x.n ?? 0), slug: x.slug ?? null, createdAt: x.createdAt ?? 0, updatedAt: x.updatedAt ?? 0, ...summarizeSpec(spec),
+    };
+  });
 }
 export async function createApp(uid: string, chatId: string, spec: VApp): Promise<{ appId: string; app: AppDoc }> {
   const appId = appIdFor(chatId);
