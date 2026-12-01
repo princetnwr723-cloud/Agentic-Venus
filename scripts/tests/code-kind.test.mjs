@@ -12,12 +12,19 @@ test('html shows instantly, node uses the live server, nothing needs a key', () 
   assert.equal(K.detectProject([]).id, 'empty');
 });
 
-test('python / php / go / ruby web apps are previewed on Vercel; the others run on the computer', () => {
-  assert.equal(K.detectProject(['app.py', 'requirements.txt', 'templates/index.html']).mode, 'vercel');
+test('a project inside a subfolder (the agent writes dashboard/) is a live app too', () => {
+  const k = K.detectProject(['.gitignore', 'VENUS.md', 'dashboard/package.json', 'dashboard/index.html', 'dashboard/src/main.jsx']);
+  assert.equal(k.id, 'node');
+  assert.equal(k.mode, 'live');
+  assert.equal(K.detectProject(['a/b/c/d/package.json', 'index.html']).id, 'html', 'too deep to be the project');
+});
+
+test('python / php / go / ruby web apps run live on the computer (Vercel is optional); the others show through the terminal', () => {
+  assert.equal(K.detectProject(['app.py', 'requirements.txt', 'templates/index.html']).mode, 'live');
   assert.equal(K.detectProject(['manage.py', 'site/wsgi.py']).id, 'python-django');
-  assert.equal(K.detectProject(['index.php']).mode, 'vercel');
-  assert.equal(K.detectProject(['api/index.go', 'go.mod']).mode, 'vercel');
-  assert.equal(K.detectProject(['api/index.rb']).mode, 'vercel');
+  assert.equal(K.detectProject(['index.php']).mode, 'live');
+  assert.equal(K.detectProject(['api/index.go', 'go.mod']).mode, 'live');
+  assert.equal(K.detectProject(['api/index.rb']).mode, 'live');
   for (const files of [['pom.xml', 'src/Main.java'], ['Cargo.toml', 'src/main.rs'], ['main.cpp', 'CMakeLists.txt'], ['Program.cs', 'app.csproj'], ['main.go', 'go.mod']]) {
     const k = K.detectProject(files);
     assert.equal(k.mode, 'run', files.join());
@@ -26,15 +33,10 @@ test('python / php / go / ruby web apps are previewed on Vercel; the others run 
   assert.equal(K.detectProject(['node_modules/x/index.php', 'index.html']).id, 'html');
 });
 
-test('the agent asks for the Vercel token first only for web apps in Python / PHP / Go / Ruby', () => {
-  assert.equal(K.vercelNeeded('make a flask web app for todo list'), 'Python');
-  assert.equal(K.vercelNeeded('bhai python mein ek api bana do fastapi'), 'Python');
-  assert.equal(K.vercelNeeded('build a laravel website'), 'PHP');
-  assert.equal(K.vercelNeeded('ruby on rails app banao'), 'Ruby');
-  assert.equal(K.vercelNeeded('make a landing page in html and css'), null);
-  assert.equal(K.vercelNeeded('write a python script to rename my files'), null);
-  assert.equal(K.vercelNeeded('make a java spring app'), null);
-  assert.equal(K.vercelNeeded('flask app banao, no preview'), null);
+test('the agent never asks for a Vercel token before building: web apps in any language preview live', () => {
+  for (const ask of ['make a flask web app for todo list', 'bhai python mein ek api bana do fastapi', 'build a laravel website', 'ruby on rails app banao', 'make a landing page in html and css', 'write a python script to rename my files', 'make a java spring app', 'flask app banao, no preview']) {
+    assert.equal(K.vercelNeeded(ask), null, ask);
+  }
 });
 
 test('the Vercel token is recognised in a chat message and nothing else is', () => {
