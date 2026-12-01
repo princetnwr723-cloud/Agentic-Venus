@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     const b = await readBody(req);
     const apiKey = String(b.apiKey ?? "");
     const sandboxId = String(b.sandboxId ?? "");
-    if (!apiKey || !sandboxId) return NextResponse.json({ error: "Missing computer." }, { status: 400 });
+    if (!sandboxId) return NextResponse.json({ error: "Missing computer." }, { status: 400 });
 
     if (b.action === "input") {
       const type = String(b.type ?? "");
