@@ -213,7 +213,7 @@ async function loadWorkerEnv(uid: string, chatId: string): Promise<WorkerEnv | n
       model = providerMeta(alt.id).models[0];
     }
     if (!model) model = providerMeta(provider).models[0];
-    return { e2bKey: pickE2bKey(u?.e2bKey), provider, model, apiKey: keys[provider] as string, creds: u.pcCredentials ?? {} };
+    return { e2bKey: pickE2bKey(u?.e2bKey), provider, model, apiKey: keys[provider] as string, creds: u?.pcCredentials ?? {} };
   } catch { return null; }
 }
 
