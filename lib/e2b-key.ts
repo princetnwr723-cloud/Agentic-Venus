@@ -21,7 +21,7 @@ export function platformE2bKey(): string {
  */
 export function resolveE2bKey(input?: string | null): string {
   const k = strip(String(input ?? ""));
-  if (isLocalKey(k)) return k;
+  if (isLocalKey(k as unknown)) return k;
   const env = platformE2bKey();
   if (env) return env;
   if (!k || k === MANAGED_E2B_KEY || k === "undefined" || k === "null" || k.startsWith("vault:")) return "";
@@ -32,7 +32,7 @@ export function resolveE2bKey(input?: string | null): string {
 export function pickE2bKey(stored?: string | null): string {
   const k = strip(String(stored ?? ""));
   // a vault reference stays opaque here: the server opens it when it reads the request body (readBody), and a local key survives that
-  return isLocalKey(k) || k.startsWith("vault:") ? k : MANAGED_E2B_KEY;
+  return isLocalKey(k as unknown) || k.startsWith("vault:") ? k : MANAGED_E2B_KEY;
 }
 
 export const E2B_NOT_CONFIGURED = "The cloud computer is not set up on this server yet: the owner must add E2B_API_KEY to the server environment (.env.local / Vercel).";
