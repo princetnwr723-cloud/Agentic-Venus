@@ -16,6 +16,7 @@ import { CodeCard, LiveComputerCard, ReplayCard, VideoCard } from "@/components/
 import FountFeedback from "@/components/fount/FountFeedback";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
+import { FixItButton } from "@/components/autorepair/AutoRepair";
 
 // runs before the screen is painted (so a chat never flashes at its top), and falls back to useEffect where there is no screen
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -246,6 +247,18 @@ export default function ChatThread({
                     {work.replay && <ReplayCard path={work.replay.path} />}
                     {work.files.map((f) => <FileCard key={f.path} file={f} />)}
                   </div>
+                )}
+
+                {/* A reply that says it could not finish (or a warning) gets the self-repair button: the agent diagnoses and fixes it by itself */}
+                {chatId && onRetry && st.s && st.s.label !== "Done" && i >= messages.length - 3 && (
+                  <FixItButton
+                    chatId={chatId}
+                    text={shownText}
+                    onResend={(followUp) => {
+                      if (followUp) { onRetry(followUp); return; }
+                      for (let k = i - 1; k >= 0; k--) if (messages[k].role === "user") { onRetry(messages[k].content); return; }
+                    }}
+                  />
                 )}
 
                 <div className="mt-1 flex items-center gap-0.5">
