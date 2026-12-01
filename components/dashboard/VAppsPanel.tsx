@@ -1,0 +1,141 @@
+"use client";
+
+// The "Apps" button of the chat header opens this: every app Venus made for the owner (one per chat) with its details, the public link,
+// and the live app itself. Full screen sheet on a phone, a centred window on a computer.
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, Check, Copy, ExternalLink, LayoutDashboard, MessageSquare, RefreshCw, X } from "lucide-react";
+import VAppCard from "@/components/rich/VAppCard";
+import type { AppSummary } from "@/lib/vapp-server";
+
+const ago = (ms: number) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return !ms ? "—" : s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
+const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
+const KIND: Record<string, string> = { restaurant: "Restaurant", salon: "Salon", shop: "Shop", freelancer: "Freelancer", gym: "Gym", personal: "Personal", custom: "Custom" };
+const PUB: Record<string, string> = { order: "QR ordering", booking: "Online booking", lead: "Enquiry form" };
+
+export default function VAppsPanel({ open, onClose, currentChatId }: { open: boolean; onClose: () => void; currentChatId?: string | null }) {
+  const [apps, setApps] = useState<AppSummary[] | null>(null);
+  const [err, setErr] = useState(""), [sel, setSel] = useState<string | null>(null), [copied, setCopied] = useState(""), [spin, setSpin] = useState(false);
+
+  const load = useCallback(async () => {
+    setErr(""); setSpin(true);
+    try {
+      const res = await fetch("/api/vapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "list" }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d?.error || `Could not load your apps (HTTP ${res.status}).`);
+      setApps(Array.isArray(d.apps) ? d.apps : []);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not load your apps."); }
+    finally { setTimeout(() => setSpin(false), 300); }
+  }, []);
+
+  useEffect(() => { if (open) { setSel(null); setApps(null); void load(); } }, [open, load]);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (sel) setSel(null); else onClose(); } };
+    window.addEventListener("keydown", k);
+    const o = document.body.style.overflow; document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = o; };
+  }, [open, sel, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
+  const picked = apps?.find((a) => a.appId === sel) ?? null;
+  const link = (a: AppSummary) => `${window.location.origin}/a/${a.slug}`;
+  const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1500); } catch { /* clipboard blocked: the link is shown anyway */ } };
+  const goChat = (a: AppSummary) => { if (!a.chatId || a.chatId === currentChatId) { onClose(); return; } window.location.assign(`/dashboard?chat=${encodeURIComponent(a.chatId)}`); };
+  const btn = "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-line bg-panel2 px-3.5 text-[13px] font-medium text-ink transition hover:bg-panel active:opacity-70";
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label="Your apps">
+      <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="absolute inset-x-0 bottom-0 top-[max(2rem,var(--sat))] flex flex-col overflow-hidden rounded-t-3xl border border-line bg-bg shadow-2xl md:inset-auto md:left-1/2 md:top-1/2 md:h-[min(86dvh,760px)] md:w-[min(900px,94vw)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
+          {picked ? (
+            <button type="button" onClick={() => setSel(null)} aria-label="Back to all apps" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-panel2"><ArrowLeft size={20} /></button>
+          ) : <span className="flex h-10 w-10 shrink-0 items-center justify-center text-muted"><LayoutDashboard size={20} /></span>}
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[15px] font-semibold text-ink">{picked ? picked.title : "Your apps"}</div>
+            <div className="truncate text-[11px] text-faint">{picked ? `${KIND[picked.kind] ?? "App"} · ${picked.records} records` : apps ? `${apps.length} app${apps.length === 1 ? "" : "s"} · one per chat` : "Dashboards Venus made for your business"}</div>
+          </div>
+          {!picked && <button type="button" onClick={() => void load()} aria-label="Refresh" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2"><RefreshCw size={17} className={spin ? "animate-spin" : ""} /></button>}
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"><X size={20} /></button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:px-4">
+          {err && <div className="rounded-xl border border-line bg-panel p-4 text-sm text-avatar-coral">{err}</div>}
+          {!err && apps === null && <div className="flex h-48 items-center justify-center text-sm text-faint"><span className="animate-pulse">Loading your apps…</span></div>}
+
+          {!err && apps && apps.length === 0 && (
+            <div className="mx-auto mt-8 max-w-sm rounded-2xl border border-line bg-panel p-6 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-panel2 text-muted"><LayoutDashboard size={22} /></div>
+              <div className="mt-3 text-[15px] font-semibold text-ink">No app yet</div>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">Open a chat and say what your business is, for example “mera restaurant hai, dashboard bana do”. You can also tap the App button next to the message box.</p>
+            </div>
+          )}
+
+          {/* one app: details + the live app */}
+          {picked && (
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-line bg-panel p-3.5">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[12px] sm:grid-cols-4">
+                  {[["Records", String(picked.records)], ["Version", `v${picked.version}`], ["Updated", ago(picked.updatedAt)], ["Created", day(picked.createdAt)]].map(([k, v]) => (
+                    <div key={k} className="min-w-0"><div className="text-faint">{k}</div><div className="truncate text-[14px] font-semibold tabular-nums text-ink">{v}</div></div>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {picked.collections.map((c) => <span key={c.key} className="rounded-full bg-panel2 px-2.5 py-1 text-[11px] text-muted">{c.label} · {c.fields} fields</span>)}
+                </div>
+                <div className="mt-2 text-[12px] text-faint">Pages: {picked.pages.join(" · ") || "—"}</div>
+                {picked.publicKind && picked.slug && (
+                  <div className="mt-3 rounded-xl border border-line bg-bg p-3">
+                    <div className="text-[12px] font-semibold text-ink">{PUB[picked.publicKind]} is live{picked.tables ? ` · ${picked.tables} tables` : ""}{picked.upi ? " · UPI payment on" : ""}</div>
+                    <div className="mt-1 break-all text-[12px] text-muted">{link(picked)}</div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className={btn} onClick={() => copy(link(picked), picked.appId)}>{copied === picked.appId ? <Check size={14} /> : <Copy size={14} />}{copied === picked.appId ? "Copied" : "Copy link"}</button>
+                      <a className={btn} href={link(picked)} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />Open page</a>
+                    </div>
+                  </div>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={btn} onClick={() => goChat(picked)}><MessageSquare size={14} />{picked.chatId && picked.chatId === currentChatId ? "Back to this chat" : "Go to its chat"}</button>
+                </div>
+              </div>
+              <VAppCard code={JSON.stringify({ app: picked.appId })} fallback={<div className="p-4 text-sm text-muted">This app could not be drawn.</div>} />
+            </div>
+          )}
+
+          {/* all apps */}
+          {!picked && apps && apps.length > 0 && (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {apps.map((a) => (
+                <li key={a.appId}>
+                  <div className="flex h-full flex-col rounded-2xl border border-line bg-panel p-3.5">
+                    <button type="button" onClick={() => setSel(a.appId)} className="flex items-center gap-3 text-left">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl" style={{ background: a.accent + "26" }}>{a.icon}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-semibold text-ink">{a.title}</span>
+                        <span className="block truncate text-[12px] text-faint">{KIND[a.kind] ?? "App"} · updated {ago(a.updatedAt)}</span>
+                      </span>
+                    </button>
+                    <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="rounded-full bg-panel2 px-2.5 py-1 text-muted">{a.records} records</span>
+                      <span className="rounded-full bg-panel2 px-2.5 py-1 text-muted">{a.pages.length} pages</span>
+                      <span className="rounded-full bg-panel2 px-2.5 py-1 text-muted">v{a.version}</span>
+                      {a.publicKind && a.slug && <span className="rounded-full px-2.5 py-1 font-medium" style={{ background: a.accent + "26", color: a.accent }}>{PUB[a.publicKind]} live</span>}
+                      {a.chatId === currentChatId && <span className="rounded-full bg-gold/15 px-2.5 py-1 font-medium text-gold">This chat</span>}
+                    </div>
+                    <div className="mt-2 truncate text-[12px] text-faint">{a.collections.map((c) => c.label).join(" · ")}</div>
+                    <div className="mt-3 flex gap-2">
+                      <button type="button" className={btn + " flex-1"} onClick={() => setSel(a.appId)}>Open</button>
+                      <button type="button" className={btn} onClick={() => goChat(a)} aria-label="Go to its chat"><MessageSquare size={14} /></button>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

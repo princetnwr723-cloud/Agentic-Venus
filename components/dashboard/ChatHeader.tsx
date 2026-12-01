@@ -10,6 +10,7 @@ import {
   Code2,
   Film,
   KeyRound,
+  LayoutDashboard,
   Maximize2,
   Menu,
   Minimize2,
@@ -26,6 +27,7 @@ import AboutModal from "@/components/dashboard/AboutModal";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ToolsMenu, { type ToolGroup, type ToolItem, type ToolTone } from "@/components/dashboard/ToolsMenu";
 import DeckStudio from "@/components/decks/DeckStudio";
+import VAppsPanel from "@/components/dashboard/VAppsPanel";
 import { DeckIcon } from "@/components/icons";
 import GlassSheet from "@/components/ui/GlassSheet";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
@@ -133,6 +135,7 @@ export default function ChatHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [deckOpen, setDeckOpen] = useState(false);
+  const [appsOpen, setAppsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
 
   // measure the header itself (not the screen): the chat column gets narrow when the computer panel is open
@@ -170,6 +173,7 @@ export default function ChatHeader({
     { key: "autopilot", label: "Autopilot", hint: "Proposals, meetings, team", tone: "gold", icon: (s) => <Bell size={s} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")), words: "proposals suggestions meetings notetaker workspace" },
     { key: "runs", label: "Runs", hint: "Background tasks", tone: "sky", icon: (s) => <Activity size={s} />, onClick: onRuns, words: "missions jobs" },
     { key: "vmaps", label: "Vmaps", hint: "Maps & leads", tone: "teal", icon: (s) => <MapPin size={s} />, onClick: () => router.push("/vmaps"), words: "map leads places" },
+    { key: "apps", label: "Apps", hint: "Your business apps", tone: "teal", icon: (s) => <LayoutDashboard size={s} />, onClick: () => setAppsOpen(true), active: appsOpen, pinned: true, words: "apps app dashboard business restaurant shop orders bookings menu qr" },
     { key: "code", label: "Venus Code", hint: "Build & deploy", tone: "sky", icon: (s) => <Code2 size={s} />, onClick: onCode, words: "code website app project" },
     { key: "venus", label: "Venus Pro", hint: "Video studio", tone: "violet", icon: (s) => <Film size={s} />, onClick: onVenus, words: "video reel editor" },
     { key: "decks", label: "Decks", hint: "Make presentations", tone: "violet", icon: (s) => <DeckIcon size={s + 1} />, onClick: () => setDeckOpen(true), active: deckOpen, words: "slides presentation ppt" },
@@ -201,13 +205,13 @@ export default function ChatHeader({
   });
   const groups: ToolGroup[] = [
     groupOf("Work", ["pc", "team", "routines", "autopilot", "runs", "vmaps"]),
-    groupOf("Create", ["code", "venus", "decks"]),
+    groupOf("Create", ["apps", "code", "venus", "decks"]),
     groupOf("Brain & access", ["skills", "connectors", "vpassword"]),
     groupOf("Agent", ["profile", "focus"]),
   ].filter((g) => g.items.length > 0);
 
   // the owner picks the header buttons in About → "Header buttons"; every tool is always in the three dots too
-  const onHeader = (d: Def) => shownKeys.includes(d.key) && (!compact || d.pinned) && (!d.desktopOnly || !mobile);
+  const onHeader = (d: Def) => (d.key === "apps" || shownKeys.includes(d.key)) && (!compact || d.pinned) && (!d.desktopOnly || !mobile);
   const visible = defs.filter((d) => d.key !== "pc" && onHeader(d));
   const hiddenDot = defs.some((d) => d.key !== "pc" && !visible.includes(d) && d.dot);
 
@@ -302,6 +306,15 @@ export default function ChatHeader({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setAppsOpen(true)}
+                  aria-label="Apps"
+                  title="Apps"
+                  className={`press flex h-10 w-10 items-center justify-center rounded-full ${appsOpen ? "bg-white/15 text-ink" : "text-muted"}`}
+                >
+                  <LayoutDashboard size={20} />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSheet(true)}
                   aria-label="All tools"
                   title="All tools"
@@ -353,6 +366,7 @@ export default function ChatHeader({
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <DeckStudio open={deckOpen} onClose={() => setDeckOpen(false)} />
+      <VAppsPanel open={appsOpen} onClose={() => setAppsOpen(false)} currentChatId={getActiveChat()} />
     </>
   );
 }
