@@ -372,13 +372,13 @@ export default function CodePage() {
     setRepoBusy(null);
   }
 
-  if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
+  if (!user) return <div className="flex h-[100dvh] items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
 
   const log = proj?.log ?? [];
   const shown = log.filter((e) => e.kind !== "term");
   const term = log.filter((e) => e.kind === "term");
   const devW = device === "mobile" ? 390 : device === "tablet" ? 768 : undefined;
-  const frameCls = `mx-auto rounded-md border border-line bg-white ${full ? "h-[calc(100vh-24px)]" : "h-full min-h-[420px]"}`;
+  const frameCls = `mx-auto rounded-md border border-line bg-white ${full ? "h-[calc(100dvh-24px)]" : "h-full min-h-[420px]"}`;
   const vercelPanel = kind && (kind.mode === "vercel" || (kind.mode === "run" && !runWeb)) ? (
     kind.mode === "run" ? (
       <div className="mx-auto mt-10 max-w-sm space-y-3 text-center text-xs text-muted">
@@ -422,7 +422,7 @@ export default function CodePage() {
   const inp = "w-full rounded-md border border-line bg-bg px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold focus:outline-none";
 
   return (
-    <div className="flex h-screen flex-col bg-bg pt-[var(--sat)] md:flex-row md:pt-0">
+    <div className="flex h-[100dvh] flex-col bg-bg pt-[var(--sat)] md:flex-row md:pt-0">
       {/* phone: top bar */}
       <header className="flex shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-2.5 md:hidden">
         <button onClick={() => router.push("/dashboard")} aria-label="Back to the chat" className="rounded-full p-2 text-muted hover:bg-panel2 hover:text-ink"><ArrowLeft size={18} /></button>
