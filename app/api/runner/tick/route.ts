@@ -13,6 +13,7 @@ import { resolveValue } from "@/lib/vault";
 import { cronDenied } from "@/lib/cron-auth";
 import { postChat, processPcJob, switchOff } from "@/lib/pc-tick";
 import { kickWatcher } from "@/lib/pc-start-server";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
     const e2bFor = async (userRef: Ref) => {
       if (!keyCache.has(userRef.path)) {
         const raw = ((await userRef.get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
-        keyCache.set(userRef.path, raw ? await resolveValue(userRef.id, raw) : undefined);
+        keyCache.set(userRef.path, pickE2bKey(raw ? await resolveValue(userRef.id, raw) : ""));
       }
       return keyCache.get(userRef.path);
     };
