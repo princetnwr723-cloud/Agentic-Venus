@@ -161,7 +161,6 @@ export async function POST(req: Request) {
     const body = await readBody(req, { allowJob: "vpro" }); // Venus Pro server runs call this with their own job token
     const action = String(body.action || "");
     const e2bKey = String(body.e2bKey || "");
-    if (!e2bKey) return fail("E2B key missing.", 400);
 
     if (action === "create") {
       const c = await createSandbox(e2bKey, { provision: false });
