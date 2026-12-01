@@ -7,6 +7,7 @@ import { resolveValue } from "@/lib/vault";
 import { cronDenied } from "@/lib/cron-auth";
 import { processPcJob } from "@/lib/pc-tick";
 import { activeQueueCount, advancePcQueue, kickWatcher, releaseWatchLease, takeWatchLease } from "@/lib/pc-start-server";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     const e2bFor = async () => {
       if (key === undefined) {
         const raw = ((await userRef.get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
-        key = raw ? await resolveValue(uid, raw) : "";
+        key = pickE2bKey(raw ? await resolveValue(uid, raw) : "");
       }
       return key || undefined;
     };
