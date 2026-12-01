@@ -2,6 +2,7 @@
 import { exec } from "@/lib/e2b-server";
 import { startJob } from "@/lib/venus-server";
 import { q, wsRoot, type Sb } from "@/lib/code-server";
+import { buildScript, filesToRead, isBundlerEntry, planRun, type RunPlan } from "@/lib/preview-plan";
 
 export const PORT = 3000;
 
@@ -53,7 +54,7 @@ export async function bundleHtml(sb: Sb, ws: string, entry?: string): Promise<Bu
   const root = wsRoot(ws);
   const l = await exec(
     sb,
-    `cd ${q(root)} 2>/dev/null && { find . -maxdepth 4 -name '*.html' -not -path './node_modules/*' -not -path './.git/*' -not -path './.next/*' -not -path './dist/*' -not -path './build/*' | sed 's|^\\./||' | head -60; test -f package.json && echo '@@PKG'; }`,
+    `cd ${q(root)} 2>/dev/null && { find . -maxdepth 4 -name '*.html' -not -path '*/node_modules/*' -not -path './.git/*' -not -path '*/.next/*' -not -path '*/dist/*' -not -path '*/build/*' | sed 's|^\\./||' | head -60; find . -maxdepth 4 -name package.json -not -path '*/node_modules/*' -not -path './.git/*' | head -1 | grep -q . && echo '@@PKG'; }`,
     15_000
   );
   const lines = l.stdout.split("\n").filter(Boolean);
@@ -65,6 +66,8 @@ export async function bundleHtml(sb: Sb, ws: string, entry?: string): Promise<Bu
   const dir = dirOf(pick);
   let html = (await readMany(sb, root, [pick], 1_500_000)).get(pick)?.toString("utf8") ?? "";
   if (!html) return { html: "", entry: pick, files, hasPackage };
+  // the entry page of Vite / CRA / Parcel is blank when opened as a plain file: such a project has to run (Live server), so no static page
+  if (hasPackage && isBundlerEntry(html)) return { html: "", entry: pick, files, hasPackage: true };
 
   // ---- round 1: everything the HTML references
   const want = new Set<string>();
@@ -141,48 +144,46 @@ export async function bundleHtml(sb: Sb, ws: string, entry?: string): Promise<Bu
 
 // ---------------- live dev server ----------------
 
-export async function startServe(sb: Sb, ws: string) {
+/** Finds the project (it may sit in a subfolder), works out how to run it and starts it on PORT. Returns what it decided. */
+export async function startServe(sb: Sb, ws: string): Promise<RunPlan> {
   const root = wsRoot(ws);
-  const script = `cd ${q(root)}
-fuser -k ${PORT}/tcp >/dev/null 2>&1 || true
-pkill -f 'http.server ${PORT}' >/dev/null 2>&1 || true
-export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
-export __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.e2b.app HOST=0.0.0.0 BROWSER=none CI=1
-if [ -f package.json ] && grep -q '"dev"' package.json; then
-  [ -d node_modules ] || npm install --no-audit --no-fund
-  if grep -q '"next"' package.json; then exec npx next dev -H 0.0.0.0 -p ${PORT}
-  elif grep -q '"vite"' package.json; then exec npx vite --host 0.0.0.0 --port ${PORT}
-  else PORT=${PORT} exec npm run dev; fi
-elif [ -f package.json ] && grep -q '"start"' package.json; then
-  [ -d node_modules ] || npm install --no-audit --no-fund
-  PORT=${PORT} exec npm start
-else
-  exec python3 -m http.server ${PORT} --bind 0.0.0.0
-fi
-`;
-  await startJob(sb, "serve", script);
+  const files = await listProjectFiles(sb, ws);
+  const got = await readMany(sb, root, filesToRead(files), 200_000);
+  const text = new Map<string, string>();
+  for (const [k, v] of got) text.set(k, v.toString("utf8"));
+  const plan: RunPlan = planRun(files, (p) => text.get(p), PORT) ?? {
+    id: "static", label: "Static files", dir: "", port: PORT, score: 0, cmd: `python3 -m http.server ${PORT} --bind 0.0.0.0`,
+    note: "No app was recognised yet, so the folder is served as it is.",
+  };
+  const info = JSON.stringify({ label: plan.label, dir: plan.dir, cmd: plan.cmd, note: plan.note });
+  await exec(sb, `mkdir -p /tmp/jobs && printf '%s' ${q(info)} > /tmp/jobs/serve.plan`, 10_000);
+  await startJob(sb, "serve", buildScript(root, plan));
+  return plan;
 }
 
-export async function serveStatus(sb: Sb): Promise<{ ready: boolean; exited: boolean; url: string | null; log: string }> {
+export async function serveStatus(sb: Sb): Promise<{ ready: boolean; exited: boolean; url: string | null; log: string; plan: { label: string; dir: string; cmd: string; note: string } | null }> {
   const r = await exec(
     sb,
     `curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:${PORT}/ ; echo
 cat /tmp/jobs/serve.exit 2>/dev/null; echo
 echo ---
-tail -c 1500 /tmp/jobs/serve.log 2>/dev/null`,
+tail -c 1500 /tmp/jobs/serve.log 2>/dev/null\necho\necho @@PLAN\ncat /tmp/jobs/serve.plan 2>/dev/null`,
     15_000
   );
   const idx = r.stdout.indexOf("---\n");
   const head = (idx >= 0 ? r.stdout.slice(0, idx) : r.stdout).split("\n");
   const code = (head[0] ?? "").trim();
   const exited = (head[1] ?? "").trim() !== "";
-  const log = (idx >= 0 ? r.stdout.slice(idx + 4) : "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
+  const pi = r.stdout.indexOf("@@PLAN\n");
+  const log = (idx >= 0 ? r.stdout.slice(idx + 4, pi > idx ? pi : undefined) : "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
+  let plan: { label: string; dir: string; cmd: string; note: string } | null = null;
+  if (pi >= 0) { try { plan = JSON.parse(r.stdout.slice(pi + 7).trim()); } catch { plan = null; } }
   let url: string | null = null;
   try {
     const host = (sb as unknown as { getHost?: (p: number) => string }).getHost?.(PORT);
     if (host) url = `https://${host}`;
   } catch { /* ignore */ }
-  return { ready: /^[1-4]\d\d$/.test(code), exited, url, log };
+  return { ready: /^[1-4]\d\d$/.test(code), exited, url, log, plan };
 }
 
 export async function stopServe(sb: Sb) {

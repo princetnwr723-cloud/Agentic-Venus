@@ -1,9 +1,10 @@
 // Venus Code: which KIND of project is this, and how can the owner SEE it?  (pure functions, no server code, no imports of values)
 //
 //   html    -> "instant"  : the page appears at once in the Preview tab, nothing needs to be connected
-//   node    -> "live"     : the dev server of the computer (Next.js, Vite, npm run dev), nothing needs to be connected
-//   python / php / go / ruby web apps -> "vercel": the preview is a real deployment on Vercel, so the owner connects a Vercel token FIRST
-//   java / rust / c / c++ / c# / kotlin / swift / ... -> "run": Vercel cannot host them; they run on the computer and the output is shown
+//   node    -> "live"     : the dev server of the computer (Next.js, Vite, npm run dev), in the root OR in a subfolder such as dashboard/
+//   python / php / go / ruby web apps -> "live": the same, served on the computer (Flask, FastAPI, Django, Laravel, Rails ...): no key needed.
+//                                         Vercel stays available as an optional public deployment (the `vercel` field says how)
+//   java / rust / c / c++ / c# / kotlin / swift / ... -> "run": shown through the Terminal tab; the Preview tab can still try to start them as a web server
 export type PreviewMode = "instant" | "live" | "vercel" | "run";
 
 export type ProjectKind = {
@@ -24,23 +25,23 @@ export function detectProject(rawFiles: string[]): ProjectKind {
   const html = has(/\.html?$/i);
 
   // ---- Node / JavaScript: the live dev server of the computer (works today, needs no key)
-  if (has(/^package\.json$/)) {
-    return { id: "node", label: "Node / JavaScript app", mode: "live", vercel: "native", note: "Runs as a live server on the computer: open the Live server tab." };
+  if (has(/^([^/]+\/){0,3}package\.json$/)) {
+    return { id: "node", label: "Node / JavaScript app", mode: "live", vercel: "native", note: "Runs as a live server on the computer: the Preview tab starts it." };
   }
 
   // ---- web apps in other languages: the preview is a Vercel deployment
   if (has(/\.py$/) && (has(/^(requirements\.txt|pyproject\.toml|Pipfile)$/) || has(/(^|\/)(app|main|index|server|wsgi|asgi|application|manage)\.py$/))) {
     const django = has(/(^|\/)manage\.py$/);
-    return { id: django ? "python-django" : "python", label: django ? "Python (Django)" : "Python (Flask / FastAPI)", mode: "vercel", vercel: "adapter", note: "Previewed on Vercel (Python runtime)." };
+    return { id: django ? "python-django" : "python", label: django ? "Python (Django)" : "Python (Flask / FastAPI)", mode: "live", vercel: "adapter", note: "Runs live on the computer (Preview tab). Vercel is optional, for a public link." };
   }
   if (has(/\.php$/)) {
-    return { id: "php", label: "PHP", mode: "vercel", vercel: "adapter", note: "Previewed on Vercel through the community PHP runtime (experimental)." };
+    return { id: "php", label: "PHP", mode: "live", vercel: "adapter", note: "Runs live on the computer with PHP's built-in server. Vercel is optional (experimental)." };
   }
   if (has(/^api\/[^/]+\.go$/)) {
-    return { id: "go", label: "Go (serverless functions)", mode: "vercel", vercel: "native", note: "Previewed on Vercel: each file in api/ is a Go function." };
+    return { id: "go", label: "Go (serverless functions)", mode: "live", vercel: "native", note: "Runs live on the computer. Vercel is optional: each file in api/ is a Go function there." };
   }
   if (has(/^api\/[^/]+\.rb$/)) {
-    return { id: "ruby", label: "Ruby (serverless functions)", mode: "vercel", vercel: "native", note: "Previewed on Vercel: each file in api/ is a Ruby function." };
+    return { id: "ruby", label: "Ruby (serverless functions)", mode: "live", vercel: "native", note: "Runs live on the computer. Vercel is optional: each file in api/ is a Ruby function there." };
   }
 
   // ---- plain HTML
@@ -70,7 +71,7 @@ export function detectProject(rawFiles: string[]): ProjectKind {
   ];
   for (const [id, label, re] of runOnly) {
     if (has(re)) {
-      return { id, label, mode: "run", vercel: "none", note: `${label} runs on the computer (see the Terminal tab). Vercel cannot host it as it is: ask for a small HTML page (or an api/ function for Go, Ruby, Python) if you want a visual preview.` };
+      return { id, label, mode: "run", vercel: "none", note: `${label} runs on the computer (see the Terminal tab). If it is a web server, the Preview tab can start it. Otherwise ask for a small HTML page if you want a visual preview.` };
     }
   }
   if (html) return { id: "html", label: "HTML website", mode: "instant", vercel: "native", note: "Shows instantly in the Preview tab." };
@@ -80,26 +81,10 @@ export function detectProject(rawFiles: string[]): ProjectKind {
 // ---------------------------------------------------------------------------------------------------------
 // What the owner ASKED for (chat message): does the preview of it need a Vercel token before the agent starts?
 // ---------------------------------------------------------------------------------------------------------
-const WEB_INTENT = /\b(web\s?app|webapp|website|web\s?site|site|api|rest|endpoint|backend|back-end|server|dashboard|landing|portal|saas|app|application|flask|fastapi|django|laravel|rails|sinatra|slim|symfony)\b/i;
-const SCRIPT_ONLY = /\b(script|cli|command[\s-]?line|scraper|bot|automation|notebook|algorithm|leetcode|dsa|homework|assignment|tkinter|pygame|desktop)\b/i;
-const LANGS: Array<[string, RegExp]> = [
-  ["Python", /\b(python|flask|fastapi|django|py)\b/i],
-  ["PHP", /\b(php|laravel|symfony|wordpress)\b/i],
-  ["Go", /\b(golang|go\s?lang|go\s(?:app|api|server|backend|web))\b/i],
-  ["Ruby", /\b(ruby|rails|sinatra)\b/i],
-];
-
-/** The language (Python, PHP, Go, Ruby) when the request is for a WEB app in it, which can only be previewed on Vercel; otherwise null. */
+/** Kept for the callers: a web app in Python, PHP, Go or Ruby no longer needs Vercel to be previewed (it runs live on the computer), so nothing has to be connected first. */
 export function vercelNeeded(instruction: string): string | null {
-  const t = String(instruction ?? "");
-  if (t.length < 4) return null;
-  if (/\b(no|without|bina|skip)\s+(preview|vercel)\b/i.test(t)) return null;
-  const lang = LANGS.find(([, re]) => re.test(t));
-  if (!lang) return null;
-  if (!WEB_INTENT.test(t) || (SCRIPT_ONLY.test(t) && !/\b(flask|fastapi|django|laravel|rails|api|website|webapp|web app)\b/i.test(t))) return null;
-  // a request that is clearly a static page in HTML needs nothing
-  if (/\b(html|css)\b/i.test(t) && !/\b(flask|fastapi|django|laravel|rails|python|php|api|backend)\b/i.test(t)) return null;
-  return lang[0];
+  void instruction;
+  return null;
 }
 
 export const SKIP_PREVIEW_RE = /^\s*(skip|skip it|skip preview|no preview|without preview|bina preview|preview nahi|nahi chahiye|rehne do|reh do|baad me|later)\b/i;
