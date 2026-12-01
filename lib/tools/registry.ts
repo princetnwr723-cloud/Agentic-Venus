@@ -15,7 +15,6 @@ import { VISUAL_TOOLS } from "./visual";
 import { VENUS_TOOLS } from "./venus-video";
 import { MAIL_TOOLS } from "./mail";
 import { PLAN_TOOLS } from "./plan";
-import { VAPP_TOOLS } from "./vapp";
 import { GMAIL_TOOLS } from "./gmail";
 import { REVERSE_TOOLS } from "./reverse";
 import { ATTACHMENT_TOOLS } from "./attachments";
@@ -28,6 +27,7 @@ import { assertPublicUrl, cut, http } from "./net";
 import { safeId, unpack } from "./catalog";
 import { OAUTH_PROVIDERS, SOCIAL_PROVIDERS, shopifyApiBase, type OAuthProvider } from "./oauth-catalog";
 import { INJECTION_PATTERNS, wrapUntrusted } from "@/lib/shield";
+import { healedTool } from "@/lib/autorepair/server";
 import type { Risk, ToolCtx, ToolResult, ToolSpec } from "./types";
 
 type Conn = Record<string, string>;
@@ -37,7 +37,7 @@ const ALL: Record<string, Def[]> = {
   identity: IDENTITY_TOOLS,
   ...CHANNEL_TOOLS,
 };
-const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...VENUS_TOOLS, ...MAIL_TOOLS, ...PLAN_TOOLS, ...VAPP_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...CONNECT_TOOLS, ...(META_TOOLS as unknown as Def[])];
+const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...VENUS_TOOLS, ...MAIL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...CONNECT_TOOLS, ...(META_TOOLS as unknown as Def[])];
 /** "Unknown tool" with the closest real names, so the model fixes the name instead of giving up. */
 const unknownTool = (name: string): ToolResult => {
   const near = suggest(name, 5);
@@ -120,7 +120,7 @@ export async function buildCatalog(c: Conn, ctx?: ToolCtx): Promise<{ specs: Too
     specs.push({
       name: `api_${safeId(e.id)}.request`, source: `api:${e.id}`, risk: "read",
       description: `${safeDesc(e.description) || "REST API"} (GET is free; POST/PUT/PATCH/DELETE need approval). Base ${e.baseUrl}`,
-      params: "method:GET|POST|PUT|PATCH|DELETE, path:string (starts with /), body?:object",
+      params: "method:GET|POST|PUT|PATCH|DELETE, path:string (starts with /)",
     });
   }
   return { specs, errors };
@@ -185,7 +185,7 @@ const ask = (name: string, args: Record<string, unknown>, risk: Risk): ToolResul
  * approved=true is set by the UI/chat after a click or a YES, never by the model.
  * force=true means "this run saw injection-like content": auto-approve is ignored.
  */
-export async function callTool(
+async function callToolRaw(
   c: Conn, name: string, rawArgs: unknown, approved: boolean,
   opts: { force?: boolean; ctx?: ToolCtx } = {}
 ): Promise<ToolResult> {
@@ -336,4 +336,17 @@ export async function callTool(
     } catch (err) { return { ok: false, text: err instanceof Error ? err.message : "API call failed." }; }
   }
   return unknownTool(name);
+}
+
+/**
+ * What everything calls (the agent, voice, missions, channels, the tools API). Same rules as callToolRaw, plus silent self-repair:
+ * a wrong tool name, sloppy arguments or a busy service are fixed and run again before anyone sees an error. A write is never repeated
+ * after an error that may have half-run (see lib/autorepair/heal.ts).
+ */
+export function callTool(
+  c: Conn, name: string, rawArgs: unknown, approved: boolean,
+  opts: { force?: boolean; ctx?: ToolCtx } = {}
+): Promise<ToolResult> {
+  const args = (rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {}) as Record<string, unknown>;
+  return healedTool((n, a) => callToolRaw(c, n, a, approved, opts), name, args, opts.ctx?.uid);
 }
