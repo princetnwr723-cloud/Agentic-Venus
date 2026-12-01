@@ -11,6 +11,7 @@ import { sceneCodePrompt } from "@/lib/venus-prompts";
 import { readGroupState, saveNotes, savePins, setWorking } from "@/lib/group-memory";
 import type { GMsg } from "@/lib/group-core";
 import type { ChatDetail, ChatInfo, NativeDeps } from "./native.ts";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 void ASSETS; void ROOT;
 type Raw = { agentName?: string; provider?: string; model?: string; messages?: { role?: string; content?: string; at?: number }[]; pcSandboxId?: string | null; pcPaused?: boolean;
@@ -51,8 +52,7 @@ async function box(uid: string, chat: string) {
   const c = await load(uid, chat);
   if (!c.pcSandboxId) throw new Error("This chat has no computer yet. Ask the person to turn it on in AgenticVenus (Computer button), then try again.");
   const raw = ((await userRef(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
-  if (!raw) throw new Error("E2B key is not saved (Settings in AgenticVenus).");
-  const key = await resolveValue(uid, raw);
+  const key = pickE2bKey(raw ? await resolveValue(uid, raw) : "");
   return { key, id: c.pcSandboxId, c };
 }
 
