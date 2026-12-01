@@ -16,7 +16,7 @@ export default function Terms() {
       <H>2. Your account and your keys</H>
       <L items={[
         "Keep your sign-in safe. You are responsible for what happens under your account.",
-        "You bring your own AI provider keys and, if you use a cloud computer, your own E2B key. Charges from those providers go to you, not to us. Per-run cost limits in the app are a safety net, not a guarantee.",
+        "You bring your own AI provider keys; the cloud computer is provided by the service. Charges from those providers go to you, not to us. Per-run cost limits in the app are a safety net, not a guarantee.",
         "Saved logins, cards and tokens are stored encrypted. You can delete them at any time.",
       ]} />
 
