@@ -17,6 +17,7 @@ import { buildCatalog } from "@/lib/tools/registry";
 import { resolveLanguage, voiceKey } from "@/lib/voice-local";
 import type { ToolSpec } from "@/lib/tools/types";
 import type { TeleSettings } from "@/lib/telephony";
+import { pickE2bKey } from "@/lib/e2b-key";
 
 export const RT_PORT = 8788;
 export const RT_VERSION = "1";
@@ -26,7 +27,6 @@ const RT_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", 
 // ---------------- the bridge (runs on the cloud PC) ----------------
 const BRIDGE_JS = String.raw`import http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { pickE2bKey } from "@/lib/e2b-key";
 
 const APP = process.env.VENUS_APP || "";
 const KID = process.env.VENUS_KID || "";
