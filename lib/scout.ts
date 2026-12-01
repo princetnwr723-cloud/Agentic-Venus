@@ -47,7 +47,7 @@ async function scoutBox(uid: string): Promise<Box> {
   const ref = userRef(uid);
   const u = (await ref.get()).data() as { e2bKey?: string; scoutSandboxId?: string } | undefined;
   const key = pickE2bKey(u?.e2bKey ? await resolveValue(uid, u.e2bKey) : "");
-  if (u.scoutSandboxId) {
+  if (u?.scoutSandboxId) {
     try { return await connect(key, u.scoutSandboxId); }
     catch (e) { if (!String((e as Error).message).startsWith(GONE_PREFIX)) throw e; }
   }
