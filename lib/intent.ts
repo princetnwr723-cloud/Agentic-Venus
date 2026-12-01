@@ -62,6 +62,30 @@ export function deckIntent(t: string): boolean {
   return DECK_VERB.test(text);
 }
 
+// ---------- Venus Apps: "mera restaurant hai, dashboard bana do" is a business app made in the chat (vapp.* tools), NOT software for Venus Code ----------
+const APP_CMD = /^\s*\/(?:app|vapp)(?:\s+([\s\S]*))?$/i;
+const APP_BIZ = /\b(restaurants?|restro|resto|caf[eé]s?|bakery|bakeries|dhaba|hotels?|salons?|parlou?rs?|spa|clinics?|gyms?|fitness|shops?|stores?|dukaan|dukan|kirana|pharmacy|boutique|canteen|cloud\s?kitchen|food\s?truck|tiffin|mess|coaching|business|vyapar|vyapaar)\b/i;
+const APP_OBJ = /\b(dashboard|tracker|orders?|menu|bookings?|appointments?|inventory|stock|billing|customers?|crm|khata|udhaar|expenses?|sales|qr|tables?|reservations?|members?|attendance|staff|loyalty)\b/i;
+const APP_ACT = /\b(bana\w*|bna\w*|build|create|make|set\s?up|setup|manage|handle|run|chala\w*|track|dikha\w*|show|need|want|chahiye|chaahiye|laga\w*|start|karo|kar\s?do|kardo|help)\b/i;
+// anything that says "real software", leads, video or slides keeps its own route
+const APP_SOFT = /\b(websites?|web\s?sites?|web\s?apps?|webapp|landing|react|next\.?js|vite|html|css|angular|vue|svelte|flask|django|fastapi|laravel|rails|source\s?code|github|repos?|repository|code|coding|api|backend|frontend|apk|android|ios|flutter|python|javascript|typescript|node|php|java|leads?|prospects?|scrape|scraping|crawl|research|competitors?|videos?|reels?|presentations?|ppts?|slides?)\b/i;
+
+/** "/app ..." (or "/vapp ..."): the text after the command ("" when none), otherwise null. */
+export function appCommand(t: string): string | null {
+  const m = APP_CMD.exec(String(t ?? ""));
+  return m ? (m[1] ?? "").trim() : null;
+}
+/** A request to make or run the owner's business app: dashboard, orders, menu, bookings, stock, customers, QR ordering ... in plain talk. */
+export function appIntent(t: string): boolean {
+  const text = String(t ?? "").trim();
+  if (!text || text.length > 1500) return false;
+  if (APP_CMD.test(text)) return true;
+  if (text.startsWith("/")) return false;
+  if (APP_SOFT.test(text)) return false;
+  if (/^\s*(what|kya|how|why|explain|kaise|kyu|kyun|which|kaun)\b/i.test(text) && /\?\s*$/.test(text)) return false;
+  return APP_BIZ.test(text) && APP_OBJ.test(text) && APP_ACT.test(text);
+}
+
 // ---------- multi-step detection: the agent decides by itself when a team is needed ----------
 const D_CODE = /\b(website|web ?site|landing|app|script|api|bot|extension|game|dashboard|component|bug|code|frontend|backend)\b/i;
 const D_VIDEO = /\b(video|reel|reels|shorts?|animation|motion graphics?)\b/i;
@@ -81,6 +105,7 @@ export function needsTeam(t: string, _tools: string[] = []): boolean {
   const text = String(t ?? "").trim();
   if (!text || text.startsWith("/") || text.length > 4000) return false;
   if (repoFileIntent(text)) return false;
+  if (appIntent(text)) return false;
   if (deckIntent(text) && !D_VIDEO.test(text) && !D_PC.test(text)) return false;
   if (D_QUESTION.test(text) && /\?\s*$/.test(text)) return false;
   if (!D_ACTION.test(text)) return false;
@@ -111,6 +136,7 @@ function heuristic(text: string, hasComputer: boolean): Understanding | null {
   const base = { task: text, reply: "", role: "", why: "keyword fallback (the model step failed)", facts: [] as string[], then: [] as Then[] };
   if (repoFileIntent(text)) return null; // plain chat with tools
   if (deckIntent(text)) return null; // plain chat: the deck.create tool makes the presentation
+  if (appIntent(text)) return null; // plain chat: the vapp.* tools make the business app
   if (SET_ROLE.test(text) && !CODE_RE.test(text)) {
     const then: Then[] = [];
     if (READ_REPO.test(text) || forcePc(text)) then.push("pc");
@@ -130,6 +156,8 @@ export async function understand(
   // Cracks, licence / paywall / quota bypass and similar are never run: answer right away, no model call, no computer.
   if (reaBlocked(a.text)) return { intent: "clarify", task: "", reply: REA_REFUSAL, role: "", why: "bypass / crack request refused", facts: [], then: [] };
   const forced = forcePc(a.text, a.tools);
+  // A business dashboard / tracker / ordering page is made in this chat by the vapp.* tools (a live app card), never by Venus Code or the computer.
+  if (!forced && appIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Venus App: made in this chat with the vapp.* tools", facts: [], then: [] };
   const socialJob = !forced && socialToolIntent(a.text, a.tools, a.recent.map((m) => m.content).join("\n"));
   const fallback: Understanding = heuristic(a.text, a.hasComputer) ?? { intent: "chat", task: "", reply: "", role: "", why: "fallback", facts: [], then: [] };
   try {
@@ -165,6 +193,10 @@ ${a.text.slice(0, 1500)}`
 
     // Posting / uploading / researching on a connected social platform is a social.* tool call: never the computer, never the video maker.
     if (socialJob && ["pc", "code", "video", "team", "clarify"].includes(intent)) { u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "social media job: handled by the social.* tools"; }
+
+    if (!forced && appIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent)) {
+      u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "Venus App: made in this chat with the vapp.* tools";
+    }
 
     // A presentation is made by the deck.create tool (saved in Decks): never Venus Code, never the computer, never a team of specialists.
     if (deckIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent) && !(intent === "team" && (D_VIDEO.test(a.text) || D_PC.test(a.text)))) {
