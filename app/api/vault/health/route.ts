@@ -17,7 +17,6 @@ export async function POST(req: Request) {
     };
     const items: Array<{ label: string; ph: unknown; fix: string }> = [];
     for (const [p, v] of Object.entries(d.apiKeys ?? {})) items.push({ label: `API key · ${p}`, ph: v, fix: "Open API keys and paste this key again." });
-    items.push({ label: "E2B computer key", ph: d.e2bKey, fix: "Open API keys → Computer (E2B) and paste it again." });
     for (const [site, c] of Object.entries(d.pcCredentials ?? {})) {
       items.push({ label: `Saved login · ${site}`, ph: c?.email, fix: "Delete it and let the agent ask for the login again." });
       items.push({ label: `Saved login · ${site} (password)`, ph: c?.password, fix: "Same as above." });
