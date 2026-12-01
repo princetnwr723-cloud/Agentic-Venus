@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus, RequestError } from "@/lib/request";
-import { addRecord, deleteRecord, getApp, listRecords, updateRecord } from "@/lib/vapp-server";
+import { addRecord, deleteRecord, getApp, listApps, listRecords, updateRecord } from "@/lib/vapp-server";
 import { cleanBlock } from "@/lib/vapp-core";
 
 export const runtime = "nodejs";
@@ -15,6 +15,8 @@ export async function POST(req: Request) {
   try {
     const body = await readBody(req, { maxBytes: 256 * 1024 });
     const uid = String(body.uid), action = str(body.action, 20), appId = str(body.appId, 90);
+    // every app of this owner (the "Apps" button in the chat header)
+    if (action === "list") return NextResponse.json({ ok: true, apps: await listApps(uid) }, { headers: { "Cache-Control": "no-store" } });
     if (!APP_ID.test(appId)) throw new RequestError("Missing app id.", 400);
     const app = await getApp(uid, appId);
     if (!app) throw new RequestError("This app was not found in your account.", 404);
