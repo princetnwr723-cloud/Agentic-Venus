@@ -19,10 +19,9 @@ function mask(key?: string | null) {
 }
 
 export default function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { apiKeys, e2bKey, savedE2bKey, pcSource, setPcSource, hasPhoneComputer, saveProviderKey, saveE2bKey } = useKeys();
+  const { apiKeys, savedE2bKey, pcSource, setPcSource, hasPhoneComputer, saveProviderKey } = useKeys();
   const [tab, setTab] = useState<"keys" | "plans">("keys");
   const [drafts, setDrafts] = useState<Partial<Record<ProviderId, string>>>({});
-  const [e2bDraft, setE2bDraft] = useState("");
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,16 +40,6 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
       await saveProviderKey(id, value);
       setDrafts((d) => ({ ...d, [id]: "" }));
       flash(id);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
-  }
-
-  async function handleSaveE2b() {
-    if (!e2bDraft.trim()) return;
-    setError(null);
-    try {
-      await saveE2bKey(e2bDraft.trim());
-      setE2bDraft("");
-      flash("e2b");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
   }
 
@@ -134,28 +123,16 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
                     type="button" onClick={() => setPcSource("cloud")} disabled={!savedE2bKey}
                     className={`rounded-lg border px-3 py-2 text-left text-xs disabled:opacity-50 ${pcSource === "cloud" && savedE2bKey ? "border-gold bg-goldSoft/40 text-ink" : "border-line text-muted hover:bg-panel2"}`}
                   >
-                    <span className="block text-sm">Cloud computer (E2B)</span>
-                    <span className="block text-[11px] text-muted">{savedE2bKey ? "Uses your E2B key" : "Add your E2B key below"}</span>
+                    <span className="block text-sm">Cloud computer</span>
+                    <span className="block text-[11px] text-muted">Included · no key needed</span>
                   </button>
                 </div>
               </div>
             )}
-            <h3 className="mb-1.5 text-sm text-ink">Computer (E2B)</h3>
-            <p className="mb-3 text-xs leading-relaxed text-muted">
-              One shared computer for the whole account — every chat can use it. Add your key once — get one at{" "}
-              <a href="https://e2b.dev/dashboard" target="_blank" rel="noreferrer" className="underline">e2b.dev</a> (no credit card needed).
+            <h3 className="mb-1.5 text-sm text-ink">Computer</h3>
+            <p className="text-xs leading-relaxed text-muted">
+              Included. Every chat and every agent tool gets its cloud computer automatically &mdash; no key to add.
             </p>
-            <div className="flex gap-2">
-              <input
-                type="password" placeholder={savedE2bKey ? "Paste a new key to replace it" : "e2b_..."}
-                value={e2bDraft} onChange={(e) => setE2bDraft(e.target.value)}
-                className="flex-1 rounded-md border border-line bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold"
-              />
-              <button onClick={handleSaveE2b} className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90">
-                {savedFlash === "e2b" ? "Saved" : "Save"}
-              </button>
-            </div>
-            {savedE2bKey && <p className="mt-1.5 text-[11px] text-avatar-teal">Connected · {mask(savedE2bKey)}</p>}
           </>
         )}
       </div>
