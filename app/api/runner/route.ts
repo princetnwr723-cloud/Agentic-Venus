@@ -46,7 +46,6 @@ export async function POST(req: Request) {
     const action = String(body.action || "");
     const e2bKey = String(body.e2bKey || "");
     const sandboxId = String(body.sandboxId || "");
-    if (!e2bKey) return fail("E2B key missing.", 400);
     if (!sandboxId) return fail("This chat has no computer yet.", 400);
     const sb = await connect(e2bKey, sandboxId); // also wakes a paused computer and extends its life
 
