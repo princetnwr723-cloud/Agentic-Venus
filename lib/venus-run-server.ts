@@ -128,7 +128,7 @@ export async function startVenusRun(uid: string, project: VenusProject, o: { ori
   if (!supabaseConfigured()) throw new VenusStartError("Venus Pro needs Supabase for video storage. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy.");
   const u = (await userDoc(uid).get()).data() as { apiKeys?: Record<string, string>; e2bKey?: string } | undefined;
   // claudeDriven (MCP): Claude wrote the storyboard, so the script and design steps are skipped and no server model or key is needed
-  if (!o.claudeDriven && !u.apiKeys?.[project.provider]) throw new VenusStartError("No API key is saved for this chat's model.");
+  if (!o.claudeDriven && !u?.apiKeys?.[project.provider]) throw new VenusStartError("No API key is saved for this chat's model.");
   if (!project.chatId) throw new VenusStartError("A background video belongs to a chat.");
   const mine = (await S.listRuns(uid, 12)).filter((r) => r.chatId === project.chatId && (r.status === "queued" || r.status === "running"));
   if (mine.length >= 1) throw new VenusStartError("Venus Pro is already making a video in this chat. Wait for it to finish, or stop it.", 429);
