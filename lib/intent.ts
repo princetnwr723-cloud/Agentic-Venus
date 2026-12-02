@@ -1,6 +1,7 @@
 import { repoFileIntent } from "@/lib/repo-intent";
 import { socialToolIntent } from "@/lib/social-intent";
 import { REA_REFUSAL, reaBlocked } from "@/lib/rea-policy";
+import { localSearchIntent } from "@/lib/vmaps/leads";
 
 export type Intent = "chat" | "set_role" | "assemble" | "pc" | "code" | "video" | "team" | "remember" | "forget" | "clarify";
 export type Then = "pc" | "assemble" | "team" | "code";
@@ -86,6 +87,18 @@ export function appIntent(t: string): boolean {
   return APP_BIZ.test(text) && APP_OBJ.test(text) && APP_ACT.test(text);
 }
 
+// ---------- Vmaps: "dentists in Hisar ke leads nikalo", "Hisar se Delhi tak" is ONE tool call on the server (vmaps.find), never the computer ----------
+// Leads from a named website or social network (LinkedIn, Justdial, scraping ...) still need the computer.
+const MAP_WEB = /\b(linkedin|instagram|facebook|justdial|indiamart|sulekha|twitter|youtube|reddit|crunchbase|apollo|scrape|scraping|crawl|crawler|login|log in|download)\b/i;
+/** A local places / routes / business-leads request that the Vmaps tools answer directly: plain chat, no computer, no Venus Code, no team. */
+export function mapsIntent(t: string): boolean {
+  const text = String(t ?? "").trim();
+  if (!text || text.length > 600 || text.startsWith("/")) return false;
+  if (CODE_RE.test(text) || SITE_WORD.test(text) || MAP_WEB.test(text) || appIntent(text) || deckIntent(text)) return false;
+  if (stepCount(text) >= 2) return false; // several steps: the team plans them (each step still uses vmaps.*)
+  return localSearchIntent(text);
+}
+
 // ---------- multi-step detection: the agent decides by itself when a team is needed ----------
 const D_CODE = /\b(website|web ?site|landing|app|script|api|bot|extension|game|dashboard|component|bug|code|frontend|backend)\b/i;
 const D_VIDEO = /\b(video|reel|reels|shorts?|animation|motion graphics?)\b/i;
@@ -106,6 +119,7 @@ export function needsTeam(t: string, _tools: string[] = []): boolean {
   if (!text || text.startsWith("/") || text.length > 4000) return false;
   if (repoFileIntent(text)) return false;
   if (appIntent(text)) return false;
+  if (mapsIntent(text)) return false;
   if (deckIntent(text) && !D_VIDEO.test(text) && !D_PC.test(text)) return false;
   if (D_QUESTION.test(text) && /\?\s*$/.test(text)) return false;
   if (!D_ACTION.test(text)) return false;
@@ -122,6 +136,7 @@ export function forcePc(t: string, tools: string[] = []): boolean {
   if (deckIntent(t)) return false;
   if (CODE_RE.test(t)) return false;
   if (repoFileIntent(t)) return false;
+  if (mapsIntent(t)) return false; // local leads / places / routes: vmaps.* tools in the chat
   const messageTool = tools.some((n) => /^(mail|gmail|email|oauth_google|oauth_microsoft|whatsapp|sms|telegram|slackbot)\b/.test(n));
   if (messageTool && MAILY.test(t) && MAIL_ACT.test(t) && !FINDY.test(t)) return false;
   if (QUOTA.test(t) && VERB_RE.test(t)) return true;
@@ -137,6 +152,7 @@ function heuristic(text: string, hasComputer: boolean): Understanding | null {
   if (repoFileIntent(text)) return null; // plain chat with tools
   if (deckIntent(text)) return null; // plain chat: the deck.create tool makes the presentation
   if (appIntent(text)) return null; // plain chat: the vapp.* tools make the business app
+  if (mapsIntent(text)) return null; // plain chat: the vmaps.* tools answer it
   if (SET_ROLE.test(text) && !CODE_RE.test(text)) {
     const then: Then[] = [];
     if (READ_REPO.test(text) || forcePc(text)) then.push("pc");
@@ -158,6 +174,8 @@ export async function understand(
   const forced = forcePc(a.text, a.tools);
   // A business dashboard / tracker / ordering page is made in this chat by the vapp.* tools (a live app card), never by Venus Code or the computer.
   if (!forced && appIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Venus App: made in this chat with the vapp.* tools", facts: [], then: [] };
+  // Local places, routes and business leads: the vmaps.* tools answer in the chat. Never the computer (that is what made "dentists in Hisar" open the PC).
+  if (!forced && mapsIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Vmaps: local leads / places / route answered by the vmaps.* tools", facts: [], then: [] };
   const socialJob = !forced && socialToolIntent(a.text, a.tools, a.recent.map((m) => m.content).join("\n"));
   const fallback: Understanding = heuristic(a.text, a.hasComputer) ?? { intent: "chat", task: "", reply: "", role: "", why: "fallback", facts: [], then: [] };
   try {
