@@ -1,0 +1,87 @@
+/* Vmaps animations: map cards, lead cards and the loading radar. Every animation is switched off for people who asked their
+   device for reduced motion (see the media query at the end). Class names start with vm- so they never clash. */
+
+/* ---------- cards ---------- */
+.vm-card { animation: vm-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes vm-rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+
+.vm-row { animation: vm-slide .45s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 60ms + 450ms); }
+@keyframes vm-slide { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+
+.vm-pop { animation: vm-pop .5s cubic-bezier(.3, 1.5, .5, 1) both; animation-delay: calc(var(--i, 0) * 70ms + 200ms); }
+@keyframes vm-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+
+.vm-bar { position: relative; height: 4px; border-radius: 999px; background: rgba(127, 127, 127, .22); overflow: hidden; }
+.vm-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--c, #3FC9AE); transform-origin: left; animation: vm-fill .9s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 60ms + 600ms); }
+@keyframes vm-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.vm-active { box-shadow: inset 3px 0 0 var(--c, #3FC9AE); background: rgba(63, 201, 174, .07); }
+
+/* ---------- map ---------- */
+.vm-wrap { position: relative; overflow: hidden; background: #1a1a1e; transition: height .35s cubic-bezier(.2, .8, .2, 1); }
+
+/* a light sweeps over the map once while the pins land: "scanning the area" */
+.vm-scan { pointer-events: none; position: absolute; inset: 0; z-index: 500; overflow: hidden; }
+.vm-scan::before { content: ""; position: absolute; top: 0; bottom: 0; width: 38%; left: -45%;
+  background: linear-gradient(100deg, transparent, rgba(63, 201, 174, .22), rgba(63, 201, 174, .05), transparent);
+  animation: vm-sweep 1.5s cubic-bezier(.4, 0, .2, 1) .1s both; }
+@keyframes vm-sweep { from { left: -45%; opacity: 1; } 85% { opacity: 1; } to { left: 110%; opacity: 0; } }
+
+.vm-pin-wrap { background: none !important; border: 0 !important; }
+.vm-pin { position: relative; width: 28px; height: 28px; border-radius: 50%; background: var(--c, #3FC9AE); color: #0b0b0d; border: 2px solid #fff;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; font: 700 12px/1 system-ui, sans-serif;
+  animation: vm-drop .65s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: var(--d, 0ms); transition: transform .2s ease, box-shadow .2s ease; }
+.vm-pin.end, .vm-pin.start { color: #0b0b0d; }
+.vm-pin.active { transform: scale(1.28); z-index: 5; box-shadow: 0 0 0 4px rgba(255, 255, 255, .35), 0 3px 12px rgba(0, 0, 0, .6); }
+.vm-pin.active::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--c, #3FC9AE); animation: vm-ping 1.3s ease-out infinite; }
+@keyframes vm-drop { 0% { opacity: 0; transform: translateY(-34px) scale(.4); } 55% { opacity: 1; transform: translateY(3px) scale(1.1); } 78% { transform: translateY(-2px) scale(.97); } 100% { opacity: 1; transform: none; } }
+@keyframes vm-ping { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.9); opacity: 0; } }
+
+/* the search centre: radar rings */
+.vm-radar { position: relative; width: 22px; height: 22px; }
+.vm-radar b { position: absolute; inset: 5px; border-radius: 50%; background: #E7B24D; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
+.vm-radar i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #E7B24D; opacity: 0; animation: vm-ring 2.6s ease-out infinite; }
+.vm-radar i:nth-child(2) { animation-delay: .85s; }
+.vm-radar i:nth-child(3) { animation-delay: 1.7s; }
+@keyframes vm-ring { from { transform: scale(.4); opacity: .85; } to { transform: scale(4.2); opacity: 0; } }
+
+.vm-circle { animation: vm-circle 1.1s ease-out both; }
+@keyframes vm-circle { from { stroke-opacity: 0; fill-opacity: 0; } to { stroke-opacity: .8; } }
+
+.vm-dot { filter: drop-shadow(0 0 5px rgba(63, 201, 174, .95)); }
+
+.vm-ctl { position: absolute; z-index: 600; top: 8px; right: 8px; display: flex; gap: 6px; }
+.vm-ctl button { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .22);
+  background: rgba(11, 11, 13, .62); color: #fff; backdrop-filter: blur(6px); transition: transform .15s ease, background .15s ease; }
+.vm-ctl button:hover { background: rgba(11, 11, 13, .85); transform: scale(1.06); }
+
+/* ---------- loading radar (while the block is still arriving) ---------- */
+.vm-skel { position: relative; overflow: hidden; margin: 8px 0; border-radius: 12px; border: 1px solid rgba(127, 127, 127, .25); height: 150px; display: flex; align-items: center; gap: 18px; padding: 0 20px;
+  background: radial-gradient(circle at 18% 50%, rgba(63, 201, 174, .12), transparent 55%); }
+.vm-skel .disc { position: relative; flex: 0 0 82px; width: 82px; height: 82px; border-radius: 50%; border: 1.5px solid rgba(63, 201, 174, .55);
+  background: repeating-radial-gradient(circle, transparent 0 13px, rgba(63, 201, 174, .22) 13px 14px); overflow: hidden; }
+.vm-skel .disc::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(63, 201, 174, .55), rgba(63, 201, 174, 0) 28%, transparent); animation: vm-spin 1.6s linear infinite; }
+.vm-skel .disc i { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #E7B24D; box-shadow: 0 0 8px #E7B24D; opacity: 0; animation: vm-blip 1.6s ease-in-out infinite; }
+.vm-skel .disc i:nth-child(1) { left: 58%; top: 24%; animation-delay: .2s; }
+.vm-skel .disc i:nth-child(2) { left: 30%; top: 62%; animation-delay: .7s; }
+.vm-skel .disc i:nth-child(3) { left: 66%; top: 66%; animation-delay: 1.15s; }
+.vm-skel .txt { min-width: 0; }
+.vm-skel .txt b { display: block; font-size: 14px; font-weight: 600; }
+.vm-skel .txt span { display: block; margin-top: 3px; font-size: 12px; opacity: .6; }
+.vm-skel .lines { margin-top: 10px; display: grid; gap: 6px; }
+.vm-skel .lines u { display: block; height: 7px; border-radius: 6px; background: linear-gradient(90deg, rgba(127, 127, 127, .15), rgba(127, 127, 127, .32), rgba(127, 127, 127, .15)); background-size: 200% 100%; animation: vm-shimmer 1.4s linear infinite; text-decoration: none; }
+.vm-skel .lines u:nth-child(1) { width: 190px; max-width: 100%; }
+.vm-skel .lines u:nth-child(2) { width: 140px; max-width: 80%; }
+@keyframes vm-spin { to { transform: rotate(360deg); } }
+@keyframes vm-blip { 0%, 100% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; transform: scale(1.2); } }
+@keyframes vm-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+.vm-dots::after { content: ""; animation: vm-dots 1.4s steps(4, end) infinite; }
+@keyframes vm-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .vm-card, .vm-row, .vm-pop, .vm-bar > i, .vm-pin, .vm-circle, .vm-scan::before { animation: none !important; }
+  .vm-radar i, .vm-pin.active::after, .vm-skel .disc::before, .vm-skel .disc i, .vm-skel .lines u, .vm-dots::after { animation: none !important; }
+  .vm-skel .disc i { opacity: 1; }
+  .vm-wrap, .vm-pin { transition: none !important; }
+}
