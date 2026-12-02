@@ -8,19 +8,22 @@ import { ArrowLeft, Crosshair, LoaderCircle, MapPin, Search } from "lucide-react
 import { useAuth } from "@/lib/auth-context";
 import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
+import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import { parseGeocodeLines, splitToolText, type Block } from "@/lib/vmaps/ui";
 
-type Tab = "places" | "nearby" | "route" | "leads";
+type Tab = "ask" | "places" | "nearby" | "route" | "leads";
 type Result = { n: number; summary: string; details: string; block: Block | null };
 
 const TABS: Array<{ key: Tab; label: string; hint: string }> = [
+  { key: "ask", label: "Ask", hint: "Say it in your own words: \"dentists in Hisar\", \"Hisar se Delhi tak\", \"cafes near India Gate 2 km\"" },
   { key: "places", label: "Places", hint: "Find a place or address" },
   { key: "nearby", label: "Nearby", hint: "What is around a spot" },
   { key: "route", label: "Route", hint: "Directions between two places" },
-  { key: "leads", label: "Leads", hint: "Local businesses with contact details, as CSV" },
+  { key: "leads", label: "Leads", hint: "Local businesses with phone, WhatsApp, email and a 0-100 score, as CSV" },
 ];
+const ASK_CHIPS = ["dentists in Hisar", "agri shop leads in Hodal", "schools near Palwal 5 km", "cafes near India Gate", "Hisar se Delhi tak"];
 const NEARBY_CHIPS = ["cafe", "restaurant", "hospital", "pharmacy", "atm", "fuel", "hotel", "park", "bus stop", "police"];
-const LEAD_CHIPS = ["dentist", "clinic", "school", "coaching", "hotel", "gym", "lawyer", "accountant", "real estate", "company", "restaurant", "factory"];
+const LEAD_CHIPS = ["dentist", "clinic", "school", "coaching", "hotel", "gym", "lawyer", "accountant", "real estate", "company", "restaurant", "factory", "agri shop", "electrician", "builder", "sweet shop"];
 
 const box = "w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-sm text-ink outline-none placeholder:text-faint focus:border-ink/40";
 const chip = "press rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-ink";
@@ -28,10 +31,10 @@ const chip = "press rounded-full border border-line px-3 py-1 text-xs text-muted
 export default function VmapsPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("nearby");
+  const [tab, setTab] = useState<Tab>("ask");
   const [f, setF] = useState({
     q: "", category: "cafe", near: "", radius: "1000", from: "", to: "", mode: "driving",
-    ltype: "dentist", lnear: "", lradius: "3000", enrich: true, contactOnly: true,
+    ask: "", ltype: "dentist", lnear: "", lradius: "5000", enrich: true, contact: "auto", minScore: "0", deep: false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +70,10 @@ export default function VmapsPage() {
     if (busy) return;
     setError("");
     let tool = "", args: Record<string, unknown> = {};
-    if (tab === "places") {
+    if (tab === "ask") {
+      if (!f.ask.trim()) return setError("Type what you want to find, for example: dentists in Hisar.");
+      tool = "vmaps.find"; args = { query: f.ask, limit: 12 };
+    } else if (tab === "places") {
       if (!f.q.trim()) return setError("Type a place or address.");
       tool = "vmaps.geocode"; args = { query: f.q, limit: 6 };
     } else if (tab === "nearby") {
@@ -78,7 +84,10 @@ export default function VmapsPage() {
       tool = "vmaps.route"; args = { from: f.from, to: f.to, mode: f.mode };
     } else {
       if (!f.ltype.trim() || !f.lnear.trim()) return setError("Pick the kind of business and the city or area.");
-      tool = "vmaps.leads"; args = { category: f.ltype, near: f.lnear, radius_m: Number(f.lradius), enrich: f.enrich, contact_only: f.contactOnly };
+      tool = "vmaps.leads";
+      args = { category: f.ltype, near: f.lnear, radius_m: Number(f.lradius), enrich: f.enrich, limit: 15, min_score: Number(f.minScore) };
+      if (f.contact !== "auto") args.contact_only = f.contact === "yes";
+      if (f.deep) args.deep = true;
     }
     setBusy(true);
     try {
@@ -116,7 +125,7 @@ export default function VmapsPage() {
         <h1 className="flex items-center gap-2 text-xl font-semibold text-ink"><MapPin size={20} className="text-avatar-teal" /> Vmaps</h1>
         <p className="mt-1 text-sm text-muted">Free maps and local research for you and your agents. Built on OpenStreetMap: no Google, no key, no card.</p>
 
-        <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-line bg-panel p-1">
+        <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-1 rounded-xl border border-line bg-panel p-1">
           {TABS.map((t) => (
             <button key={t.key} type="button" onClick={() => { setTab(t.key); setError(""); }} aria-pressed={tab === t.key}
               className={`rounded-lg py-2 text-xs font-medium sm:text-sm ${tab === t.key ? "bg-panel2 text-ink" : "text-muted hover:text-ink"}`}>{t.label}</button>
@@ -125,6 +134,13 @@ export default function VmapsPage() {
         <p className="mt-2 text-xs text-faint">{TABS.find((t) => t.key === tab)?.hint}</p>
 
         <form onSubmit={submit} className="mt-4 space-y-3">
+          {tab === "ask" && (
+            <>
+              {field("What do you want?", <input value={f.ask} onChange={(e) => set("ask", e.target.value)} placeholder="dentists in Hisar  ·  Hisar se Delhi tak  ·  cafes near India Gate" className={box} />)}
+              <div className="flex flex-wrap gap-1.5">{ASK_CHIPS.map((c) => <button key={c} type="button" onClick={() => set("ask", c)} className={chip}>{c}</button>)}</div>
+            </>
+          )}
+
           {tab === "places" && field("Place or address", <input value={f.q} onChange={(e) => set("q", e.target.value)} placeholder="e.g. India Gate, New Delhi" className={box} />)}
 
           {tab === "nearby" && (
@@ -154,24 +170,47 @@ export default function VmapsPage() {
 
           {tab === "leads" && (
             <>
-              {field("Kind of business", <input value={f.ltype} onChange={(e) => set("ltype", e.target.value)} placeholder="dentist, lawyer, hotel ..." className={box} />)}
-              <div className="flex flex-wrap gap-1.5">{LEAD_CHIPS.map((c) => <button key={c} type="button" onClick={() => set("ltype", c)} className={chip}>{c}</button>)}</div>
+              {field("Kind of business (one or several)", <input value={f.ltype} onChange={(e) => set("ltype", e.target.value)} placeholder="dentist, clinic ..." className={box} />)}
+              <div className="flex flex-wrap gap-1.5">{LEAD_CHIPS.map((c) => {
+                const on = f.ltype.split(",").map((x) => x.trim().toLowerCase()).includes(c);
+                // tap to add a kind of business (up to 4 at once), tap again to remove it
+                const toggle = () => {
+                  const list = f.ltype.split(",").map((x) => x.trim()).filter(Boolean);
+                  const next = on ? list.filter((x) => x.toLowerCase() !== c) : [...list, c].slice(-4);
+                  set("ltype", next.join(", "));
+                };
+                return <button key={c} type="button" onClick={toggle} aria-pressed={on} className={`${chip} ${on ? "!border-ink/50 !text-ink" : ""}`}>{c}</button>;
+              })}</div>
               {field("City or area", where(f.lnear, (v) => set("lnear", v), "e.g. Malviya Nagar, Jaipur"))}
               {field("Distance", (
                 <select value={f.lradius} onChange={(e) => set("lradius", e.target.value)} className={box}>
-                  <option value="1000">1 km</option><option value="3000">3 km</option><option value="5000">5 km</option><option value="10000">10 km</option>
+                  <option value="1000">1 km</option><option value="3000">3 km</option><option value="5000">5 km (a town)</option><option value="8000">8 km (a big town)</option><option value="15000">15 km</option>
                 </select>
               ))}
               <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={f.enrich} onChange={(e) => set("enrich", e.target.checked)} /> Read each website for email and a short description (slower)</label>
-              <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={f.contactOnly} onChange={(e) => set("contactOnly", e.target.checked)} /> Only businesses with a phone, website or email</label>
+              {field("Businesses to include", (
+                <select value={f.contact} onChange={(e) => set("contact", e.target.value)} className={box}>
+                  <option value="auto">Auto: ones with contact details, widen if there are few</option>
+                  <option value="yes">Only ones with a phone, website or email on the map</option>
+                  <option value="no">Every named business</option>
+                </select>
+              ))}
+              {field("Minimum lead score", (
+                <select value={f.minScore} onChange={(e) => set("minScore", e.target.value)} className={box}>
+                  <option value="0">Show all</option><option value="25">25+ (some contact)</option><option value="45">45+ (good)</option><option value="70">70+ (reach today)</option>
+                </select>
+              ))}
+              <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={f.deep} onChange={(e) => set("deep", e.target.checked)} /> Also search the web for missing phone numbers (slower, check them)</label>
             </>
           )}
 
           <button type="submit" disabled={busy} className="press inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-bg disabled:opacity-60">
-            {busy ? <LoaderCircle size={15} className="animate-spin" /> : <Search size={15} />} {busy ? "Searching…" : tab === "leads" ? "Find leads" : tab === "route" ? "Get route" : "Search"}
+            {busy ? <LoaderCircle size={15} className="animate-spin" /> : <Search size={15} />} {busy ? "Searching…" : tab === "leads" ? "Find leads" : tab === "route" ? "Get route" : tab === "ask" ? "Go" : "Search"}
           </button>
-          {busy && tab === "leads" && f.enrich && <p className="text-xs text-faint">Reading websites can take up to 30 seconds.</p>}
+          {busy && (tab === "leads" || tab === "ask") && <p className="text-xs text-faint">Reading websites can take up to 40 seconds.</p>}
         </form>
+
+        {busy && (tab === "leads" || tab === "ask") && <div className="mt-4"><VMapSkeleton kind="leads" /></div>}
 
         {error && <p className="mt-4 rounded-xl border border-line bg-panel px-3.5 py-3 text-sm text-red-400">{error}</p>}
 
