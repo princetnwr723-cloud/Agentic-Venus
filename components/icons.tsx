@@ -2,18 +2,6 @@
 type P = { size?: number; className?: string };
 const base = (size: number) => ({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true });
 
-/** Dashboard: four tiles of different sizes. */
-export function DashboardIcon({ size = 20, className }: P) {
-  return (
-    <svg {...base(size)} className={className}>
-      <rect x="3" y="3" width="8" height="10" rx="2.2" />
-      <rect x="13" y="3" width="8" height="6" rx="2.2" />
-      <rect x="13" y="11" width="8" height="10" rx="2.2" />
-      <rect x="3" y="15" width="8" height="6" rx="2.2" />
-    </svg>
-  );
-}
-
 /** Decks: a presentation screen on a stand with a play mark. */
 export function DeckIcon({ size = 20, className }: P) {
   return (
