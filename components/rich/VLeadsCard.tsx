@@ -118,7 +118,7 @@ export default function VLeadsCard({ code, fallback }: { code: string; fallback:
   const [showMsg, setShowMsg] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
-  const rows = data?.rows ?? [];
+  const rows = useMemo(() => data?.rows ?? [], [data]);
   const shown = useMemo(() => {
     const keep = rows.filter((r) => (filter === "phone" ? r.phone : filter === "whatsapp" ? whatsappLink(r.phone) : filter === "email" ? r.email : filter === "website" ? r.website : true));
     return [...keep].sort((a, b) =>
@@ -266,7 +266,7 @@ export default function VLeadsCard({ code, fallback }: { code: string; fallback:
           </div>
         )}
         <div className="mt-2 text-[11px] leading-relaxed text-faint">
-          Map data © OpenStreetMap contributors and each business's own public website. It can be outdated or incomplete: check before you contact anyone, and follow spam and data-protection rules (DPDP Act, TRAI/DND, WhatsApp policy).
+          Map data © OpenStreetMap contributors and each business&apos;s own public website. It can be outdated or incomplete: check before you contact anyone, and follow spam and data-protection rules (DPDP Act, TRAI/DND, WhatsApp policy).
         </div>
       </div>
     </div>
