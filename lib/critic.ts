@@ -1,3 +1,4 @@
+import { gradeResult } from "./strategy/accuracy.ts";
 export type Verdict = { verdict: "pass" | "partial" | "fail"; reason: string };
 
 /**
@@ -38,7 +39,13 @@ ${a.evidence.length ? a.evidence.join("\n---\n").slice(0, 3500) : "(none)"}`
     if (!j) return { verdict: "partial", reason: "Verifier gave no usable answer; the result was not marked as fully verified." };
     const p = JSON.parse(j[0]) as { verdict?: string; reason?: string };
     const verdict: Verdict["verdict"] = p.verdict === "pass" || p.verdict === "fail" ? p.verdict : "partial";
-    return { verdict, reason: String(p.reason ?? "").slice(0, 240) || "No reason given." };
+    const reason = String(p.reason ?? "").slice(0, 240) || "No reason given.";
+    // Deterministic grounding check on top of the reviewer: it can only LOWER a pass, never raise a verdict.
+    if (verdict === "pass") {
+      const g = gradeResult({ summary: a.summary, evidence: a.evidence });
+      if (g.verdict !== "pass") return { verdict: g.verdict, reason: `Not fully verified: ${g.reason}${g.unsupported.length ? " (e.g. " + g.unsupported.slice(0, 3).join(", ").slice(0, 120) + ")" : ""}.` };
+    }
+    return { verdict, reason };
   } catch {
     return { verdict: "partial", reason: "Verifier unavailable; the result was not marked as fully verified." };
   }
