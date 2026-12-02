@@ -7,7 +7,7 @@ import { cleanArgs } from "@/lib/vmaps/ui";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const ALLOWED = new Set(["vmaps.geocode", "vmaps.nearby", "vmaps.route", "vmaps.leads", "vmaps.reverse"]);
+const ALLOWED = new Set(["vmaps.find", "vmaps.geocode", "vmaps.nearby", "vmaps.route", "vmaps.leads", "vmaps.reverse", "vmaps.whatsapp"]);
 
 // Every search can call free public map servers, so one user cannot flood them from this screen.
 const recent = new Map<string, number[]>();
