@@ -132,7 +132,8 @@ export async function buildCatalog(c: Conn, ctx?: ToolCtx): Promise<{ specs: Too
  */
 function good(text: string, source: string, risk: Risk, ok = true): ToolResult {
   if (source.startsWith("verify.")) return { ok, text: cut(text, 20000), flagged: [], risk };
-  const w = wrapUntrusted(cut(text), source);
+  // Vmaps answers end with a card block (up to ~9000 characters): a cut in the middle would break the card
+  const w = wrapUntrusted(cut(text, source.startsWith("vmaps.") ? 12000 : 6000), source);
   return { ok, text: w.text, flagged: w.flagged, risk };
 }
 
