@@ -11,11 +11,18 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  mergeLeads, nameAppearsIn, phoneInfo, phonesFromText, rankLeads, scoreLead, socialFromTag, socialsFromHtml, whatsappLink,
+  type Grade, type Socials,
+} from "./leads.ts";
 
 export type Place = {
   name: string; lat: number; lon: number; kind?: string; address?: string; distM?: number; extra?: string;
   /** contact details: from OpenStreetMap tags, or (leads) read from the business's own website */
   website?: string; email?: string; phone?: string; about?: string;
+  /** lead intelligence (see lib/vmaps/leads.ts) */
+  id?: string; category?: string; hours?: string; socials?: Socials; whatsapp?: string; phoneKind?: string;
+  score?: number; grade?: Grade; viaWeb?: boolean;
 };
 export type RouteMode = "driving" | "walking" | "cycling";
 export type RouteResult = {
@@ -345,6 +352,11 @@ const CATEGORY_TAGS: Record<string, string> = {
   "book shop": "shop=books|stationery", photographer: "craft=photographer|shop=photo|office=photographer", tailor: "craft=tailor|shop=tailor", "car dealer": "shop=car|car_repair",
   laboratory: "healthcare=laboratory", factory: "man_made=works|industrial=factory", warehouse: "building=warehouse|industrial=warehouse", "travel agency": "shop=travel_agency|office=travel_agent",
   "event venue": "amenity=events_venue|community_centre|social_centre", "wedding hall": "amenity=events_venue|community_centre|social_centre",
+  // trades and shops that small-business lead lists ask for
+  electrician: "craft=electrician", plumber: "craft=plumber", carpenter: "craft=carpenter", builder: "craft=builder",
+  "tyre shop": "shop=tyres", "paint shop": "shop=paint", "gift shop": "shop=gift", "pet shop": "shop=pet", "agri shop": "shop=agrarian|farm",
+  kindergarten: "amenity=kindergarten", courier: "office=courier", "ice cream": "amenity=ice_cream", "sweet shop": "shop=confectionery|pastry",
+  "nursing home": "amenity=nursing_home", printing: "shop=copyshop", "bike shop": "shop=motorcycle|bicycle", "interior designer": "craft=interior_decorator",
 };
 const ALIASES: Record<string, string> = {
   coffee: "cafe", "coffee shop": "cafe", cafes: "cafe", restaurants: "restaurant", food: "restaurant", eat: "restaurant", dhaba: "restaurant", "petrol pump": "fuel",
@@ -357,10 +369,15 @@ const ALIASES: Record<string, string> = {
   "dental clinic": "dentist", dentists: "dentist", advocate: "lawyer", advocates: "lawyer", lawyers: "lawyer", ca: "accountant", "chartered accountant": "accountant", accountants: "accountant",
   "property dealer": "real estate", broker: "real estate", "coaching center": "coaching", "coaching centre": "coaching", tuition: "coaching", "software company": "it company",
   companies: "company", office: "company", offices: "company", factories: "factory", "jewelry": "jewellery", "jewelry shop": "jewellery", "mobile": "mobile shop",
-  "travel agent": "travel agency", "banquet": "wedding hall", "marriage hall": "wedding hall", "lab": "laboratory", "diagnostic": "laboratory", "diagnostic centre": "laboratory",
+  "travel agent": "travel agency", "banquet": "wedding hall", electricians: "electrician", plumbers: "plumber", builders: "builder", contractor: "builder", contractors: "builder", "agriculture shop": "agri shop", "fertilizer shop": "agri shop", "seed shop": "agri shop", "pesticide shop": "agri shop", "kisan": "agri shop", "tyre": "tyre shop", "tyres": "tyre shop", "bike showroom": "bike shop", "motorcycle showroom": "bike shop", "xerox": "printing", "photocopy": "printing", "creche": "kindergarten", "play school": "kindergarten", "icecream": "ice cream", halwai: "sweet shop", "sweets": "sweet shop", "old age home": "nursing home", "marriage hall": "wedding hall", "lab": "laboratory", "diagnostic": "laboratory", "diagnostic centre": "laboratory",
 };
 
 export const nearbyCategories = () => Object.keys(CATEGORY_TAGS);
+
+/** True when the map understands this word as a kind of place or business ("dentists", "petrol pump", "amenity=cafe"). */
+export function knownCategory(word: string): boolean {
+  try { tagFilter(word); return true; } catch { return false; }
+}
 
 function tagFilter(category: string): { label: string; filter: string } {
   const raw = cleanText(category, 60).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -386,47 +403,120 @@ function fromOverpass(e: any, centre: { lat: number; lon: number }, label: strin
   const street = [t["addr:housenumber"], t["addr:street"]].filter(Boolean).join(" ");
   const address = [street, t["addr:suburb"] || t["addr:neighbourhood"], t["addr:city"]].filter(Boolean).join(", ");
   const extra = [t.opening_hours && `open: ${t.opening_hours}`, t.cuisine && `cuisine: ${t.cuisine}`].filter(Boolean).join(" · ");
-  return {
+  const socials: Socials = {};
+  for (const k of ["facebook", "instagram", "linkedin", "twitter", "youtube"] as const) {
+    const v = socialFromTag(k, t[`contact:${k}`] ?? t[k] ?? (k === "twitter" ? t["contact:x"] : undefined));
+    if (v) socials[k] = v;
+  }
+  const phone = cleanPhone(t.phone || t["contact:phone"] || t["contact:mobile"] || t.mobile || t["contact:whatsapp"]);
+  return finalizeLead({
     name: cleanText(t.name || t["name:en"] || t.brand || t.operator || "", 100) || `(${label}, no name on the map)`,
-    lat: r5(lat), lon: r5(lon), kind: label, address: cleanText(address, 120), extra: cleanText(extra, 140), distM: Math.round(haversineM(centre, { lat, lon })),
+    lat: r5(lat), lon: r5(lon), kind: label, category: label, address: cleanText(address, 120), extra: cleanText(extra, 140), distM: Math.round(haversineM(centre, { lat, lon })),
+    id: e?.type && e?.id ? `${e.type}/${e.id}` : undefined,
+    hours: t.opening_hours ? cleanText(t.opening_hours, 80) : undefined,
+    socials: Object.keys(socials).length ? socials : undefined,
     website: cleanWebsite(t.website || t["contact:website"] || t.url),
     email: cleanEmail(t.email || t["contact:email"]),
-    phone: cleanPhone(t.phone || t["contact:phone"] || t["contact:mobile"] || t.mobile),
-  };
+    phone,
+  });
+}
+
+/** Adds what can be worked out from the fields: phone type, WhatsApp link, lead score and grade. Safe to call again after more data arrives. */
+export function finalizeLead(p: Place): Place {
+  const out: Place = { ...p };
+  const info = out.phone ? phoneInfo(out.phone) : null;
+  out.phoneKind = info?.kind;
+  out.whatsapp = out.phone ? whatsappLink(out.phone) : undefined;
+  const s = scoreLead(out);
+  out.score = s.score;
+  out.grade = s.grade;
+  return out;
 }
 
 const hasContact = (p: Place) => !!(p.website || p.email || p.phone);
 
 export async function searchNearby(
-  centre: { lat: number; lon: number }, category: string, radiusM = 1000, limit = 8, opts: { contactOnly?: boolean } = {}
+  centre: { lat: number; lon: number }, category: string, radiusM = 1000, limit = 8, opts: { contactOnly?: boolean; pool?: number } = {}
 ): Promise<{ places: Place[]; label: string; radiusM: number; stale: boolean }> {
   const { label, filter } = tagFilter(category);
   const radius = clamp(Math.round(radiusM) || 1000, 100, 20_000);
-  const n = clamp(Math.round(limit) || 8, 1, 15);
+  const n = clamp(Math.round(limit) || 8, 1, opts.pool ? 40 : 15);
   const only = !!opts.contactOnly;
-  const key = `near:${label}:${filter}:${centre.lat.toFixed(3)},${centre.lon.toFixed(3)}:${radius}:${n}${only ? ":contact" : ""}`;
+  const key = `near3:${label}:${filter}:${centre.lat.toFixed(3)},${centre.lon.toFixed(3)}:${radius}:${n}${only ? ":contact" : ""}`;
   // contactOnly: let the server drop places that have no phone / website / email tag at all
   const contactTag = only ? '[~"^(website|contact:website|url|email|contact:email|phone|contact:phone|contact:mobile|mobile)$"~"."]' : "";
-  const q = `[out:json][timeout:25];nwr(around:${radius},${r5(centre.lat)},${r5(centre.lon)})${filter}${contactTag};out center ${Math.min(only ? 150 : 80, n * (only ? 10 : 6))};`;
+  // Overpass cuts the answer after N elements in id order (NOT by distance). So we ask for a big batch, sort here, and if the batch
+  // was cut we search again in a smaller circle: everything inside the smaller circle is nearer than anything outside it.
+  const cap = only ? 400 : clamp(n * 12, 120, 300);
+  const queryFor = (r: number) => `[out:json][timeout:25];nwr(around:${r},${r5(centre.lat)},${r5(centre.lon)})${filter}${contactTag};out center ${cap};`;
+  type Batch = { places: Place[]; cut: boolean };
   const { value, stale } = await cached<Place[]>(key, 1 * DAY, async () => {
     const tries: Array<[string, () => Promise<Place[] | null>]> = overpassUrls().map((url) => [
       `overpass ${new URL(url).hostname}`,
       async () => {
-        const j = await getJson(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(q)}` }, 25_000);
-        const els = (j?.elements ?? []) as any[];
-        if (!els.length && /error|timeout|too busy|rate/i.test(String(j?.remark ?? ""))) throw new Error(String(j.remark).slice(0, 80));
-        const all = els.map((e) => fromOverpass(e, centre, label)).filter((p): p is Place => !!p && (!only || hasContact(p)));
-        // named places first (an unnamed bench is no use to a person), then nearest first
-        all.sort((a, b) => Number(a.name.startsWith("(")) - Number(b.name.startsWith("(")) || (a.distM ?? 0) - (b.distM ?? 0));
-        const seen = new Set<string>();
-        const out = all.filter((p) => { const k = `${p.name}|${p.lat.toFixed(4)}|${p.lon.toFixed(4)}`; if (seen.has(k)) return false; seen.add(k); return true; });
-        return out.slice(0, n);
+        const ask = async (r: number): Promise<Batch> => {
+          const j = await getJson(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(queryFor(r))}` }, 25_000);
+          const els = (j?.elements ?? []) as any[];
+          if (!els.length && /error|timeout|too busy|rate/i.test(String(j?.remark ?? ""))) throw new Error(String(j.remark).slice(0, 80));
+          const all = els.map((e) => fromOverpass(e, centre, label)).filter((p): p is Place => !!p && (!only || hasContact(p)));
+          // named places first (an unnamed bench is no use to a person), then nearest first
+          all.sort((a, b) => Number(a.name.startsWith("(")) - Number(b.name.startsWith("(")) || (a.distM ?? 0) - (b.distM ?? 0));
+          const seen = new Set<string>();
+          const places = all.filter((p) => { const k = `${p.name}|${p.lat.toFixed(4)}|${p.lon.toFixed(4)}`; if (seen.has(k)) return false; seen.add(k); return true; });
+          return { places, cut: els.length >= cap };
+        };
+        const byNearest = (a: Place, b: Place) => Number(a.name.startsWith("(")) - Number(b.name.startsWith("(")) || (a.distM ?? 0) - (b.distM ?? 0);
+        const keyOf = (p: Place) => `${p.name}|${p.lat.toFixed(4)}|${p.lon.toFixed(4)}`;
+        let r = radius;
+        const first = await ask(r);
+        if (!first.cut) return first.places.slice(0, n);
+        // the answer was cut: search smaller circles until one comes back whole
+        let sample = first;
+        let whole: Place[] | null = null;
+        for (let i = 0; i < 3 && r > 400; i++) {
+          r = Math.round(r / 2);
+          const h = await ask(r);
+          if (!h.cut) { whole = h.places; break; }
+          sample = h;
+        }
+        if (!whole) return sample.places.slice(0, n);
+        if (whole.length >= n) return whole.slice(0, n);
+        // everything in the small circle is surely the nearest; fill the rest from the bigger (sampled) answer
+        const have = new Set(whole.map(keyOf));
+        return [...whole, ...sample.places.filter((p) => !have.has(keyOf(p)))].sort(byNearest).slice(0, n);
       },
     ]);
     const got = await firstOf("Nearby search", tries);
     return got && got.length ? got : null;
   });
   return { places: value ?? [], label, radiusM: radius, stale };
+}
+
+/**
+ * LEADS: one or several kinds of business around a spot. Searches each kind, joins the answers (no duplicates),
+ * scores every lead (0-100: can I call, WhatsApp or e-mail it today?) and puts the best first.
+ */
+export async function searchLeads(
+  centre: { lat: number; lon: number }, categories: string[], radiusM = 3000, limit = 10, opts: { contactOnly?: boolean; minScore?: number } = {}
+): Promise<{ places: Place[]; labels: string[]; radiusM: number; stale: boolean; scanned: number }> {
+  const kinds = Array.from(new Set(categories.map((c) => cleanText(c, 60)).filter(Boolean))).slice(0, 4);
+  if (!kinds.length) throw new Error("Tell me which kind of business to look for (dentist, school, hotel ...).");
+  const want = clamp(Math.round(limit) || 10, 1, 20);
+  const lists: Place[][] = [];
+  const labels: string[] = [];
+  let stale = false, radius = radiusM;
+  for (const k of kinds) {
+    const r = await searchNearby(centre, k, radiusM, Math.min(40, Math.max(want * 3, 15)), { contactOnly: opts.contactOnly, pool: 40 });
+    lists.push(r.places);
+    labels.push(r.label);
+    stale = stale || r.stale;
+    radius = r.radiusM;
+  }
+  const merged = mergeLeads(lists.flat().length ? lists : [[]]).map((p) => finalizeLead(p));
+  const ranked = rankLeads(merged);
+  const min = clamp(Math.round(opts.minScore ?? 0), 0, 100);
+  const kept = ranked.filter((p) => (p.score ?? 0) >= min);
+  return { places: kept.slice(0, want), labels, radiusM: radius, stale, scanned: merged.length };
 }
 
 // ---------------------------------------------------------------- routes (OSRM)
@@ -486,7 +576,7 @@ export async function route(from: Place, to: Place, modeIn: unknown = "driving")
         const rawSteps = ((r.legs ?? []) as any[]).flatMap((l) => (l.steps ?? []) as any[]);
         // drop tiny "continue" steps so the list stays readable
         const kept = rawSteps.filter((s, i) => i === 0 || i === rawSteps.length - 1 || Number(s.distance) >= 40 || s.maneuver?.type === "turn");
-        return { km: Math.round(r.distance / 100) / 10, min: Math.max(1, Math.round(r.duration / 60)), coords: thin(coords, 100), steps: kept.map(sayStep).slice(0, 30) };
+        return { km: Math.round(r.distance / 100) / 10, min: Math.max(1, Math.round(r.duration / 60)), coords: thin(coords, 160), steps: kept.map(sayStep).slice(0, 40) };
       },
     ]);
     return firstOf("Route", tries);
@@ -519,7 +609,7 @@ const JUNK_LOCAL = /^(example|sentry|wixpress|yourname|your\.?email|name|email|u
 const JUNK_DOMAIN = /(^|\.)(example\.(com|org)|domain\.com|email\.com|sentry\.io|wixpress\.com|sentry-next\.wixpress\.com|yoursite\.com|yourdomain\.com)$/i;
 
 /** What a business homepage tells us: one line about it, public contact emails, a phone, and its contact page. */
-export function parseSite(html: string, base: string): { about?: string; emails: string[]; phone?: string; contactUrl?: string } {
+export function parseSite(html: string, base: string): { about?: string; emails: string[]; phone?: string; contactUrl?: string; socials?: Socials } {
   const page = html.slice(0, 400_000);
   const titleRaw = /<title[^>]*>([\s\S]{0,300}?)<\/title>/i.exec(page)?.[1];
   const h1Raw = /<h1[^>]*>([\s\S]{0,300}?)<\/h1>/i.exec(page)?.[1];
@@ -543,6 +633,12 @@ export function parseSite(html: string, base: string): { about?: string; emails:
   let phone: string | undefined;
   const tel = /href=["']tel:([^"']+)["']/i.exec(page)?.[1];
   if (tel) { try { phone = cleanPhone(decodeURIComponent(tel)); } catch { phone = cleanPhone(tel); } }
+  if (!phone) {
+    // no tel: link: look for a number written in the page text (scripts and styles removed first)
+    const visible = decodeHtml(page.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " "));
+    phone = phonesFromText(visible, 1)[0];
+  }
+  const socials = socialsFromHtml(page);
 
   let contactUrl: string | undefined;
   for (const m of page.matchAll(/href=["']([^"'#]*contact[^"']*)["']/gi)) {
@@ -551,7 +647,7 @@ export function parseSite(html: string, base: string): { about?: string; emails:
       if (/^https?:$/.test(u.protocol) && u.hostname.replace(/^www\./, "").toLowerCase() === host && !/\.(pdf|jpe?g|png|zip)$/i.test(u.pathname)) { contactUrl = u.toString(); break; }
     } catch { /* skip odd links */ }
   }
-  return { about, emails, phone, contactUrl };
+  return { about, emails, phone, contactUrl, ...(Object.keys(socials).length ? { socials } : {}) };
 }
 
 export type HtmlFetcher = (url: string) => Promise<string>;
@@ -567,7 +663,7 @@ export async function enrichLeads(
   const out = places.map((p) => ({ ...p }));
   const deadline = Date.now() + (opts.budgetMs ?? 25_000);
   let read = 0, failed = 0, next = 0;
-  type Info = { about?: string; emails: string[]; phone?: string };
+  type Info = { about?: string; emails: string[]; phone?: string; socials?: Socials };
   const work = async () => {
     while (next < out.length) {
       const p = out[next++];
@@ -575,11 +671,17 @@ export async function enrichLeads(
       if (Date.now() > deadline) { failed++; continue; }
       const site = p.website;
       try {
-        const info = await remember<Info>(`site:${site}`, 7 * DAY, async () => {
+        const info = await remember<Info>(`site2:${site}`, 7 * DAY, async () => {
           const r = parseSite(await getHtml(site), site);
-          const info: Info = { about: r.about, emails: r.emails, phone: r.phone };
-          if (!info.emails.length && r.contactUrl && Date.now() < deadline) {
-            try { const r2 = parseSite(await getHtml(r.contactUrl), r.contactUrl); info.emails = r2.emails; info.phone = info.phone ?? r2.phone; info.about = info.about ?? r2.about; } catch { /* the homepage is enough */ }
+          const info: Info = { about: r.about, emails: r.emails, phone: r.phone, socials: r.socials };
+          if ((!info.emails.length || !info.phone) && r.contactUrl && Date.now() < deadline) {
+            try {
+              const r2 = parseSite(await getHtml(r.contactUrl), r.contactUrl);
+              if (!info.emails.length) info.emails = r2.emails;
+              info.phone = info.phone ?? r2.phone;
+              info.about = info.about ?? r2.about;
+              info.socials = { ...(r2.socials ?? {}), ...(info.socials ?? {}) };
+            } catch { /* the homepage is enough */ }
           }
           return info;
         });
@@ -588,46 +690,111 @@ export async function enrichLeads(
           p.about = info.about ?? p.about;
           p.email = p.email ?? info.emails[0];
           p.phone = p.phone ?? info.phone;
+          if (info.socials && Object.keys(info.socials).length) p.socials = { ...info.socials, ...(p.socials ?? {}) };
         }
       } catch { failed++; }
     }
   };
   await Promise.all(Array.from({ length: clamp(opts.concurrency ?? 4, 1, 8) }, work));
-  return { places: out, read, failed };
+  return { places: out.map((p) => finalizeLead(p)), read, failed };
+}
+
+/**
+ * DEEP search for leads that still have no phone or e-mail after the map and the website: asks a web search for
+ * "<business> <city> contact" and takes a number or e-mail ONLY from a result that clearly names the business.
+ * The search function is passed in (the agent tool gives web.search), so this file stays free of other modules.
+ * Everything found this way is marked viaWeb: it is a lead to check, not a fact.
+ */
+export async function deepEnrichLeads(
+  places: Place[], search: (query: string) => Promise<string>, city: string, opts: { max?: number; budgetMs?: number } = {}
+): Promise<{ places: Place[]; filled: number; tried: number }> {
+  const out = places.map((p) => ({ ...p }));
+  const deadline = Date.now() + (opts.budgetMs ?? 18_000);
+  const todo = out.filter((p) => !p.name.startsWith("(") && (!p.phone || !p.email)).slice(0, clamp(opts.max ?? 6, 1, 10));
+  let filled = 0, tried = 0, next = 0;
+  const where = cleanText(city, 60);
+  type Found = { phone?: string; email?: string };
+  const work = async () => {
+    while (next < todo.length) {
+      const p = todo[next++];
+      if (Date.now() > deadline) return;
+      tried++;
+      try {
+        const f = await remember<Found>(`deep:${p.name.toLowerCase()}|${where.toLowerCase()}`, 7 * DAY, async () => {
+          const text = await search(`${p.name} ${where} contact phone number`);
+          const found: Found = {};
+          // a "chunk" is one search result: take numbers only from chunks that name this business
+          for (const chunk of String(text).split(/\n{2,}|\n(?=\s*\d+[.)]\s)/)) {
+            if (!nameAppearsIn(p.name, chunk)) continue;
+            if (!found.phone) found.phone = phonesFromText(chunk, 1)[0];
+            if (!found.email) for (const m of chunk.matchAll(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}/gi)) { const e = cleanEmail(m[0]); if (e && !JUNK_DOMAIN.test(e.split("@")[1])) { found.email = e; break; } }
+            if (found.phone && found.email) break;
+          }
+          return found.phone || found.email ? found : ({} as Found);
+        });
+        if (f && (f.phone || f.email)) {
+          let hit = false;
+          if (!p.phone && f.phone) { p.phone = f.phone; hit = true; }
+          if (!p.email && f.email) { p.email = f.email; hit = true; }
+          if (hit) { p.viaWeb = true; filled++; }
+        }
+      } catch { /* one failed search never stops the list */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, work));
+  const byKey = new Map(todo.map((p) => [`${p.name}|${p.lat}|${p.lon}`, p]));
+  return { places: out.map((p) => finalizeLead(byKey.get(`${p.name}|${p.lat}|${p.lon}`) ?? p)), filled, tried };
 }
 
 // ---------------------------------------------------------------- map card block for the chat (```vmap)
 
 export type MapMarker = { name: string; lat: number; lon: number; note?: string; role?: "center" | "start" | "end" };
 
-/** The fenced block the chat draws as a map. Kept small: tool results are cut at 6000 characters. */
-export function vmapFence(opts: { title?: string; markers?: MapMarker[]; route?: { coords: Array<[number, number]>; km: number; min: number; mode: string } }): string {
-  const markers = (opts.markers ?? []).slice(0, 12).map((m) => ({
+/** The fenced block the chat draws as a map. Tool results are cut at 16000 characters for Vmaps, so a block stays far below that. */
+export function vmapFence(opts: {
+  title?: string; markers?: MapMarker[]; route?: { coords: Array<[number, number]>; km: number; min: number; mode: string };
+  /** draws a search circle (and the radar pulse) of this radius around the first "center" marker */
+  radiusM?: number;
+}): string {
+  const markers = (opts.markers ?? []).slice(0, 20).map((m) => ({
     name: cleanText(m.name, 60), lat: r5(m.lat), lon: r5(m.lon), ...(m.note ? { note: cleanText(m.note, 80) } : {}), ...(m.role ? { role: m.role } : {}),
   }));
   const body: Record<string, unknown> = { title: cleanText(opts.title ?? "Map", 80), markers };
-  if (opts.route) body.route = { coords: thin(opts.route.coords, 100), km: opts.route.km, min: opts.route.min, mode: opts.route.mode };
+  if (opts.radiusM && opts.radiusM > 0) body.radiusM = Math.round(clamp(opts.radiusM, 50, 50_000));
+  if (opts.route) body.route = { coords: thin(opts.route.coords, 160), km: opts.route.km, min: opts.route.min, mode: opts.route.mode };
   return "```vmap\n" + JSON.stringify(body) + "\n```";
 }
 
-/** Block for the lead list card (```vleads): table + map + CSV download. Kept under ~3800 characters (tool results are cut at 6000). */
-export function vleadsFence(title: string, leads: Place[]): string {
-  const make = (items: Place[], aboutN: number, withAddr: boolean) => {
-    const rows = items.slice(0, 12).map((p) => ({
-      name: cleanText(p.name, 70), lat: r5(p.lat), lon: r5(p.lon), ...(p.distM !== undefined ? { distM: p.distM } : {}),
-      ...(withAddr && p.address ? { address: cleanText(p.address, 70) } : {}),
-      ...(p.phone ? { phone: p.phone } : {}), ...(p.website ? { website: p.website } : {}), ...(p.email ? { email: p.email } : {}),
-      ...(p.about ? { about: cleanText(p.about, aboutN) } : {}),
-    }));
-    return "```vleads\n" + JSON.stringify({ title: cleanText(title, 80), leads: rows }) + "\n```";
+/** Block for the lead list card (```vleads): ranked table + animated map + CSV / WhatsApp. Kept under ~7600 characters (the agent loop keeps 12000 characters of a tool answer). */
+export function vleadsFence(title: string, leads: Place[], opts: { center?: { name: string; lat: number; lon: number }; radiusM?: number; scanned?: number; labels?: string[] } = {}): string {
+  const BUDGET = 7600;
+  const make = (items: Place[], aboutN: number, withAddr: boolean, withSoc: boolean) => {
+    const rows = items.slice(0, 20).map((p) => {
+      const soc = withSoc && p.socials ? Object.fromEntries(Object.entries(p.socials).filter(([, v]) => v).slice(0, 3).map(([k, v]) => [k, String(v).slice(0, 120)])) : undefined;
+      return {
+        name: cleanText(p.name, 70), lat: r5(p.lat), lon: r5(p.lon), ...(p.distM !== undefined ? { distM: p.distM } : {}),
+        ...(p.score !== undefined ? { score: p.score } : {}), ...(p.category ? { cat: cleanText(p.category, 24) } : {}),
+        ...(withAddr && p.address ? { address: cleanText(p.address, 70) } : {}),
+        ...(p.phone ? { phone: p.phone } : {}), ...(p.website ? { website: p.website } : {}), ...(p.email ? { email: p.email } : {}),
+        ...(p.hours && withAddr ? { hours: cleanText(p.hours, 50) } : {}), ...(p.viaWeb ? { viaWeb: true } : {}),
+        ...(soc && Object.keys(soc).length ? { soc } : {}),
+        ...(p.about ? { about: cleanText(p.about, aboutN) } : {}),
+      };
+    });
+    const head: Record<string, unknown> = { title: cleanText(title, 80), leads: rows };
+    if (opts.center) head.center = { name: cleanText(opts.center.name, 60), lat: r5(opts.center.lat), lon: r5(opts.center.lon) };
+    if (opts.radiusM) head.radiusM = Math.round(clamp(opts.radiusM, 50, 50_000));
+    if (opts.scanned) head.scanned = opts.scanned;
+    if (opts.labels?.length) head.labels = opts.labels.slice(0, 4).map((l) => cleanText(l, 24));
+    return "```vleads\n" + JSON.stringify(head) + "\n```";
   };
-  let items = leads.slice(0, 12);
-  for (const [aboutN, addr] of [[140, true], [90, true], [60, false]] as Array<[number, boolean]>) {
-    const f = make(items, aboutN, addr);
-    if (f.length <= 3800) return f;
+  let items = leads.slice(0, 20);
+  for (const [aboutN, addr, soc] of [[140, true, true], [100, true, true], [70, true, false], [50, false, false]] as Array<[number, boolean, boolean]>) {
+    const f = make(items, aboutN, addr, soc);
+    if (f.length <= BUDGET) return f;
   }
-  while (items.length > 1) { items = items.slice(0, -1); const f = make(items, 60, false); if (f.length <= 3800) return f; }
-  return make(items, 60, false);
+  while (items.length > 1) { items = items.slice(0, -1); const f = make(items, 50, false, false); if (f.length <= BUDGET) return f; }
+  return make(items, 50, false, false);
 }
 
 // ---------------------------------------------------------------- map tiles (what the map card shows)

@@ -10,7 +10,7 @@ export function splitToolText(text: string): { summary: string; details: string;
   const lines = (m ? text.replace(m[0], "") : text)
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && !/^(To show this map in the chat|The card has a table)/.test(l));
+    .filter((l) => l && !/^(To show this map in the chat|The card has a)/.test(l));
   return { summary: lines[0] ?? "", details: lines.slice(1).join("\n"), block };
 }
 
@@ -40,4 +40,10 @@ export function cleanArgs(input: unknown): Record<string, string | number | bool
     else if (typeof v === "boolean") out[k] = v;
   }
   return out;
+}
+
+/** Leads as plain text lines for the agent, so the next step (mail.send_many, whatsapp.send_many, a sheet) needs no second search. */
+export function leadsDigest(leads: Array<{ name: string; phone?: string; email?: string; website?: string; score?: number }>, max = 20): string {
+  const rows = leads.slice(0, max).map((p, i) => `${i + 1}. ${p.name}${p.score !== undefined ? ` [${p.score}]` : ""}${p.phone ? ` · tel ${p.phone}` : ""}${p.email ? ` · ${p.email}` : ""}${p.website ? ` · ${p.website}` : ""}`);
+  return rows.join("\n");
 }
