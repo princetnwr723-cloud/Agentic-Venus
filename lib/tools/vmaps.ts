@@ -96,13 +96,16 @@ async function doLeads(a: Record<string, unknown>): Promise<string> {
   const minScore = num(a.min_score) ?? 0;
   const radius = num(a.radius_m ?? a.radius) ?? wideRadius(centre, 3000);
 
+  const t0 = Date.now(); // the whole job must answer in about a minute, never hang
   let contactOnly = explicitContact ?? true;
-  let found = await searchLeads(centre, categories, radius, limit, { contactOnly, minScore });
+  let found = await searchLeads(centre, categories, radius, limit, { contactOnly, minScore, budgetMs: 40_000 });
   let relaxed = false;
   // OpenStreetMap often has no phone tag for small Indian businesses: when the owner did not insist, widen to every named place and read the web
-  if (found.places.length < 3 && contactOnly && explicitContact === undefined) {
-    const wide = await searchLeads(centre, categories, radius, limit, { contactOnly: false, minScore });
-    if (wide.places.length > found.places.length) { found = wide; contactOnly = false; relaxed = true; }
+  if (found.places.length < 3 && contactOnly && explicitContact === undefined && Date.now() - t0 < 25_000) {
+    try {
+      const wide = await searchLeads(centre, categories, radius, limit, { contactOnly: false, minScore, budgetMs: Math.max(8_000, 60_000 - (Date.now() - t0)) });
+      if (wide.places.length > found.places.length) { found = wide; contactOnly = false; relaxed = true; }
+    } catch { /* keep the first answer */ }
   }
   if (!found.places.length) {
     return contactOnly
@@ -112,13 +115,13 @@ async function doLeads(a: Record<string, unknown>): Promise<string> {
 
   let leads = found.places;
   let read = 0, failed = 0, webFilled = 0;
-  if (doEnrich && leads.some((p) => p.website)) {
-    const r = await enrichLeads(leads, getHtml, { concurrency: 4, budgetMs: 20_000 });
+  if (doEnrich && leads.some((p) => p.website) && Date.now() - t0 < 60_000) {
+    const r = await enrichLeads(leads, getHtml, { concurrency: 4, budgetMs: 15_000 });
     leads = r.places; read = r.read; failed = r.failed;
   }
   const deep = flag(a.deep) ?? relaxed;
-  if (deep && leads.some((p) => !p.phone || !p.email)) {
-    const d = await deepEnrichLeads(leads, (q) => webSearch(q), centre.name.split(",")[0], { max: 6, budgetMs: 15_000 });
+  if (deep && leads.some((p) => !p.phone || !p.email) && Date.now() - t0 < 75_000) {
+    const d = await deepEnrichLeads(leads, (q) => webSearch(q), centre.name.split(",")[0], { max: 6, budgetMs: 12_000 });
     leads = d.places; webFilled = d.filled;
   }
   // best first again: new phones and e-mails change the score
