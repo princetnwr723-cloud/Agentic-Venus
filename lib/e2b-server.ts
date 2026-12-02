@@ -201,7 +201,9 @@ export async function createSandbox(
   if (!apiKey) throw new Error(E2B_NOT_CONFIGURED);
 
   const { Sandbox } = await loadSdk();
-  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS };
+  // network.allowPublicTraffic: newer E2B accounts/SDKs can lock a sandbox's web addresses behind an "e2b-traffic-access-token" header.
+  // The live screen (noVNC iframe), previews and the voice server are opened by the browser, which cannot send that header: it showed "403 MISSING TRAFFIC ACCESS TOKEN".
+  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true } };
   const attempts: Array<{ mode: PersistenceMode; opts: Record<string, unknown> }> = [
     { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true } } },
     { mode: "autoPause", opts: { ...base, autoPause: true } },
