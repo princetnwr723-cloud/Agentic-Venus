@@ -88,13 +88,13 @@ async function request(url: string, init: RequestInit = {}, ms = 15_000): Promis
   return res;
 }
 
-async function getJson(url: string, init: RequestInit = {}, ms = 15_000): Promise<any> {
-  // one quiet retry for the usual hiccups of free servers (busy, 429, 5xx, timeout)
+async function getJson(url: string, init: RequestInit = {}, ms = 15_000, retries = 1): Promise<any> {
+  // one quiet retry for the usual hiccups of free servers (busy, 429, 5xx, timeout); retries = 0 turns it off (used by the map search, which has its own time budget)
   try {
     return await (await request(url, init, ms)).json();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (!/(429|50\d|timeout|timed out|fetch failed|ECONN|socket|aborted|terminated)/i.test(msg)) throw e;
+    if (!retries || !/(429|50\d|timeout|timed out|fetch failed|ECONN|socket|aborted|terminated)/i.test(msg)) throw e;
     await sleep(900);
     return await (await request(url, init, ms)).json();
   }
@@ -436,7 +436,7 @@ export function finalizeLead(p: Place): Place {
 const hasContact = (p: Place) => !!(p.website || p.email || p.phone);
 
 export async function searchNearby(
-  centre: { lat: number; lon: number }, category: string, radiusM = 1000, limit = 8, opts: { contactOnly?: boolean; pool?: number } = {}
+  centre: { lat: number; lon: number }, category: string, radiusM = 1000, limit = 8, opts: { contactOnly?: boolean; pool?: number; budgetMs?: number } = {}
 ): Promise<{ places: Place[]; label: string; radiusM: number; stale: boolean }> {
   const { label, filter } = tagFilter(category);
   const radius = clamp(Math.round(radiusM) || 1000, 100, 20_000);
@@ -448,14 +448,18 @@ export async function searchNearby(
   // Overpass cuts the answer after N elements in id order (NOT by distance). So we ask for a big batch, sort here, and if the batch
   // was cut we search again in a smaller circle: everything inside the smaller circle is nearer than anything outside it.
   const cap = only ? 400 : clamp(n * 12, 120, 300);
-  const queryFor = (r: number) => `[out:json][timeout:25];nwr(around:${r},${r5(centre.lat)},${r5(centre.lon)})${filter}${contactTag};out center ${cap};`;
+  const queryFor = (r: number) => `[out:json][timeout:15];nwr(around:${r},${r5(centre.lat)},${r5(centre.lon)})${filter}${contactTag};out center ${cap};`;
   type Batch = { places: Place[]; cut: boolean };
   const { value, stale } = await cached<Place[]>(key, 1 * DAY, async () => {
+    // ONE time budget for the whole search (all servers, all smaller circles). Without it a busy map server could keep the agent waiting for 10 minutes.
+    const deadline = Date.now() + (opts.budgetMs ?? 40_000);
     const tries: Array<[string, () => Promise<Place[] | null>]> = overpassUrls().map((url) => [
       `overpass ${new URL(url).hostname}`,
       async () => {
         const ask = async (r: number): Promise<Batch> => {
-          const j = await getJson(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(queryFor(r))}` }, 25_000);
+          const left = deadline - Date.now();
+          if (left < 2_500) throw new Error("timeout: the map search ran out of time");
+          const j = await getJson(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(queryFor(r))}` }, Math.min(18_000, left), 0);
           const els = (j?.elements ?? []) as any[];
           if (!els.length && /error|timeout|too busy|rate/i.test(String(j?.remark ?? ""))) throw new Error(String(j.remark).slice(0, 80));
           const all = els.map((e) => fromOverpass(e, centre, label)).filter((p): p is Place => !!p && (!only || hasContact(p)));
@@ -473,9 +477,10 @@ export async function searchNearby(
         // the answer was cut: search smaller circles until one comes back whole
         let sample = first;
         let whole: Place[] | null = null;
-        for (let i = 0; i < 3 && r > 400; i++) {
+        for (let i = 0; i < 3 && r > 400 && deadline - Date.now() > 4_000; i++) {
           r = Math.round(r / 2);
-          const h = await ask(r);
+          let h: Batch;
+          try { h = await ask(r); } catch { break; } // out of time or server busy: the first (sampled) answer is still good
           if (!h.cut) { whole = h.places; break; }
           sample = h;
         }
@@ -497,7 +502,7 @@ export async function searchNearby(
  * scores every lead (0-100: can I call, WhatsApp or e-mail it today?) and puts the best first.
  */
 export async function searchLeads(
-  centre: { lat: number; lon: number }, categories: string[], radiusM = 3000, limit = 10, opts: { contactOnly?: boolean; minScore?: number } = {}
+  centre: { lat: number; lon: number }, categories: string[], radiusM = 3000, limit = 10, opts: { contactOnly?: boolean; minScore?: number; budgetMs?: number } = {}
 ): Promise<{ places: Place[]; labels: string[]; radiusM: number; stale: boolean; scanned: number }> {
   const kinds = Array.from(new Set(categories.map((c) => cleanText(c, 60)).filter(Boolean))).slice(0, 4);
   if (!kinds.length) throw new Error("Tell me which kind of business to look for (dentist, school, hotel ...).");
@@ -505,13 +510,21 @@ export async function searchLeads(
   const lists: Place[][] = [];
   const labels: string[] = [];
   let stale = false, radius = radiusM;
+  const end = Date.now() + (opts.budgetMs ?? 45_000); // all kinds together share one time budget
+  let firstError: unknown = null;
   for (const k of kinds) {
-    const r = await searchNearby(centre, k, radiusM, Math.min(40, Math.max(want * 3, 15)), { contactOnly: opts.contactOnly, pool: 40 });
-    lists.push(r.places);
-    labels.push(r.label);
-    stale = stale || r.stale;
-    radius = r.radiusM;
+    try {
+      const r = await searchNearby(centre, k, radiusM, Math.min(40, Math.max(want * 3, 15)), { contactOnly: opts.contactOnly, pool: 40, budgetMs: Math.max(6_000, end - Date.now()) });
+      lists.push(r.places);
+      labels.push(r.label);
+      stale = stale || r.stale;
+      radius = r.radiusM;
+    } catch (e) {
+      // one kind failing must not lose the others; only fail when nothing at all worked
+      firstError = firstError ?? e;
+    }
   }
+  if (!labels.length && firstError) throw firstError;
   const merged = mergeLeads(lists.flat().length ? lists : [[]]).map((p) => finalizeLead(p));
   const ranked = rankLeads(merged);
   const min = clamp(Math.round(opts.minScore ?? 0), 0, 100);
