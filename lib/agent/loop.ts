@@ -9,6 +9,7 @@ import { HITL_NAMES, isHitlName, pendingFromApproval, pendingFromHitl, resultFro
 import { checkArgs, repairMessage, resolveToolName } from "./tool-repair.ts";
 import { AUTO_APPROVED_TEXT, autoDecision } from "./autopilot.ts";
 import { riskNote } from "./risk.ts";
+import { attachCards } from "./cards.ts";
 
 export type ToolOutcome = { ok: boolean; text: string; needsApproval?: { summary: string; risk: string }; flagged?: string[]; risk?: "read" | "write" };
 export type ModelReq = { system: { stable: string; volatile: string }; messages: AgentMsg[]; tools: ToolDef[]; maxTokens: number; round: number; onText?: (delta: string) => void };
@@ -282,6 +283,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     s.messages = repairToolPairs(s.messages);
     await deps.emit({ kind: "done", text: clip(s.lastText, 1500) });
     await deps.save(s);
-    return { status: "done", text: s.lastText || "Done." };
+    // the map / lead cards of Vmaps tools always reach the chat, even if the model did not copy their block
+    return { status: "done", text: attachCards(s.lastText, s.messages) || "Done." };
   }
 }

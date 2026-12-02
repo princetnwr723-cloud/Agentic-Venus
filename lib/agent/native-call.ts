@@ -52,6 +52,8 @@ const EXTRA: Array<[RegExp, string]> = [
   [/image|photo|pic|tasveer/i, "image photo"],
   [/video|reel/i, "video"],
   [/search|dhundo|find|khoj/i, "search web"],
+  // maps, places, routes and local business leads: always keep the Vmaps tools (they run on the server, no computer needed)
+  [/\bmaps?\b|vmaps|\bleads?\b|nearby|near me|route|direction|rasta|raasta|kahan|location|dentist|clinic|hotel|restaurant|cafe|shop|dukaan|dukan|market|\bse\b.+\btak\b|distance|whatsapp|customers?|prospect/i, "vmaps find leads nearby route geocode map whatsapp"],
 ];
 
 export function capTools(tools: ToolDef[], messages: AgentMsg[], limit = MAX_TOOLS): ToolDef[] {
