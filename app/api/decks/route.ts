@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyUser } from "@/lib/server-auth";
 import { deleteDeck, generateDeck, getDeck, listDecks, saveDeck } from "@/lib/decks-server";
-import { postToChat } from "@/lib/dashboard-server";
+import { postToChat } from "@/lib/chat-post";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
