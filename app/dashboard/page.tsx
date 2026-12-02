@@ -26,7 +26,8 @@ import { assembleTeam, runTeamGoal, type TeamHost, type TMsg } from "@/lib/team"
 import { pickModel, fallbackChain, type Role } from "@/lib/router";
 import { beginTrace, addUsage, traceOf } from "@/lib/trace";
 import { verifyResult } from "@/lib/critic";
-import { understand, type Understanding } from "@/lib/intent";
+import { strategize, preferLighter, strategyPrompt } from "@/lib/strategy";
+import { understand, forcePc, type Understanding } from "@/lib/intent";
 import { attachmentBlock, attachmentIdsIn, MAX_ATTACH_FILES, type Attachment } from "@/lib/attachments";
 import { attachmentLinks, localAttachment, rememberPreview, revokePreview, uploadAttachment } from "@/lib/attach-client";
 import { describeStep, listRecipes, markRecipe, matchRecipes, replayRecipe, saveRecipe, type RecipeStep } from "@/lib/recipes";
@@ -1737,6 +1738,7 @@ export default function DashboardPage() {
       // Adding a file to a GitHub repo is not coding: skip "understand" (it could pick the computer / Venus Code) and answer with tools.
       const repoFile = repoFileIntent(text);
       let extraRepo = "";
+      let strategyNote = "";
       if (repoFile) {
         workSet(chat.id, "Checking whether the repo is cloned…", "chat");
         extraRepo = await repoHint(chat);
@@ -1749,7 +1751,12 @@ export default function DashboardPage() {
           recent: reply ? [...recent, { role: "assistant" as const, content: `(The owner is replying to THIS exact message of yours: "${reply.preview}")` }] : recent,
           role: roleOf(chat.id), tools: specs.map((s) => s.name), hasComputer: Boolean(e2bKey),
         });
+        // 1b) STRATEGY: compare every route (tools, connected services, computer ...) and pick the best, most checkable one
+        const plan = strategize(text, specs, { hasComputer: Boolean(e2bKey) });
+        if (u.intent === "pc" && !forcePc(text, specs.map((s) => s.name)) && preferLighter(plan, "pc")) { u.intent = "chat"; u.why = `strategy: ${plan.primary.label} is better than the computer`; }
+        if (u.intent === "chat") strategyNote = strategyPrompt(plan);
         traceOf(chat.id)?.add("intent", `${u.intent}: ${u.why}`);
+        traceOf(chat.id)?.add("strategy", `${plan.primary.id} (${plan.primary.score}) accuracy=${plan.profile.accuracy}; fallbacks: ${plan.fallbacks.map((f) => f.id).join(",")}`);
         workSet(chat.id, `Samajh gaya: ${INTENT_LABEL[u.intent] ?? u.intent}${u.why.startsWith("keyword") ? " (keyword se)" : ""}`, "chat");
         if (u.intent !== "chat") {
           // the mentioned agents' work and the reply the owner pointed at travel with the task
@@ -1763,7 +1770,7 @@ export default function DashboardPage() {
       const fr = await fountBegin(chat.id, text, chat.model, chat.provider); // FOUNT: never throws, empty when off
       const system =
         `You are ${chat.agentName}, an AI teammate working inside AgenticVenus. Be direct and useful, and focus on getting real work done for the person you're talking to.` +
-        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + (chat.connectors?.vercel ? DEPLOY_PROMPT : "") + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + SUGGEST_PROMPT;
+        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + (chat.connectors?.vercel ? DEPLOY_PROMPT : "") + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT;
       const base = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
       const at = Date.now();
       const userPrompt = (history.pop()?.content ?? text) + fr.block; // FOUNT note rides on the user turn so the cached system prompt stays identical
@@ -1781,7 +1788,7 @@ export default function DashboardPage() {
 
       // The first answer asks for tools: that is real work. It continues on the server (it survives a closed tab, can ask for approval,
       // secrets and screen control, and shows its answer as it is written). Switched off or unreachable: the loop below runs in the browser as before.
-      if (serverAgentOn() && extractToolCalls(replyOut).calls.length > 0 && (await handOverToServer(chat, text + extra, base))) return;
+      if (serverAgentOn() && extractToolCalls(replyOut).calls.length > 0 && (await handOverToServer(chat, text + extra + strategyNote, base))) return;
 
       let convo: Array<{ role: "user" | "assistant"; content: string }> = [...history, { role: "user", content: userPrompt }];
       let tainted = false;
