@@ -87,3 +87,13 @@ export async function getActiveProjectId(uid: string, chatId: string): Promise<s
 export async function setActiveProject(uid: string, chatId: string, projectId: string) {
   await updateChatCode(uid, chatId, projectId);
 }
+
+/** Every project Venus Code really built for this owner (empty shells skipped), newest first: what the Apps panel lists. */
+export async function listAllCodeProjects(uid: string, limit = 60): Promise<CodeProject[]> {
+  const snap = await getDocs(col(uid));
+  return snap.docs
+    .map((d) => ({ ...(d.data() as CodeProject), id: d.id }))
+    .filter((p) => !isPristine(p))
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, limit);
+}
