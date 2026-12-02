@@ -4,8 +4,11 @@
 // and the live app itself. Full screen sheet on a phone, a centred window on a computer.
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Check, Copy, ExternalLink, LayoutDashboard, MessageSquare, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Check, Code2, Copy, ExternalLink, LayoutDashboard, MessageSquare, Play, RefreshCw, X } from "lucide-react";
 import VAppCard from "@/components/rich/VAppCard";
+import CodeAppRunner from "@/components/dashboard/CodeAppRunner";
+import { useAuth } from "@/lib/auth-context";
+import { chatOfProject, listAllCodeProjects, type CodeProject } from "@/lib/code-store";
 import type { AppSummary } from "@/lib/vapp-server";
 
 const ago = (ms: number) => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return !ms ? "—" : s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
@@ -14,11 +17,14 @@ const KIND: Record<string, string> = { restaurant: "Restaurant", salon: "Salon",
 const PUB: Record<string, string> = { order: "QR ordering", booking: "Online booking", lead: "Enquiry form" };
 
 export default function VAppsPanel({ open, onClose, currentChatId }: { open: boolean; onClose: () => void; currentChatId?: string | null }) {
+  const { user } = useAuth();
   const [apps, setApps] = useState<AppSummary[] | null>(null);
+  const [codeApps, setCodeApps] = useState<CodeProject[]>([]), [selCode, setSelCode] = useState<string | null>(null);
   const [err, setErr] = useState(""), [sel, setSel] = useState<string | null>(null), [copied, setCopied] = useState(""), [spin, setSpin] = useState(false);
 
   const load = useCallback(async () => {
     setErr(""); setSpin(true);
+    if (user) listAllCodeProjects(user.uid).then(setCodeApps).catch(() => setCodeApps([]));
     try {
       const res = await fetch("/api/vapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "list" }) });
       const d = await res.json().catch(() => ({}));
@@ -26,19 +32,20 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
       setApps(Array.isArray(d.apps) ? d.apps : []);
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not load your apps."); }
     finally { setTimeout(() => setSpin(false), 300); }
-  }, []);
+  }, [user]);
 
-  useEffect(() => { if (open) { setSel(null); setApps(null); void load(); } }, [open, load]);
+  useEffect(() => { if (open) { setSel(null); setSelCode(null); setApps(null); void load(); } }, [open, load]);
   useEffect(() => {
     if (!open) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (sel) setSel(null); else onClose(); } };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (selCode) setSelCode(null); else if (sel) setSel(null); else onClose(); } };
     window.addEventListener("keydown", k);
     const o = document.body.style.overflow; document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", k); document.body.style.overflow = o; };
-  }, [open, sel, onClose]);
+  }, [open, sel, selCode, onClose]);
 
   if (!open || typeof document === "undefined") return null;
   const picked = apps?.find((a) => a.appId === sel) ?? null;
+  const pickedCode = codeApps.find((p) => p.id === selCode) ?? null;
   const link = (a: AppSummary) => `${window.location.origin}/a/${a.slug}`;
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1500); } catch { /* clipboard blocked: the link is shown anyway */ } };
   const goChat = (a: AppSummary) => { if (!a.chatId || a.chatId === currentChatId) { onClose(); return; } window.location.assign(`/dashboard?chat=${encodeURIComponent(a.chatId)}`); };
@@ -49,14 +56,14 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
       <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
       <div className="absolute inset-x-0 bottom-0 top-[max(2rem,var(--sat))] flex flex-col overflow-hidden rounded-t-3xl border border-line bg-bg shadow-2xl md:inset-auto md:left-1/2 md:top-1/2 md:h-[min(86dvh,760px)] md:w-[min(900px,94vw)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl">
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
-          {picked ? (
-            <button type="button" onClick={() => setSel(null)} aria-label="Back to all apps" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-panel2"><ArrowLeft size={20} /></button>
+          {picked || pickedCode ? (
+            <button type="button" onClick={() => { setSel(null); setSelCode(null); }} aria-label="Back to all apps" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-panel2"><ArrowLeft size={20} /></button>
           ) : <span className="flex h-10 w-10 shrink-0 items-center justify-center text-muted"><LayoutDashboard size={20} /></span>}
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-ink">{picked ? picked.title : "Your apps"}</div>
-            <div className="truncate text-[11px] text-faint">{picked ? `${KIND[picked.kind] ?? "App"} · ${picked.records} records` : apps ? `${apps.length} app${apps.length === 1 ? "" : "s"} · one per chat` : "Dashboards Venus made for your business"}</div>
+            <div className="truncate text-[15px] font-semibold text-ink">{pickedCode ? pickedCode.name : picked ? picked.title : "Your apps"}</div>
+            <div className="truncate text-[11px] text-faint">{pickedCode ? `Venus Code · updated ${ago(pickedCode.updatedAt)}` : picked ? `${KIND[picked.kind] ?? "App"} · ${picked.records} records` : apps ? `${apps.length} app${apps.length === 1 ? "" : "s"} · one per chat` : "Dashboards Venus made for your business"}</div>
           </div>
-          {!picked && <button type="button" onClick={() => void load()} aria-label="Refresh" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2"><RefreshCw size={17} className={spin ? "animate-spin" : ""} /></button>}
+          {!picked && !pickedCode && <button type="button" onClick={() => void load()} aria-label="Refresh" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2"><RefreshCw size={17} className={spin ? "animate-spin" : ""} /></button>}
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"><X size={20} /></button>
         </div>
 
@@ -64,13 +71,16 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
           {err && <div className="rounded-xl border border-line bg-panel p-4 text-sm text-avatar-coral">{err}</div>}
           {!err && apps === null && <div className="flex h-48 items-center justify-center text-sm text-faint"><span className="animate-pulse">Loading your apps…</span></div>}
 
-          {!err && apps && apps.length === 0 && (
+          {!err && !pickedCode && apps && apps.length === 0 && codeApps.length === 0 && (
             <div className="mx-auto mt-8 max-w-sm rounded-2xl border border-line bg-panel p-6 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-panel2 text-muted"><LayoutDashboard size={22} /></div>
               <div className="mt-3 text-[15px] font-semibold text-ink">No app yet</div>
               <p className="mt-1 text-[13px] leading-relaxed text-muted">Open a chat and say what your business is, for example “mera restaurant hai, dashboard bana do”. You can also tap the App button next to the message box.</p>
             </div>
           )}
+
+          {/* a Venus Code project: one click, it runs */}
+          {pickedCode && <CodeAppRunner key={pickedCode.id} project={pickedCode} />}
 
           {/* one app: details + the live app */}
           {picked && (
@@ -103,8 +113,29 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
             </div>
           )}
 
+          {/* projects built by Venus Code: one tap on Run */}
+          {!picked && !pickedCode && codeApps.length > 0 && (
+            <div className="mb-4">
+              <div className="mb-2 flex items-center gap-1.5 px-1 text-[12px] font-semibold text-muted"><Code2 size={14} />Built with Venus Code</div>
+              <ul className="grid gap-3 md:grid-cols-2">
+                {codeApps.map((p) => (
+                  <li key={p.id}>
+                    <div className="flex h-full items-center gap-3 rounded-2xl border border-line bg-panel p-3.5">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-panel2 text-muted"><Code2 size={20} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-semibold text-ink">{p.name}</span>
+                        <span className="block truncate text-[12px] text-faint">Venus Code · updated {ago(p.updatedAt)}{chatOfProject(p.id) === currentChatId ? " · This chat" : ""}</span>
+                      </span>
+                      <button type="button" className={btn} onClick={() => setSelCode(p.id)}><Play size={14} />Run</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* all apps */}
-          {!picked && apps && apps.length > 0 && (
+          {!picked && !pickedCode && apps && apps.length > 0 && (
             <ul className="grid gap-3 md:grid-cols-2">
               {apps.map((a) => (
                 <li key={a.appId}>
