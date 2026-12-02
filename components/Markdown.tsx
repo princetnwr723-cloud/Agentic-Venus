@@ -6,6 +6,7 @@ import { hostOk, imgAllowed, useImageUrl } from "@/components/rich/image-url";
 import { Collage, RICH_LANGS, RICH_LOADING, RichFence } from "@/components/rich/RichBlocks";
 import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
+import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import VCalendarCard from "@/components/rich/VCalendarCard";
 import VAppCard from "@/components/rich/VAppCard";
 
@@ -430,11 +431,11 @@ function Drawing({ what }: { what: string }) {
 
 function FenceBlock({ lang, code, closed }: { lang: string; code: string; closed: boolean }) {
   if (lang === "vmap") {
-    if (!closed) return <Drawing what="Loading map…" />;
+    if (!closed) return <VMapSkeleton kind="map" />;
     return <VMapCard code={code} fallback={<CodeBlock code={code} lang="vmap (could not draw)" />} />;
   }
   if (lang === "vleads") {
-    if (!closed) return <Drawing what="Building lead list…" />;
+    if (!closed) return <VMapSkeleton kind="leads" />;
     return <VLeadsCard code={code} fallback={<CodeBlock code={code} lang="vleads (could not draw)" />} />;
   }
   if (lang === "vapp") {
