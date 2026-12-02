@@ -55,6 +55,7 @@ function rich(text: string): ReactNode {
 }
 
 const TAG_STYLE: Record<Tag, string> = {
+  New: "border-gold/50 text-gold",
   Now: "border-avatar-teal/40 text-avatar-teal",
   Beta: "border-gold/50 text-gold",
   Soon: "border-line text-muted",
