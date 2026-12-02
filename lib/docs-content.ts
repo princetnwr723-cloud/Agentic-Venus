@@ -15,7 +15,7 @@ export type IconKey =
   | "monitor" | "code" | "film" | "users" | "brain" | "plug" | "key" | "phone"
   | "rocket" | "clock" | "shield" | "check" | "message" | "git" | "sparkles" | "layers" | "map" | "book" | "tag";
 
-export type Tag = "Now" | "Beta" | "Soon" | "Planned";
+export type Tag = "New" | "Now" | "Beta" | "Soon" | "Planned";
 export type Widget = "ratings" | "plans";
 
 /** One documentation section. Only `t` is required. */
