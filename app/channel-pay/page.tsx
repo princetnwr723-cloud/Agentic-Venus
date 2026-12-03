@@ -62,7 +62,7 @@ export default function ChannelPayPage() {
       <label className="block text-sm text-ink">PIN (4-8 digits, not like 1234 or 1111)
         <input className={input} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />
       </label>
-      <label className="block text-sm text-ink">Max amount for one payment from chat (empty = only the card's own limit)
+      <label className="block text-sm text-ink">Max amount for one payment from chat (empty = only the card&apos;s own limit)
         <input className={input} inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value.replace(/[^\d.]/g, ""))} />
       </label>
       <div className="flex gap-2">
