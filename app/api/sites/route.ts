@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus, RequestError } from "@/lib/request";
 import {
-  connectSupabase, deleteRow, getAppInsights, getOwnedSite, getStatsView, listRows, listSites, sitesDomain, supabaseRows, supabaseTables, tierFor, unpublish, urlFor, useManaged,
+  connectSupabase, deleteRow, getAppInsights, getOwnedSite, getStatsView, listRows, listSites, sitesDomain, supabaseRows, supabaseTables, tierFor, unpublish, urlFor, switchToManaged,
   type SiteDoc,
 } from "@/lib/site-server";
 
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
       await connectSupabase(uid, slug, { url: body.url, anonKey: body.anonKey, serviceKey: body.serviceKey });
       return NextResponse.json({ ok: true, site: fresh(await getOwnedSite(uid, slug)) });
     }
-    if (action === "use_managed") { await useManaged(uid, slug); return NextResponse.json({ ok: true, site: fresh(await getOwnedSite(uid, slug)) }); }
+    if (action === "use_managed") { await switchToManaged(uid, slug); return NextResponse.json({ ok: true, site: fresh(await getOwnedSite(uid, slug)) }); }
     if (action === "sb_tables") return NextResponse.json({ ok: true, ...(await supabaseTables(uid, slug)) }, { headers: { "Cache-Control": "no-store" } });
     if (action === "sb_rows") return NextResponse.json({ ok: true, ...(await supabaseRows(uid, slug, body.table, 50)) }, { headers: { "Cache-Control": "no-store" } });
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });

@@ -346,7 +346,7 @@ export async function connectSupabase(uid: string, slug: string, input: { url: u
   forget(site.slug);
   return backend;
 }
-export async function useManaged(uid: string, slug: string): Promise<void> {
+export async function switchToManaged(uid: string, slug: string): Promise<void> {
   const site = await getOwnedSite(uid, slug);
   await siteRef(site.slug).update({ backend: { mode: "managed" }, updatedAt: Date.now() });
   await vaultDelete(uid, `site.${site.slug}.service`);

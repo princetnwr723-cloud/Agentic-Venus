@@ -96,6 +96,7 @@ export default function PublicApp() {
     <div className="fixed inset-0 overflow-y-auto bg-slate-50 text-slate-900" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <div className="mx-auto flex min-h-full max-w-xl flex-col bg-white shadow-sm">
         <div className="flex-1">{children}</div>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/?ref=made-by" target="_blank" rel="noopener noreferrer" className="block bg-[#0b0b10] py-3.5 text-center text-[13px] font-medium text-[#b9b9c9] hover:text-white">Made by <b className="font-bold text-white">AgenticVenus</b></a>
       </div>
     </div>

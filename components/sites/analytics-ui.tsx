@@ -43,6 +43,7 @@ export function PlanNote({ locked, tier }: { locked: Lock[]; tier: string }) {
       <p className="font-medium text-ink">More numbers with a higher plan</p>
       <p className="mt-1">{locked.map((l) => `${l.what} (${l.plan})`).join(" · ")}</p>
       <p className="mt-1 text-faint">You are on {tier === "owner" ? "the owner plan" : tier === "free" ? "the free trial" : `the ${tier.charAt(0).toUpperCase()}${tier.slice(1)} plan`}. What was counted before you upgrade is kept, so it shows up as soon as you do.</p>
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href={`/checkout?plan=${encodeURIComponent(first)}`} className="mt-2 inline-block rounded-lg border border-line px-3 py-1.5 font-medium text-ink hover:bg-panel2">See plans</a>
     </div>
   );
