@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
+import { waitUntil } from "@vercel/functions";
 import { clientIp, retryAfterSeconds, sharedLimiter } from "@/lib/rate-limit";
+import { deviceOf, isBot, refHost } from "@/lib/site-core";
+import { recordVisit } from "@/lib/site-server";
 import { createPublic, loadPublic, publicClaimPaid, publicMenu, publicStatus } from "@/lib/vapp-server";
 import { publicFields } from "@/lib/vapp-core";
 
@@ -30,6 +33,15 @@ export async function GET(req: Request) {
       return st ? NextResponse.json({ ok: true, ...st }, { headers: NO_STORE }) : NextResponse.json({ error: "Order not found." }, { status: 404, headers: NO_STORE });
     }
     const { spec } = p.app, cfg = spec.public!;
+    // one page view of the public page (the page asks with view=1 when it opens). Real browsers only; a table QR counts as its own page.
+    if (u.searchParams.get("view") === "1" && !isBot(req.headers.get("user-agent"))) {
+      const t = (u.searchParams.get("t") || "").replace(/[^A-Za-z0-9 -]/g, "").slice(0, 12).trim();
+      const v = recordVisit("app", slug, {
+        path: t ? `/table/${t}` : "/", ref: refHost((u.searchParams.get("r") || "").slice(0, 300), u.host), country: (req.headers.get("x-vercel-ip-country") || "").toUpperCase(),
+        device: deviceOf(req.headers.get("user-agent")), unique: u.searchParams.get("u") === "1",
+      });
+      try { waitUntil(v); } catch { /* not on Vercel: the promise still runs */ }
+    }
     const menu = cfg.kind === "order"
       ? (await publicMenu(p.uid, p.appId)).filter((m) => m.d.available !== false && m.d.name && Number.isFinite(Number(m.d.price)))
           .sort((a, b) => String(a.d.category ?? "").localeCompare(String(b.d.category ?? "")) || a.ts - b.ts)

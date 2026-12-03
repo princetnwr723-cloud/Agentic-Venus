@@ -17,6 +17,15 @@ const store = {
   set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode: the page still works */ } },
   del(k: string) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
+// the page counts itself once when it opens: the day (so a visitor counts once a day), where they came from, which table QR. Nothing personal is sent.
+function viewQuery(slug: string): string {
+  try {
+    const day = new Date().toISOString().slice(0, 10), key = `vapp:${slug}:seen`, seen = store.get(key) === day;
+    if (!seen) store.set(key, day);
+    const t = new URLSearchParams(window.location.search).get("t") || "";
+    return `&view=1&u=${seen ? 0 : 1}&r=${encodeURIComponent(document.referrer.slice(0, 300))}&t=${encodeURIComponent(t.slice(0, 12))}`;
+  } catch { return ""; }
+}
 const inp = "w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-[16px] text-slate-900 outline-none focus:border-slate-500";
 
 export default function PublicApp() {
@@ -36,7 +45,7 @@ export default function PublicApp() {
     try { const t = new URLSearchParams(window.location.search).get("t"); if (t) setTable(t.replace(/[^A-Za-z0-9 -]/g, "").slice(0, 12)); } catch { /* no query */ }
     (async () => {
       try {
-        const r = await fetch(`/api/vapp-public?slug=${encodeURIComponent(String(slug))}`, { cache: "no-store" });
+        const r = await fetch(`/api/vapp-public?slug=${encodeURIComponent(String(slug))}${viewQuery(String(slug))}`, { cache: "no-store" });
         const d = await r.json();
         if (!r.ok) throw new Error(d?.error || "This page is not available.");
         setCfg(d); setCat(d.menu?.[0]?.category ?? "");
@@ -85,7 +94,10 @@ export default function PublicApp() {
 
   const shell = (children: ReactNode) => (
     <div className="fixed inset-0 overflow-y-auto bg-slate-50 text-slate-900" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-      <div className="mx-auto min-h-full max-w-xl bg-white shadow-sm">{children}</div>
+      <div className="mx-auto flex min-h-full max-w-xl flex-col bg-white shadow-sm">
+        <div className="flex-1">{children}</div>
+        <a href="/?ref=made-by" target="_blank" rel="noopener noreferrer" className="block bg-[#0b0b10] py-3.5 text-center text-[13px] font-medium text-[#b9b9c9] hover:text-white">Made by <b className="font-bold text-white">AgenticVenus</b></a>
+      </div>
     </div>
   );
   if (err) return shell(<div className="px-6 py-24 text-center"><div className="text-4xl">😕</div><p className="mt-3 text-base font-medium">{err}</p><p className="mt-1 text-sm text-slate-500">Please ask the staff for help.</p></div>);

@@ -1,12 +1,15 @@
 "use client";
 
 // The "Apps" button of the chat header opens this: every app Venus made for the owner (one per chat) with its details, the public link,
-// and the live app itself. Full screen sheet on a phone, a centred window on a computer.
+// its numbers (visits, orders, money: as far as the plan goes), the live app itself, and every website published on our address with its visits and data. Full screen sheet on a phone, a centred window on a computer.
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Check, Code2, Copy, ExternalLink, LayoutDashboard, MessageSquare, Play, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Check, Code2, Copy, ExternalLink, Globe, LayoutDashboard, MessageSquare, Play, RefreshCw, X } from "lucide-react";
 import VAppCard from "@/components/rich/VAppCard";
 import CodeAppRunner from "@/components/dashboard/CodeAppRunner";
+import AppInsights from "@/components/sites/AppInsights";
+import SiteDetail from "@/components/sites/SiteDetail";
+import { sitesApi, type SiteView, type TierInfo } from "@/components/sites/api";
 import { useAuth } from "@/lib/auth-context";
 import { chatOfProject, listAllCodeProjects, type CodeProject } from "@/lib/code-store";
 import type { AppSummary } from "@/lib/vapp-server";
@@ -20,11 +23,15 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
   const { user } = useAuth();
   const [apps, setApps] = useState<AppSummary[] | null>(null);
   const [codeApps, setCodeApps] = useState<CodeProject[]>([]), [selCode, setSelCode] = useState<string | null>(null);
+  const [sites, setSites] = useState<SiteView[]>([]), [selSite, setSelSite] = useState<string | null>(null), [siteInfo, setSiteInfo] = useState<{ enabled: boolean; domain: string; tier: TierInfo | null }>({ enabled: false, domain: "", tier: null });
   const [err, setErr] = useState(""), [sel, setSel] = useState<string | null>(null), [copied, setCopied] = useState(""), [spin, setSpin] = useState(false);
 
   const load = useCallback(async () => {
     setErr(""); setSpin(true);
     if (user) listAllCodeProjects(user.uid).then(setCodeApps).catch(() => setCodeApps([]));
+    sitesApi<{ sites: SiteView[]; enabled: boolean; domain: string; tier: TierInfo }>({ action: "list" })
+      .then((r) => { setSites(r.sites); setSiteInfo({ enabled: r.enabled, domain: r.domain, tier: r.tier }); })
+      .catch(() => setSites([]));
     try {
       const res = await fetch("/api/vapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "list" }) });
       const d = await res.json().catch(() => ({}));
@@ -34,18 +41,19 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
     finally { setTimeout(() => setSpin(false), 300); }
   }, [user]);
 
-  useEffect(() => { if (open) { setSel(null); setSelCode(null); setApps(null); void load(); } }, [open, load]);
+  useEffect(() => { if (open) { setSel(null); setSelCode(null); setSelSite(null); setApps(null); void load(); } }, [open, load]);
   useEffect(() => {
     if (!open) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (selCode) setSelCode(null); else if (sel) setSel(null); else onClose(); } };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (selSite) setSelSite(null); else if (selCode) setSelCode(null); else if (sel) setSel(null); else onClose(); } };
     window.addEventListener("keydown", k);
     const o = document.body.style.overflow; document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", k); document.body.style.overflow = o; };
-  }, [open, sel, selCode, onClose]);
+  }, [open, sel, selCode, selSite, onClose]);
 
   if (!open || typeof document === "undefined") return null;
   const picked = apps?.find((a) => a.appId === sel) ?? null;
   const pickedCode = codeApps.find((p) => p.id === selCode) ?? null;
+  const pickedSite = sites.find((x) => x.slug === selSite) ?? null;
   const link = (a: AppSummary) => `${window.location.origin}/a/${a.slug}`;
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1500); } catch { /* clipboard blocked: the link is shown anyway */ } };
   const goChat = (a: AppSummary) => { if (!a.chatId || a.chatId === currentChatId) { onClose(); return; } window.location.assign(`/dashboard?chat=${encodeURIComponent(a.chatId)}`); };
@@ -56,14 +64,14 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
       <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
       <div className="absolute inset-x-0 bottom-0 top-[max(2rem,var(--sat))] flex flex-col overflow-hidden rounded-t-3xl border border-line bg-bg shadow-2xl md:inset-auto md:left-1/2 md:top-1/2 md:h-[min(86dvh,760px)] md:w-[min(900px,94vw)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl">
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
-          {picked || pickedCode ? (
-            <button type="button" onClick={() => { setSel(null); setSelCode(null); }} aria-label="Back to all apps" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-panel2"><ArrowLeft size={20} /></button>
+          {picked || pickedCode || pickedSite ? (
+            <button type="button" onClick={() => { setSel(null); setSelCode(null); setSelSite(null); }} aria-label="Back to all apps" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-panel2"><ArrowLeft size={20} /></button>
           ) : <span className="flex h-10 w-10 shrink-0 items-center justify-center text-muted"><LayoutDashboard size={20} /></span>}
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-ink">{pickedCode ? pickedCode.name : picked ? picked.title : "Your apps"}</div>
-            <div className="truncate text-[11px] text-faint">{pickedCode ? `Venus Code · updated ${ago(pickedCode.updatedAt)}` : picked ? `${KIND[picked.kind] ?? "App"} · ${picked.records} records` : apps ? `${apps.length} app${apps.length === 1 ? "" : "s"} · one per chat` : "Dashboards Venus made for your business"}</div>
+            <div className="truncate text-[15px] font-semibold text-ink">{pickedSite ? pickedSite.title : pickedCode ? pickedCode.name : picked ? picked.title : "Your apps"}</div>
+            <div className="truncate text-[11px] text-faint">{pickedSite ? `Website · ${pickedSite.url.replace(/^https?:\/\//, "")}` : pickedCode ? `Venus Code · updated ${ago(pickedCode.updatedAt)}` : picked ? `${KIND[picked.kind] ?? "App"} · ${picked.records} records` : apps ? `${apps.length} app${apps.length === 1 ? "" : "s"} · one per chat` : "Dashboards Venus made for your business"}</div>
           </div>
-          {!picked && !pickedCode && <button type="button" onClick={() => void load()} aria-label="Refresh" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2"><RefreshCw size={17} className={spin ? "animate-spin" : ""} /></button>}
+          {!picked && !pickedCode && !pickedSite && <button type="button" onClick={() => void load()} aria-label="Refresh" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2"><RefreshCw size={17} className={spin ? "animate-spin" : ""} /></button>}
           <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"><X size={20} /></button>
         </div>
 
@@ -71,13 +79,16 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
           {err && <div className="rounded-xl border border-line bg-panel p-4 text-sm text-avatar-coral">{err}</div>}
           {!err && apps === null && <div className="flex h-48 items-center justify-center text-sm text-faint"><span className="animate-pulse">Loading your apps…</span></div>}
 
-          {!err && !pickedCode && apps && apps.length === 0 && codeApps.length === 0 && (
+          {!err && !pickedCode && !pickedSite && apps && apps.length === 0 && codeApps.length === 0 && sites.length === 0 && (
             <div className="mx-auto mt-8 max-w-sm rounded-2xl border border-line bg-panel p-6 text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-panel2 text-muted"><LayoutDashboard size={22} /></div>
               <div className="mt-3 text-[15px] font-semibold text-ink">No app yet</div>
               <p className="mt-1 text-[13px] leading-relaxed text-muted">Open a chat and say what your business is, for example “mera restaurant hai, dashboard bana do”. You can also tap the App button next to the message box.</p>
             </div>
           )}
+
+          {/* a website published on our own address: its visits, its data, its backend */}
+          {pickedSite && <SiteDetail key={pickedSite.slug} site={pickedSite} onChanged={() => void load()} onGone={() => { setSelSite(null); void load(); }} />}
 
           {/* a Venus Code project: one click, it runs */}
           {pickedCode && <CodeAppRunner key={pickedCode.id} project={pickedCode} />}
@@ -109,12 +120,45 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
                   <button type="button" className={btn} onClick={() => goChat(picked)}><MessageSquare size={14} />{picked.chatId && picked.chatId === currentChatId ? "Back to this chat" : "Go to its chat"}</button>
                 </div>
               </div>
+              <AppInsights appId={picked.appId} rev={picked.updatedAt} />
               <VAppCard code={JSON.stringify({ app: picked.appId })} fallback={<div className="p-4 text-sm text-muted">This app could not be drawn.</div>} />
             </div>
           )}
 
+          {/* websites on our own address */}
+          {!picked && !pickedCode && !pickedSite && sites.length > 0 && (
+            <div className="mb-4">
+              <div className="mb-2 flex items-center gap-1.5 px-1 text-[12px] font-semibold text-muted"><Globe size={14} />Websites <span className="font-normal text-faint">· {sites.length}{siteInfo.tier ? ` of ${siteInfo.tier.sites} on your plan` : ""}</span></div>
+              <ul className="grid gap-3 md:grid-cols-2">
+                {sites.map((x) => (
+                  <li key={x.slug}>
+                    <div className="flex h-full flex-col rounded-2xl border border-line bg-panel p-3.5">
+                      <button type="button" onClick={() => setSelSite(x.slug)} className="flex items-center gap-3 text-left">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-panel2 text-muted"><Globe size={20} /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px] font-semibold text-ink">{x.title}</span>
+                          <span className="block truncate text-[12px] text-faint">{x.url.replace(/^https?:\/\//, "")}</span>
+                        </span>
+                      </button>
+                      <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                        <span className="rounded-full bg-panel2 px-2.5 py-1 text-muted">{x.files} files</span>
+                        <span className="rounded-full bg-panel2 px-2.5 py-1 text-muted">v{x.version}</span>
+                        <span className="rounded-full bg-panel2 px-2.5 py-1 text-muted">{x.backend.mode === "supabase" ? "Own Supabase" : `${x.rows} message${x.rows === 1 ? "" : "s"}`}</span>
+                        {x.suspended && <span className="rounded-full bg-red-950/50 px-2.5 py-1 font-medium text-red-300">Suspended</span>}
+                      </div>
+                      <div className="mt-3 flex gap-2">
+                        <button type="button" className={btn + " flex-1"} onClick={() => setSelSite(x.slug)}>Visits &amp; data</button>
+                        <a className={btn} href={x.url} target="_blank" rel="noopener noreferrer" aria-label="Open the website"><ExternalLink size={14} /></a>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* projects built by Venus Code: one tap on Run */}
-          {!picked && !pickedCode && codeApps.length > 0 && (
+          {!picked && !pickedCode && !pickedSite && codeApps.length > 0 && (
             <div className="mb-4">
               <div className="mb-2 flex items-center gap-1.5 px-1 text-[12px] font-semibold text-muted"><Code2 size={14} />Built with Venus Code</div>
               <ul className="grid gap-3 md:grid-cols-2">
@@ -135,7 +179,7 @@ export default function VAppsPanel({ open, onClose, currentChatId }: { open: boo
           )}
 
           {/* all apps */}
-          {!picked && !pickedCode && apps && apps.length > 0 && (
+          {!picked && !pickedCode && !pickedSite && apps && apps.length > 0 && (
             <ul className="grid gap-3 md:grid-cols-2">
               {apps.map((a) => (
                 <li key={a.appId}>

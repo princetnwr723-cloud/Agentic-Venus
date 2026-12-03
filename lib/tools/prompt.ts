@@ -101,6 +101,7 @@ export function toolPrompt(specs: ToolSpec[]): string {
     `phone the owner after the work is done → voice.call_me; ` +
     `tell the owner something → notify.send; ` +
     `the owner's business, shop, restaurant, salon, clinic, gym or work: a dashboard, tracker, orders, bookings, menu, stock, customers, money, QR ordering, an app for them (any language; a message starting with /app is always this) → call vapp.create FIRST, right away, and never say you will build it with the coding studio or Venus Code, then vapp.update / vapp.data_add / vapp.publish; the app shows in the chat as a live card; numbers come from vapp.query, never from your head; ` +
+    `put the website built in Venus Code online on our own address (name.<our domain>, with a small \"Made by AgenticVenus\" line) → site.publish (again after every change); how many visited, where they came from → site.stats; how an app's public page / store is doing (visits, orders, money) → vapp.insights; what visitors sent through a form → site.data; the owner connects their own Supabase in the Apps panel, never ask for a database key in the chat; ` +
     `long task → plan.set first; ` +
     `remember a lasting fact → memory.save; something about the owner → profile.save; something from earlier → recall.search; ` +
     `a procedure you just worked out that will repeat → skill.save; a skill someone shared → skill.install; a job that fits a skill → skill.read first; ` +
