@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   activatePlan, endPlan, fetchSale, fetchSubscriber, isCurrentPlanKey, logEvent, markCancelled, periodOf,
-  planOfSale, resolveBuyer, safeEq, saveUnclaimed, uidByKey,
+  planOfSale, resolveBuyer, safeEq, saveUnclaimed, trialOfSale, uidByKey,
 } from "@/lib/billing-server";
 
 export const runtime = "nodejs";
@@ -52,12 +52,16 @@ export async function POST(req: Request) {
         return ok();
       }
 
+      // the first sale of a free trial costs 0 and says when the first charge happens: access runs until then
+      const tr = await trialOfSale(sale);
+      if (tr.expiredTrial) { await logEvent("trial_sale_expired", { saleId, uid: who.uid }); return ok(); }
       await activatePlan(who.uid, plan, {
         subscriptionId: sale.subscription_id ? String(sale.subscription_id) : undefined,
         saleId,
         email: String(sale.email ?? ""),
         periodMs: periodOf(sale),
         at: Date.parse(String(sale.created_at ?? "")) || Date.now(),
+        trialEndsAt: tr.trialEndsAt,
       });
       await logEvent("matched_by", { saleId, how: who.how });
       return ok();

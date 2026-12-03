@@ -3,7 +3,6 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { signInWithCustomToken } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { wakeComputer } from "@/lib/native-computer";
 
 export const APP_SCHEME = "agenticvenus";
 const FCM_KEY = "venus_fcm_token";
@@ -77,7 +76,7 @@ async function handleUrl(url: string) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, verifier }),
   });
   const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string };
-  if (!r.ok || !j.token) { window.alert(j.error || "Login nahi ho paya, dobara try karo."); return; }
+  if (!r.ok || !j.token) { window.alert(j.error || "Sign-in failed. Please try again."); return; }
   localStorage.removeItem(PKCE_KEY);
   await signInWithCustomToken(auth, j.token);
 }
@@ -150,7 +149,7 @@ export async function disableThisDevice(): Promise<void> {
 // ---------------- background runner (foreground service) ----------------
 type Status = { jobs: Array<{ task: string; startedAt: number }>; needsYou: number };
 
-/** While a computer task runs, a steady "Venus kaam kar raha hai" notification keeps Android from killing the app and shows the state. */
+/** While a computer task runs, a steady "Venus is working" notification keeps Android from killing the app and shows the state. */
 export function startRunnerLoop(): () => void {
   if (!isNativeApp()) return () => {};
   const { fg } = P();
@@ -192,11 +191,10 @@ export function startRunnerLoop(): () => void {
         if (r.ok) {
           const s = (await r.json()) as Status;
           if (s.jobs.length) {
-            void wakeComputer(); // a task is running: the phone computer stays online for it, even with the screen off
             if (on && Date.now() - startedAt > RUNNER_MAX_MS) { await hide(); paused = true; }
             else if (await allowed()) {
               const what = s.jobs.length > 1 ? `${s.jobs.length} kaam chal rahe hain` : s.jobs[0].task;
-              await show("Venus kaam kar raha hai", what + (s.needsYou ? ` • ⏸️ ${s.needsYou} approval baaki` : ""));
+              await show("Venus is working", what + (s.needsYou ? ` • ⏸️ ${s.needsYou} approval waiting` : ""));
               next = 20_000;
             }
           } else {

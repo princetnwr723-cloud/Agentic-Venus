@@ -31,10 +31,10 @@ function headline(v: RunView, s: RunSummary): string {
       const cur = v.steps.find((x) => x.n === s.current);
       return `Step ${s.current ?? s.total} of ${s.total}${cur ? ` · ${cur.title}` : ""}`;
     }
-    case "paused": return `Ruka hua · ${s.done}/${s.total} ho chuke`;
-    case "done": return `Poora hua · ${s.total}/${s.total}`;
-    case "partial": return `${s.done} hue · ${s.failed + s.skipped} nahi ho paye`;
-    default: return s.brokeAt ? `Step ${s.brokeAt.n} par toota` : "Toota";
+    case "paused": return `Paused · ${s.done}/${s.total} done`;
+    case "done": return `Complete · ${s.total}/${s.total}`;
+    case "partial": return `${s.done} done · ${s.failed + s.skipped} not done`;
+    default: return s.brokeAt ? `Broke at step ${s.brokeAt.n}` : "Broken";
   }
 }
 
@@ -76,7 +76,7 @@ function Row({ st, live, now }: { st: StepView; live: boolean; now: number }) {
           {st.title}
         </p>
         {st.note && st.status === "failed" && (
-          <p className="mt-1 rounded-md border border-red-900/50 bg-red-950/40 px-2 py-1 text-[11px] leading-relaxed text-red-300">Yahan toota: {st.note}</p>
+          <p className="mt-1 rounded-md border border-red-900/50 bg-red-950/40 px-2 py-1 text-[11px] leading-relaxed text-red-300">Broke here: {st.note}</p>
         )}
         {st.note && st.status !== "failed" && <p className="mt-0.5 line-clamp-2 break-words text-[11px] leading-relaxed text-faint">{st.note}</p>}
       </div>
@@ -138,15 +138,15 @@ function Card({ v, s, now, open, onToggle, onDismiss, onRun, busy }: {
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3.5 py-2">
               <p className={`min-w-0 flex-1 text-xs ${s.brokeAt ? "text-red-300" : "text-muted"}`}>
                 {s.brokeAt
-                  ? `Step ${s.brokeAt.n} yahan toota. Baaki steps ${s.state === "broken" ? "chale nahi" : "apni jagah hain"}.`
-                  : "Kaam beech me ruka hai. Wahin se aage badhne ke liye dabao."}
+                  ? `Step ${s.brokeAt.n} broke here. The other steps ${s.state === "broken" ? "did not run" : "are still in place"}.`
+                  : "The work stopped midway. Press to continue from there."}
               </p>
               <button
                 disabled={!canAct}
                 onClick={() => onRun(retryText(v, retryAt))}
                 className="flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-40"
               >
-                <RotateCcw size={12} /> {s.brokeAt ? `Step ${retryAt} se dobara` : `Step ${retryAt} se continue`}
+                <RotateCcw size={12} /> {s.brokeAt ? `Retry from step ${retryAt}` : `Continue from step ${retryAt}`}
               </button>
             </div>
           )}

@@ -77,12 +77,12 @@ async function notifyPending(userRef: Ref, chatId: string, job: Job, pend: Pendi
   );
   let text: string;
   if (kind === "login") {
-    text = `🔐 Task ko ${pend.site ?? "ek site"} me login chahiye. Password chat me mat bhejo: dashboard kholke login karo, ya /skip bhejo. 30 minute me jawab nahi mila to ye step cancel ho jayega.`;
+    text = `🔐 The task needs a login on ${pend.site ?? "a site"}. Do not send the password in chat: open the dashboard and log in, or send /skip. If there is no answer in 30 minutes, this step will be cancelled.`;
   } else {
-    const q = pend.question ?? pend.message ?? "Agent ko aapka input chahiye.";
+    const q = pend.question ?? pend.message ?? "The agent needs your input.";
     text = `⏸️ ${q}\n\n` +
-      (options.length ? options.map((o, i) => `${i + 1}. ${o}`).join("\n") + "\n\nNumber ya option ka naam bhejo" : "Seedha jawab type karo") +
-      " (ya /skip). 30 minute me jawab nahi mila to risky step cancel ho jayega.";
+      (options.length ? options.map((o, i) => `${i + 1}. ${o}`).join("\n") + "\n\nSend the number or the option name" : "Type your answer directly") +
+      " (or /skip). If there is no answer in 30 minutes, the risky step will be cancelled.";
   }
   const rows: Button[][] = options.map((o, i) => [{ text: o, data: `an:${i}` }]);
   rows.push([{ text: "⏭ Skip", data: "sk" }]);
@@ -97,9 +97,9 @@ async function notifyPayments(userRef: Ref, chatId: string) {
   for (const x of list.slice(0, 3)) {
     await userRef.collection("vpay").doc(x.id).update({ chNotified: true }).catch(() => null);
     const how = on
-      ? `Approve: neeche ka button ya "approve ${x.id} <PIN>"\nMana: "deny ${x.id}"`
-      : "Chat se approve karne ke liye pehle app me /channel-pay par PIN set karo. Abhi app kholke approve karo.";
-    await say(userRef, chatId, `${describePay(x)}\n\n${how}\n(30 minute me jawab nahi mila to payment nahi hoga.)`,
+      ? `Approve: use the button below or "approve ${x.id} <PIN>"\nDecline: "deny ${x.id}"`
+      : "To approve from chat, first set a PIN in the app at /channel-pay. For now, open the app and approve there.";
+    await say(userRef, chatId, `${describePay(x)}\n\n${how}\n(If there is no answer in 30 minutes, the payment will not be made.)`,
       on ? [[{ text: "✅ Approve (PIN)", data: `ap:${x.id}` }, { text: "❌ Deny", data: `dn:${x.id}` }]] : undefined);
   }
 }
@@ -134,7 +134,7 @@ export async function processPcJob(
       if (pcSb && (await pcExhausted(userRef.id).catch(() => false))) {
         await stopRunner(pcSb, job.id).catch(() => {});
         await postChat(userRef, d.id, "⏱️ The computer-agent time of your plan for this window is used up, so the task was stopped. It refreshes automatically — see Settings → Plans.").catch(() => {});
-        await say(userRef, d.id, "⏱️ Plan ka computer time khatam ho gaya, isliye task rok diya. Window refresh hone par dobara chalega.");
+        await say(userRef, d.id, "⏱️ The plan's computer time is used up, so the task was stopped. It will run again when the window refreshes.");
       }
       if (!watched) {
         const pend = state.pending;

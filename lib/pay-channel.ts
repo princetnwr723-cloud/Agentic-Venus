@@ -51,26 +51,26 @@ export async function pendingPayments(uid: string): Promise<PayRec[]> {
 
 export function describePay(p: PayRec): string {
   return [
-    "💳 Payment approval chahiye",
+    "💳 Payment approval needed",
     productLine(p.product),
     `${money(p.amount, p.product?.currency ?? "")} • ${p.host}`,
     `Card: ${p.label}${p.last4 ? ` •••• ${p.last4}` : ""}`,
     p.note ? `Note: ${p.note}` : "",
-    p.mismatch ? "⚠️ Page ka total is amount se match nahi karta — dhyan se dekho." : "",
+    p.mismatch ? "⚠️ The page total does not match this amount. Check carefully." : "",
     dealWarning(p.product) ? `⚠️ ${dealWarning(p.product)}` : "",
-    p.tainted ? "⚠️ Agent ne aisa content padha jisme use instructions diye gaye the." : "",
+    p.tainted ? "⚠️ The agent read content that contained instructions aimed at it." : "",
   ].filter(Boolean).join("\n");
 }
 
 export async function approvePayment(uid: string, id: string, pin: string): Promise<{ ok: boolean; msg: string }> {
   const cfg = await getChannelPay(uid);
-  if (!payEnabled(cfg)) return { ok: false, msg: "Chat se payment abhi band hai. App me /channel-pay page par PIN set karke ON karo." };
+  if (!payEnabled(cfg)) return { ok: false, msg: "Payments from chat are off. Set a PIN on the /channel-pay page in the app and turn it ON." };
   const now = Date.now();
-  if ((cfg.lockedUntil ?? 0) > now) return { ok: false, msg: `Bahut galat PIN. ${Math.ceil(((cfg.lockedUntil ?? 0) - now) / 60_000)} minute baad try karo.` };
+  if ((cfg.lockedUntil ?? 0) > now) return { ok: false, msg: `Too many wrong PINs. Try again in ${Math.ceil(((cfg.lockedUntil ?? 0) - now) / 60_000)} minute(s).` };
   if (!verifyPin(pin, cfg.salt as string, cfg.hash as string, pepper())) {
     const l = lockAfterFail(cfg.fails ?? 0, now);
     await cfgRef(uid).set({ fails: l.fails, lockedUntil: l.lockedUntil }, { merge: true });
-    return { ok: false, msg: l.lockedUntil ? "5 galat PIN: chat se payments 30 minute ke liye lock ho gaye." : "PIN galat hai. Payment approve nahi hua." };
+    return { ok: false, msg: l.lockedUntil ? "5 wrong PINs: payments from chat are locked for 30 minutes." : "Wrong PIN. The payment was not approved." };
   }
   if (cfg.fails) await cfgRef(uid).set({ fails: 0, lockedUntil: 0 }, { merge: true });
 
@@ -78,35 +78,35 @@ export async function approvePayment(uid: string, id: string, pin: string): Prom
   try {
     const p = await getAdminDb().runTransaction(async (tx) => {
       const ps = await tx.get(pays.doc(id));
-      if (!ps.exists) throw new Error("Ye payment request ab maujood nahi hai.");
+      if (!ps.exists) throw new Error("This payment request no longer exists.");
       const pd = ps.data() as PayRec;
-      if (pd.status !== "pending") throw new Error(`Ye payment pehle hi answer ho chuka hai (${pd.status}).`);
-      if (now > pd.expiresAt) throw new Error("Ye payment request expire ho gayi. Agent se dobara try karne bolo.");
-      if (cfg.maxPerPayment && pd.amount > cfg.maxPerPayment) throw new Error(`Chat se sirf ${cfg.maxPerPayment} tak ke payments approve hote hain. Ye ${pd.amount} ka hai — app me approve karo.`);
+      if (pd.status !== "pending") throw new Error(`This payment was already answered (${pd.status}).`);
+      if (now > pd.expiresAt) throw new Error("This payment request expired. Ask the agent to try again.");
+      if (cfg.maxPerPayment && pd.amount > cfg.maxPerPayment) throw new Error(`Only payments up to ${cfg.maxPerPayment} can be approved from chat. This one is ${pd.amount}: approve it in the app.`);
       const es = await tx.get(entries.doc(pd.entry));
-      if (!es.exists) throw new Error("Wo card delete ho chuka hai.");
+      if (!es.exists) throw new Error("That card has been deleted.");
       const chk = checkSpend(es.data() as VpMeta, pd.amount);
-      if (!chk.ok) throw new Error(chk.error + " vPassword me limit badhao agar sach me chahiye.");
+      if (!chk.ok) throw new Error(chk.error + " Raise the limit in vPassword if you really need it.");
       tx.update(pays.doc(id), { status: "approved", approvedAt: now, approvedUntil: now + APPROVED_MS });
       return pd;
     });
     await u.collection("vplog").add({ at: Date.now(), entry: p.entry, label: p.label, site: p.host, chatId: p.chatId, what: `payment of ${p.amount} APPROVED from chat (PIN)` }).catch(() => {});
-    return { ok: true, msg: `✅ ${p.amount} ka payment approve ho gaya (${p.host}). Agent ab pay karega.` };
+    return { ok: true, msg: `✅ Payment of ${p.amount} approved (${p.host}). The agent will pay now.` };
   } catch (e) {
-    return { ok: false, msg: e instanceof Error ? e.message : "Approve nahi ho paya." };
+    return { ok: false, msg: e instanceof Error ? e.message : "Could not approve." };
   }
 }
 
 export async function denyPayment(uid: string, id: string): Promise<{ ok: boolean; msg: string }> {
   const u = userRef(uid);
   const snap = await u.collection("vpay").doc(id).get();
-  if (!snap.exists) return { ok: false, msg: "Ye payment request ab maujood nahi hai." };
+  if (!snap.exists) return { ok: false, msg: "This payment request no longer exists." };
   const p = snap.data() as PayRec;
   if (p.status === "pending" || p.status === "approved") {
     await snap.ref.update({ status: "denied" });
     await u.collection("vplog").add({ at: Date.now(), entry: p.entry, label: p.label, site: p.host, chatId: p.chatId, what: `payment of ${p.amount} DECLINED from chat` }).catch(() => {});
   }
-  return { ok: true, msg: `❌ ${p.amount} ka payment mana kar diya (${p.host}).` };
+  return { ok: true, msg: `❌ Payment of ${p.amount} declined (${p.host}).` };
 }
 
 export { FieldValue };

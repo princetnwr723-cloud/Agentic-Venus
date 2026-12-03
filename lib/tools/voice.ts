@@ -115,7 +115,7 @@ const CALL_TOOLS: Def[] = [
       }
       if (a.daily_limit !== undefined) {
         const n = Number(a.daily_limit);
-        if (!Number.isInteger(n) || n < 1 || n > 500) throw new Error("Daily limit 1 se 500 ke beech rakho.");
+        if (!Number.isInteger(n) || n < 1 || n > 500) throw new Error("Set the daily limit between 1 and 500.");
         patch.dailyLimit = n; done.push(`daily limit ${n}`);
       }
       if (!done.length && a.trust_caller_id === undefined && a.voice_name === undefined && a.voice_model === undefined) throw new Error("Nothing to change was given.");

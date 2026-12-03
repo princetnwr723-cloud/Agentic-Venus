@@ -99,7 +99,7 @@ export const stopBg = (runId: string): Promise<unknown> => bizApi({ action: "sto
 
 const GREETING =
   "Hi, I'm **Chief**, the lead of your business team. Tell me about your business right here in chat: its name, what you sell or do, who your customers are, your city and your goals. " +
-  "(Apne business ke baare me batao — Hindi ya English, dono chalega.)\n\nOr fill the **Profile**. As soon as I know enough, I build the right team for your business and we start working.";
+  "(Tell me about your business in any language you like.)\n\nOr fill the **Profile**. As soon as I know enough, I build the right team for your business and we start working.";
 
 export const ensureGreeting = (uid: string) =>
   updateBiz(uid, (d) => { if (!d.msgs.length) d.msgs.push({ id: mid(), at: Date.now(), kind: "agent", from: "chief", to: "you", text: GREETING }); });

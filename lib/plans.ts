@@ -28,6 +28,26 @@ export type PlanDef = {
   perks: string[];
 };
 
+/**
+ * There is NO free plan any more. Every new account starts with a short free trial of Pro, and the trial needs a payment method
+ * (autopay) to be set up first. The "free" entry below is only the internal "no active plan" state: it has no access
+ * and is never shown to people. Its numbers are reused as the (small) limits of the trial.
+ */
+export const TRIAL = {
+  days: 2,
+  chats: 2, // chats a trial account can use
+  plan: "pro" as PlanId, // the plan the trial is a trial OF (charged automatically when the trial ends)
+  rules: [
+    "2 chats during the trial",
+    "The computer agent is included",
+    "Every tool can be used once",
+    "Pro is charged automatically when the trial ends. Cancel any time before that.",
+  ],
+};
+
+/** Plans a person can actually choose (everything except the internal "no plan" entry). */
+export const sellablePlans = () => PLANS.filter((p) => p.price > 0);
+
 /** Claude Free has no fixed message count: it is a session limit that resets every 5 hours. Same here. */
 export const WINDOW_HOURS = 5;
 
@@ -51,7 +71,7 @@ type Step = {
 };
 
 const STEPS: Step[] = [
-  { id: "free", name: "Free", price: 0, tagline: "Try the team. No card needed.", x: 1, early: 0 },
+  { id: "free", name: "Free", price: 0, tagline: "No active plan. Start your free trial.", x: 1, early: 0 },
   { id: "pro", name: "Pro", price: 19, tagline: "Your first real teammate.", x: 10, early: 1, earlyText: "Early access: small new features first" },
   { id: "plus", name: "Plus", price: 49, tagline: "Run a small team.", badge: "Most popular", x: 3, early: 2, earlyText: "Early access: beta features" },
   { id: "max", name: "Max", price: 100, tagline: "Work like a company.", x: 10, early: 3, earlyText: "Early access: new features and tools" },

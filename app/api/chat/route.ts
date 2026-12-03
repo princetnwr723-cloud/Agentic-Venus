@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { callWithFallback, type ChatMsg, type Fallback } from "@/lib/ai-providers-server";
 import { readBody, requestStatus } from "@/lib/request";
-import { addTokens, assertTokens, estTokens } from "@/lib/billing-server";
+import { addTokens, assertCanRun, assertTokens, estTokens } from "@/lib/billing-server";
 import { appendNote, mailGuardNote } from "@/lib/mail-guard";
 import type { ProviderId } from "@/lib/providers";
 
@@ -20,6 +20,7 @@ export async function POST(req: Request) {
 
     // plan limit: blocks with HTTP 402 and a clear message when the window's tokens are used up
     await assertTokens(String(body.uid));
+    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // free trial: only the first 2 chats
 
     const fallbacks: Fallback[] = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
       .filter((f: Fallback) => f && typeof f.provider === "string" && typeof f.apiKey === "string" && typeof f.model === "string")

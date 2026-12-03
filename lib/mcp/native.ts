@@ -110,7 +110,7 @@ function line(c: ChatInfo, i: number): string {
 }
 
 export const WRITE_OFF =
-  "Not done: this action changes something and write access is OFF for this connection. Tell the person: open the AgenticVenus \"Connect to Claude\" page (their site address + /mcp), find this app under \"Connected apps\" and press \"Actions ON karo\". No need to disconnect.";
+  "Not done: this action changes something and write access is OFF for this connection. Tell the person: open the AgenticVenus \"Connect to Claude\" page (their site address + /mcp), find this app under \"Connected apps\" and press \"Turn Actions ON\". No need to disconnect.";
 
 export async function runNative(name: string, args: Record<string, unknown>, ctx: { uid: string; write: boolean; deps: NativeDeps }): Promise<ToolOutcome | null> {
   const sp = NATIVE_SPECS.find((x) => x.name === name);

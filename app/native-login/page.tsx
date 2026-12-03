@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect,
   type AuthError, type User,
 } from "firebase/auth";
+import Logo from "@/components/Logo";
 import { auth } from "@/lib/firebase";
 
 const KEY = "venus_native_challenge";
@@ -26,7 +27,7 @@ export default function NativeLogin() {
 
   async function finish(u: User) {
     const challenge = sessionStorage.getItem(KEY) || "";
-    if (!challenge) { setMsg("App kholo aur 'Continue with Google' dobara dabao."); setBusy(false); return; }
+    if (!challenge) { setMsg("Open the app and tap 'Continue with Google' again."); setBusy(false); return; }
     setBusy(true);
     try {
       const token = await u.getIdToken();
@@ -59,7 +60,7 @@ export default function NativeLogin() {
         await signInWithRedirect(auth, new GoogleAuthProvider());
         return;
       }
-      setMsg(code === "auth/unauthorized-domain" ? "Firebase mein is domain ko Authorized domains mein add karo." : "Google login nahi ho paya.");
+      setMsg(code === "auth/unauthorized-domain" ? "Add this domain to Authorized domains in Firebase." : "Google sign-in failed. Try again.");
       setBusy(false);
     }
   }
@@ -67,8 +68,8 @@ export default function NativeLogin() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-ink">
       <div className="w-full max-w-sm rounded-xl2 border border-line bg-panel p-6 text-center shadow-2xl">
-        <h1 className="mb-2 text-lg font-semibold">Agentic Venus</h1>
-        <p className="mb-5 text-sm leading-relaxed text-muted">Login karke app mein wapas jao.</p>
+        <div className="mb-3 flex justify-center"><Logo size={26} /></div>
+        <p className="mb-5 text-sm leading-relaxed text-muted">Sign in, then you will return to the app.</p>
 
         {user && (
           <button
@@ -88,7 +89,7 @@ export default function NativeLogin() {
         {msg && <p className="mt-4 text-xs leading-relaxed text-red-300">{msg}</p>}
         {back && (
           <a href={back} className="mt-4 block text-xs text-muted underline">
-            App apne aap na khule to yahan dabao
+            If the app does not open by itself, tap here
           </a>
         )}
       </div>

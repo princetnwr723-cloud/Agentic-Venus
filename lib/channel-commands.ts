@@ -43,10 +43,10 @@ export const isPin = (s: string) => /^\d{4,8}$/.test(String(s ?? "").trim());
 /** null = fine, otherwise why the PIN is not acceptable. */
 export function pinProblem(pin: string): string | null {
   const p = String(pin ?? "").trim();
-  if (!/^\d{4,8}$/.test(p)) return "PIN 4 se 8 digits ka hona chahiye.";
-  if (/^(\d)\1+$/.test(p)) return "PIN me saare digits same nahi ho sakte (jaise 1111).";
+  if (!/^\d{4,8}$/.test(p)) return "The PIN must be 4 to 8 digits.";
+  if (/^(\d)\1+$/.test(p)) return "A PIN cannot use the same digit throughout (like 1111).";
   const seq = "01234567890123456789", rev = "98765432109876543210";
-  if (seq.includes(p) || rev.includes(p)) return "PIN seedha sequence nahi ho sakta (jaise 1234).";
+  if (seq.includes(p) || rev.includes(p)) return "A PIN cannot be a straight sequence (like 1234).";
   return null;
 }
 

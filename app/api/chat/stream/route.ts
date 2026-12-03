@@ -1,7 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 import { streamProvider, STREAM_ERROR_MARK, type ChatMsg } from "@/lib/ai-providers-server";
 import { readBody, requestStatus } from "@/lib/request";
-import { addTokens, assertTokens, estTokens } from "@/lib/billing-server";
+import { addTokens, assertCanRun, assertTokens, estTokens } from "@/lib/billing-server";
 import { mailGuardNote } from "@/lib/mail-guard";
 import type { ProviderId } from "@/lib/providers";
 
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   catch (e) { return Response.json({ error: e instanceof Error ? e.message : "Not signed in." }, { status: requestStatus(e) }); }
   if (!body.apiKey || !body.provider || !body.model) return Response.json({ error: "Missing provider, model or API key." }, { status: 400 });
 
-  try { await assertTokens(String(body.uid)); }
+  try { await assertTokens(String(body.uid)); if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); }
   catch (e) { return Response.json({ error: e instanceof Error ? e.message : "Limit reached." }, { status: requestStatus(e) }); }
 
   const msgs: ChatMsg[] = Array.isArray(body.messages) ? body.messages : [];

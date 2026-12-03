@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, Loader2, Mail } from "lucide-react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, type AuthError } from "firebase/auth";
-import BotAvatar from "@/components/BotAvatar";
+import Logo from "@/components/Logo";
 import { auth } from "@/lib/firebase";
 import { nativeGoogleLogin } from "@/lib/native";
 
@@ -59,46 +59,51 @@ export default function AppLogin() {
       await nativeGoogleLogin();
       setWaiting(true);
     } catch {
-      setError("Browser nahi khul paya. Email se login karo.");
+      setError("Could not open the browser. Use email instead.");
       setShowEmail(true);
     }
   }
 
+  const field = "w-full rounded-lg border border-line bg-bg px-3.5 py-2.5 text-[16px] text-ink placeholder:text-faint focus:border-gold focus:outline-none";
+
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#07070a] px-5 pb-[var(--sab)] pt-[var(--sat)] text-ink">
+    <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-bg px-5 pb-[var(--sab)] pt-[var(--sat)] text-ink">
       <div aria-hidden="true" className="blob blob-a" />
       <div aria-hidden="true" className="blob blob-b" />
       <div aria-hidden="true" className="blob blob-c" />
 
       <div className="relative z-10 flex w-full max-w-sm flex-col items-center">
         <div className="float-y">
-          <BotAvatar color="red-calm" size={84} />
+          <Logo size={44} withWordmark={false} />
         </div>
-        <h1 className="rise mt-5 text-[28px] font-semibold tracking-tight" style={{ animationDelay: "80ms" }}>
+        <h1 className="rise mt-5 text-[26px] font-semibold tracking-tight" style={{ animationDelay: "80ms" }}>
           AgenticVenus
         </h1>
         <p className="rise mt-1.5 text-center text-sm text-muted" style={{ animationDelay: "160ms" }}>
           AI teammates that finish the work, even while you sleep.
         </p>
 
-        <div className="glass rise mt-8 w-full rounded-[28px] p-5" style={{ animationDelay: "240ms" }}>
+        <div className="rise mt-7 w-full rounded-xl2 border border-line bg-panel p-5 shadow-2xl" style={{ animationDelay: "240ms" }}>
+          <p className="mb-4 text-center text-[13px] leading-relaxed text-muted">
+            {signup ? "Create your account to start a 2-day free trial." : "Welcome back. Sign in to pick up where your teammates left off."}
+          </p>
           <button
             onClick={google}
             disabled={busy}
-            className="press shine flex w-full items-center justify-center gap-3 rounded-2xl bg-white py-3.5 text-[15px] font-medium text-[#1a1a1f] disabled:opacity-50"
+            className="press shine flex w-full items-center justify-center gap-3 rounded-lg bg-white py-3 text-[15px] font-medium text-bg disabled:opacity-50"
           >
             <GoogleG /> Continue with Google
           </button>
           {waiting && (
             <p className="mt-3 text-center text-xs leading-relaxed text-muted">
-              Chrome mein login karo, phir apne aap app mein wapas aa jaoge.
+              Sign in with Google in Chrome. You will come back to the app automatically.
             </p>
           )}
 
           <button
             type="button"
             onClick={() => setShowEmail((v) => !v)}
-            className="press mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 py-3 text-sm text-ink"
+            className="press mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-line bg-panel2 py-3 text-sm text-ink"
           >
             <Mail size={16} /> Use email instead
             <ChevronDown size={15} className={`transition-transform duration-300 ${showEmail ? "rotate-180" : ""}`} />
@@ -107,17 +112,11 @@ export default function AppLogin() {
           <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${showEmail ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
             <div className="overflow-hidden">
               <form className="space-y-3 pt-4" onSubmit={submit}>
-                <input
-                  type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email"
-                  className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-[16px] text-ink placeholder:text-faint focus:border-gold focus:outline-none"
-                />
-                <input
-                  type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete={signup ? "new-password" : "current-password"}
-                  className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-[16px] text-ink placeholder:text-faint focus:border-gold focus:outline-none"
-                />
+                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="email" className={field} />
+                <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" autoComplete={signup ? "new-password" : "current-password"} className={field} />
                 <button
                   type="submit" disabled={busy}
-                  className="press flex w-full items-center justify-center gap-2 rounded-2xl bg-gold py-3 text-[15px] font-medium text-bg disabled:opacity-60"
+                  className="press flex w-full items-center justify-center gap-2 rounded-lg bg-white py-3 text-[15px] font-medium text-bg disabled:opacity-60"
                 >
                   {busy && <Loader2 size={16} className="animate-spin" />}
                   {signup ? "Create account" : "Sign in"}
@@ -134,13 +133,13 @@ export default function AppLogin() {
           </div>
 
           {error && (
-            <p className="mt-3 rounded-xl border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs leading-relaxed text-red-300">{error}</p>
+            <p className="mt-3 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs leading-relaxed text-red-300">{error}</p>
           )}
         </div>
 
         <div className="rise mt-6 flex flex-wrap justify-center gap-2" style={{ animationDelay: "340ms" }}>
-          {["Own computer", "Works in background", "Asks before paying"].map((t) => (
-            <span key={t} className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-muted">{t}</span>
+          {["Cloud computer included", "Works in background", "Asks before paying"].map((t) => (
+            <span key={t} className="rounded-full border border-line bg-panel px-3 py-1 text-[11px] text-muted">{t}</span>
           ))}
         </div>
       </div>

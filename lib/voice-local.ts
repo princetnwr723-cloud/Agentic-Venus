@@ -390,7 +390,7 @@ async function doEnsure(uid: string, chatId: string | undefined, budgetMs: numbe
       const chat = (await userRef.collection("chats").doc(chatId).get()).data() as { pcSandboxId?: string | null } | undefined;
       if (chat?.pcSandboxId) sandboxId = chat.pcSandboxId;
     }
-    if (!sandboxId) return { state: "no_computer", detail: "Is chat ka cloud PC abhi bana nahi hai. Pehle PC kholo." };
+    if (!sandboxId) return { state: "no_computer", detail: "This chat has no cloud PC yet. Open the PC first." };
     const e2bKey = pickE2bKey(user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
     const { connect, exec } = await import("@/lib/e2b-server");
     // A paused cloud PC can need a while to resume: wait as long as the budget allows (up to 40 s).
@@ -414,7 +414,7 @@ async function doEnsure(uid: string, chatId: string | undefined, budgetMs: numbe
       }
       if (!ok) {
         const log = await exec(sb, `tail -n 4 "$HOME/.venus-voice/setup.log" 2>/dev/null; true`, 6000).catch(() => ({ stdout: "" }));
-        return { state: "installing", detail: `Local voice abhi install ho rahi hai (pehli baar 1-2 minute lagte hain). Tab tak built-in voice chalegi.${log.stdout.trim() ? "\n" + log.stdout.trim().slice(-300) : ""}` };
+        return { state: "installing", detail: `Local voice is being installed (the first time takes 1-2 minutes). Until then the built-in voice will be used.${log.stdout.trim() ? "\n" + log.stdout.trim().slice(-300) : ""}` };
       }
     }
     await userRef.set({ voiceSettings: { localVoiceUrl: url, localVoiceSandbox: sandboxId, localVoiceAt: Date.now() } }, { merge: true });
@@ -422,7 +422,7 @@ async function doEnsure(uid: string, chatId: string | undefined, budgetMs: numbe
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     // The wake-up request has already reached E2B, so the PC is usually awake by the next try.
-    if (/took too long/i.test(msg)) return { state: "waking", detail: "Cloud PC jaag raha hai (E2B se resume hone me der lag rahi hai). 30-40 second ruko aur Save & test dubara dabao: jagane ka request chala gaya hai, agli baar jaldi ho jana chahiye." };
+    if (/took too long/i.test(msg)) return { state: "waking", detail: "The cloud PC is waking up (resuming from E2B is taking a while). Wait 30-40 seconds and press Save & test again: the wake-up request was sent, so next time it should be faster." };
     return { state: "error", detail: msg.slice(0, 240) };
   }
 }

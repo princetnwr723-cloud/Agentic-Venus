@@ -47,7 +47,7 @@ export default function McpAuthorize() {
         await signInWithRedirect(auth, new GoogleAuthProvider());
         return;
       }
-      setMsg(code === "auth/unauthorized-domain" ? "Firebase mein is domain ko Authorized domains mein add karo." : "Google login nahi ho paya.");
+      setMsg(code === "auth/unauthorized-domain" ? "Add this domain to Authorized domains in Firebase." : "Google sign-in failed.");
     }
     setBusy(false);
   }
@@ -79,7 +79,7 @@ export default function McpAuthorize() {
         <h1 className="mb-1 text-center text-lg font-semibold">Agentic Venus</h1>
         {app && (
           <p className="mb-5 text-center text-sm leading-relaxed text-muted">
-            <b className="text-ink">{app.clientName}</b> ({app.redirectHost}) AgenticVenus ke tools use karna chahta hai.
+            <b className="text-ink">{app.clientName}</b> ({app.redirectHost}) wants to use your AgenticVenus tools.
           </p>
         )}
 
@@ -93,14 +93,14 @@ export default function McpAuthorize() {
           <>
             <p className="mb-3 text-center text-xs text-muted">Signed in: {user.email || "your account"}</p>
             <ul className="mb-3 space-y-1 text-sm text-muted">
-              <li>â¢ Search, padhna, files aur research jaise tools (sirf dekhna)</li>
-              <li>â¢ Claude tumhari chats ki list dekhega aur jo chat tum chuno uska PC, Venus Code, team, connected apps aur schedules chalayega</li>
-              <li>â¢ Saved passwords aur API keys Claude ko kabhi nahi dikhte</li>
+              <li>â¢ Tools like search, reading, files and research (view only)</li>
+              <li>â¢ Claude will see your list of chats and, for the chat you choose, run its PC, Venus Code, team, connected apps and schedules</li>
+              <li>â¢ Saved passwords and API keys are never shown to Claude</li>
             </ul>
             <label className="mb-4 flex cursor-pointer items-start gap-2 rounded-lg border border-line p-3 text-sm">
               <input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} className="mt-0.5" />
               <span>
-                <b>Actions bhi allow karo</b> (email bhejna, call karna, post karna...). Claude har baar pehle tumse poochega.
+                <b>Also allow actions</b> (send email, make calls, post...). Claude will ask you first every time.
               </span>
             </label>
             <div className="flex gap-2">

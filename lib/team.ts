@@ -334,10 +334,10 @@ export async function runTeamGoal(a: { uid: string; chatId: string; goal: string
       r.status = "failed";
       r.endedAt = now;
       for (const x of r.steps) {
-        if (x.status === "running") { x.status = "failed"; x.note = x.note || `Run ruk gaya: ${clipOne(why, 160)}`; x.endedAt = now; }
-        else if (x.status === "queued") { x.status = "skipped"; x.note = "Pehle ka step/team run ruk gaya, ye chala nahi."; x.endedAt = now; }
+        if (x.status === "running") { x.status = "failed"; x.note = x.note || `Run stopped: ${clipOne(why, 160)}`; x.endedAt = now; }
+        else if (x.status === "queued") { x.status = "skipped"; x.note = "An earlier step/team run stopped, so this one did not run."; x.endedAt = now; }
       }
-      if (!r.steps.length) r.steps = [{ i: 0, member: "chief", name: "Chief", task: "Goal ko steps me todna", after: [], status: "failed", note: clipOne(why, 200), startedAt: r.startedAt, endedAt: now }];
+      if (!r.steps.length) r.steps = [{ i: 0, member: "chief", name: "Chief", task: "Break the goal into steps", after: [], status: "failed", note: clipOne(why, 200), startedAt: r.startedAt, endedAt: now }];
     });
     throw e;
   }
@@ -449,7 +449,7 @@ async function runTeamGoalInner(a: { uid: string; chatId: string; goal: string; 
       // safety net: a step can never stay "running" after its code is over
       await patchRun((r) => {
         const x = r.steps[i];
-        if (x && x.status === "running") { x.status = statusOf(results[i] || "Failed: no result"); x.endedAt = Date.now(); if (x.status === "failed") x.note = x.note || "Koi result nahi mila."; }
+        if (x && x.status === "running") { x.status = statusOf(results[i] || "Failed: no result"); x.endedAt = Date.now(); if (x.status === "failed") x.note = x.note || "No result was found."; }
       });
       await updateTeam(uid, chatId, (t) => { delete t.working[who.id]; });
     }

@@ -66,7 +66,7 @@ test('team run: failed step and skipped dependants', () => {
   const s = summarize(v);
   assert.equal(s.state, 'partial');
   assert.equal(s.brokeAt.n, 2);
-  assert.match(retryText(v, 2), /Sirf yahan se/);
+  assert.match(retryText(v, 2), /Redo only from here/);
 });
 
 test('team run that stopped writing is shown as broken, not as running forever', () => {

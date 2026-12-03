@@ -1,6 +1,6 @@
 let installed = false;
 
-/** A plan limit comes back as HTTP 402 "... limit reached on the Free plan ...". Tell the page so it can show the upgrade popup. */
+/** A plan limit comes back as HTTP 402 "... limit reached on the Trial plan ..." (or a free-trial message). Tell the page so it can show the upgrade popup. */
 function announceLimit(res: Response) {
   if (res.status !== 402) return;
   res
@@ -8,7 +8,7 @@ function announceLimit(res: Response) {
     .json()
     .then((j) => {
       const message = String(j?.error ?? "");
-      if (/limit reached on the .+ plan/i.test(message)) {
+      if (/limit reached on the .+ plan|free trial|start your free trial/i.test(message)) {
         window.dispatchEvent(new CustomEvent("venus:limit", { detail: { message } }));
       }
     })

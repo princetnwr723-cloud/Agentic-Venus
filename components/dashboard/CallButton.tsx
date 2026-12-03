@@ -27,14 +27,14 @@ const STR = {
     replay: "Speak again", replayTitle: "Speak the last answer again",
   },
   hi: {
-    signIn: "Sign in karo.", micDenied: "Microphone ki permission do (browser me mic allow karo).",
-    noSpeak: "Is browser me bolne ki suvidha nahi hai. Settings me voice provider (OpenAI/ElevenLabs/local) chuno.",
-    noVoice: "Is device me is bhasha ki voice installed nahi hai: iPad/iPhone me Settings → Accessibility → Spoken Content → Voices me download karo, ya key wala voice provider chuno.",
-    noSound: "Awaaz nahi aa rahi? Volume aur silent switch check karo, phir 🔊 dabao.",
-    yesLine: "✅ Haan, kar do", noLine: "❌ Nahi", thinking: "Soch raha hai…", speaking: "Bol raha hai…", muted: "Mic band", listening: "Sun raha hai…",
-    wants: "Agent ye karna chahta hai:", yes: "Haan", no: "Nahi", hint: "Bol bhi sakte ho: “haan” ya “nahi”.",
-    noRecog: "Is browser me voice recognition nahi hai (Chrome ya Safari use karo). Neeche type karke bhi baat kar sakte ho.", typeHere: "Ya yahin type karo…",
-    replay: "Dobara bolo", replayTitle: "Last jawab dobara bolo",
+    signIn: "Please sign in.", micDenied: "Microphone permission is needed (allow the mic in your browser).",
+    noSpeak: "This browser cannot speak. Choose a voice provider (OpenAI / ElevenLabs / local) so the agent speaks from the server.",
+    noVoice: "This device has no voice installed for this language. On iPhone / iPad: Settings → Accessibility → Spoken Content → Voices, download it, or choose a voice provider with a key.",
+    noSound: "No sound? Check the volume and the silent switch, then tap 🔊.",
+    yesLine: "✅ Yes, do it", noLine: "❌ No", thinking: "Thinking…", speaking: "Speaking…", muted: "Mic off", listening: "Listening…",
+    wants: "The agent wants to do this:", yes: "Yes", no: "No", hint: "You can also say “yes” or “no”.",
+    noRecog: "This browser has no voice recognition (use Chrome or Safari). You can type below.", typeHere: "Or type here…",
+    replay: "Speak again", replayTitle: "Speak the last answer again",
   },
 } as const;
 /** English everywhere; Hindi (Roman) when the browser language is Hindi. */
@@ -221,7 +221,7 @@ export default function CallButton({ agentName, chatId, variant = "plain" }: { a
       hangupRef.current = Boolean(d.hangup);
       speak(d.say, d.audio);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Kuch galat hua.");
+      setErr(e instanceof Error ? e.message : "Something went wrong.");
       if (openRef.current) { setPh("listening"); listen(); }
     }
   }, [call, listen, speak, stopListening]);

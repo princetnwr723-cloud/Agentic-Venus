@@ -18,17 +18,17 @@ const YES = /^\s*(yes|y|haan|han|ha|ok|okay|kar\s?do|karo|confirm|sure|approve)\
 const NO = /^\s*(no|n|nahi|nah|cancel|mat\s?karo)\W*$/i;
 
 const HELP = [
-  "Main aapka agent hoon. Kuch bhi likho, kaam ho jayega.",
+  "I am your agent. Write anything and it will get done.",
   "",
-  "Computer par kaam (browser, forms, login, scraping): seedha likho, jaise \"amazon pe X ka price nikalo\". Ek baar YES bolna padega.",
-  "/jobs ya /status — computer task ka haal",
-  "/stop — computer task rokna",
-  "/skip — agent ke sawal ko skip karna",
-  "approve <id> <PIN> — card payment approve karna (PIN pehle app me /channel-pay par set hota hai)",
-  "deny <id> — payment mana karna",
+  "Work on the computer (browser, forms, login, scraping): just write it, for example \"find the price of X on Amazon\". You will have to say YES once.",
+  "/jobs or /status: computer task progress",
+  "/stop: stop the computer task",
+  "/skip: skip the agent's question",
+  "approve <id> <PIN>: approve a card payment (set the PIN first in the app at /channel-pay)",
+  "deny <id>: decline a payment",
 ].join("\n");
 
-const payLink = () => { try { return `${appBaseUrl()}/channel-pay`; } catch { return "app ka /channel-pay page"; } };
+const payLink = () => { try { return `${appBaseUrl()}/channel-pay`; } catch { return "the /channel-pay page in the app"; } };
 
 async function sendAnswer(uid: string, ask: Ask, reply: Record<string, unknown>) {
   const raw = ((await getAdminDb().collection("users").doc(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
@@ -49,17 +49,17 @@ export async function handleChannelCommand(p: P): Promise<boolean> {
   const answer = async (a: Ask, text: string) => {
     await sendAnswer(uid, a, { type: "answer", text });
     await sref.set({ ask: null }, { merge: true });
-    await reply(text ? `✅ Jawab bhej diya: ${text.slice(0, 80)}` : "⏭ Skip kar diya.");
+    await reply(text ? `✅ Answer sent: ${text.slice(0, 80)}` : "⏭ Skipped.");
   };
 
   const startApprove = async (id: string, pin?: string) => {
     if (!payEnabled(await getChannelPay(uid))) {
-      await reply(`Chat se payment abhi band hai. Pehle ${payLink()} par PIN set karo (ya app me approve karo).`);
+      await reply(`Payments from chat are off. First set a PIN at ${payLink()} (or approve in the app).`);
       return true;
     }
     if (pin) { await wipe(); await reply((await approvePayment(uid, id, pin)).msg); return true; }
     await sref.set({ awaitPin: { payId: id, until: now + 3 * 60_000 } }, { merge: true });
-    await reply("🔐 Payment approve karne ke liye apna PIN bhejo (4-8 digit).\nTelegram me ye message turant delete ho jata hai.");
+    await reply("🔐 Send your PIN to approve the payment (4-8 digits).\nIn Telegram this message is deleted right away.");
     return true;
   };
 
@@ -80,16 +80,16 @@ export async function handleChannelCommand(p: P): Promise<boolean> {
       case "deny": await reply((await denyPayment(uid, cmd.id)).msg); return true;
       case "approve": return startApprove(cmd.id, cmd.pin);
       case "skip":
-        if (!ask) { await reply("Abhi koi sawal pending nahi hai."); return true; }
+        if (!ask) { await reply("No question is pending right now."); return true; }
         await answer(ask, ask.kind === "choice" ? "Cancel" : "");
         return true;
       case "callback": {
         if (cmd.action === "ap") return startApprove(cmd.value);
         if (cmd.action === "dn") { await reply((await denyPayment(uid, cmd.value)).msg); return true; }
-        if (!ask) { await reply("Ye sawal ab pending nahi hai (shayad expire ho gaya)."); return true; }
+        if (!ask) { await reply("This question is no longer pending (it may have expired)."); return true; }
         if (cmd.action === "sk") { await answer(ask, ask.kind === "choice" ? "Cancel" : ""); return true; }
         const opt = ask.options[Number(cmd.value)];
-        if (!opt) { await reply("Ye option nahi mila."); return true; }
+        if (!opt) { await reply("That option was not found."); return true; }
         await answer(ask, opt);
         return true;
       }
@@ -100,7 +100,7 @@ export async function handleChannelCommand(p: P): Promise<boolean> {
         if (!opt && YES.test(cmd.text) && ask.options.includes("Approve")) opt = "Approve";
         if (!opt && NO.test(cmd.text) && ask.options.includes("Cancel")) opt = "Cancel";
         if (!opt) {
-          await reply("Option chuno: " + ask.options.map((o, i) => `${i + 1}. ${o}`).join("  ") + "  (ya /skip)");
+          await reply("Choose an option: " + ask.options.map((o, i) => `${i + 1}. ${o}`).join("  ") + "  (or /skip)");
           return true;
         }
         await answer(ask, opt);
@@ -109,7 +109,7 @@ export async function handleChannelCommand(p: P): Promise<boolean> {
     }
     return false;
   } catch (e) {
-    await reply(`⚠️ ${e instanceof Error ? e.message.slice(0, 300) : "Kuch gadbad ho gayi."}`).catch(() => {});
+    await reply(`⚠️ ${e instanceof Error ? e.message.slice(0, 300) : "Something went wrong."}`).catch(() => {});
     return true;
   }
 }

@@ -59,11 +59,11 @@ export async function POST(req: Request) {
     // ---- ONE paste: Twilio SID + token. Everything else is set up automatically. ----
     if (body.action === "connect_twilio") {
       const { sid, token } = parseTwilio(String(body.credentials || ""));
-      if (!sid || !token) return err("Account SID (AC… se shuru) aur Auth Token (32 characters) dono paste karo.");
+      if (!sid || !token) return err("Paste both the Account SID (starts with AC…) and the Auth Token (32 characters).");
       const basic = `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`;
       const acct = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, { headers: { Authorization: basic }, signal: AbortSignal.timeout(12000) });
       const ad = (await acct.json().catch(() => ({}))) as { friendly_name?: string; type?: string; message?: string };
-      if (!acct.ok) return err(acct.status === 401 ? "Twilio ne ye SID/token reject kiya. Dubara copy karo." : String(ad.message || `Twilio error (HTTP ${acct.status}).`));
+      if (!acct.ok) return err(acct.status === 401 ? "Twilio rejected this SID/token. Copy them again." : String(ad.message || `Twilio error (HTTP ${acct.status}).`));
 
       const current = await getVoiceSettings(uid);
       const numRes = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/IncomingPhoneNumbers.json?PageSize=20`, { headers: { Authorization: basic }, signal: AbortSignal.timeout(12000) });
@@ -91,8 +91,8 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: true, webhook, number: pick?.phone_number ?? null, needsNumber: !pick, trial,
         message: !pick
-          ? "Twilio connect ho gaya, par is account me koi phone number nahi hai. Twilio Console → Phone Numbers se ek number lo (trial me free milta hai), phir yahin Refresh dabao."
-          : `✅ Connected: ${pick.phone_number}. Incoming calls ka webhook automatically set ho gaya${webhook ? "" : " (nahi hua: Twilio me number ka Voice webhook khud paste karna padega)"}, aur calling aur accept dono ON hain.${trial ? " Trial account hai: sirf Twilio me verified numbers ko call ja sakti hai." : ""}`,
+          ? "Twilio is connected, but this account has no phone number. Get a number from Twilio Console → Phone Numbers (free on a trial), then press Refresh here."
+          : `✅ Connected: ${pick.phone_number}. The incoming-call webhook was set automatically${webhook ? "" : " (it was not: paste the number's Voice webhook in Twilio yourself)"}, and both calling and accepting calls are ON.${trial ? " This is a trial account: calls can only go to numbers verified in Twilio." : ""}`,
         settings: await publicSettings(uid, saved), inboundWebhookUrl: inboundUrl(uid, req),
       });
     }
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
       await audit(uid, { kind: "voice_local_prepare", text: `Local voice: ${st.state}` });
       return NextResponse.json({
         ok: st.state === "ready", state: st.state,
-        message: st.state === "ready" ? "✅ Local voice taiyaar hai: ab call me awaaz aapke cloud PC ke voice model se aayegi." : st.detail,
+        message: st.state === "ready" ? "✅ Local voice is ready: calls will now use the voice model on your cloud PC." : st.detail,
         settings: await publicSettings(uid, await getVoiceSettings(uid)),
       });
     }
@@ -126,7 +126,7 @@ export async function POST(req: Request) {
       patch.ttsProvider = body.ttsProvider;
       const key = typeof body.ttsKey === "string" ? body.ttsKey.trim() : "";
       if (key) {
-        if (key.length > 4096) return err("Key bahut lambi hai.");
+        if (key.length > 4096) return err("The key is too long.");
         const f = TTS_FIELD[String(body.ttsProvider)];
         if (f) patch[f] = key;
       }
@@ -136,23 +136,23 @@ export async function POST(req: Request) {
     if (body.voiceChatId !== undefined) patch.voiceChatId = String(body.voiceChatId);
     if (body.language !== undefined) {
       const lang = String(body.language);
-      if (!/^(?:auto|[a-z]{2,3}(?:-[A-Z]{2})?)$/.test(lang)) return err("Language tag galat hai (jaise en-IN, hi-IN, ya auto).");
+      if (!/^(?:auto|[a-z]{2,3}(?:-[A-Z]{2})?)$/.test(lang)) return err("The language tag is invalid (for example en-IN, hi-IN, or auto).");
       patch.language = lang;
     }
     for (const f of ["inboundEnabled", "outboundEnabled", "approvalRequired"] as const) if (typeof body[f] === "boolean") patch[f] = body[f];
     if (body.dailyLimit !== undefined) {
       const limit = Number(body.dailyLimit);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 500) return err("Daily limit 1 se 500 ke beech rakho.");
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) return err("Set the daily limit between 1 and 500.");
       patch.dailyLimit = limit;
     }
     if (body.fromNumber !== undefined) {
       const n = String(body.fromNumber).trim();
-      if (n && !/^\+[1-9]\d{5,14}$/.test(n)) return err("Number E.164 format me do, jaise +14155550123.");
+      if (n && !/^\+[1-9]\d{5,14}$/.test(n)) return err("Enter the number in E.164 format, for example +14155550123.");
       patch.fromNumber = n;
     }
     if (body.ownerNumber !== undefined) {
       const n = String(body.ownerNumber).trim();
-      if (n && !/^\+[1-9]\d{5,14}$/.test(n)) return err("Apna number country code ke saath likho, jaise +919876543210.");
+      if (n && !/^\+[1-9]\d{5,14}$/.test(n)) return err("Enter your number with the country code, for example +919876543210.");
       patch.ownerNumber = n;
     }
     const saved = await saveVoiceSettings(uid, patch);

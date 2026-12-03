@@ -111,9 +111,9 @@ test("buildBrief: respects the chosen sources and the item cap", () => {
 test("renderBrief: readable in both languages, shows times in the owner's zone, empty day says so", () => {
   const b = buildBrief(SIGNALS, NOW, S, 1);
   const hi = renderBrief(b, NOW, S);
-  assert.match(hi, /Aaj ka schedule/);
+  assert.match(hi, /Today/);
   assert.match(hi, /15:00 Client review/);
-  assert.match(hi, /Pehle ye karo/);
+  assert.match(hi, /Start with/);
   assert.match(hi, /1 proposals/);
   const en = renderBrief(b, NOW, { ...S, lang: "en" });
   assert.match(en, /Today:/);
@@ -125,7 +125,7 @@ test("renderBrief: readable in both languages, shows times in the owner's zone, 
 
 test("briefPrompt: carries the facts, the language rule and the no-invention rule", () => {
   const p = briefPrompt(buildBrief(SIGNALS, NOW, S), { name: "Venus", role: "chief of staff", profile: "- likes short messages", now: NOW, tz: "Asia/Kolkata", lang: "hinglish" });
-  assert.match(p, /Hinglish/);
+  assert.match(p, /English/);
   assert.match(p, /Client review/);
   assert.match(p, /Never invent/);
   assert.match(p, /chief of staff/);

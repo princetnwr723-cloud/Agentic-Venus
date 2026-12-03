@@ -34,7 +34,7 @@ export default function ConnectPage() {
     setMsg(""); setOk(""); setBusyId(id);
     try {
       const r = await fetch(`/api/mcp/connections?clientId=${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || "Disconnect nahi ho paya.");
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || "Could not disconnect.");
       await load(user);
     } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
     setBusyId(null);
@@ -42,7 +42,7 @@ export default function ConnectPage() {
 
   async function setWrite(c: Conn, write: boolean) {
     if (!user) return;
-    if (write && !window.confirm(`${c.name} ko actions allow karne hain? (email bhejna, call karna, video banana...). Claude har baar pehle tumse poochega.`)) return;
+    if (write && !window.confirm(`Allow actions for ${c.name}? (send email, make calls, make videos...). Claude will ask you first every time.`)) return;
     setMsg(""); setOk(""); setBusyId(c.clientId);
     try {
       const r = await fetch("/api/mcp/connections", {
@@ -53,7 +53,7 @@ export default function ConnectPage() {
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error || "Failed.");
       await load(user);
-      setOk(write ? "Actions ON ho gaye. Ab Claude me apna kaam bolo (agar na chale to nayi chat kholo)." : "Actions OFF. Ab sirf read-only hai.");
+      setOk(write ? "Actions are ON. Now ask Claude to do your task (if it does not work, open a new chat)." : "Actions are OFF. It is read-only now.");
     } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
     setBusyId(null);
   }
@@ -62,20 +62,20 @@ export default function ConnectPage() {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* the address is selectable */ }
   }
   async function login() {
-    try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { setMsg("Google login nahi ho paya."); }
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { setMsg("Google sign-in failed."); }
   }
 
   return (
     <main className="mx-auto min-h-screen max-w-xl bg-bg px-5 py-10 text-ink">
       <h1 className="mb-1 text-xl font-semibold">Connect to Claude</h1>
-      <p className="mb-6 text-sm text-muted">AgenticVenus ke tools apne Claude (Pro/Max plan) me chalao. Koi app install nahi.</p>
+      <p className="mb-6 text-sm text-muted">Use AgenticVenus tools in your own Claude (Pro/Max plan). No app to install.</p>
 
       {ready && !user && <button onClick={() => void login()} className="rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-bg">Continue with Google</button>}
 
       {user && (
         <>
           <div className="mb-6 rounded-xl2 border border-line bg-panel p-4">
-            <div className="mb-2 text-xs uppercase tracking-wide text-muted">Tumhara MCP address</div>
+            <div className="mb-2 text-xs uppercase tracking-wide text-muted">Your MCP address</div>
             <div className="flex items-center gap-2">
               <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm" />
               <button onClick={() => void copy()} className="rounded-lg bg-white px-3 py-2 text-sm font-medium text-bg">{copied ? "Copied" : "Copy"}</button>
@@ -83,14 +83,14 @@ export default function ConnectPage() {
           </div>
 
           <ol className="mb-8 list-decimal space-y-2 pl-5 text-sm leading-relaxed">
-            <li>Claude kholo: Settings → Connectors → <b>Add custom connector</b>.</li>
-            <li>Name me <b>AgenticVenus</b> likho, upar wala address paste karo, Add dabao.</li>
-            <li>Connect dabao aur login screen par <b>Allow</b> karo. Wahan <b>&quot;Actions bhi allow karo&quot;</b> tick kar sakte ho, ya baad me neeche <b>Actions ON</b> dabao.</li>
-            <li>Claude ki chat me bolo: &quot;AgenticVenus se ye kaam kar&quot;.</li>
+            <li>Open Claude: Settings → Connectors → <b>Add custom connector</b>.</li>
+            <li>Enter <b>AgenticVenus</b> as the name, paste the address above, and press Add.</li>
+            <li>Press Connect and tap <b>Allow</b> on the login screen. There you can tick <b>&quot;Also allow actions&quot;</b>, or press <b>Actions ON</b> below later.</li>
+            <li>In a Claude chat, say: &quot;Use AgenticVenus to do this task&quot;.</li>
           </ol>
 
           <h2 className="mb-2 text-sm font-semibold">Connected apps</h2>
-          {conns.length === 0 && <p className="text-sm text-muted">Abhi koi connected nahi.</p>}
+          {conns.length === 0 && <p className="text-sm text-muted">Nothing connected yet.</p>}
           <ul className="space-y-2">
             {conns.map((c) => (
               <li key={c.clientId} className="rounded-lg border border-line bg-panel px-3 py-3 text-sm">
@@ -103,14 +103,14 @@ export default function ConnectPage() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-line bg-bg px-3 py-2">
                   <span className="text-xs text-muted">
-                    {c.write ? "Actions ON: email, call, video jaise kaam Claude kar sakta hai (har baar pehle poochega)." : "Actions OFF: Claude sirf dekh/padh sakta hai. Email, call, video nahi chalenge."}
+                    {c.write ? "Actions ON: Claude can do things like email, calls and video (it asks first every time)." : "Actions OFF: Claude can only view and read. Email, calls and video will not run."}
                   </span>
                   <button
                     onClick={() => void setWrite(c, !c.write)}
                     disabled={busyId === c.clientId}
                     className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${c.write ? "border border-line text-ink" : "bg-white text-bg"}`}
                   >
-                    {busyId === c.clientId ? "..." : c.write ? "Actions OFF karo" : "Actions ON karo"}
+                    {busyId === c.clientId ? "..." : c.write ? "Turn Actions OFF" : "Turn Actions ON"}
                   </button>
                 </div>
               </li>

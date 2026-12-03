@@ -125,7 +125,7 @@ export function fromTeamRun(run: TeamRunDoc | null | undefined, now = Date.now()
     n: i + 1,
     title: clip(x.task, 300),
     status: x.status === "queued" ? "pending" : x.status === "running" ? (stale ? "failed" : "active") : x.status,
-    note: stale && x.status === "running" ? "Ruk gaya: kaafi der se koi update nahi aaya." : x.note ? clip(x.note, 240) : undefined,
+    note: stale && x.status === "running" ? "Stalled: no update for a long time." : x.note ? clip(x.note, 240) : undefined,
     who: x.name,
     startedAt: x.startedAt,
     endedAt: x.endedAt,
@@ -165,10 +165,10 @@ export function retryText(v: RunView, stepNo: number): string {
   const st = v.steps.find((x) => x.n === stepNo);
   if (!st) return "continue";
   if (v.source === "agent") {
-    return `Step ${st.n} ("${clip(st.title, 120)}") ${st.status === "failed" ? "toota tha" : "baaki hai"}${st.note ? ` (${clip(st.note, 120)})` : ""}. Wahin se dobara shuru karo: pehle plan.status dekho, ${st.status === "failed" ? "dusra raasta try karo, " : ""}phir bache hue saare steps poore karo. Koi step skip mat karna.`;
+    return `Step ${st.n} ("${clip(st.title, 120)}") ${st.status === "failed" ? "failed" : "is pending"}${st.note ? ` (${clip(st.note, 120)})` : ""}. Resume from there: check plan.status first, ${st.status === "failed" ? "try a different approach, " : ""}then finish all the remaining steps. Do not skip any step.`;
   }
   const rest = v.steps.filter((x) => x.n >= st.n).map((x) => `${x.n}. ${clip(x.title, 100)}`).join("\n");
-  return `Team ka step ${st.n}${st.who ? ` (${st.who})` : ""} toota tha${st.note ? `: ${clip(st.note, 140)}` : ""}. Sirf yahan se dobara karo, jo steps pehle ho chuke hain unhe repeat mat karo:\n${rest}\n\nOverall goal: ${clip(v.goal ?? v.title, 300)}`;
+  return `Team step ${st.n}${st.who ? ` (${st.who})` : ""} failed${st.note ? `: ${clip(st.note, 140)}` : ""}. Redo only from here; do not repeat the steps that are already done:\n${rest}\n\nOverall goal: ${clip(v.goal ?? v.title, 300)}`;
 }
 
 export function fmtDur(ms: number): string {

@@ -8,6 +8,8 @@ import { FieldPath, deleteField, doc, getDoc, onSnapshot, updateDoc } from "fire
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
+import { announce, fetchAccess } from "@/lib/billing-client";
+import { TRIAL } from "@/lib/plans";
 import { listChats, createChat, appendChatMessages, updateChatModel, updateChatPc, type Chat, type ChatMessage } from "@/lib/chats";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
 import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, recordManualRun, type Routine } from "@/lib/routines";
@@ -78,7 +80,7 @@ If a connected tool can answer or do the request, call the tool instead of guess
 
 const INTENT_LABEL: Record<string, string> = {
   chat: "answering", set_role: "saving the role", assemble: "building a team", pc: "computer work", code: "coding project",
-  video: "video banana", team: "team ka kaam", remember: "yaad rakhna", forget: "bhoolna", clarify: "ek sawaal puchna",
+  video: "making a video", team: "team work", remember: "remembering", forget: "forgetting", clarify: "asking a question",
 };
 
 // A chat also carries the "Agent cooperation" switch (stored on the chat document).
@@ -368,6 +370,13 @@ export default function DashboardPage() {
 
   async function handlePickAgent(agent: { name: string; color: AvatarColor }) {
     if (!user) return;
+    // free trial: 2 chats. The server refuses a third one as well; this only shows the reason before the chat is made.
+    const acc = await fetchAccess(user.uid, { fresh: true });
+    if (acc?.access === "trial" && chats.length >= TRIAL.chats) {
+      announce(`Your free trial includes ${TRIAL.chats} chats. Subscribe to Pro to create more chats.`);
+      setNewChatOpen(false);
+      return;
+    }
     const { provider, model } = defaultProviderAndModel(apiKeys);
     const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model });
     setChats((prev) => [chat, ...prev]); setActiveId(chat.id); setNewChatOpen(false);
@@ -828,7 +837,7 @@ export default function DashboardPage() {
     codeBusyRef.current.add(chat.id);
     busyChats.current.add(chat.id);
     const showWork = !opts.silent;
-    if (showWork) workStart(chat.id, "Venus Code ke liye apna computer chalu kar raha hoon…", "code");
+    if (showWork) workStart(chat.id, "Starting my computer for Venus Code…", "code");
     let sid: string | null = null;
     try {
       sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // its own computer: it never waits for the chat's computer
@@ -923,14 +932,14 @@ export default function DashboardPage() {
     patchSession(chatId, { running: true, steps: [`▶ ${task.slice(0, 300)}`], request: null });
     const showWork = !opts?.quiet;
     const showPanel = !opts?.quiet || Boolean(opts?.showPanel);
-    if (showWork) workStart(chatId, opts?.resume ? "Chalte hue task se jud raha hoon…" : "Computer chalu kar raha hoon…", "pc");
+    if (showWork) workStart(chatId, opts?.resume ? "Reconnecting to the running task…" : "Starting the computer…", "pc");
     if (activeIdRef.current === chatId && showPanel) { setPcOpen(true); setTeamOpen(false); }
     const trace = beginTrace(user.uid, chatId, task.slice(0, 80), "computer");
     const env = { uid: user.uid, token: () => user.getIdToken(), e2bKey };
     let finalText = "";
 
     try {
-      pushStep(chatId, "🖥️ Computer chalu kar raha hoon…");
+      pushStep(chatId, "🖥️ Starting the computer…");
       const sid = opts?.resume?.sandboxId ?? (await startOrResumePc(chatId));
       if (!sid) throw new Error(sessionsRef.current[chatId]?.error || "The computer could not be started — see the panel for the reason.");
       let jobId = opts?.resume?.jobId;
@@ -997,7 +1006,7 @@ export default function DashboardPage() {
     const hit = matchRecipes(list, arg)[0];
     if (!hit) return say(chat.id, "No recipe matches that. Send `/recipe` to see the list.");
     say(chat.id, `▶️ Running recipe **${hit.name}** (${hit.steps.length} steps) — no AI model used.`);
-    workStart(chat.id, `Recipe chala raha hoon: ${hit.name}`, "recipe");
+    workStart(chat.id, `Running recipe: ${hit.name}`, "recipe");
     try {
       const r = await replayRecipe({
         token: () => user.getIdToken(), uid: user.uid, chatId: chat.id, connectors: {},
@@ -1038,7 +1047,7 @@ export default function DashboardPage() {
   async function runConnectCommand(chat: Chat, cmd: ConnectIntent): Promise<{ handled: boolean; hint: string }> {
     if (!user) return { handled: false, hint: "" };
     const label = cmd.name || "the service";
-    workStart(chat.id, cmd.kind === "remove" ? `${label} disconnect kar raha hoon…` : `${label} connect kar raha hoon…`, "connect");
+    workStart(chat.id, cmd.kind === "remove" ? `Disconnecting ${label}…` : `Connecting ${label}…`, "connect");
     try {
       const r = cmd.kind === "remove"
         ? await execTool(chat, "connect.remove", { name: cmd.name }, false)
@@ -1381,7 +1390,7 @@ export default function DashboardPage() {
     try {
       sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // the project lives on Venus Code's computer
       say(chat.id, "🚀 Deploying to Vercel… this takes up to a minute.");
-      workSet(chat.id, "Vercel par deploy ho raha hai…", "deploy");
+      workSet(chat.id, "Deploying to Vercel…", "deploy");
       const res = await fetch("/api/deploy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ e2bKey, sandboxId: sid, ws: chat.id, vercelToken: token, name: name?.trim() || undefined }) });
       const data = await readJson(res);
       if (!res.ok) return out(`⚠️ Deploy failed: ${data?.error ?? "unknown error"}`);
@@ -1409,7 +1418,7 @@ export default function DashboardPage() {
     if (teamBusyRef.current.has(chat.id)) return say(chat.id, "The team is already working on a goal in this chat. Wait for the report, then ask again.");
     teamBusyRef.current.add(chat.id);
     setTeamRun(goal.slice(0, 60));
-    workStart(chat.id, "Team ko goal samjha raha hoon, kaam baant raha hoon…", "team");
+    workStart(chat.id, "Explaining the goal to the team and splitting the work…", "team");
     if (activeIdRef.current === chat.id) { setTeamOpen(true); setPcOpen(false); }
     say(chat.id, "👥 Chief is assembling a team for this. Open the **Team** panel (people icon) to watch who does what — I'll post one final report here.");
     try {
@@ -1728,7 +1737,7 @@ export default function DashboardPage() {
 
     setSending(true);
     let cmds: Cmd[] = [];
-    workStart(chat.id, "Tools aur memory dekh raha hoon…", "chat");
+    workStart(chat.id, "Checking tools and memory…", "chat");
     try {
       if (!brains.current[chat.id]) await loadChatBrain(chat.id);
       const history = (chatsRef.current.find((c) => c.id === chat.id)?.messages ?? []).map((m) => ({ role: m.role, content: histText(m) }));
@@ -1744,7 +1753,7 @@ export default function DashboardPage() {
         extraRepo = await repoHint(chat);
       } else {
         // 1) UNDERSTAND FIRST (with the chat's own model, so it cannot fail because of a helper model)
-        workSet(chat.id, "Samajh raha hoon aap kya chahte ho…", "chat");
+        workSet(chat.id, "Understanding what you want…", "chat");
         const recent = history.slice(0, -1);
         const u = await understand((s, p) => callLLM(chat, s, p, [], "act"), {
           text,
@@ -1757,7 +1766,7 @@ export default function DashboardPage() {
         if (u.intent === "chat") strategyNote = strategyPrompt(plan);
         traceOf(chat.id)?.add("intent", `${u.intent}: ${u.why}`);
         traceOf(chat.id)?.add("strategy", `${plan.primary.id} (${plan.primary.score}) accuracy=${plan.profile.accuracy}; fallbacks: ${plan.fallbacks.map((f) => f.id).join(",")}`);
-        workSet(chat.id, `Samajh gaya: ${INTENT_LABEL[u.intent] ?? u.intent}${u.why.startsWith("keyword") ? " (keyword se)" : ""}`, "chat");
+        workSet(chat.id, `Understood: ${INTENT_LABEL[u.intent] ?? u.intent}${u.why.startsWith("keyword") ? " (from a keyword)" : ""}`, "chat");
         if (u.intent !== "chat") {
           // the mentioned agents' work and the reply the owner pointed at travel with the task
           if (taskExtra && ["pc", "code", "video", "team"].includes(u.intent)) u.task = (u.task || text) + taskExtra;
@@ -1775,7 +1784,7 @@ export default function DashboardPage() {
       const at = Date.now();
       const userPrompt = (history.pop()?.content ?? text) + fr.block; // FOUNT note rides on the user turn so the cached system prompt stays identical
 
-      workSet(chat.id, "Jawab likh raha hoon…", "chat");
+      workSet(chat.id, "Writing the answer…", "chat");
       setStreaming(true);
       const showText = (t: string) => patchChat(chat.id, { messages: [...base, { role: "assistant", content: t.replace(/\[\[[\s\S]*$/, "").trim() || "…", at }] });
       let replyOut: string;
@@ -1809,7 +1818,7 @@ export default function DashboardPage() {
           const st = await execTool(chat, "plan.status", {}, tainted);
           if (!/PLAN OPEN:\s*\d+/.test(st.text)) break;
           gates++;
-          workSet(chat.id, "Bacha hua kaam poora kar raha hoon…", "chat");
+          workSet(chat.id, "Finishing the remaining work…", "chat");
           const nudge = `NOT FINISHED. Your plan still has open steps:\n${st.text}\n\nDo the next open step NOW with the right tool, then call plan.done with proof from the tool result. If a step fails, try another route first; only if truly impossible mark it done with note "skipped: reason". If the owner changed the subject, call plan.clear. Do not give the final answer until every step is done or explicitly skipped.`;
           const before = replyOut;
           replyOut = await callLLM(chat, system, nudge, [...convo, { role: "assistant", content: before }]);
@@ -1820,13 +1829,13 @@ export default function DashboardPage() {
         for (const c of tc.calls.slice(0, 8)) {
           if (c.name.startsWith("plan.")) planActive = true;
           patchChat(chat.id, { messages: [...base, { role: "assistant", content: `🔧 Using ${c.name}…`, at }] });
-          workSet(chat.id, `🔧 ${c.name} chala raha hoon…`, "chat");
+          workSet(chat.id, `🔧 Running ${c.name}…`, "chat");
           const t = await execTool(chat, c.name, c.args, tainted);
           fr.tool(c.name, !/^(ERROR:|The user declined)/.test(t.text), t.text);
           if (t.flagged) tainted = true;
           results.push(`### ${c.name}\n${t.text}`);
         }
-        workSet(chat.id, "Tool ke result se agla step dekh raha hoon…", "chat");
+        workSet(chat.id, "Reading the tool result to plan the next step…", "chat");
         const resultsMsg = `TOOL RESULTS:\n${results.join("\n\n")}\n\nCheck: is the owner's WHOLE request done and confirmed by these results? If not, or if a tool failed or returned nothing useful, do NOT stop: fix the arguments and retry, or use a different tool or route, and continue now. If you have a plan, call plan.done for the steps these results confirm. Answer only when everything is done and proven, or when you are truly blocked (then say exactly what is blocked, what you tried, and what you need from the owner).`;
         const prev = replyOut;
         replyOut = await callLLM(chat, system, resultsMsg, [...convo, { role: "assistant", content: prev }]);

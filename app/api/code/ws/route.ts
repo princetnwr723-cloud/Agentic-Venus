@@ -83,7 +83,7 @@ async function localPrepare(sb: Box): Promise<SetupState> {
     const r = await exec(sb, LOCAL_PREP, 50_000);
     if (/LOCAL_READY/.test(r.stdout)) return { state: "ready", log: "" };
     if (/NODE_MISSING/.test(r.stdout)) {
-      return { state: "failed", log: "Node.js could not be installed on this computer. Open 'Phone computer' (or the desktop app), reset the computer and run setup again. " + (r.stderr || "").slice(-200) };
+      return { state: "failed", log: "Node.js could not be installed on this computer. Please reset the computer and try again. " + (r.stderr || "").slice(-200) };
     }
     return { state: "installing", log: "Getting the computer ready..." };
   } catch {

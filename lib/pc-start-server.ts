@@ -72,9 +72,9 @@ export async function activeQueueCount(uid: string): Promise<number> {
 
 export async function queuePcTask(uid: string, chatId: string, task: string): Promise<string> {
   const t = String(task ?? "").trim().slice(0, 6000);
-  if (t.length < 10) throw new Error("Task bahut chhota hai: kya karna hai, kis site pe, kya result chahiye — poori detail likho.");
+  if (t.length < 10) throw new Error("The task is too short: say what to do, on which site, and what result you want. Give full detail.");
   const waiting = (await queue(uid).where("status", "in", ACTIVE).get()).docs.filter((d) => (d.data() as Q).chatId === chatId);
-  if (waiting.length >= 3) throw new Error("Is agent ke 3 computer tasks pehle se line me hain. Unke khatam hone ka wait karo ya /stop bhejo.");
+  if (waiting.length >= 3) throw new Error("This agent already has 3 computer tasks in the queue. Wait for them to finish or send /stop.");
   const ref = queue(uid).doc();
   const now = Date.now();
   const q: Q = { chatId, task: t, status: "queued", createdAt: now, updatedAt: now };
@@ -92,10 +92,10 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
   };
   const fail = async (msg: string) => {
     await ref.update({ status: "failed", error: msg.slice(0, 300), updatedAt: Date.now() });
-    await notifyOwner(uid, q.chatId, `⚠️ Computer task start nahi ho paya: ${msg}`).catch(() => null);
+    await notifyOwner(uid, q.chatId, `⚠️ Could not start the computer task: ${msg}`).catch(() => null);
   };
   try {
-    if (Date.now() - q.createdAt > SETUP_TIMEOUT_MS) return fail("Computer taiyaar hone me bahut der lagi (25 minute). Dobara bhejo.");
+    if (Date.now() - q.createdAt > SETUP_TIMEOUT_MS) return fail("The computer took too long to get ready (25 minutes). Please send it again.");
     const e2bKey = await e2bKeyOf(uid);
     const chatRef = userRef(uid).collection("chats").doc(q.chatId);
     const chat = ((await chatRef.get()).data() ?? {}) as { pcSandboxId?: string | null };
@@ -107,7 +107,7 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
       catch (e) { if (!(e instanceof Error) || !e.message.startsWith(GONE_PREFIX)) throw e; sandboxId = ""; }
     }
     if (!sb) {
-      await say("create", "🖥️ Naya computer bana raha hoon…");
+      await say("create", "🖥️ Creating a new computer…");
       sandboxId = (await createSandbox(e2bKey)).sandboxId;
       sb = await connect(e2bKey, sandboxId);
       await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now() });
@@ -117,7 +117,7 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
 
     const st = await codeState(sb);
     if (st.state === "failed") {
-      if ((q.setupTries ?? 0) >= 2) return fail("Computer setup fail hua: " + clip(st.log.slice(-200), 200));
+      if ((q.setupTries ?? 0) >= 2) return fail("Computer setup failed: " + clip(st.log.slice(-200), 200));
       q.setupTries = (q.setupTries ?? 0) + 1;
       await ref.update({ setupTries: q.setupTries, status: "setup", updatedAt: Date.now() });
       await startCodeSetup(sb); // the setup script is safe to run again
@@ -126,7 +126,7 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     if (st.state === "none" || st.state === "installing") {
       if (st.state === "none") await startCodeSetup(sb);
       await ref.update({ status: "setup", updatedAt: Date.now() });
-      await say("setup", "⚙️ Computer pehli baar setup ho raha hai (kuch minute, sirf ek baar). Phir kaam apne aap shuru ho jayega.");
+      await say("setup", "⚙️ The computer is being set up for the first time (a few minutes, only once). Then the work will start by itself.");
       return;
     }
 
@@ -149,14 +149,14 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
       });
       jobId = r.jobId;
     } catch (e) {
-      if (e instanceof BusyError) { await say("busy", "⏳ Computer par pehle se ek kaam chal raha hai. Ye task line me hai, uske baad shuru hoga."); return; }
+      if (e instanceof BusyError) { await say("busy", "⏳ The computer is already busy with another job. This task is queued and will start after it."); return; }
       throw e;
     }
     await openPcJob(uid, jobId, sandboxId);
     // hb: 0 = "nobody has the website open": the tick/watcher owns this job and reports to your chat apps.
     await userRef(uid).collection("pcJobs").doc(q.chatId).set({ running: true, task: q.task.slice(0, 300), startedAt: Date.now(), via: "channel", job: { id: jobId, sandboxId, offset: 0, hb: 0 } });
     await ref.update({ status: "started", jobId, updatedAt: Date.now() });
-    await notifyOwner(uid, q.chatId, `🚀 Computer par kaam shuru: ${clip(q.task, 140)}\n\nWebsite band ho tab bhi chalega. Sawal ya approval aaye to yahin milega. /status se haal, /stop se rok sakte ho.`).catch(() => null);
+    await notifyOwner(uid, q.chatId, `🚀 Computer task started: ${clip(q.task, 140)}\n\nIt keeps running even if you close the website. Questions or approvals will arrive here. Use /status to check progress and /stop to stop it.`).catch(() => null);
   } catch (e) {
     await fail(e instanceof Error ? e.message : "Unknown error.");
   }
@@ -174,7 +174,7 @@ export async function advancePcQueue(uid: string) {
 export async function pcStatusText(uid: string, chatId: string): Promise<string> {
   const lines: string[] = [];
   const waiting = (await queue(uid).where("status", "in", ACTIVE).get()).docs.map((d) => d.data() as Q).filter((q) => q.chatId === chatId);
-  for (const q of waiting) lines.push(`⏳ Line me (${q.status === "setup" ? "computer setup" : "shuru hone wala"}): ${clip(q.task, 100)}`);
+  for (const q of waiting) lines.push(`⏳ Queued (${q.status === "setup" ? "computer setup" : "waiting to start"}): ${clip(q.task, 100)}`);
 
   const j = (await userRef(uid).collection("pcJobs").doc(chatId).get()).data() as { running?: boolean; task?: string; job?: { id: string; sandboxId: string } } | undefined;
   if (j?.running && j.job) {
@@ -182,10 +182,10 @@ export async function pcStatusText(uid: string, chatId: string): Promise<string>
       const sb = await connect(await e2bKeyOf(uid), j.job.sandboxId);
       const s = await runnerStatus(sb, j.job.id, 0);
       const last = s.events.filter((e) => e.k !== "done").slice(-4).map((e) => "• " + clip(String(e.text), 140));
-      lines.push(`🖥️ ${s.state.status === "running" ? "Chal raha hai" : s.state.status}: ${clip(j.task ?? "", 100)}\nStep ${s.state.step ?? "?"}${last.length ? "\n" + last.join("\n") : ""}`);
-    } catch { lines.push(`🖥️ Task chal raha tha (${clip(j.task ?? "", 100)}), par computer se abhi baat nahi ho pa rahi.`); }
+      lines.push(`🖥️ ${s.state.status === "running" ? "Running" : s.state.status}: ${clip(j.task ?? "", 100)}\nStep ${s.state.step ?? "?"}${last.length ? "\n" + last.join("\n") : ""}`);
+    } catch { lines.push(`🖥️ A task was running (${clip(j.task ?? "", 100)}), but the computer cannot be reached right now.`); }
   }
-  return lines.length ? lines.join("\n\n") : "Abhi koi computer task nahi chal raha.";
+  return lines.length ? lines.join("\n\n") : "No computer task is running right now.";
 }
 
 export async function stopPcTask(uid: string, chatId: string): Promise<string> {
@@ -198,8 +198,8 @@ export async function stopPcTask(uid: string, chatId: string): Promise<string> {
     try {
       const sb = await connect(await e2bKeyOf(uid), j.job.sandboxId);
       await stopRunner(sb, j.job.id);
-      return "🛑 Task ko rok diya. Jo ho paya uski report thodi der me yahin aayegi.";
-    } catch (e) { return `Task ko rokne me dikkat: ${e instanceof Error ? e.message : "unknown"}`; }
+      return "🛑 The task was stopped. A report of what got done will arrive here shortly.";
+    } catch (e) { return `Problem stopping the task: ${e instanceof Error ? e.message : "unknown"}`; }
   }
-  return n ? `🛑 Line ke ${n} task cancel kar diye.` : "Rokne ke liye koi computer task nahi mila.";
+  return n ? `🛑 Cancelled ${n} queued task(s).` : "No computer task found to stop.";
 }

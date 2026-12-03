@@ -99,7 +99,7 @@ export default function RunBars({
           {codeRun && <Card icon={Code2} kind="Venus Code" title={codeRun.title} label={codeRun.label} value={null} />}
           {showTeam && (
             <Card icon={Users} kind="Team working" title={teamRun ?? undefined}>
-              <p className="mt-0.5 truncate text-xs text-muted">Chief steps bana raha hai…</p>
+              <p className="mt-0.5 truncate text-xs text-muted">Chief is building the steps…</p>
             </Card>
           )}
         </div>

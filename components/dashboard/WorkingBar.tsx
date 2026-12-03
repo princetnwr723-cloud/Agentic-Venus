@@ -129,7 +129,7 @@ export default function WorkingBar({ label, startedAt, steps }: { label: string;
           </span>
           <span className="min-w-0 flex-1">
             <span className="wb-shimmer block truncate text-sm font-medium">{clean(label)}</span>
-            {slow && <span className="mt-0.5 block truncate text-[11px] text-faint">Yeh step thoda time le raha hai, kaam chal raha hai…</span>}
+            {slow && <span className="mt-0.5 block truncate text-[11px] text-faint">This step is taking a little longer, still working…</span>}
           </span>
           {log.length > 1 && (
             <span className="hidden shrink-0 rounded-full bg-panel2 px-2 py-0.5 text-[11px] text-muted sm:inline">{log.length} steps</span>

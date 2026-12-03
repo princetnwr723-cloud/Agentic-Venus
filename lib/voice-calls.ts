@@ -33,7 +33,7 @@ export async function loadAgent(uid: string, chatId?: string): Promise<Agent> {
     const q = await user.collection("chats").orderBy("createdAt", "desc").limit(1).get();
     snap = q.docs[0] ?? null;
   }
-  if (!snap || !snap.exists) throw new VoiceError("Pehle dashboard me ek chat (agent) banao: call usi agent se hogi.");
+  if (!snap || !snap.exists) throw new VoiceError("First create a chat (agent) in the dashboard: the call will be made by that agent.");
   const chat = snap.data() as { agentName?: string; provider: ProviderId; model: string; connectors?: Record<string, string> };
   const keys = ((await user.get()).data() as { apiKeys?: Partial<Record<ProviderId, string>> } | undefined)?.apiKeys ?? {};
   let provider = chat.provider, model = chat.model;
@@ -331,7 +331,7 @@ export async function sendOwnerNote(uid: string, callId: string, text: string, r
   const snap = await ref.get();
   if (!snap.exists) throw new VoiceError("Call not found.", 404);
   const d = snap.data() as CallDoc;
-  if (d.status && CALL_DONE.includes(d.status)) throw new VoiceError("Ye call khatam ho chuki hai.", 409);
+  if (d.status && CALL_DONE.includes(d.status)) throw new VoiceError("This call has already ended.", 409);
   await ref.set({ ownerNotes: FieldValue.arrayUnion({ id: randomUUID().replace(/-/g, "").slice(0, 12), text: clean, at: Date.now() }), updatedAt: Date.now() }, { merge: true });
   let live = false;
   if (d.status === "in-progress" && d.providerCallId) {

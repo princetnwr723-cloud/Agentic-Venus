@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     const id = new URL(req.url).searchParams.get("id");
     if (id) {
       const snap = await col.doc(id.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80)).get();
-      if (!snap.exists) return fail("Call nahi mili.", 404);
+      if (!snap.exists) return fail("Call not found.", 404);
       const x = snap.data() ?? {};
       const lines: Line[] = [
         ...((x.transcript ?? []) as Array<{ role: string; text: string; at: number }>).map((t) => ({ who: (t.role === "assistant" ? "agent" : "person") as Line["who"], text: String(t.text), at: Number(t.at) })),

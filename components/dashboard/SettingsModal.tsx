@@ -19,7 +19,7 @@ function mask(key?: string | null) {
 }
 
 export default function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { apiKeys, savedE2bKey, pcSource, setPcSource, hasPhoneComputer, saveProviderKey } = useKeys();
+  const { apiKeys, saveProviderKey } = useKeys();
   const [tab, setTab] = useState<"keys" | "plans">("keys");
   const [drafts, setDrafts] = useState<Partial<Record<ProviderId, string>>>({});
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
@@ -108,27 +108,6 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
 
             <FountSettings />
 
-            {hasPhoneComputer && (
-              <div className="mb-4">
-                <h3 className="mb-1.5 text-sm text-ink">Which computer should the agent use?</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button" onClick={() => setPcSource("phone")}
-                    className={`rounded-lg border px-3 py-2 text-left text-xs ${pcSource === "phone" || !savedE2bKey ? "border-gold bg-goldSoft/40 text-ink" : "border-line text-muted hover:bg-panel2"}`}
-                  >
-                    <span className="block text-sm">This phone&rsquo;s computer</span>
-                    <span className="block text-[11px] text-muted">Free · runs on your phone</span>
-                  </button>
-                  <button
-                    type="button" onClick={() => setPcSource("cloud")} disabled={!savedE2bKey}
-                    className={`rounded-lg border px-3 py-2 text-left text-xs disabled:opacity-50 ${pcSource === "cloud" && savedE2bKey ? "border-gold bg-goldSoft/40 text-ink" : "border-line text-muted hover:bg-panel2"}`}
-                  >
-                    <span className="block text-sm">Cloud computer</span>
-                    <span className="block text-[11px] text-muted">Included · no key needed</span>
-                  </button>
-                </div>
-              </div>
-            )}
             <h3 className="mb-1.5 text-sm text-ink">Computer</h3>
             <p className="text-xs leading-relaxed text-muted">
               Included. Every chat and every agent tool gets its cloud computer automatically &mdash; no key to add.

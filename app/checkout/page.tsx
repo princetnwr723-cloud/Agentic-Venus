@@ -6,27 +6,9 @@ import { ArrowLeft, Check, Loader2, Lock } from "lucide-react";
 import Logo from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
 import { fullName, isPaid, planById, type PlanId } from "@/lib/plans";
+import { openGumroad } from "@/lib/gumroad-client";
 
 type Phase = "idle" | "opening" | "waiting" | "done" | "error";
-
-function openGumroad(url: string) {
-  document.querySelectorAll("a[data-agv]").forEach((e) => e.remove());
-  document.querySelectorAll("script[data-agv]").forEach((e) => e.remove());
-  const a = document.createElement("a");
-  a.href = url;
-  a.className = "gumroad-button";
-  a.setAttribute("data-agv", "1");
-  a.style.display = "none";
-  a.textContent = "Pay";
-  document.body.appendChild(a);
-  const s = document.createElement("script");
-  s.src = "https://gumroad.com/js/gumroad.js";
-  s.async = true;
-  s.setAttribute("data-agv", "1");
-  s.onload = () => setTimeout(() => a.click(), 300);
-  s.onerror = () => window.open(url, "_blank", "noopener");
-  document.body.appendChild(s);
-}
 
 export default function CheckoutPage() {
   const { user, loading } = useAuth();
@@ -57,7 +39,7 @@ export default function CheckoutPage() {
       const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sync ? { sync: true } : {}) });
       const d = await r.json();
       if (d.syncNote) setNote(String(d.syncNote));
-      if (d.plan === planId) {
+      if (d.plan === planId && d.access !== "none") {
         if (timer.current) clearInterval(timer.current);
         setPhase("done");
         return true;

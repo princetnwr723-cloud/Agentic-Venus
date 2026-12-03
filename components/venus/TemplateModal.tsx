@@ -26,11 +26,11 @@ const STR = {
     lenAuto: "Length: like the template", voiceAuto: "Voice: the agent decides", voiceOn: "Add a voice-over", voiceOff: "Music only",
   },
   hi: {
-    signIn: "Sign in karo.", needProduct: "Product ya brand ka naam likho.", needFile: "Pehle ek video chuno.",
-    subtitle: "Kisi bhi video ka look, pace aur structure save karo, phir usi jaisi nayi video bana lo.", empty: "Abhi koi template nahi hai. “Save a new template” me ek video daalo.",
-    featuresPh: "Key features (ek line me ek)", pickFile: "Ek video chuno (15 minute tak)", namePh: "Template ka naam (optional)",
-    hintPh: "Kis cheez par dhyan dena hai? (optional, jaise pacing, text style)", note: "Analysis me 5-10 minute lagte hain. Progress chat ke upar dikhta hai aur template chat me aa jaata hai.",
-    lenAuto: "Length: template jaisi", voiceAuto: "Voice: agent decide kare", voiceOn: "Voice-over chahiye", voiceOff: "Sirf music",
+    signIn: "Please sign in.", needProduct: "Enter the product or brand name.", needFile: "Choose a video first.",
+    subtitle: "Save the look, pace and structure of any video, then make new videos in the same style.", empty: "No templates yet. Add a video under “Save a new template”.",
+    featuresPh: "Key features (one per line)", pickFile: "Choose a video (up to 15 minutes)", namePh: "Template name (optional)",
+    hintPh: "What should it focus on? (optional, for example pacing, text style)", note: "The analysis takes 5-10 minutes. Progress shows above the chat and the template appears in the chat.",
+    lenAuto: "Length: like the template", voiceAuto: "Voice: the agent decides", voiceOn: "Add a voice-over", voiceOff: "Music only",
   },
 } as const;
 

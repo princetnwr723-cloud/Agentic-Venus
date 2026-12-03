@@ -3,11 +3,10 @@
 // Keeps EVERY background task of the account moving, on every page and in every chat.
 // Before, only the chat that was open woke its own stuck task (the card above the message box did that), so a task in chat A
 // seemed to stop the moment you opened chat B. This watcher is mounted once for the whole app: it follows all running tasks,
-// wakes the ones that stopped moving (a slice died, a limit was reset), and keeps the phone computer online while tasks run.
+// wakes the ones that stopped moving (a slice died, a limit was reset), for the cloud computer.
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { agentApi, isActiveRun, watchRuns, type RunView } from "@/lib/agent/client";
-import { wakeComputer } from "@/lib/native-computer";
 
 const NUDGE_AFTER_MS = 60_000; // a queued / running task that has not moved for this long is woken up
 const NUDGE_EVERY_MS = 45_000; // and not more often than this
@@ -32,7 +31,6 @@ export default function RunKeeper() {
       const now = Date.now();
       const active = runsRef.current.filter(isActiveRun);
       if (!active.length) return;
-      void wakeComputer(); // the phone computer stays online while any task runs (does nothing on the website)
       for (const r of active) {
         if (r.status === "paused") continue; // waiting for the owner (approval, question): not stuck
         if (r.status === "budget" && r.error?.code === "cost") continue; // a per-task cost stop waits for the owner's "Continue"
