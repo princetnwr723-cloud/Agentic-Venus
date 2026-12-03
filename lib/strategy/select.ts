@@ -20,7 +20,7 @@ export const ROUTES: Route[] = [
   { id: "vapp", label: "vapp.* (business apps)", determinism: 0.7, verifiability: 0.6, cost: 0.15, risk: 0.1 },
   { id: "repo", label: "repo.* / github.* tools", determinism: 0.9, verifiability: 0.9, cost: 0.05, risk: 0.4 },
   { id: "web", label: "web.search / web.read + verify.*", determinism: 0.6, verifiability: 0.7, cost: 0.1, risk: 0 },
-  { id: "code", label: "Venus Code (build software)", determinism: 0.5, verifiability: 0.6, cost: 0.6, risk: 0.2 },
+  { id: "code", label: "Venus Apps (build software)", determinism: 0.5, verifiability: 0.6, cost: 0.6, risk: 0.2 },
   { id: "video", label: "Venus Pro (make a video)", determinism: 0.4, verifiability: 0.4, cost: 0.7, risk: 0.1 },
   { id: "pc", label: "Live computer (browser, files, terminal)", determinism: 0.35, verifiability: 0.5, cost: 0.9, risk: 0.5 },
   { id: "team", label: "Team of specialists (multi-step plan)", determinism: 0.4, verifiability: 0.6, cost: 0.95, risk: 0.4 },

@@ -1,4 +1,4 @@
-// Venus Code: HOW to run a project so it can be seen, whatever it is written in. Pure functions (no server code, no imports):
+// Venus Apps: HOW to run a project so it can be seen, whatever it is written in. Pure functions (no server code, no imports):
 // from the file list and the text of a few marker files (package.json, requirements.txt, ...) it finds the project folder (it may be a
 // subfolder such as dashboard/), recognises the framework, and writes the one command that serves it on 0.0.0.0:PORT inside the
 // computer. The Preview tab then shows that port. Used by preview-server.ts; tested in scripts/tests/preview-plan.test.mjs.

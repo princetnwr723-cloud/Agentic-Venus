@@ -1,6 +1,6 @@
-name: Venus Code evals
+name: Venus Apps evals
 
-# Run it by hand: GitHub -> Actions -> "Venus Code evals" -> Run workflow.
+# Run it by hand: GitHub -> Actions -> "Venus Apps evals" -> Run workflow.
 # Add your API key as a repository secret first (Settings -> Secrets and variables -> Actions),
 # for example ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY.
 on:

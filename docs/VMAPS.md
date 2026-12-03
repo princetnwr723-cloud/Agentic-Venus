@@ -1,7 +1,7 @@
 # Vmaps: maps, places, routes and local leads (free, no key, no Cloud PC)
 
 Vmaps runs on the server with OpenStreetMap data. A map, a nearby search, a route or a lead list is a normal tool call that answers in
-seconds. **None of it needs the Cloud PC, a browser or Venus Code.**
+seconds. **None of it needs the Cloud PC, a browser or Venus Apps.**
 
 ## For the agent: one call
 

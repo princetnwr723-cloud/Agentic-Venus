@@ -26,7 +26,7 @@ async function post(env: PcEnv, url: string, body: Record<string, unknown>) {
   return data;
 }
 
-/** The background agent needs Node + git etc. on the computer: same one-time setup Venus Code uses. */
+/** The background agent needs Node + git etc. on the computer: same one-time setup Venus Apps uses. */
 export async function ensureNode(env: PcEnv, sandboxId: string, onLine: (l: string) => void) {
   const s = await post(env, "/api/code/ws", { action: "status", sandboxId });
   if (s.state === "ready") return;

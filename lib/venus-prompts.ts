@@ -8,7 +8,7 @@ const VENUS_FACTS = `KNOWN FACTS ABOUT AGENTICVENUS (the only product claims you
 - It works in the background: close the tab and the work continues; it reports back and only comes to you when a decision is needed.
 - Verified results: asked for N leads, only items that pass independent checks (website live, company found on the page, email domain can receive mail) are counted; the final CSV is built by code.
 - vPassword: logins, 2FA and cards the agent can use but never see; every payment asks for approval first.
-- Venus Code builds and fixes software (tests, code review, git checkpoints, GitHub clone and push, deploy). Venus Pro makes motion-graphics videos.
+- Venus Apps builds and fixes software (tests, code review, git checkpoints, GitHub clone and push, deploy). Venus Pro makes motion-graphics videos.
 - Team mode: a Chief plans the goal and picks specialists (63 roles) who work in parallel.
 - It learns: per-chat memory and skills that improve after tasks.
 - Connectors: Gmail, Google Sheets, Slack, Notion, GitHub, any MCP server; you can also chat with it from Telegram, WhatsApp, SMS or Slack, and it can make phone calls.

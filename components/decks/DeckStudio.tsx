@@ -1,6 +1,6 @@
 "use client";
 // The Decks button (left sidebar): write ONE command, get a real presentation. It opens with a preview you can present, edit and
-// download as PowerPoint / HTML / PDF. Nothing here touches Venus Code or any website project.
+// download as PowerPoint / HTML / PDF. Nothing here touches Venus Apps or any website project.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Trash2, X } from "lucide-react";

@@ -93,7 +93,7 @@ export function startDownload(url: string, name: string) {
   document.body.appendChild(a); a.click(); a.remove();
 }
 
-/** Removes the lines that are only a link to `marker` ("- [Open the Code page](/code?chat=x)"); a sentence that merely contains it stays. */
+/** Removes the lines that are only a link to `marker` ("- [Open it in Apps](/dashboard?chat=x&apps=1)"); a sentence that merely contains it stays. */
 function dropLinkLines(text: string, marker: string): string {
   return text.split("\n").filter((l) => {
     if (!l.includes(marker)) return true;
@@ -116,8 +116,9 @@ const VIDEO_EXT = new Set(["mp4", "webm", "mov", "m4v"]);
 export function parseWork(body: string): WorkParts {
   let text = String(body ?? "");
   const projectLink = /\[[^\]]*\]\(\/venus\?project=([A-Za-z0-9_-]+)\)/.exec(text);
-  const codeHead = /^\s*(✅|⚠️|⚠)\s*Venus Code (finished|stopped)/i.exec(text);
-  const codeLink = /\[[^\]]*\]\(\/code\?chat=([A-Za-z0-9_-]+)\)/.exec(text);
+  // finished / stopped build of an app (older chats say "Venus Code" / "Venus Apps", links point to /code or to the Apps panel)
+  const codeHead = /^\s*(✅|⚠️|⚠)\s*(?:Venus (?:Apps|Code) (finished|stopped)|Your app is ready|The build stopped)/i.exec(text);
+  const codeLink = /\[[^\]]*\]\((?:\/code\?chat=([A-Za-z0-9_-]+)|\/dashboard\?chat=([A-Za-z0-9_-]+)&apps=[^)]*)\)/.exec(text);
 
   const pulled = pullStorageLinks(text);
   text = pulled.text;
@@ -140,8 +141,9 @@ export function parseWork(body: string): WorkParts {
 
   let code: WorkParts["code"] = null;
   if (codeHead && codeLink) {
-    code = { chatId: codeLink[1], status: codeHead[2].toLowerCase() === "stopped" ? "stopped" : "finished" };
-    text = dropLinkLines(text, `/code?chat=${codeLink[1]}`);
+    const cid = codeLink[1] || codeLink[2];
+    code = { chatId: cid, status: /stopped/i.test(codeHead[0]) ? "stopped" : "finished" };
+    text = dropLinkLines(text, codeLink[1] ? `/code?chat=${cid}` : `/dashboard?chat=${cid}&apps=`);
   }
   return { text, files, replay, video, code };
 }

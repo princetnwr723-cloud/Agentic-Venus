@@ -68,7 +68,7 @@ export async function uploadAttachment(file: File, chatId: string, onProgress: (
   return String(sig.id);
 }
 
-/** Fresh private download links for the computer / Venus Code (never stored in the chat). */
+/** Fresh private download links for the computer / Venus Apps (never stored in the chat). */
 export async function attachmentLinks(chatId: string, ids: string[]): Promise<Array<{ id: string; name: string; url: string }>> {
   if (!ids.length) return [];
   try { return (await post({ action: "links", chatId, ids })).files ?? []; } catch { return []; }

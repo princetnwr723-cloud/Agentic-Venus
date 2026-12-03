@@ -156,7 +156,7 @@ HANDOFF: <teammate name> | <complete task for them>   (at most 2)
 NOTE: <one lasting fact about the owner or the project worth remembering; never a password, key or card number>
 PIN: <a decision the whole group must keep; rare>`;
 
-const toolHint = (tool?: string) => tool === "pc" ? "Real websites, lists, logins or downloads: use pc.run (the background computer)." : tool === "video" ? "A video: use the Venus video tools." : tool === "research" ? "Use web search and cite links." : tool === "code" ? "Code: use the Venus Code workspace." : "";
+const toolHint = (tool?: string) => tool === "pc" ? "Real websites, lists, logins or downloads: use pc.run (the background computer)." : tool === "video" ? "A video: use the Venus video tools." : tool === "research" ? "Use web search and cite links." : tool === "code" ? "Code: use the Venus Apps workspace." : "";
 
 async function chatPrompt(t: Turn, item: GItem, members: GMember[]) {
   const who = byId(item.member)!;

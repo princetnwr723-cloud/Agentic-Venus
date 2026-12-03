@@ -23,7 +23,7 @@ export type PlanDef = {
   alwaysOn: boolean; // the computer-agent allowance covers the whole window
   windowHours: number; // every plan refreshes on the same window, like Claude Free (5 hours)
   videosPerDay: number; // Venus Pro: finished videos per rolling 24 hours
-  sitesPerDay: number; // Venus Code: websites / projects built per rolling 24 hours
+  sitesPerDay: number; // Venus Apps: websites / projects built per rolling 24 hours
   earlyLevel: number; // 0 = none. Gate future features with hasEarly(plan, level)
   perks: string[];
 };
@@ -56,7 +56,7 @@ const BASE = {
   tokens: 300_000, // AI tokens per window (metering only): enough to really try one website build or one video
   pcSeconds: 20 * 60, // computer-agent time per window: one real session
   videos: 1, // Venus Pro videos per day
-  sites: 1, // Venus Code websites per day
+  sites: 1, // Venus Apps websites per day
 };
 
 type Step = {
@@ -101,7 +101,7 @@ export const PLANS: PlanDef[] = STEPS.reduce<PlanDef[]>((list, s, i) => {
     prev ? (prev.id === "free" ? `${rel} usage limits` : `${rel} usage limits (${fmtMult(mult)} Free)`) : `1x usage, refreshes every ${WINDOW_HOURS} hours`,
     alwaysOn ? "Computer agent: always on" : `Computer agent time: ${fmtMult(mult)} Free`,
     `${plural(videosPerDay, "video")} per day with Venus Pro`,
-    `${plural(sitesPerDay, "website")} per day with Venus Code`,
+    `${plural(sitesPerDay, "website")} per day with Venus Apps`,
     prev ? `Everything in ${prev.name}` : "Chat, memory and skills",
     ...(prev ? [] : ["Bring your own AI keys"]),
     ...(s.earlyText ? [s.earlyText] : []),

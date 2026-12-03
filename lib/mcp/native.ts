@@ -1,4 +1,4 @@
-// The AgenticVenus tools that exist only for Claude (MCP): the chat picker, the chat's computer, Venus Code, the browser, the team
+// The AgenticVenus tools that exist only for Claude (MCP): the chat picker, the chat's computer, Venus Apps, the browser, the team
 // roster and Venus Pro with a storyboard that Claude writes itself. Pure: every server action comes in through `deps`, so it is testable.
 // Rule: Claude's own model is the brain. Nothing here calls the chat's saved model or API key.
 import { planClaudeVideo } from "./video-core.ts";
@@ -58,15 +58,15 @@ export const NATIVE_SPECS: NativeSpec[] = [
   }, ["type"], true),
   spec("computer.shell", "Run a shell command on the cloud computer (it is visible in a terminal window). Long commands return a job id: read the rest with computer__shell_output.", { command: str("the command") }, ["command"], true),
   spec("computer.shell_output", "Read the output of a running shell job.", { job: str("job id") }, ["job"], false),
-  spec("code.read", "Venus Code: read a file of the chat's workspace.", { path: str("file path"), offset: num("first line"), limit: num("lines") }, ["path"], false),
-  spec("code.ls", "Venus Code: list a folder.", { path: str("folder, default .") }, [], false),
-  spec("code.glob", "Venus Code: find files by pattern, e.g. src/**/*.ts", { pattern: str("glob pattern") }, ["pattern"], false),
-  spec("code.grep", "Venus Code: search text in the workspace.", { pattern: str("regex"), path: str("folder or file"), glob: str("file filter") }, ["pattern"], false),
-  spec("code.write", "Venus Code: create or overwrite a file (full content).", { path: str("file path"), content: str("the whole file") }, ["path", "content"], true),
-  spec("code.edit", "Venus Code: replace exact text in a file.", { path: str("file path"), old: str("exact text to replace"), new: str("new text"), replace_all: { type: "boolean" } }, ["path", "old", "new"], true),
-  spec("code.bash", "Venus Code: run a command in the workspace (install, build, test, git). Long ones return a job id: read with code__bash_output.", { command: str("the command"), timeout: num("seconds, max 40"), background: { type: "boolean" } }, ["command"], true),
-  spec("code.bash_output", "Venus Code: read the output of a running job.", { job: str("job id") }, ["job"], false),
-  spec("code.look", "Venus Code: open an html file on the computer's screen and return a screenshot.", { path: str("html file, default index.html") }, [], false),
+  spec("code.read", "Venus Apps: read a file of the chat's workspace.", { path: str("file path"), offset: num("first line"), limit: num("lines") }, ["path"], false),
+  spec("code.ls", "Venus Apps: list a folder.", { path: str("folder, default .") }, [], false),
+  spec("code.glob", "Venus Apps: find files by pattern, e.g. src/**/*.ts", { pattern: str("glob pattern") }, ["pattern"], false),
+  spec("code.grep", "Venus Apps: search text in the workspace.", { pattern: str("regex"), path: str("folder or file"), glob: str("file filter") }, ["pattern"], false),
+  spec("code.write", "Venus Apps: create or overwrite a file (full content).", { path: str("file path"), content: str("the whole file") }, ["path", "content"], true),
+  spec("code.edit", "Venus Apps: replace exact text in a file.", { path: str("file path"), old: str("exact text to replace"), new: str("new text"), replace_all: { type: "boolean" } }, ["path", "old", "new"], true),
+  spec("code.bash", "Venus Apps: run a command in the workspace (install, build, test, git). Long ones return a job id: read with code__bash_output.", { command: str("the command"), timeout: num("seconds, max 40"), background: { type: "boolean" } }, ["command"], true),
+  spec("code.bash_output", "Venus Apps: read the output of a running job.", { job: str("job id") }, ["job"], false),
+  spec("code.look", "Venus Apps: open an html file on the computer's screen and return a screenshot.", { path: str("html file, default index.html") }, [], false),
   spec("browser.run", "Open a public web page in a headless browser and read it (links and buttons are numbered). Optional ops click/type/press/scroll/wait act on it before the snapshot. No logins here: use computer__* for signed-in sites.", {
     url: str("https://..."),
     ops: { type: "array", description: 'e.g. [{"op":"click_label","label":"Accept"},{"op":"type_label","label":"Search","text":"x"},{"op":"press","key":"Enter"}]', items: { type: "object" } },

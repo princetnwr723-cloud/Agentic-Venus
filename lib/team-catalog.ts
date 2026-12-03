@@ -75,5 +75,5 @@ export const CATALOG: Member[] = [
 
 export const byId = (id: string) => CATALOG.find((x) => x.id === id);
 export const CATEGORIES = Array.from(new Set(CATALOG.map((x) => x.cat)));
-export const TOOL_LABEL: Record<Tool, string> = { pc: "Computer", code: "Venus Code", video: "Venus Pro", research: "Web research", think: "Writing & analysis", email: "Email (drafts)" };
+export const TOOL_LABEL: Record<Tool, string> = { pc: "Computer", code: "Venus Apps", video: "Venus Pro", research: "Web research", think: "Writing & analysis", email: "Email (drafts)" };
 export const personaOf = (x: Member) => `You are ${x.name}, ${x.title} on the user's AI team inside AgenticVenus. ${x.skill} Be direct, concrete and honest; never invent facts.`;

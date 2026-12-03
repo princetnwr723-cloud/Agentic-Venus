@@ -7,7 +7,6 @@ export const HEADER_BUTTONS: Array<{ key: string; label: string; hint: string }>
   { key: "pc", label: "Computer", hint: "Your agent's PC" },
   { key: "team", label: "Team", hint: "Teammates working together" },
   { key: "focus", label: "Focus mode", hint: "Hide the sidebar" },
-  { key: "code", label: "Venus Code", hint: "Build & deploy" },
   { key: "venus", label: "Venus Pro (video)", hint: "Video studio" },
   { key: "decks", label: "Decks", hint: "Presentations" },
   { key: "vmaps", label: "Vmaps", hint: "Maps & leads" },

@@ -1,4 +1,4 @@
-// Venus Code: which KIND of project is this, and how can the owner SEE it?  (pure functions, no server code, no imports of values)
+// Venus Apps: which KIND of project is this, and how can the owner SEE it?  (pure functions, no server code, no imports of values)
 //
 //   html    -> "instant"  : the page appears at once in the Preview tab, nothing needs to be connected
 //   node    -> "live"     : the dev server of the computer (Next.js, Vite, npm run dev), in the root OR in a subfolder such as dashboard/

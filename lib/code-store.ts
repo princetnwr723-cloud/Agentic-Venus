@@ -57,7 +57,7 @@ export async function listCodeProjects(uid: string, chatId: string): Promise<Cod
   return [...map.values()].sort(byCreated);
 }
 
-/** Live list for the Code page's left side. */
+/** Live list for the app list. */
 export function watchCodeProjects(uid: string, chatId: string, cb: (list: CodeProject[]) => void) {
   const map = new Map<string, CodeProject>();
   const emit = () => cb([...map.values()].sort(byCreated));
@@ -78,7 +78,7 @@ export async function removeCodeProject(uid: string, id: string) {
   await deleteDoc(ref(uid, id));
 }
 
-/** The project the owner (or the agent) is working in right now. Saved on the chat so the Code page and the agent agree. */
+/** The project the owner (or the agent) is working in right now. Saved on the chat so Apps and the agent agree. */
 export async function getActiveProjectId(uid: string, chatId: string): Promise<string | null> {
   const s = await getDoc(doc(db, "users", uid, "chats", chatId));
   const v = s.exists() ? (s.data() as { codeWs?: string | null }).codeWs : null;
@@ -88,7 +88,7 @@ export async function setActiveProject(uid: string, chatId: string, projectId: s
   await updateChatCode(uid, chatId, projectId);
 }
 
-/** Every project Venus Code really built for this owner (empty shells skipped), newest first: what the Apps panel lists. */
+/** Every project Venus Apps really built for this owner (empty shells skipped), newest first: what the Apps panel lists. */
 export async function listAllCodeProjects(uid: string, limit = 60): Promise<CodeProject[]> {
   const snap = await getDocs(col(uid));
   return snap.docs

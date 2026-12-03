@@ -1,4 +1,4 @@
-// Server-only. Venus Code tools run inside the CHAT'S COMPUTER (its E2B desktop sandbox) — no separate server.
+// Server-only. Venus Apps tools run inside the CHAT'S COMPUTER (its E2B desktop sandbox) — no separate server.
 import { connect, exec, openUrl } from "@/lib/e2b-server";
 import { startJob, writeBinary } from "@/lib/venus-server";
 import { PC_SETUP_VERSION, pcSetupScript } from "@/lib/pc-toolbelt";

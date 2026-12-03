@@ -1,5 +1,5 @@
 // Vmaps: free map + lead tools for the agent (OpenStreetMap, no key, no billing). The work is done in lib/vmaps/core.ts.
-// EVERYTHING here runs on the server, in seconds: no Cloud PC, no browser, no Venus Code. The agent should call these tools
+// EVERYTHING here runs on the server, in seconds: no Cloud PC, no browser, no Venus Apps. The agent should call these tools
 // directly (vmaps.find does the whole job from one sentence) and never open the computer for maps, places, routes or local leads.
 // Tools that find places, routes or leads end their answer with a ```vmap / ```vleads block; the chat draws it as a live,
 // animated map card (and the agent loop attaches the block by itself if the model forgets to copy it: lib/agent/cards.ts).
@@ -175,7 +175,7 @@ export const VMAPS_TOOLS: Def[] = [
     description:
       "Vmaps, ONE CALL for any map job: write what the owner wants in plain words and it finds the place, the nearby businesses, the leads or the route and shows a live animated map card in the chat. " +
       "Examples: \"dentists in Hisar\" (leads), \"cafes near India Gate 2 km\" (nearby), \"Hisar se Delhi tak\" (route), \"Hodal bus stand\" (place). Add leads:true for a lead list with phone / WhatsApp / email / website and a 0-100 score. " +
-      "Runs on the server in seconds: NEVER open the Cloud PC, a browser, scout or Venus Code for maps, places, routes or local business leads. Free, no key.",
+      "Runs on the server in seconds: NEVER open the Cloud PC, a browser, scout or Venus Apps for maps, places, routes or local business leads. Free, no key.",
     params: "query:string (what to find, any language: \"dentists in Hisar\", \"Hisar se Delhi tak\"), leads?:boolean (force a lead list), limit?:number (default 10, max 20), deep?:boolean (also search the web for missing phones), min_score?:number (0-100, keep only better leads)",
     risk: "read",
     run: async (a) => {

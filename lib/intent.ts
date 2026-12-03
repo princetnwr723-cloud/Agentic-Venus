@@ -50,7 +50,7 @@ const MAIL_ACT = /\b(send|bhej\w*|write|draft|reply|follow\s?-?up|forward)\b/i;
 const FINDY = /\b(find|collect|gather|scrape|extract|research|generate|compile|list|dhund\w*|dhoond\w*|nikal\w*)\b/i;
 
 
-// A presentation / PPT / slide deck is made with the deck.* tools (the Decks window): never as a website in Venus Code, never on the computer.
+// A presentation / PPT / slide deck is made with the deck.* tools (the Decks window): never as a website in Venus Apps, never on the computer.
 const DECK_NOUN = /\b(presentations?|ppts?|pptx|power\s?points?|slide\s?decks?|slides?|pitch\s?decks?|decks?)\b/i;
 const DECK_VERB = /\b(make|create|build|prepare|design|generate|write|draft|need|want|redo|redesign|change|edit|update|bana\w*|bna\w*|banwa\w*|tayyar|chahiye|chaahiye|de\s?do|dedo|karo|kar\s?do|kardo|lik\w*)\b/i;
 const SITE_WORD = /\b(website|web\s?site|web\s?app|webapp|landing\s?page|react|next\.?js|html\s?page)\b/i;
@@ -63,7 +63,7 @@ export function deckIntent(t: string): boolean {
   return DECK_VERB.test(text);
 }
 
-// ---------- Venus Apps: "mera restaurant hai, dashboard bana do" is a business app made in the chat (vapp.* tools), NOT software for Venus Code ----------
+// ---------- Venus Apps: "mera restaurant hai, dashboard bana do" is a business app made in the chat (vapp.* tools), NOT software for Venus Apps ----------
 const APP_CMD = /^\s*\/(?:app|vapp)(?:\s+([\s\S]*))?$/i;
 const APP_BIZ = /\b(restaurants?|restro|resto|caf[eé]s?|bakery|bakeries|dhaba|hotels?|salons?|parlou?rs?|spa|clinics?|gyms?|fitness|shops?|stores?|dukaan|dukan|kirana|pharmacy|boutique|canteen|cloud\s?kitchen|food\s?truck|tiffin|mess|coaching|business|vyapar|vyapaar)\b/i;
 const APP_OBJ = /\b(dashboard|tracker|orders?|menu|bookings?|appointments?|inventory|stock|billing|customers?|crm|khata|udhaar|expenses?|sales|qr|tables?|reservations?|members?|attendance|staff|loyalty)\b/i;
@@ -90,7 +90,7 @@ export function appIntent(t: string): boolean {
 // ---------- Vmaps: "dentists in Hisar ke leads nikalo", "Hisar se Delhi tak" is ONE tool call on the server (vmaps.find), never the computer ----------
 // Leads from a named website or social network (LinkedIn, Justdial, scraping ...) still need the computer.
 const MAP_WEB = /\b(linkedin|instagram|facebook|justdial|indiamart|sulekha|twitter|youtube|reddit|crunchbase|apollo|scrape|scraping|crawl|crawler|login|log in|download)\b/i;
-/** A local places / routes / business-leads request that the Vmaps tools answer directly: plain chat, no computer, no Venus Code, no team. */
+/** A local places / routes / business-leads request that the Vmaps tools answer directly: plain chat, no computer, no Venus Apps, no team. */
 export function mapsIntent(t: string): boolean {
   const text = String(t ?? "").trim();
   if (!text || text.length > 600 || text.startsWith("/")) return false;
@@ -172,7 +172,7 @@ export async function understand(
   // Cracks, licence / paywall / quota bypass and similar are never run: answer right away, no model call, no computer.
   if (reaBlocked(a.text)) return { intent: "clarify", task: "", reply: REA_REFUSAL, role: "", why: "bypass / crack request refused", facts: [], then: [] };
   const forced = forcePc(a.text, a.tools);
-  // A business dashboard / tracker / ordering page is made in this chat by the vapp.* tools (a live app card), never by Venus Code or the computer.
+  // A business dashboard / tracker / ordering page is made in this chat by the vapp.* tools (a live app card), never by Venus Apps or the computer.
   if (!forced && appIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Venus App: made in this chat with the vapp.* tools", facts: [], then: [] };
   // Local places, routes and business leads: the vmaps.* tools answer in the chat. Never the computer (that is what made "dentists in Hisar" open the PC).
   if (!forced && mapsIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Vmaps: local leads / places / route answered by the vmaps.* tools", facts: [], then: [] };
@@ -216,14 +216,14 @@ ${a.text.slice(0, 1500)}`
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "Venus App: made in this chat with the vapp.* tools";
     }
 
-    // A presentation is made by the deck.create tool (saved in Decks): never Venus Code, never the computer, never a team of specialists.
+    // A presentation is made by the deck.create tool (saved in Decks): never Venus Apps, never the computer, never a team of specialists.
     if (deckIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent) && !(intent === "team" && (D_VIDEO.test(a.text) || D_PC.test(a.text)))) {
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "presentation: made with the deck.create tool (Decks window)";
     }
 
     // A work order must never be answered as plain chat (that is how fake "verified leads" appeared).
     if (forced && (intent === "chat" || intent === "clarify")) { u.intent = intent = "pc"; u.why = "work order: forced to the computer"; }
-    // ...and a job a connected tool does in a call must never open the computer or Venus Code.
+    // ...and a job a connected tool does in a call must never open the computer or Venus Apps.
     if (!forced && repoFileIntent(a.text) && (intent === "pc" || intent === "code")) { u.intent = intent = "chat"; u.why = "repo file task: handled by chat tools"; }
     if (["pc", "code", "video", "team"].includes(intent) && !u.task) u.task = a.text;
     if (intent === "set_role" && !u.role) u.role = a.text.slice(0, 300);

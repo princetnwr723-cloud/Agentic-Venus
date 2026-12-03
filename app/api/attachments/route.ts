@@ -8,7 +8,7 @@ export const maxDuration = 30;
 
 // sign  → one-time upload link (the browser sends the file straight to storage)
 // ready → the upload finished
-// links → fresh download links for files of this chat (used when the task goes to the computer / Venus Code)
+// links → fresh download links for files of this chat (used when the task goes to the computer / Venus Apps)
 export async function POST(req: Request) {
   try {
     const body = await readBody(req);

@@ -16,7 +16,7 @@ export const OWNER_TOOLS: Def[] = [
   // ---------------- Decks ----------------
   {
     name: "deck.create", risk: "read", params: `title:string, subtitle?:string, ${SLIDE_PARAMS}`,
-    description: `THE way to make any presentation, PPT, slides or pitch deck ("presentation bana do", "ppt banao", "make slides"). YOU design and write every slide yourself (research first with the web tools if the topic needs facts), then call this ONCE with all slides. It is saved in the owner's Decks (the presentation icon button in the left sidebar), where the owner can preview, present, edit it and download PowerPoint / HTML / PDF. NEVER build a presentation as a website, an HTML project or a slideshow app in Venus Code, on the computer or with file.create: always this tool. ${DECK_GUIDE} After it succeeds, tell the owner to open the Decks button in the left sidebar.`,
+    description: `THE way to make any presentation, PPT, slides or pitch deck ("presentation bana do", "ppt banao", "make slides"). YOU design and write every slide yourself (research first with the web tools if the topic needs facts), then call this ONCE with all slides. It is saved in the owner's Decks (the presentation icon button in the left sidebar), where the owner can preview, present, edit it and download PowerPoint / HTML / PDF. NEVER build a presentation as a website, an HTML project or a slideshow app in Venus Apps, on the computer or with file.create: always this tool. ${DECK_GUIDE} After it succeeds, tell the owner to open the Decks button in the left sidebar.`,
     run: async (a, _c, ctx) => {
       const c = need(ctx);
       const clean = cleanDeck({ ...a, slides: asJson(a.slides) });

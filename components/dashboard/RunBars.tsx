@@ -96,7 +96,7 @@ export default function RunBars({
         <div className="mx-auto w-full max-w-2xl space-y-2 px-6 pb-2">
           <style>{CSS}</style>
           {venusRun && <Card icon={Film} kind="Venus Pro" title={venusRun.title} label={venusRun.label} value={venusRun.value} />}
-          {codeRun && <Card icon={Code2} kind="Venus Code" title={codeRun.title} label={codeRun.label} value={null} />}
+          {codeRun && <Card icon={Code2} kind="Venus Apps" title={codeRun.title} label={codeRun.label} value={null} />}
           {showTeam && (
             <Card icon={Users} kind="Team working" title={teamRun ?? undefined}>
               <p className="mt-0.5 truncate text-xs text-muted">Chief is building the steps…</p>

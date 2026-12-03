@@ -22,7 +22,7 @@ const IDLE_MS = 30 * 60_000;
 
 type Job = { id: string; sandboxId: string; offset?: number; hb?: number };
 type ProjectDoc = { running?: boolean; stop?: boolean; updatedAt?: number; runnerJob?: Job; log?: unknown[]; ctx?: string; chatId?: string };
-/** A chat can have several Venus Code projects ("<chatId>__<suffix>"); the chat is what gets the report and switches off the computer. */
+/** A chat can have several Venus Apps projects ("<chatId>__<suffix>"); the chat is what gets the report and switches off the computer. */
 const chatOf = (id: string, p?: ProjectDoc) => (p?.chatId && String(p.chatId)) || id.split("__")[0];
 type Db = ReturnType<typeof getAdminDb>;
 type Ref = FirebaseFirestore.DocumentReference;
@@ -44,7 +44,7 @@ export async function POST(req: Request) {
       return keyCache.get(userRef.path);
     };
 
-    // ---------------- 1) Venus Code jobs ----------------
+    // ---------------- 1) Venus Apps jobs ----------------
     const snap = await db.collectionGroup("codeProjects").where("running", "==", true).get();
     for (const d of snap.docs) {
       const p = d.data() as ProjectDoc;
@@ -102,7 +102,7 @@ export async function POST(req: Request) {
           finalized = true;
         });
         if (finalized) {
-          await postChat(userRef, chatId, `${ok ? "✅ Venus Code finished while you were away." : "⚠️ Venus Code stopped: "}\n\n${summary}\n\n[Open the Code page](/code?chat=${chatId}&project=${d.id})`);
+          await postChat(userRef, chatId, `${ok ? "✅ Your app is ready (finished while you were away)." : "⚠️ The build stopped: "}\n\n${summary}\n\n[Open it in Apps](/dashboard?chat=${encodeURIComponent(chatId)}&apps=${encodeURIComponent(d.id)})`);
           await switchOff(userRef, chatId, e2bKey, job.sandboxId);
         }
         out.push({ id: d.id, status: state.status, finalized });

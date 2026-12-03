@@ -101,7 +101,7 @@ html[data-theme="light"] .glass-strong {
   }
 }
 
-/* Sections that are dark on purpose (the terminal in Venus Code, video studio previews) stay dark in Light mode:
+/* Sections that are dark on purpose (the terminal in Venus Apps, video studio previews) stay dark in Light mode:
    they get the Night colors back, so their text stays readable. */
 html[data-theme="light"] :is(
   [class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [class*="bg-[#101012]"], [class*="bg-[#1a1a1f]"],

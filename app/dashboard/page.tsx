@@ -18,6 +18,7 @@ import { PRESET_AGENTS, type AvatarColor } from "@/lib/bots";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { addMemory, brainPrompt, forgetMemory, loadBrain, rankSkills, reflect, setRole, type Brain, type Verdict } from "@/lib/brain";
 import { runCodeAgent, type CodeHooks } from "@/lib/code-agent";
+import { appsLink, openApps } from "@/lib/open-apps";
 import { getCodeProject, newCodeProject, saveCodeProject } from "@/lib/code-store";
 import { acquire, releaseNow } from "@/lib/computers";
 import { hydrateProject, listProjects, type SourceRef, type VenusProject } from "@/lib/venus";
@@ -467,7 +468,7 @@ export default function DashboardPage() {
     );
   }
 
-  // ---- This chat's computer (for computer tasks). Venus Code and Venus Pro get their OWN computers. ----
+  // ---- This chat's computer (for computer tasks). Venus Apps and Venus Pro get their OWN computers. ----
 
   async function backupPc(chatId: string, force = false): Promise<string | null> {
     if (!user || !e2bKey) return null;
@@ -816,14 +817,14 @@ export default function DashboardPage() {
     } catch { return ""; }
   }
 
-  // ---- Venus Code: ONLY for software projects, on its OWN computer ----
+  // ---- Venus Apps: ONLY for software projects, on its OWN computer ----
 
   async function runCodeFor(chat: Chat, instruction: string, opts: { silent?: boolean; persona?: string; onLine?: (l: string) => void } = {}): Promise<string> {
     if (!user) return "";
     const out = (m: string) => { if (!opts.silent) say(chat.id, m); return m; };
-    if (!e2bKey) return out("Venus Code needs an E2B key. Add it under API keys first.");
+    if (!e2bKey) return out("Building apps needs an E2B key. Add it under API keys first.");
     if (!apiKeys[chat.provider]) return out("No API key is saved for this chat's model.");
-    if (codeBusyRef.current.has(chat.id)) return out("Venus Code is already working on something in this chat. Wait for it to finish, then ask again.");
+    if (codeBusyRef.current.has(chat.id)) return out("An app is already being built in this chat. Wait for it to finish, then ask again.");
     // Python / PHP / Go / Ruby web apps are previewed on Vercel: ask for the token BEFORE building (once per request)
     if (!opts.silent) {
       const lang = vercelNeeded(instruction);
@@ -837,14 +838,15 @@ export default function DashboardPage() {
     codeBusyRef.current.add(chat.id);
     busyChats.current.add(chat.id);
     const showWork = !opts.silent;
-    if (showWork) workStart(chat.id, "Starting my computer for Venus Code…", "code");
+    if (showWork) workStart(chat.id, "Starting my computer to build your app…", "code");
     let sid: string | null = null;
     try {
       sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // its own computer: it never waits for the chat's computer
       let project = await getCodeProject(user.uid, chat.id);
       if (!project) { project = newCodeProject(chat.id, `${chat.agentName} codespace`); await saveCodeProject(user.uid, project); }
       setCodeRun({ title: project.name, label: "Starting…" });
-      if (!opts.silent) say(chat.id, `💻 Venus Code is working on it (on its own computer). Watch it live on the [Code page](/code?chat=${chat.id}).`);
+      if (!opts.silent) say(chat.id, `💻 Building your app now. Watch it live in [Apps](${appsLink(chat.id)}) — it opens there by itself when it is finished.`);
+      if (!opts.silent) openApps({ chatId: chat.id });
       const hooks: CodeHooks = {
         event: (e) => {
           if (e.kind === "tool" || e.kind === "info" || e.kind === "thought") {
@@ -861,11 +863,11 @@ export default function DashboardPage() {
         hooks, project, instruction, { brain: brainOf(chat.id), persona: opts.persona }
       );
       if (!opts.silent) {
-        await sayNext(chat, res.ok ? `✅ Venus Code finished.\n\n${res.summary}\n\n[Open the Code page](/code?chat=${chat.id})` : `⚠️ Venus Code stopped: ${res.summary}\n\n[Open the Code page](/code?chat=${chat.id})`);
+        await sayNext(chat, res.ok ? `✅ Your app is ready.\n\n${res.summary}\n\n[Open it in Apps](${appsLink(chat.id)})` : `⚠️ The build stopped: ${res.summary}\n\n[Open it in Apps](${appsLink(chat.id)})`);
       }
       return res.summary;
     } catch (err) {
-      return out(`⚠️ Venus Code failed: ${err instanceof Error ? err.message : "unknown error"}`);
+      return out(`⚠️ Building the app failed: ${err instanceof Error ? err.message : "unknown error"}`);
     } finally {
       codeBusyRef.current.delete(chat.id); busyChats.current.delete(chat.id); setCodeRun(null);
       if (showWork) workEnd(chat.id, "code");
@@ -1038,7 +1040,7 @@ export default function DashboardPage() {
     } finally { workEnd(chat.id, "recipe"); }
   }
 
-  // ---- GitHub repository: clone into Venus Code's workspace, push all changes back (direct commands, no model needed) ----
+  // ---- GitHub repository: clone into Venus Apps's workspace, push all changes back (direct commands, no model needed) ----
 
   /**
    * "connect canva" / "firecrawl mcp <url>" / "disconnect canva": done by code, so it works in the middle of other work
@@ -1072,7 +1074,7 @@ export default function DashboardPage() {
 
   async function runRepoCommand(chat: Chat, cmd: RepoIntent) {
     if (!user) return;
-    if (codeBusyRef.current.has(chat.id)) return say(chat.id, "Venus Code is working in this chat right now. Wait for it to finish, then try again.");
+    if (codeBusyRef.current.has(chat.id)) return say(chat.id, "Venus Apps is working in this chat right now. Wait for it to finish, then try again.");
     if (!e2bKey) return say(chat.id, "A cloned repository lives on your coding computer. Add your E2B key under API keys first.");
     workStart(chat.id, cmd.kind === "clone" ? `Cloning ${cmd.repo}…` : "Pushing all changes to GitHub…", "repo");
     try {
@@ -1087,8 +1089,8 @@ export default function DashboardPage() {
       if (cmd.kind === "clone") {
         patchChat(chat.id, { repo: { owner: d.owner, name: d.name, branch: d.branch, at: Date.now() } });
         const msg =
-          `✅ **${d.mode === "update" ? "Updated" : "Cloned"} ${d.repo}** (branch \`${d.branch}\`, ${d.files} files) in this chat's Venus Code workspace.\n\n` +
-          `[Open it in Venus Code](/code?chat=${chat.id}) — the files are there now.${d.backup ? `\n\nYour previous workspace was kept as a backup folder: \`${d.backup}\`.` : ""}\n\n` +
+          `✅ **${d.mode === "update" ? "Updated" : "Cloned"} ${d.repo}** (branch \`${d.branch}\`, ${d.files} files) in this chat's Venus Apps workspace.\n\n` +
+          `[Open it in Apps](${appsLink(chat.id)}) — the files are there now.${d.backup ? `\n\nYour previous workspace was kept as a backup folder: \`${d.backup}\`.` : ""}\n\n` +
           `Tell me what to change (for example \`/code fix the failing tests\`), or just ask me to add or edit a file. When you are done, say **push all changes**.`;
         await sayNext(chat, msg, ["/code Read the repo and explain how it is structured and how to run it", "Run the tests and fix any failures"]);
         if (cmd.then) void runCodeFor(chat, cmd.then);
@@ -1102,7 +1104,7 @@ export default function DashboardPage() {
   }
 
   /**
-   * "Add this file to my repo" is NOT a coding task: it never starts Venus Code or the computer.
+   * "Add this file to my repo" is NOT a coding task: it never starts Venus Apps or the computer.
    * Repo cloned in the workspace → repo.write_file + repo.push. Not cloned → github.put_files straight through the GitHub API.
    */
   async function repoHint(chat: Chat): Promise<string> {
@@ -1115,9 +1117,9 @@ export default function DashboardPage() {
     const hasGithub = Boolean(live.connectors?.github || live.connectors?.["oauth:github_oauth"]);
     const noGithub = hasGithub ? "" : " GitHub is NOT connected for this chat: tell the owner to open Connectors → GitHub and paste a token with write access, then try again.";
     if (repo) {
-      return `\n\nREPO TASK: the repository ${repo} is already cloned in the owner's workspace. Make the file change with repo.write_file (one call per file) and then repo.push. Do NOT start Venus Code and do NOT open the computer. If the owner means a DIFFERENT repository, use github.put_files for that one instead.${noGithub}`;
+      return `\n\nREPO TASK: the repository ${repo} is already cloned in the owner's workspace. Make the file change with repo.write_file (one call per file) and then repo.push. Do NOT start Venus Apps and do NOT open the computer. If the owner means a DIFFERENT repository, use github.put_files for that one instead.${noGithub}`;
     }
-    return `\n\nREPO TASK: no repository is cloned in the workspace. Make the file change DIRECTLY through the GitHub API with github.put_files (all files in ONE call). Do NOT start Venus Code, do NOT open the computer. If the owner did not name the repository (owner/name), ask which one.${noGithub}`;
+    return `\n\nREPO TASK: no repository is cloned in the workspace. Make the file change DIRECTLY through the GitHub API with github.put_files (all files in ONE call). Do NOT start Venus Apps, do NOT open the computer. If the owner did not name the repository (owner/name), ask which one.${noGithub}`;
   }
 
   // ---- Venus Pro: its OWN studio computer. Assets (photos, logos, footage) are downloaded onto IT, never onto the chat's computer. ----
@@ -1388,7 +1390,7 @@ export default function DashboardPage() {
     workStart(chat.id, "Starting the project computer for the deploy…", "deploy");
     let sid: string | null = null;
     try {
-      sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // the project lives on Venus Code's computer
+      sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // the project lives on Venus Apps's computer
       say(chat.id, "🚀 Deploying to Vercel… this takes up to a minute.");
       workSet(chat.id, "Deploying to Vercel…", "deploy");
       const res = await fetch("/api/deploy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ e2bKey, sandboxId: sid, ws: chat.id, vercelToken: token, name: name?.trim() || undefined }) });
@@ -1597,7 +1599,7 @@ export default function DashboardPage() {
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     setDraft(""); setAttach([]); setReplyTo(null);
 
-    // the reply the owner pointed at travels with the task into chat, computer, Venus Code, Venus Pro and the team
+    // the reply the owner pointed at travels with the task into chat, computer, Venus Apps, Venus Pro and the team
     const replyCtx = reply
       ? `\n\nREPLY CONTEXT: the owner is replying to THIS exact earlier message of yours (they clicked its reply icon). Words like "this", "it", "that" and "the above" refer to it. Answer about it and act on it:\n"""\n${reply.preview}\n"""`
       : "";
@@ -1616,7 +1618,7 @@ export default function DashboardPage() {
       } finally { workEnd(chat.id, "collab"); setSending(false); }
     }
     const extra = collab + coopText + replyCtx;
-    // private download links for the attached files travel with a task for the computer / Venus Code (never stored in the chat)
+    // private download links for the attached files travel with a task for the computer / Venus Apps (never stored in the chat)
     let fileLinks = "";
     const attIds = attachmentIdsIn(payload);
     if (attIds.length) {
@@ -1686,7 +1688,7 @@ export default function DashboardPage() {
     if (waitingVercel && SKIP_PREVIEW_RE.test(text)) {
       const pend = pendingCodeRef.current[chat.id];
       delete pendingCodeRef.current[chat.id];
-      say(chat.id, "👍 Okay, building it without a live preview. You can connect Vercel later in the Code page (Preview tab).");
+      say(chat.id, "👍 Okay, building it without a live preview. You can connect Vercel later in Apps (Preview tab).");
       void runCodeFor(chat, pend);
       return;
     }
@@ -1744,7 +1746,7 @@ export default function DashboardPage() {
       const specs = await loadTools(chat);
       const planNote = await openPlanNote(chat);
 
-      // Adding a file to a GitHub repo is not coding: skip "understand" (it could pick the computer / Venus Code) and answer with tools.
+      // Adding a file to a GitHub repo is not coding: skip "understand" (it could pick the computer / Venus Apps) and answer with tools.
       const repoFile = repoFileIntent(text);
       let extraRepo = "";
       let strategyNote = "";
@@ -1910,7 +1912,7 @@ export default function DashboardPage() {
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor} focusMode={focusMode} onToggleFocus={() => setFocusMode((v) => !v)}
               onIdentity={() => setIdentityOpen(true)}
-              onCode={() => router.push(`/code?chat=${activeChat.id}`)} onVenus={() => router.push("/venus")} onSkills={() => router.push(`/skills?chat=${activeChat.id}`)} onRuns={() => router.push("/runs")} onVpassword={() => router.push(`/vpassword?chat=${activeChat.id}`)}
+              onVenus={() => router.push("/venus")} onSkills={() => router.push(`/skills?chat=${activeChat.id}`)} onRuns={() => router.push("/runs")} onVpassword={() => router.push(`/vpassword?chat=${activeChat.id}`)}
               onConnectors={() => setConnectorsOpen(true)} hasConnectors={connectedNames.length > 0}
               onRoutines={() => setRoutinesOpen(true)} hasRoutines={routines.some((r) => r.enabled)}
               onTeam={handleTeamClick} teamOpen={teamOpen} teamRunning={Boolean(teamRun)}

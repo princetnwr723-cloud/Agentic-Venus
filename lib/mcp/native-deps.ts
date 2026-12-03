@@ -1,4 +1,4 @@
-// Server only. The real actions behind lib/mcp/native.ts: the chat's cloud computer (E2B), Venus Code, the headless browser, the team
+// Server only. The real actions behind lib/mcp/native.ts: the chat's cloud computer (E2B), Venus Apps, the headless browser, the team
 // and Venus Pro. Everything is looked up per chat of the signed-in account (users/{uid}/chats/{chat}); no other account is reachable.
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
@@ -100,8 +100,8 @@ export function makeNativeDeps(site: { origin?: string; baseUrl?: string }): Nat
       if (write || call.name === "look") await ensureWorkspace(sb, ws);
       if (call.name === "bash") {
         const st = await codeState(sb);
-        if (st.state === "none") { await startCodeSetup(sb); return { text: "Venus Code tools are being installed on the computer (1-3 minutes). Try this command again in a minute." }; }
-        if (st.state === "installing") return { text: "Venus Code tools are still installing. Try again in a minute." };
+        if (st.state === "none") { await startCodeSetup(sb); return { text: "Venus Apps tools are being installed on the computer (1-3 minutes). Try this command again in a minute." }; }
+        if (st.state === "installing") return { text: "Venus Apps tools are still installing. Try again in a minute." };
       }
       const r = await runTool(sb, ws, call, 40_000);
       if (r.mutated && call.name !== "bash_output") await checkpoint(sb, ws, `Claude: ${call.name}${call.attrs.path ? " " + call.attrs.path : ""}`).catch(() => null);

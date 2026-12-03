@@ -1,4 +1,4 @@
-// Server-only. Clone a GitHub repository into the chat's Venus Code workspace, edit files there, push all changes back.
+// Server-only. Clone a GitHub repository into the chat's Venus Apps workspace, edit files there, push all changes back.
 // The GitHub token is only passed to git for a single command (http.extraheader): it is never written into .git/config.
 import { getAdminDb } from "@/lib/firebase-admin";
 import { connect, createSandbox, exec, GONE_PREFIX } from "@/lib/e2b-server";
@@ -31,7 +31,7 @@ async function requireRepo(uid: string, chatId: string): Promise<RepoInfo> {
   return r;
 }
 
-/** The coding computer of this chat (slot "code", the same one Venus Code uses). Created if the chat has none yet. */
+/** The coding computer of this chat (slot "code", the same one Venus Apps uses). Created if the chat has none yet. */
 export async function codeSandboxFor(uid: string, chatId: string): Promise<{ sb: Sb; sandboxId: string }> {
   if (!ID.test(chatId)) throw new Error("Bad chat id.");
   const user = userRef(uid);
@@ -113,7 +113,7 @@ else
   fi
 fi
 cd "$ROOT"
-git config user.name "Venus Code"
+git config user.name "Venus Apps"
 git config user.email "venus@users.noreply.github.com"
 mkdir -p .git/info
 for f in VENUS.md .venus/; do grep -qxF "$f" .git/info/exclude 2>/dev/null || echo "$f" >> .git/info/exclude; done
@@ -199,14 +199,14 @@ echo ORIGIN=$(git remote get-url origin 2>/dev/null)`, 25_000);
   const onDefault = cur === "main" || cur === "master";
   let target = wanted || (cur === "HEAD" ? `venus/changes-${stamp()}` : o.direct ? cur : onDefault ? `venus/changes-${stamp()}` : cur);
   if (!validBranch(target)) target = `venus/changes-${stamp()}`;
-  const msg = (o.message || "Update from Venus Code").replace(/[\r\n]+/g, " ").slice(0, 120);
+  const msg = (o.message || "Update from Venus Apps").replace(/[\r\n]+/g, " ").slice(0, 120);
   const b64 = Buffer.from(`x-access-token:${token}`).toString("base64");
 
   const script = `
 export GIT_TERMINAL_PROMPT=0
 export GHB64=${q(b64)}
 cd ${q(root)}
-git config user.name "Venus Code"
+git config user.name "Venus Apps"
 git config user.email "venus@users.noreply.github.com"
 ${target !== cur ? `git checkout -B ${q(target)} 2>&1 | tail -n 2` : ""}
 git add -A

@@ -23,7 +23,7 @@ export type Chat = {
   pcRecoveryPath?: string | null;
   pcLastBackupAt?: number;
   codeWs?: string | null;
-  /** The GitHub repository that is cloned in this chat's Venus Code workspace (set by the server on /clone). */
+  /** The GitHub repository that is cloned in this chat's Venus Apps workspace (set by the server on /clone). */
   repo?: { owner: string; name: string; branch: string; at: number } | null;
   connectors?: Record<string, string>;
   createdAt?: Timestamp;

@@ -31,7 +31,7 @@ type Entry = { kind: RunKind; at: number };
  * The one run bar. It sits INSIDE the chat, right under the last message (not above the message box), and shows only
  * a short generic line: "Running a command", "Working", "Thinking" ... with a live timer. Opening it lists the same
  * generic lines for what already happened. Video / code / team runs and the normal "agent is working" state all use it,
- * so no product name ("Venus Pro", "Venus Code") and no internal step text ever shows up.
+ * so no product name ("Venus Pro", "Venus Apps") and no internal step text ever shows up.
  */
 export default function RunBar({
   work, venusRun, codeRun, teamRun,

@@ -71,7 +71,7 @@ export async function wsCall(env: CodeEnv, action: string, extra: Record<string,
   throw new Error(message);
 }
 
-/** Venus Code runs on its own computer (the dashboard passes it in as env.sandboxId). */
+/** Venus Apps runs on its own computer (the dashboard passes it in as env.sandboxId). */
 export async function resolveSandbox(env: CodeEnv): Promise<string> {
   if (env.sandboxId) return env.sandboxId;
   const c = (await listChats(env.uid)).find((x) => x.id === env.chatId);
@@ -343,7 +343,7 @@ async function agentLoop(ctx: Ctx, instruction: string, o: { readOnly: boolean; 
 }
 
 /**
- * One codespace per chat: the workspace id is the chat id. Events are saved live so the Code page can follow along.
+ * One codespace per chat: the workspace id is the chat id. Events are saved live so Apps can follow along.
  * The agent loop itself runs INSIDE the computer as a background runner (keeps working with the tab closed).
  * If the runner cannot start, it falls back to the old in-tab loop.
  */

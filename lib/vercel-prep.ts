@@ -1,4 +1,4 @@
-// Venus Code: makes a project of another language deployable on Vercel (the glue files only; the owner's code is never changed).
+// Venus Apps: makes a project of another language deployable on Vercel (the glue files only; the owner's code is never changed).
 //   python  -> api/index.py (imports the app of the project) + vercel.json (everything goes to it) + requirements.txt when it is missing
 //   php     -> api/index.php + vercel.json with the community PHP runtime
 //   go, ruby -> nothing to add: Vercel runs the files of api/ as they are

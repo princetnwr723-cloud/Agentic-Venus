@@ -57,7 +57,7 @@ const FILE_VERB = "(?:add|create|upload|put|commit|save|update|edit|change|delet
 const FILE_NOUN = "(?:\\bfiles?\\b|\\breadme\\b|\\blicense\\b|\\bchangelog\\b|\\.gitignore|\\.md\\b|\\.txt\\b|\\.json\\b|\\.ya?ml\\b|\\bfolder\\b|\\bdocs?\\b|\\bdocument\\b)";
 
 /**
- * "Add this file to my GitHub repo" is NOT a coding task. It must never start Venus Code or the computer:
+ * "Add this file to my GitHub repo" is NOT a coding task. It must never start Venus Apps or the computer:
  * the agent uses repo.write_file + repo.push (repo cloned) or github.put_files (not cloned).
  */
 export function repoFileIntent(text: string): boolean {

@@ -10,7 +10,7 @@ export const REPO_TOOLS: Def[] = [
   ...OWNER_TOOLS,
   {
     name: "repo.status", risk: "read", params: "",
-    description: "Is a GitHub repository cloned in this chat's Venus Code workspace? Shows the repo, branch and how many files are changed. Check it before touching repo files.",
+    description: "Is a GitHub repository cloned in this chat's Venus Apps workspace? Shows the repo, branch and how many files are changed. Check it before touching repo files.",
     run: async (_a, _c, ctx) => {
       const c = need(ctx);
       const r = await runStatus(c.uid, c.chatId);
@@ -20,16 +20,16 @@ export const REPO_TOOLS: Def[] = [
   },
   {
     name: "repo.clone", risk: "write", params: "repo:owner/name or GitHub URL, branch?:string",
-    description: "Clone a GitHub repository into this chat's Venus Code workspace (an older workspace is kept as a backup folder). Afterwards the files are visible on the Code page. Private repos use the GitHub connector token.",
+    description: "Clone a GitHub repository into this chat's Venus Apps workspace (an older workspace is kept as a backup folder). Afterwards the files are visible in Apps. Private repos use the GitHub connector token.",
     run: async (a, _c, ctx) => {
       const c = need(ctx);
       const r = await runClone(c.uid, c.chatId, { repo: s(a.repo, 300), branch: s(a.branch, 100) || undefined });
-      return `Cloned ${r.repo} (branch ${r.branch}, ${r.files} files) into the workspace.${r.backup ? ` The old workspace was kept at ${r.backup}.` : ""} It is visible on the Code page.`;
+      return `Cloned ${r.repo} (branch ${r.branch}, ${r.files} files) into the workspace.${r.backup ? ` The old workspace was kept at ${r.backup}.` : ""} It is visible in Apps.`;
     },
   },
   {
     name: "repo.write_file", risk: "write", params: "path:string (inside the repo), content:string, delete?:boolean",
-    description: "Create, overwrite or delete ONE file inside the cloned repository (in the workspace). It does not upload anything yet: call repo.push afterwards. Use this for simple file changes instead of starting Venus Code.",
+    description: "Create, overwrite or delete ONE file inside the cloned repository (in the workspace). It does not upload anything yet: call repo.push afterwards. Use this for simple file changes instead of starting Venus Apps.",
     run: async (a, _c, ctx) => {
       const c = need(ctx);
       return runWriteFile(c.uid, c.chatId, { path: s(a.path, 300), content: String(a.content ?? ""), remove: a.delete === true });

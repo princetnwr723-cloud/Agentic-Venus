@@ -237,7 +237,7 @@ export const listOpenPcJobs = async (uid: string): Promise<Record<string, Open>>
   }
 };
 
-// ---------------- daily features: Venus Pro videos and Venus Code websites ----------------
+// ---------------- daily features: Venus Pro videos and Venus Apps websites ----------------
 export type Feature = "video" | "site";
 const FEATURE_LABEL: Record<Feature, string> = { video: "Video", site: "Website" };
 const featureLimitOf = (plan: PlanDef, kind: Feature) => (kind === "video" ? plan.videosPerDay : plan.sitesPerDay);

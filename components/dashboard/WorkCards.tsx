@@ -11,6 +11,7 @@ import { useKeys } from "@/lib/keys-context";
 import { touch } from "@/lib/computers";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import { freshLink, startDownload } from "@/lib/chat-files";
+import { openApps } from "@/lib/open-apps";
 
 /* ------------------------------------------------------------------ */
 /* small shared pieces                                                 */
@@ -240,7 +241,7 @@ export function VideoCard({ path, projectId, title }: { path: string; projectId:
 }
 
 /* ------------------------------------------------------------------ */
-/* 4. Venus Code: the finished app, running in a preview               */
+/* 4. Venus Apps: the finished app, running in a preview               */
 /* ------------------------------------------------------------------ */
 
 type Preview = { state: "idle" | "loading" | "ready" | "none" | "error"; html: string; note: string };
@@ -259,7 +260,7 @@ export function CodeCard({ chatId, status, fresh }: { chatId: string; status: "f
       const c = (snap.data() ?? {}) as { computers?: Record<string, string>; pcSandboxId?: string | null; codeWs?: string | null };
       const sandboxId = c.computers?.code ?? c.pcSandboxId ?? "";
       const ws = c.codeWs || chatId;
-      if (!sandboxId) { setPv({ state: "none", html: "", note: "The code computer is not available any more. Open the Code page." }); return; }
+      if (!sandboxId) { setPv({ state: "none", html: "", note: "The code computer is not available any more. Open it in Apps." }); return; }
       const res = await fetch("/api/code/preview", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "html", uid: user.uid, e2bKey, sandboxId, ws }),
@@ -267,7 +268,7 @@ export function CodeCard({ chatId, status, fresh }: { chatId: string; status: "f
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d?.error || "Preview failed.");
       touch(sandboxId, e2bKey);
-      if (!d?.html) setPv({ state: "none", html: "", note: d?.hasPackage ? "This is an app that runs on a server, so there is no instant picture. Open the Code page to run it." : "No web page to show yet. Open the Code page to see the files." });
+      if (!d?.html) setPv({ state: "none", html: "", note: d?.hasPackage ? "This is an app that runs on a server, so there is no instant picture. Open it in Apps to run it." : "No web page to show yet. Open it in Apps to see the files." });
       else setPv({ state: "ready", html: String(d.html), note: "" });
     } catch (e) { setPv({ state: "error", html: "", note: e instanceof Error ? e.message : "Preview failed." }); }
   }
@@ -279,7 +280,7 @@ export function CodeCard({ chatId, status, fresh }: { chatId: string; status: "f
   const frame = useMemo(() => pv.html, [pv.html]);
   return (
     <Shell
-      icon={<Code2 size={20} />} tone="bg-[#0F766E]" title="Venus Code" sub={ok ? "Your project is ready" : "Stopped before the end"}
+      icon={<Code2 size={20} />} tone="bg-[#0F766E]" title="Your app" sub={ok ? "Your app is ready" : "Stopped before the end"}
       badge={ok ? <Pill tone="border-avatar-teal/40 bg-avatar-teal/10 text-avatar-teal"><CheckCircle2 size={11} />Finished</Pill> : <Pill tone="border-avatar-amber/40 bg-avatar-amber/10 text-avatar-amber"><AlertTriangle size={11} />Stopped</Pill>}
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-line bg-white">
@@ -303,10 +304,10 @@ export function CodeCard({ chatId, status, fresh }: { chatId: string; status: "f
       </div>
       <div className="mt-2.5 grid grid-cols-2 gap-2">
         <button type="button" onClick={() => setFull(true)} disabled={pv.state !== "ready"} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel disabled:opacity-40"><Maximize2 size={15} /> Full screen</button>
-        <Link href={`/code?chat=${encodeURIComponent(chatId)}`} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel"><Code2 size={15} /> Code page</Link>
+        <button type="button" onClick={() => openApps({ chatId })} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel"><Code2 size={15} /> Open in Apps</button>
       </div>
       {full && pv.state === "ready" && (
-        <Overlay title="Venus Code preview" onClose={() => setFull(false)}>
+        <Overlay title="App preview" onClose={() => setFull(false)}>
           <iframe srcDoc={frame} sandbox="allow-scripts allow-forms allow-popups" title="Project preview" className="h-full w-full rounded-xl border-0 bg-white" />
         </Overlay>
       )}

@@ -28,7 +28,7 @@ export const SITE_TOOLS: Def[] = [
   {
     name: "site.publish", risk: "write",
     params: "name?:string (the address: name.<our domain>; letters, digits, hyphens; default from the title), title?:string, dir?:string (the folder with index.html; default: the top, else dist, build, out, public or docs)",
-    description: "SITES. Put the website that was built in this chat's workspace (Venus Code) online on OUR address, name.<our domain>, with HTTPS. Static sites only (HTML, CSS, JS, images, a built Vite/React 'dist' folder). Run it again after every change to update the live site. Every published page gets a small 'Made by AgenticVenus' line at the bottom and window.AV (forms post to /_av/submit/<name>; the owner's own Supabase URL + anon key if they connected one). Visits are counted automatically. Refuses to publish a page that contains a secret key. The owner approves first.",
+    description: "SITES. Put the website that was built in this chat's workspace (Venus Apps) online on OUR address, name.<our domain>, with HTTPS. Static sites only (HTML, CSS, JS, images, a built Vite/React 'dist' folder). Run it again after every change to update the live site. Every published page gets a small 'Made by AgenticVenus' line at the bottom and window.AV (forms post to /_av/submit/<name>; the owner's own Supabase URL + anon key if they connected one). Visits are counted automatically. Refuses to publish a page that contains a secret key. The owner approves first.",
     run: async (a, _c, ctx) => {
       const c = need(ctx); on();
       const slug = s(a.name, 60) ? slugFromName(s(a.name, 60).split(".")[0]) : slugFromName(a.title);

@@ -797,7 +797,7 @@ const SUB_READ = ["read", "ls", "glob", "grep", "web_search", "web_fetch"];
 const SUB_WRITE = SUB_READ.concat(["write", "edit", "bash"]);
 async function runSub(prompt, o) {
   const R = o.root, write = Boolean(o.write);
-  const sys = "You are a " + (write ? "WRITER" : "READ-ONLY research") + " sub-agent of Venus Code. " +
+  const sys = "You are a " + (write ? "WRITER" : "READ-ONLY research") + " sub-agent of Venus Apps. " +
     (write ? "You work in your own git worktree and may change ONLY these files/folders: " + o.allow.join(", ") + ". Make the change complete and working, check it if useful, then finish with a short report of what you changed. Never use git." : "You cannot change anything. Investigate and report precisely (file paths, line numbers, findings).") +
     " Tools (text format): <read path=\"x\" offset=\"1\" limit=\"300\"/> <ls path=\".\"/> <glob pattern=\"**/*.js\"/> <grep pattern=\"x\" path=\"src\" glob=\"*.js\"/> <web_search>q</web_search> <web_fetch>url</web_fetch>" +
     (write ? " <write path=\"f\">complete content</write> <edit path=\"f\"><old>exact</old><new>new</new></edit> <bash timeout=\"60\">cmd</bash>" : "") +
