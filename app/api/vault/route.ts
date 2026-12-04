@@ -29,6 +29,7 @@ export async function POST(req: Request) {
         if (!value || isPlaceholder(value)) return fail("Nothing to save.", 400);
         let ph: string;
         const prov = /^provider\.([a-z0-9]+)$/.exec(name);
+        if (prov && prov[1] === "chatgpt") return fail("Use “Sign in with ChatGPT” in Settings.", 400);
         if (prov && PROVIDER.test(prov[1])) {
           ph = await vaultPut(uid, name, value, true);
           await userRef.set({ apiKeys: { [prov[1]]: ph } }, { merge: true });
@@ -56,6 +57,7 @@ export async function POST(req: Request) {
 
       case "delete": {
         const prov = /^provider\.([a-z0-9]+)$/.exec(name);
+        if (prov && prov[1] === "chatgpt") return fail("Use “Disconnect” in the ChatGPT card.", 400);
         if (prov && PROVIDER.test(prov[1])) await userRef.update({ [`apiKeys.${prov[1]}`]: FieldValue.delete() }).catch(() => {});
         else if (name === "e2b") await userRef.update({ e2bKey: FieldValue.delete() }).catch(() => {});
         else if (!CONN.test(name)) return fail("That secret name is not allowed.", 400);

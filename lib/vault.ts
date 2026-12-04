@@ -79,6 +79,11 @@ export async function resolveValue(uid: string, v: string): Promise<string> {
       throw e;
     }
   }
+  // Sign in with ChatGPT: the vault holds the token set; whoever opens it gets a fresh access token (refreshed on the server).
+  if (m[1] === "provider.chatgpt") {
+    const { chatgptAccessToken } = await import("@/lib/chatgpt-auth");
+    return chatgptAccessToken(uid);
+  }
   const plain = await vaultGet(uid, m[1]);
   if (plain === null) throw new Error(`A saved secret is missing (${m[1]}). Please enter it again in Settings.`);
   return plain;

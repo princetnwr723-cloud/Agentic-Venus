@@ -10,6 +10,7 @@ export const maxDuration = 30;
 
 const PROVIDER_IDS = new Set<ProviderId>([
   "openai",
+  "chatgpt",
   "anthropic",
   "gemini",
   "grok",

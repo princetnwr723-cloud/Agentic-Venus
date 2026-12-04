@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { useKeys } from "@/lib/keys-context";
+import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 
 export default function FirstKeyGate() {
   const { saveProviderKey } = useKeys();
@@ -41,7 +42,7 @@ export default function FirstKeyGate() {
             }}
             className="w-full rounded-lg border border-line bg-bg px-3.5 py-2.5 text-sm text-ink focus:border-gold"
           >
-            {PROVIDERS.map((p) => (
+            {PROVIDERS.filter((p) => p.id !== "chatgpt").map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
               </option>
@@ -73,6 +74,11 @@ export default function FirstKeyGate() {
             {saving ? "Connecting…" : "Connect & start chatting"}
           </button>
         </form>
+
+        <div className="my-4 flex items-center gap-3 text-[11px] text-faint">
+          <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+        </div>
+        <ChatGptSignIn />
       </div>
     </div>
   );

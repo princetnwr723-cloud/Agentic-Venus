@@ -375,6 +375,16 @@ export async function fetchModels(
     case "cohere":
       return fetchCohereModels(apiKey);
 
+    case "chatgpt": {
+      // Models this ChatGPT plan can use right now: keep the ones marked visibility "list", the id to send is the slug.
+      const data = await getJson("https://api.openai.com/v1/models", { Authorization: `Bearer ${apiKey}` });
+      const rows = Array.isArray((data as { data?: unknown[] })?.data) ? (data as { data: any[] }).data : [];
+      const listed = rows
+        .filter((m) => m && typeof m === "object" && m.visibility === "list" && typeof (m.slug ?? m.id) === "string")
+        .map((m) => ({ id: String(m.slug ?? m.id).trim(), label: typeof m.display_name === "string" ? m.display_name : undefined }));
+      return listed.length ? uniqueModels(listed) : NO_LISTING;
+    }
+
     case "perplexity":
       /*
        * Perplexity currently has no reliable public model

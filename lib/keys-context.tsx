@@ -18,6 +18,8 @@ type KeysState = {
   pcCredentials: Record<string, SavedLogin>;
   loading: boolean;
   saveProviderKey: (provider: ProviderId, key: string) => Promise<void>;
+  /** After Sign in with ChatGPT / Disconnect: set (or clear with null) the reference the browser keeps for a provider. */
+  setProviderRef: (provider: ProviderId, ref: string | null) => void;
   saveE2bKey: (key: string) => Promise<void>;
   savePcSandboxId: (sandboxId: string | null) => Promise<void>;
   savePcCredential: (siteKey: string, login: SavedLogin) => Promise<void>;
@@ -25,7 +27,7 @@ type KeysState = {
 
 const KeysContext = createContext<KeysState>({
   apiKeys: {}, e2bKey: null, savedE2bKey: null, pcSandboxId: null, pcCredentials: {}, loading: true,
-  saveProviderKey: async () => {}, saveE2bKey: async () => {}, savePcSandboxId: async () => {}, savePcCredential: async () => {},
+  saveProviderKey: async () => {}, setProviderRef: () => {}, saveE2bKey: async () => {}, savePcSandboxId: async () => {}, savePcCredential: async () => {},
 });
 
 type UserDoc = {
@@ -102,6 +104,14 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
     setApiKeys((prev) => ({ ...prev, [provider]: d.placeholder as string }));
   }
 
+  function setProviderRef(provider: ProviderId, ref: string | null) {
+    setApiKeys((prev) => {
+      const next = { ...prev };
+      if (ref) next[provider] = ref; else delete next[provider];
+      return next;
+    });
+  }
+
   async function saveE2bKey(key: string) {
     if (!user) return;
     const d = await vault({ action: "set", name: "e2b", value: key });
@@ -122,7 +132,7 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <KeysContext.Provider value={{ apiKeys, e2bKey, savedE2bKey, pcSandboxId, pcCredentials, loading, saveProviderKey, saveE2bKey, savePcSandboxId, savePcCredential }}>
+    <KeysContext.Provider value={{ apiKeys, e2bKey, savedE2bKey, pcSandboxId, pcCredentials, loading, saveProviderKey, setProviderRef, saveE2bKey, savePcSandboxId, savePcCredential }}>
       {children}
     </KeysContext.Provider>
   );

@@ -120,6 +120,72 @@ async function callCohere(apiKey: string, model: string, messages: ChatMsg[]) {
   return Array.isArray(parts) ? parts.map((p: { text?: string }) => p.text ?? "").join("") : "";
 }
 
+// ---------------------------------------------------------------------------
+// ChatGPT plan (Sign in with ChatGPT). Responses API, billed to the person's ChatGPT plan.
+// Rules of this route (OpenAI): stream:true and store:false on every call, all context sent in `input`,
+// system text goes in `instructions`, and max_output_tokens / temperature / previous_response_id are not accepted.
+// `apiKey` here is the fresh access token the vault opened for "vault:provider.chatgpt".
+// ---------------------------------------------------------------------------
+const RESPONSES_URL = "https://api.openai.com/v1/responses";
+
+function responsesBody(model: string, messages: ChatMsg[]) {
+  const instructions = messages.filter((m) => m.role === "system").map((m) => m.content).filter(Boolean).join("\n\n");
+  const input = messages
+    .filter((m) => m.role !== "system")
+    .map((m) => {
+      if (!m.image) return { role: m.role, content: m.content };
+      return {
+        role: m.role,
+        content: [
+          { type: m.role === "assistant" ? "output_text" : "input_text", text: m.content },
+          { type: "input_image", image_url: `data:${m.image.mediaType};base64,${m.image.data}` },
+        ],
+      };
+    });
+  return { model, input, store: false, stream: true, ...(instructions ? { instructions } : {}) };
+}
+
+/** Streams a Responses call. Only a stream that reaches response.completed counts as an answer. */
+async function streamResponses(accessToken: string, model: string, messages: ChatMsg[], push: (s: string) => void) {
+  const res = await fetch(RESPONSES_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify(responsesBody(model, messages)),
+  });
+  if (!res.ok || !res.body) {
+    const d = await res.json().catch(() => ({}));
+    const msg = d?.error?.message || d?.message || "request failed";
+    if (res.status === 401 || res.status === 403) throw new Error(`ChatGPT plan ${res.status}: ${msg}. Sign in with ChatGPT again in Settings.`);
+    throw new Error(`ChatGPT plan ${res.status}: ${msg}`);
+  }
+  let done = false;
+  let failure = "";
+  await readSSE(res, (j) => {
+    switch (j?.type) {
+      case "response.output_text.delta": if (typeof j.delta === "string" && j.delta) push(j.delta); break;
+      case "response.completed": done = true; break;
+      case "response.failed": {
+        const code = String(j?.response?.error?.code ?? "");
+        const msg = String(j?.response?.error?.message ?? "the model could not answer");
+        failure = /subscription_sharing_usage/.test(code)
+          ? "ChatGPT plan usage is unavailable right now (the plan's limit may be reached). Try again later or pick another model."
+          : `ChatGPT plan: ${msg}`;
+        break;
+      }
+      case "response.incomplete": failure = `ChatGPT plan: the answer was cut short (${j?.response?.incomplete_details?.reason ?? "incomplete"}).`; break;
+      case "error": failure = `ChatGPT plan: ${j?.message ?? "stream error"}`; break;
+    }
+  });
+  if (failure) throw new Error(failure);
+  if (!done) throw new Error("ChatGPT plan: the connection ended before the answer was complete (unavailable, try again).");
+}
+
+async function callChatGPT(accessToken: string, model: string, messages: ChatMsg[]) {
+  let out = "";
+  await streamResponses(accessToken, model, messages, (t) => { out += t; });
+  return out;
+}
+
 /** Short outages (rate limit, overloaded, 5xx, network blips) are retried with a growing pause before giving up. */
 const TRANSIENT = /(\b429\b|rate.?limit|overloaded|timeout|timed out|fetch failed|ECONN|socket|\b50[0234]\b|unavailable|capacity)/i;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -136,6 +202,7 @@ export async function callProvider({
       case "anthropic": return callAnthropic(apiKey, model, messages, maxTokens, pw);
       case "gemini": return callGemini(apiKey, model, messages, maxTokens, pw);
       case "cohere": return callCohere(apiKey, model, messages);
+      case "chatgpt": return callChatGPT(apiKey, model, messages);
       default: return callOpenAICompatible(provider, apiKey, model, messages, pw);
     }
   };
@@ -252,6 +319,7 @@ export function streamProvider(a: { provider: ProviderId; apiKey: string; model:
       const push = (s: string) => controller.enqueue(enc.encode(s));
       try {
         if (a.provider === "anthropic") await streamAnthropic(a.apiKey, a.model, a.messages, a.maxTokens ?? 8192, push);
+        else if (a.provider === "chatgpt") await streamResponses(a.apiKey, a.model, a.messages, push);
         else if (a.provider === "gemini" || a.provider === "cohere") push(await callProvider(a));
         else await streamOpenAI(a.provider, a.apiKey, a.model, a.messages, push);
       } catch (e) {

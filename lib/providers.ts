@@ -6,6 +6,7 @@
 export type ProviderId =
   | "anthropic"
   | "openai"
+  | "chatgpt"
   | "gemini"
   | "grok"
   | "openrouter"
@@ -38,6 +39,15 @@ export const PROVIDERS: ProviderMeta[] = [
     placeholder: "sk-...",
     keysUrl: "https://platform.openai.com/api-keys",
     models: ["gpt-4o", "gpt-4o-mini", "o3-mini"],
+  },
+  {
+    // No key to paste: the person signs in with ChatGPT (Settings) and requests are billed to their ChatGPT plan.
+    // The model list is read live from the account (see model-catalog-server.ts); this is only the starting point.
+    id: "chatgpt",
+    label: "ChatGPT plan (Sign in with ChatGPT)",
+    placeholder: "",
+    keysUrl: "https://chatgpt.com",
+    models: ["gpt-5", "gpt-5-mini"],
   },
   {
     id: "gemini",
