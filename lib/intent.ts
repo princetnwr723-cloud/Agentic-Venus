@@ -167,17 +167,19 @@ function heuristic(text: string, hasComputer: boolean): Understanding | null {
 
 export async function understand(
   llm: (system: string, prompt: string) => Promise<string>,
-  a: { text: string; recent: Array<{ role: "user" | "assistant"; content: string }>; role: string; tools: string[]; hasComputer: boolean }
+  a: { text: string; recent: Array<{ role: "user" | "assistant"; content: string }>; role: string; tools: string[]; hasComputer: boolean; resolved?: string }
 ): Promise<Understanding> {
+  // A short follow-up ("haan kar do", "50 aur") is judged together with the request it continues, never alone.
+  const rt = (a.resolved || a.text).slice(0, 1600);
   // Cracks, licence / paywall / quota bypass and similar are never run: answer right away, no model call, no computer.
-  if (reaBlocked(a.text)) return { intent: "clarify", task: "", reply: REA_REFUSAL, role: "", why: "bypass / crack request refused", facts: [], then: [] };
-  const forced = forcePc(a.text, a.tools);
+  if (reaBlocked(a.text) || reaBlocked(rt)) return { intent: "clarify", task: "", reply: REA_REFUSAL, role: "", why: "bypass / crack request refused", facts: [], then: [] };
+  const forced = forcePc(rt, a.tools);
   // A business dashboard / tracker / ordering page is made in this chat by the vapp.* tools (a live app card), never by Venus Apps or the computer.
-  if (!forced && appIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Venus App: made in this chat with the vapp.* tools", facts: [], then: [] };
+  if (!forced && appIntent(rt)) return { intent: "chat", task: "", reply: "", role: "", why: "Venus App: made in this chat with the vapp.* tools", facts: [], then: [] };
   // Local places, routes and business leads: the vmaps.* tools answer in the chat. Never the computer (that is what made "dentists in Hisar" open the PC).
-  if (!forced && mapsIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Vmaps: local leads / places / route answered by the vmaps.* tools", facts: [], then: [] };
-  const socialJob = !forced && socialToolIntent(a.text, a.tools, a.recent.map((m) => m.content).join("\n"));
-  const fallback: Understanding = heuristic(a.text, a.hasComputer) ?? { intent: "chat", task: "", reply: "", role: "", why: "fallback", facts: [], then: [] };
+  if (!forced && mapsIntent(rt)) return { intent: "chat", task: "", reply: "", role: "", why: "Vmaps: local leads / places / route answered by the vmaps.* tools", facts: [], then: [] };
+  const socialJob = !forced && socialToolIntent(rt, a.tools, a.recent.map((m) => m.content).join("\n"));
+  const fallback: Understanding = heuristic(rt, a.hasComputer) ?? { intent: "chat", task: "", reply: "", role: "", why: "fallback", facts: [], then: [] };
   try {
     const ctx = a.recent.slice(-6).map((m) => `${m.role === "user" ? "USER" : "YOU"}: ${m.content.replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
     const raw = await llm(
@@ -190,7 +192,10 @@ RECENT MESSAGES:
 ${ctx || "(none)"}
 
 LATEST USER MESSAGE:
-${a.text.slice(0, 1500)}`
+${a.text.slice(0, 1500)}${rt !== a.text ? `
+
+THE FULL REQUEST (the latest message continues an earlier one; plan and \"task\" must cover all of it):
+${rt}` : ""}`
     );
     const i = raw.indexOf("{"), j = raw.lastIndexOf("}");
     if (i < 0 || j <= i) return fallback;
@@ -203,33 +208,33 @@ ${a.text.slice(0, 1500)}`
     };
 
     // Several steps / several areas of work: the agent plans the steps and brings in the specialists by itself.
-    if (a.hasComputer && ["chat", "pc", "code", "video"].includes(intent) && needsTeam(a.text, a.tools)) {
+    if (a.hasComputer && ["chat", "pc", "code", "video"].includes(intent) && needsTeam(rt, a.tools)) {
       u.intent = intent = "team";
-      u.task = u.task || a.text;
+      u.task = u.task || rt;
       u.why = "multi-step task: split into steps, specialists join automatically, independent steps run in parallel";
     }
 
     // Posting / uploading / researching on a connected social platform is a social.* tool call: never the computer, never the video maker.
     if (socialJob && ["pc", "code", "video", "team", "clarify"].includes(intent)) { u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "social media job: handled by the social.* tools"; }
 
-    if (!forced && appIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent)) {
+    if (!forced && appIntent(rt) && ["pc", "code", "video", "team", "clarify"].includes(intent)) {
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "Venus App: made in this chat with the vapp.* tools";
     }
 
     // A presentation is made by the deck.create tool (saved in Decks): never Venus Apps, never the computer, never a team of specialists.
-    if (deckIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent) && !(intent === "team" && (D_VIDEO.test(a.text) || D_PC.test(a.text)))) {
+    if (deckIntent(rt) && ["pc", "code", "video", "team", "clarify"].includes(intent) && !(intent === "team" && (D_VIDEO.test(rt) || D_PC.test(rt)))) {
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "presentation: made with the deck.create tool (Decks window)";
     }
 
     // A work order must never be answered as plain chat (that is how fake "verified leads" appeared).
     if (forced && (intent === "chat" || intent === "clarify")) { u.intent = intent = "pc"; u.why = "work order: forced to the computer"; }
     // ...and a job a connected tool does in a call must never open the computer or Venus Apps.
-    if (!forced && repoFileIntent(a.text) && (intent === "pc" || intent === "code")) { u.intent = intent = "chat"; u.why = "repo file task: handled by chat tools"; }
-    if (["pc", "code", "video", "team"].includes(intent) && !u.task) u.task = a.text;
+    if (!forced && repoFileIntent(rt) && (intent === "pc" || intent === "code")) { u.intent = intent = "chat"; u.why = "repo file task: handled by chat tools"; }
+    if (["pc", "code", "video", "team"].includes(intent) && !u.task) u.task = rt;
     if (intent === "set_role" && !u.role) u.role = a.text.slice(0, 300);
     if (intent === "set_role" && !u.then.length) {
-      if (READ_REPO.test(a.text) || forced) u.then.push("pc");
-      if (TEAM_ASSIGN.test(a.text)) u.then.push("assemble");
+      if (READ_REPO.test(rt) || forced) u.then.push("pc");
+      if (TEAM_ASSIGN.test(rt)) u.then.push("assemble");
     }
     return u;
   } catch {
