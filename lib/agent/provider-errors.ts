@@ -112,7 +112,3 @@ export function backoffMs(attempt: number, c: Classified, cap = 20_000): number 
 /** Errors that say nothing about the OWNER's setup: a hiccup of the provider or the network. A run that already made progress never stops for these, it waits and goes on. */
 export const SOFT_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["model_not_found", "overloaded", "rate_limited", "timeout", "network"]);
 export const isSoft = (c: Classified): boolean => SOFT_CODES.has(c.code);
-
-/** Backup models of the SAME provider and key, tried in this order when the chosen model does not answer. */
-const SIBLINGS: Record<string, string[]> = { gemini: ["gemini-2.5-flash", "gemini-2.0-flash"] };
-export const siblingModels = (provider: string, model: string): string[] => (SIBLINGS[provider] ?? []).filter((m) => m !== model);
