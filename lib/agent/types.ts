@@ -45,6 +45,8 @@ export type RunStatus = "queued" | "running" | "paused" | "done" | "error" | "st
 export type AgentEvent = { kind: "start" | "text" | "tool" | "result" | "pause" | "resume" | "compact" | "retry" | "error" | "done" | "latch" | "info"; text: string; data?: Record<string, unknown> };
 
 export type RunState = {
+  /** consecutive provider hiccups the run waited out (reset by every good model answer) */
+  softFails?: number;
   task: string;
   summary: string;
   messages: AgentMsg[];

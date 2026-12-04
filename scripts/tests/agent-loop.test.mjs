@@ -252,14 +252,32 @@ test("transient provider errors are retried with backoff, then it works", async 
   assert.equal(h.log.settled.filter(([, a]) => a === 0).length, 2);
 });
 
-test("after 3 retries the run fails with a clear message and the round is not counted", async () => {
+test("after 3 retries a provider hiccup does NOT end the run: it is saved and goes on by itself", async () => {
   const e = () => new ProviderError("503: unavailable", 503);
   const h = harness({ script: [e(), e(), e(), e()] });
   const s = newState("t");
   const r = await runLoop(s, h.deps, h.opts);
+  assert.equal(r.status, "deadline");
+  assert.equal(s.softFails, 1);
+  assert.equal(s.round, 0);
+});
+
+test("a model that suddenly says 'not found' mid-run is a hiccup too, never a stop", async () => {
+  const e = () => new ProviderError("404: models/gemini-3.5-flash-lite is not found", 404);
+  const h = harness({ script: [e(), e(), e(), e()] });
+  const s = newState("t");
+  const r = await runLoop(s, h.deps, h.opts);
+  assert.equal(r.status, "deadline");
+});
+
+test("after 12 hiccups in a row the run finally stops with a clear message", async () => {
+  const e = () => new ProviderError("503: unavailable", 503);
+  const h = harness({ script: [e(), e(), e(), e()] });
+  const s = newState("t");
+  s.softFails = 12;
+  const r = await runLoop(s, h.deps, h.opts);
   assert.equal(r.status, "error");
   assert.equal(r.code, "overloaded");
-  assert.equal(s.round, 0);
 });
 
 test("a bad key is reported at once, no retries", async () => {

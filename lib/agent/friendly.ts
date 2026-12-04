@@ -48,7 +48,7 @@ export function friendlyError(code: string | undefined, message: string | undefi
   switch (code) {
     case "no_credit": return "Your AI provider account has no credit left. Add credit at the provider (or pick another provider in Settings), then send the task again.";
     case "unauthorized": return "The AI provider rejected the API key. Open Settings and save a valid key.";
-    case "model_not_found": return "This model is not available on your account. Pick another model for this chat.";
+    case "model_not_found": return "The model did not answer. This task continues by itself.";
     case "context_exceeded": return "The conversation is too long for this model. Start a new chat or use a model with a bigger context.";
     case "refused": return "The AI provider refused this request. Rephrase the task.";
     case "too_long": return "This task ran for too long and was stopped. Split it into smaller tasks.";

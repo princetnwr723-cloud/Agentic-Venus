@@ -4,7 +4,7 @@
 import type { AgentEvent, AgentMsg, Block, Latch, ModelCall, ModelTurn, Pending, Reply, RunState, ToolDef, ToolResultBlock, Usage } from "./types.ts";
 import { addUsage, costMicros, emptyUsage, latchFromCost, latchFromError, latchFromPlan } from "./budget.ts";
 import { DEFAULT_COMPACT, compactMessages, totalTokens, estTokens, buildHead, repairToolPairs, type CompactOpts, type Summarize } from "./compaction.ts";
-import { backoffMs, classifyError, userMessage, type Classified } from "./provider-errors.ts";
+import { backoffMs, classifyError, isSoft, userMessage, type Classified } from "./provider-errors.ts";
 import { HITL_NAMES, isHitlName, pendingFromApproval, pendingFromHitl, resultFromReply } from "./hitl.ts";
 import { checkArgs, repairMessage, resolveToolName } from "./tool-repair.ts";
 import { AUTO_APPROVED_TEXT, autoDecision } from "./autopilot.ts";
@@ -111,7 +111,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
         const actual = turn.usage.inTok + turn.usage.outTok + turn.usage.cacheRead + turn.usage.cacheWrite;
         await deps.settle?.(reserved, actual);
         const c = costMicros(deps.model, turn.usage);
-        s.usage = addUsage(s.usage, turn.usage); s.costMicros += c; s.calls++;
+        s.usage = addUsage(s.usage, turn.usage); s.costMicros += c; s.calls++; s.softFails = 0;
         await deps.step?.({ round: s.round, model: deps.model, ms: deps.now() - t0, usage: turn.usage, costMicros: c, tools: turn.calls.map((x) => x.name), stop: turn.stop });
         return turn;
       } catch (e) {
@@ -241,12 +241,24 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     }
 
     // 3) keep the history inside the model's memory
-    if (totalTokens(s.messages) > Math.min(o.compact.capTokens, Math.floor(o.compact.windowTokens * o.compact.trigger))) await compact(false);
+    if (totalTokens(s.messages) > Math.min(o.compact.capTokens, Math.floor(o.compact.windowTokens * o.compact.trigger))) { try { await compact(false); } catch { /* a failed summary is not a reason to stop: the next round tries again */ } }
 
     // 4) think
     s.round++;
     let turn: ModelTurn;
-    try { turn = await modelWithRetry(); } catch (e) { s.round--; return failure(e); }
+    try { turn = await modelWithRetry(); } catch (e) {
+      s.round--;
+      // a provider hiccup (model "not found" for a moment, overload, network) never ends a run that already works:
+      // the state is saved and the run goes on by itself after a short wait. Only after 12 hiccups in a row does it stop.
+      const c = classifyError(e);
+      if (isSoft(c) && (s.softFails ?? 0) < 12) {
+        s.softFails = (s.softFails ?? 0) + 1;
+        await deps.emit({ kind: "retry", text: "The AI provider hiccuped. Your task is saved and goes on by itself in a moment.", data: { code: c.code } });
+        await deps.save(s);
+        return { status: "deadline" };
+      }
+      return failure(e);
+    }
 
     const calls: ModelCall[] = turn.calls.slice(0, o.maxToolsPerRound).map((c, i) => ({ ...c, id: c.id || `c${s.round}_${i}` }));
     const skipped = turn.calls.slice(o.maxToolsPerRound);

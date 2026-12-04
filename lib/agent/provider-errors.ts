@@ -38,9 +38,12 @@ const RULES: Array<[ErrorCode, RegExp]> = [
   // a limit that resets by itself
   ["usage_limit", /(billing|quota exceeded|exceeded your current quota|usage limit|spend limit|monthly limit)/i],
   ["unauthorized", /(\b401\b|\b403\b|invalid[_ ]api[_ ]key|invalid x-api-key|incorrect api key|authentication|unauthori[sz]ed|permission[_ ]denied|api key not valid|forbidden)/i],
-  ["model_not_found", /(\b404\b|model[^.]{0,40}(not found|does not exist|not available|deprecated)|not_found_error|unknown model|no such model)/i],
+  // transient provider trouble is checked BEFORE "model not found": "503 model unavailable / overloaded" must never look like a wrong model
+  ["overloaded", /(\b529\b|overloaded|\b50[0234]\b|temporarily unavailable|service unavailable|high demand|capacity|internal server error|bad gateway|try again later)/i],
+  // a REAL missing model: only an explicit "model ... not found / does not exist" wording, never a bare 404 somewhere in a longer text
+  ["model_not_found", /(model[^.]{0,60}(not found|does not exist|is not supported|deprecated|decommissioned)|(not found|does not exist)[^.]{0,40}model|not_found_error|unknown model|no such model|models\/[\w.\-]+ is not found)/i],
   ["rate_limited", /(\b429\b|rate[_ -]?limit|too many requests|requests per (minute|second)|tokens per minute|resource[_ ]exhausted)/i],
-  ["overloaded", /(\b529\b|overloaded|\b50[0234]\b|unavailable|capacity|internal server error|bad gateway|try again later)/i],
+  ["overloaded", /(unavailable)/i],
   ["timeout", /(timeout|timed out|etimedout|deadline exceeded)/i],
   ["network", /(fetch failed|econn|socket|network|enotfound|eai_again|terminated|connection (reset|closed))/i],
   ["refused", /(content[_ ]policy|safety|refus(ed|al)|blocked|harm_category|prohibited)/i],
@@ -52,7 +55,7 @@ const TABLE: Record<ErrorCode, Omit<Classified, "code" | "message" | "retryAfter
   no_credit: { retryable: false, switchProvider: true, permanent: true },
   usage_limit: { retryable: false, switchProvider: true, permanent: true },
   unauthorized: { retryable: false, switchProvider: true, permanent: true },
-  model_not_found: { retryable: false, switchProvider: true, permanent: true },
+  model_not_found: { retryable: true, switchProvider: true, permanent: false },
   rate_limited: { retryable: true, switchProvider: true, permanent: false },
   overloaded: { retryable: true, switchProvider: true, permanent: false },
   timeout: { retryable: true, switchProvider: true, permanent: false },
@@ -88,7 +91,7 @@ export function userMessage(c: Classified): string {
     case "no_credit": return "Your AI provider account has no credit left. Add credit at the provider (or pick another provider in Settings), then send the task again.";
     case "usage_limit": return "The AI provider's usage limit is reached. This task continues by itself when the limit resets.";
     case "unauthorized": return "The AI provider rejected the API key. Open Settings and save a valid key for this provider.";
-    case "model_not_found": return "This model is not available on your provider account. Pick another model for this chat.";
+    case "model_not_found": return "The model did not answer. Trying again, or switching to a backup model.";
     case "context_exceeded": return "The conversation is too long for this model even after trimming. Start a new chat or use a model with a bigger context.";
     case "rate_limited": return "The AI provider is rate limiting this key. It will try again shortly.";
     case "overloaded": return "The AI provider is overloaded right now. It will try again shortly.";
@@ -105,3 +108,11 @@ export function backoffMs(attempt: number, c: Classified, cap = 20_000): number 
   const base = 1500 * 2 ** attempt;
   return Math.min(cap, Math.max(base, c.retryAfterMs ?? 0));
 }
+
+/** Errors that say nothing about the OWNER's setup: a hiccup of the provider or the network. A run that already made progress never stops for these, it waits and goes on. */
+export const SOFT_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["model_not_found", "overloaded", "rate_limited", "timeout", "network"]);
+export const isSoft = (c: Classified): boolean => SOFT_CODES.has(c.code);
+
+/** Backup models of the SAME provider and key, tried in this order when the chosen model does not answer. */
+const SIBLINGS: Record<string, string[]> = { gemini: ["gemini-2.5-flash", "gemini-2.0-flash"] };
+export const siblingModels = (provider: string, model: string): string[] => (SIBLINGS[provider] ?? []).filter((m) => m !== model);

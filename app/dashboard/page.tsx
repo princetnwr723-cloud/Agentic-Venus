@@ -29,7 +29,7 @@ import { assembleTeam, runTeamGoal, type TeamHost, type TMsg } from "@/lib/team"
 import { pickModel, fallbackChain, type Role } from "@/lib/router";
 import { beginTrace, addUsage, traceOf } from "@/lib/trace";
 import { verifyResult } from "@/lib/critic";
-import { strategize, preferLighter, strategyPrompt, readCommand, briefPrompt, ladderPrompt, lighterThanPc, loadRouteStats, recordTool, gradeResult } from "@/lib/strategy";
+import { strategize, preferLighter, strategyPrompt } from "@/lib/strategy";
 import { understand, forcePc, type Understanding } from "@/lib/intent";
 import { attachmentBlock, attachmentIdsIn, MAX_ATTACH_FILES, type Attachment } from "@/lib/attachments";
 import { attachmentLinks, localAttachment, rememberPreview, revokePreview, uploadAttachment } from "@/lib/attach-client";
@@ -1759,9 +1759,6 @@ export default function DashboardPage() {
       const repoFile = repoFileIntent(text);
       let extraRepo = "";
       let strategyNote = "";
-      let resolvedText = text;                    // the command together with the request it continues (memory is read for THIS)
-      let accLevel: "standard" | "high" | "critical" = "standard";
-      const evidence: string[] = [];              // real tool outputs of this run: the final answer is checked against them
       if (repoFile) {
         workSet(chat.id, "Checking whether the repo is cloned…", "chat");
         extraRepo = await repoHint(chat);
@@ -1769,27 +1766,15 @@ export default function DashboardPage() {
         // 1) UNDERSTAND FIRST (with the chat's own model, so it cannot fail because of a helper model)
         workSet(chat.id, "Understanding what you want…", "chat");
         const recent = history.slice(0, -1);
-        // 1a) READ THE COMMAND together with the earlier messages: "haan kar do", "50 aur", "Pune ke liye bhi" continue an earlier request
-        const brief = readCommand(text, recent);
-        resolvedText = brief.resolved;
-        if (brief.followUp) workSet(chat.id, "Reading your command with the earlier messages…", "chat");
         const u = await understand((s, p) => callLLM(chat, s, p, [], "act"), {
-          text, resolved: brief.resolved,
+          text,
           recent: reply ? [...recent, { role: "assistant" as const, content: `(The owner is replying to THIS exact message of yours: "${reply.preview}")` }] : recent,
           role: roleOf(chat.id), tools: specs.map((s) => s.name), hasComputer: Boolean(e2bKey),
         });
         // 1b) STRATEGY: compare every route (tools, connected services, computer ...) and pick the best, most checkable one
-        // 1b) compare EVERY route the agent really has for this kind of job (connected services, built-in tools, vmaps, fast browser, computer last)
-        const plan = strategize(text, specs, { hasComputer: Boolean(e2bKey), recent, routeStats: loadRouteStats() });
-        accLevel = plan.profile.accuracy;
-        const lighter = lighterThanPc(plan.ladders) && plan.profile.steps < 2;
-        if (u.intent === "pc" && (lighter || (!forcePc(resolvedText, specs.map((s) => s.name)) && preferLighter(plan, "pc")))) { u.intent = "chat"; u.why = `strategy: ${plan.ladders[0]?.primary.label ?? plan.primary.label} is faster and as accurate as the computer`; }
+        const plan = strategize(text, specs, { hasComputer: Boolean(e2bKey) });
+        if (u.intent === "pc" && !forcePc(text, specs.map((s) => s.name)) && preferLighter(plan, "pc")) { u.intent = "chat"; u.why = `strategy: ${plan.primary.label} is better than the computer`; }
         if (u.intent === "chat") strategyNote = strategyPrompt(plan);
-        else if (u.intent === "team") u.task = (u.task || text) + briefPrompt(plan.brief) + ladderPrompt(plan.ladders, plan.profile);
-        else if (u.intent === "pc") u.task = (u.task || text) + briefPrompt(plan.brief);
-        if (plan.brief.notes.length) traceOf(chat.id)?.add("command", plan.brief.notes.join("; "));
-        for (const l of plan.ladders) traceOf(chat.id)?.add("route", `${l.title}: ${l.rungs.map((r) => `${r.id}(${r.speed}/${r.accuracy})`).join(" > ")}`);
-        if (plan.ladders[0] && u.intent === "chat") workSet(chat.id, `Best route: ${plan.ladders[0].primary.label}`, "chat");
         traceOf(chat.id)?.add("intent", `${u.intent}: ${u.why}`);
         traceOf(chat.id)?.add("strategy", `${plan.primary.id} (${plan.primary.score}) accuracy=${plan.profile.accuracy}; fallbacks: ${plan.fallbacks.map((f) => f.id).join(",")}`);
         workSet(chat.id, `Understood: ${INTENT_LABEL[u.intent] ?? u.intent}${u.why.startsWith("keyword") ? " (from a keyword)" : ""}`, "chat");
@@ -1802,10 +1787,10 @@ export default function DashboardPage() {
       }
 
       // 2) A normal answer: streaming, with the connected tools available
-      const fr = await fountBegin(chat.id, resolvedText, chat.model, chat.provider); // FOUNT: never throws, empty when off
+      const fr = await fountBegin(chat.id, text, chat.model, chat.provider); // FOUNT: never throws, empty when off
       const system =
         `You are ${chat.agentName}, an AI teammate working inside AgenticVenus. Be direct and useful, and focus on getting real work done for the person you're talking to.` +
-        brainPrompt(brainOf(chat.id), resolvedText) + planNote + MEMORY_PROMPT + (chat.connectors?.vercel ? DEPLOY_PROMPT : "") + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT;
+        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + (chat.connectors?.vercel ? DEPLOY_PROMPT : "") + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT;
       const base = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
       const at = Date.now();
       const userPrompt = (history.pop()?.content ?? text) + fr.block; // FOUNT note rides on the user turn so the cached system prompt stays identical
@@ -1856,12 +1841,8 @@ export default function DashboardPage() {
           if (c.name.startsWith("plan.")) planActive = true;
           patchChat(chat.id, { messages: [...base, { role: "assistant", content: `🔧 Using ${c.name}…`, at }] });
           workSet(chat.id, `🔧 Running ${c.name}…`, "chat");
-          const t0 = Date.now();
           const t = await execTool(chat, c.name, c.args, tainted);
-          const okRun = !/^(ERROR:|The user declined)/.test(t.text);
-          recordTool(c.name, okRun, Date.now() - t0); // learns which route is fast and reliable on this install
-          if (okRun && !c.name.startsWith("plan.")) evidence.push(t.text.slice(0, 6000));
-          fr.tool(c.name, okRun, t.text);
+          fr.tool(c.name, !/^(ERROR:|The user declined)/.test(t.text), t.text);
           if (t.flagged) tainted = true;
           results.push(`### ${c.name}\n${t.text}`);
         }
@@ -1874,20 +1855,6 @@ export default function DashboardPage() {
       if (planActive) {
         const st = await execTool(chat, "plan.status", {}, tainted);
         if (/PLAN OPEN:\s*\d+/.test(st.text)) replyOut = `${extractToolCalls(replyOut).clean}\n\n⏸️ Some steps are still open. Say "continue" and I will pick up where I stopped.`;
-      }
-
-      // ACCURACY CHECK: every link, e-mail, amount and big number in the answer must appear in a tool result of this run
-      if (accLevel !== "standard" && evidence.length) {
-        const g = gradeResult({ summary: extractToolCalls(replyOut).clean, evidence, accuracy: accLevel });
-        if (g.verdict !== "pass" && g.unsupported.length) {
-          workSet(chat.id, "Checking every number and link against the tool results…", "chat");
-          const fix = `ACCURACY CHECK FAILED: these items in your answer appear in no tool result of this run: ${g.unsupported.join(" | ")}.\nRewrite the final answer: keep only what the tool results prove, remove or replace the rest, and say plainly what could not be confirmed. Do not call a tool.`;
-          try {
-            const fixed = await callLLM(chat, system, fix, [...convo, { role: "assistant", content: replyOut }]);
-            const ft = extractToolCalls(fixed);
-            if (!ft.calls.length && ft.clean.trim()) replyOut = fixed;
-          } catch { /* keep the first answer */ }
-        }
       }
 
       const parsed = extractCommands(extractToolCalls(replyOut).clean);

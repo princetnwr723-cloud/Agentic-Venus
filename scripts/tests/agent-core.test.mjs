@@ -21,6 +21,11 @@ test("classifies the common provider errors", () => {
   assert.equal(classifyError(new Error("prompt is too long: 250000 tokens > 200000 maximum")).code, "context_exceeded");
   assert.equal(classifyError(new Error("model: gpt-9 does not exist")).code, "model_not_found");
   assert.equal(classifyError(new Error("fetch failed")).code, "network");
+  // a bare 404 / "unavailable" inside a longer text is NOT a missing model
+  assert.equal(classifyError(new Error("tool returned 404 for https://x.com")).code, "unknown");
+  assert.equal(classifyError(new ProviderError("The model is currently unavailable, high demand", 503)).code, "overloaded");
+  assert.equal(classifyError(new ProviderError("models/gemini-9 is not found for API version v1beta", 404)).code, "model_not_found");
+  assert.equal(classifyError(new Error("model: gpt-9 does not exist")).retryable, true);
   assert.equal(classifyError(new Error("something odd")).code, "unknown");
   assert.equal(classifyError(new ProviderError("boom", 503)).code, "overloaded");
 });

@@ -38,7 +38,7 @@ const SEQ = /\b(?:and then|after that|uske baad|uske bad|phir|fir|then)\b/gi;
 export function analyze(text: string, connected: string[] = []): Profile {
   const t = String(text ?? "").slice(0, 4000);
   const has = (k: keyof typeof RX) => RX[k].test(t);
-  const q = /\b(\d{1,4})\s+(?:[\w&-]+\s+){0,3}?(leads?|prospects?|companies|contacts?|emails?|startups?|businesses|clients?|customers?|listings?|products?|results?|articles?|jobs?|profiles?|founders?|ceos?|owners?|agencies|restaurants?|dentists?|doctors?|clinics?|shops?|stores?|influencers?|youtubers?|people|professionals|candidates|vendors|suppliers|stores|hotels?|schools?|colleges?)\b/i.exec(t);
+  const q = /\b(\d{1,4})\s+(?:[\w&-]+\s+){0,3}?(leads?|prospects?|companies|contacts?|emails?|startups?|businesses|clients?|customers?|listings?|products?|results?|articles?|jobs?|profiles?)\b/i.exec(t);
   const listed = t.split("\n").filter((l) => /^\s*(?:\d{1,2}\s*[.)]|[-*•]|step\s*\d+)/i.test(l)).length;
   const steps = Math.max(listed, (t.match(SEQ) ?? []).length + 1);
   const quota = q ? Math.min(300, Number(q[1])) : 0;

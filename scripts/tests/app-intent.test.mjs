@@ -8,8 +8,7 @@ import path from 'node:path';
 const src = fs.readFileSync(new URL('../../lib/intent.ts', import.meta.url), 'utf8')
   .replace(/^import \{ repoFileIntent \}.*$/m, 'const repoFileIntent = () => false;')
   .replace(/^import \{ socialToolIntent \}.*$/m, 'const socialToolIntent = () => false;')
-  .replace(/^import \{ REA_REFUSAL, reaBlocked \}.*$/m, 'const REA_REFUSAL = "no"; const reaBlocked = () => false;')
-  .replace(/^import \{ localSearchIntent \}.*$/m, `import { localSearchIntent } from "${new URL('../../lib/vmaps/leads.ts', import.meta.url).href}";`);
+  .replace(/^import \{ REA_REFUSAL, reaBlocked \}.*$/m, 'const REA_REFUSAL = "no"; const reaBlocked = () => false;');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'intent-'));
 const file = path.join(dir, 'intent.ts');
 fs.writeFileSync(file, src);

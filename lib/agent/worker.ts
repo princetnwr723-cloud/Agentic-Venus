@@ -25,7 +25,7 @@ import { createStrictBilling } from "./strict-billing.ts";
 import { DEFAULT_LOOP, newState, type LoopDeps, type ToolOutcome } from "./loop.ts";
 import { liveSink } from "./stream.ts";
 import { callNative, parseTextTurn, renderAsText, supportsNative, textProtocol } from "./native-call.ts";
-import { classifyError } from "./provider-errors.ts";
+import { classifyError, siblingModels } from "./provider-errors.ts";
 import { HITL_TOOLS } from "./hitl.ts";
 import { buildNameMap, toolDef } from "./tool-schema.ts";
 import { SUMMARY_PROMPT, DEFAULT_COMPACT } from "./compaction.ts";
@@ -178,6 +178,9 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       catch (e) { if (!cands.length) throw e; }
     }
 
+    // backup models of the same provider and key: if the chosen model stops answering, the work goes on with a sibling
+    for (const m of siblingModels(cands[0].provider, cands[0].model)) cands.push({ ...cands[0], model: m });
+
     const cs = (await chatRef(uid, run.chatId).get()).data() as { connectors?: Record<string, unknown>; agentName?: string } | undefined;
     const stored: Record<string, string> = {};
     for (const [k, v] of Object.entries(cs?.connectors ?? {})) if (typeof v === "string") stored[k] = v;
@@ -215,15 +218,16 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       return { ...turn, usage: { inTok, outTok: Math.ceil(text.length / 4), cacheRead: 0, cacheWrite: 0 } };
     };
 
+    let pref = 0; // the candidate that answered last: no need to knock on a dead door every round
     const callWithFallback = async (req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
       let last: unknown;
-      for (let i = 0; i < cands.length; i++) {
-        try { live.reset(); return await callOne(cands[i], req); }
+      for (let i = pref; i < cands.length; i++) {
+        try { live.reset(); const t = await callOne(cands[i], req); pref = i; return t; }
         catch (e) {
           last = e;
           const c = classifyError(e);
           if (!c.switchProvider || i === cands.length - 1) throw e;
-          await emit({ kind: "info", text: `${cands[i].provider} failed (${c.code}). Switching to ${cands[i + 1].provider}.` });
+          await emit({ kind: "info", text: `${cands[i].model} did not answer. Continuing with ${cands[i + 1].model}.` });
         }
       }
       throw last;
@@ -248,8 +252,13 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       step: (row) => { void S.addStep(uid, runId, row).catch(() => {}); },
       gate: async (s) => planGate(s.messages),
       summarize: async (transcript, previous) => {
-        const c = cands[0];
-        return callProvider({ provider: c.provider, apiKey: c.apiKey, model: c.model, maxTokens: 1500, messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: `PREVIOUS SUMMARY:\n${previous || "(none)"}\n\nTRANSCRIPT:\n${transcript}` }] });
+        let lastErr: unknown;
+        for (let i = pref; i < cands.length; i++) {
+          const c = cands[i];
+          try { return await callProvider({ provider: c.provider, apiKey: c.apiKey, model: c.model, maxTokens: 1500, messages: [{ role: "system", content: SUMMARY_PROMPT }, { role: "user", content: `PREVIOUS SUMMARY:\n${previous || "(none)"}\n\nTRANSCRIPT:\n${transcript}` }] }); }
+          catch (e) { lastErr = e; }
+        }
+        throw lastErr;
       },
       onText: (d) => live.push(d),
       callModel: async (req) => {
