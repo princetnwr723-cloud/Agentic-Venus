@@ -163,8 +163,11 @@ export async function completeSignIn(uid: string, pasted: string): Promise<{ ema
     tok = await tokenRequest({ grant_type: "authorization_code", client_id: clientId, code, code_verifier: pending.verifier, redirect_uri: REDIRECT_URI, resource: RESOURCE });
   } catch (e) {
     await pendingRef(uid).delete().catch(() => {}); // the code is single use: start over
-    if ((e as { code?: string }).code === "invalid_grant") throw new Error("That sign-in code was already used or expired. Please start again.");
-    throw new Error(`ChatGPT refused the sign-in code: ${e instanceof Error ? e.message : "unknown error"}`);
+    const secs = Math.round((Date.now() - pending.at) / 1000);
+    const why = e instanceof Error ? e.message : "unknown error";
+    console.error("[chatgpt] code exchange failed", { code: (e as { code?: string }).code, why, secs, newRegistration: pending.clientId === NEW_CLIENT, clientIdPrefix: clientId.slice(0, 8) });
+    if ((e as { code?: string }).code === "invalid_grant") throw new Error(`ChatGPT refused the sign-in code (invalid_grant: ${why}). It was ${secs}s after you pressed Sign in. Codes are short-lived and work once: paste the address right after the page fails to load, then start again.`);
+    throw new Error(`ChatGPT refused the sign-in code: ${why}`);
   }
   await pendingRef(uid).delete().catch(() => {});
 

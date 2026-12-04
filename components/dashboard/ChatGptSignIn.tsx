@@ -41,11 +41,12 @@ export default function ChatGptSignIn() {
     setBusy(false);
   }
 
-  async function finish() {
-    if (!pasted.trim()) return;
+  async function finish(value?: string) {
+    const text = (value ?? pasted).trim();
+    if (!text || busy) return;
     setBusy(true); setError(null);
     try {
-      await api({ action: "complete", callback: pasted.trim() });
+      await api({ action: "complete", callback: text });
       setProviderRef("chatgpt", "vault:provider.chatgpt");
       setPasted(""); setStep("idle");
       await load();
@@ -54,6 +55,7 @@ export default function ChatGptSignIn() {
       setError(e instanceof Error ? e.message : "Could not finish the sign-in.");
       setPasted(""); setStep("idle");
     }
+    await load(); // the sign-in may have gone through even if the answer was an error
     setBusy(false);
   }
 
@@ -95,14 +97,15 @@ export default function ChatGptSignIn() {
           <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-muted">
             <li>Sign in and approve in the ChatGPT tab that just opened.</li>
             <li>The next page will say it <b>can&apos;t be reached</b> (it starts with <code className="text-ink">{status.redirectUri?.split("/auth")[0] ?? "http://127.0.0.1:1455"}</code>). That is expected.</li>
-            <li>Copy the full address from that tab&apos;s address bar and paste it here.</li>
+            <li>Copy the full address from that tab&apos;s address bar and paste it here <b>right away</b>. The code is short-lived, and pasting finishes the sign-in by itself.</li>
           </ol>
           <input
-            value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="http://127.0.0.1:1455/auth/callback?code=…"
+            value={pasted} onChange={(e) => setPasted(e.target.value)}
+            onPaste={(e) => { const t = e.clipboardData.getData("text"); if (/[?&]code=/.test(t)) { e.preventDefault(); setPasted(t); finish(t); } }} placeholder="http://127.0.0.1:1455/auth/callback?code=…"
             className="w-full rounded-md border border-line bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold"
           />
           <div className="flex gap-2">
-            <button onClick={finish} disabled={busy || !pasted.trim()} className="flex flex-1 items-center justify-center gap-2 rounded-md bg-white px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90 disabled:opacity-50">
+            <button onClick={() => finish()} disabled={busy || !pasted.trim()} className="flex flex-1 items-center justify-center gap-2 rounded-md bg-white px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90 disabled:opacity-50">
               {busy && <Loader2 size={13} className="animate-spin" />} Finish sign-in
             </button>
             <button onClick={() => { setStep("idle"); setPasted(""); setError(null); }} className="rounded-md border border-line px-3 py-1.5 text-xs text-muted hover:text-ink">Cancel</button>
