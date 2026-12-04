@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { doc, onSnapshot } from "firebase/firestore";
-import { ArrowLeft, Check, Code2, Copy, ExternalLink, Globe, LayoutDashboard, LoaderCircle, MessageSquare, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, Check, Code2, Copy, ExternalLink, Globe, LayoutDashboard, Loader2, MessageSquare, RefreshCw, X } from "lucide-react";
 import VAppCard from "@/components/rich/VAppCard";
 import AppWorkspace from "@/components/apps/AppWorkspace";
 import { db } from "@/lib/firebase";
@@ -77,7 +77,7 @@ export default function VAppsPanel({ open, onClose, currentChatId, target }: { o
     if (!open) return;
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (selSite) setSelSite(null); else if (selCode) { setSelCode(null); setSelChat(null); void load(); } else if (sel) setSel(null); else onClose(); } };
     window.addEventListener("keydown", k);
-    const o = document.body.style.overflow; document.body.style.overflow = "hidden";
+    const o = document.body.style.overflow; if (!selCode) document.body.style.overflow = "hidden"; // an open app is docked beside the chat: the chat stays scrollable
     return () => { window.removeEventListener("keydown", k); document.body.style.overflow = o; };
   }, [open, sel, selCode, selSite, onClose, load]);
 
@@ -85,15 +85,18 @@ export default function VAppsPanel({ open, onClose, currentChatId, target }: { o
   const picked = apps?.find((a) => a.appId === sel) ?? null;
   const pickedCode: CodeProject | null = selCode ? (selProj ?? codeApps.find((p) => p.id === selCode) ?? ({ id: selCode, chatId: chatOfProject(selCode), name: "Your app", createdAt: 0, updatedAt: 0, ctx: "", log: [] } as CodeProject)) : null;
   const pickedSite = sites.find((x) => x.slug === selSite) ?? null;
+  const docked = Boolean(pickedCode); // an app that is open sits beside the chat on desktop (like an artifact); lists stay a centred card
   const link = (a: AppSummary) => `${window.location.origin}/a/${a.slug}`;
   const copy = async (t: string, k: string) => { try { await navigator.clipboard.writeText(t); setCopied(k); setTimeout(() => setCopied(""), 1500); } catch { /* clipboard blocked: the link is shown anyway */ } };
   const goChat = (a: AppSummary) => { if (!a.chatId || a.chatId === currentChatId) { onClose(); return; } window.location.assign(`/dashboard?chat=${encodeURIComponent(a.chatId)}`); };
   const btn = "inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-line bg-panel2 px-3.5 text-[13px] font-medium text-ink transition hover:bg-panel active:opacity-70";
 
   return createPortal(
-    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label="Your apps">
-      <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 top-[max(2rem,var(--sat))] flex flex-col overflow-hidden rounded-t-3xl border border-line bg-bg shadow-2xl md:inset-auto md:left-1/2 md:top-1/2 md:h-[min(86dvh,760px)] md:w-[min(900px,94vw)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl">
+    <div className={`fixed inset-0 z-[80] ${docked ? "md:pointer-events-none" : ""}`} role="dialog" aria-modal={!docked} aria-label="Your apps">
+      <div className={`absolute inset-0 bg-black/55 backdrop-blur-[2px] ${docked ? "md:hidden" : ""}`} onClick={onClose} />
+      <div className={`absolute inset-x-0 bottom-0 top-[max(2rem,var(--sat))] flex flex-col overflow-hidden rounded-t-3xl border border-line bg-bg shadow-2xl ${docked
+        ? "md:pointer-events-auto md:inset-y-0 md:left-auto md:right-0 md:top-0 md:w-[min(56vw,860px)] md:rounded-none md:rounded-l-3xl md:border-r-0"
+        : "md:inset-auto md:left-1/2 md:top-1/2 md:h-[min(86dvh,760px)] md:w-[min(900px,94vw)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-3xl"}`}>
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-3 sm:px-4">
           {picked || pickedCode || pickedSite ? (
             <button type="button" onClick={() => { const wasCode = Boolean(selCode); setSel(null); setSelCode(null); setSelChat(null); setSelSite(null); if (wasCode) void load(); }} aria-label="Back to all apps" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-panel2"><ArrowLeft size={20} /></button>
@@ -124,7 +127,7 @@ export default function VAppsPanel({ open, onClose, currentChatId, target }: { o
           {/* an app Venus builds in chat: watch it being built, then it opens and runs here */}
           {pickedCode && (
             <div className="space-y-2">
-              {pickedCode.running && <div className="flex items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-[12px] text-muted"><LoaderCircle size={14} className="animate-spin" />Venus is building this app. It opens here by itself when it is finished.</div>}
+              {pickedCode.running && <div className="flex items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 text-[12px] text-muted"><Loader2 size={14} className="animate-spin" />Venus is building this app. It opens here by itself when it is finished.</div>}
               <AppWorkspace key={pickedCode.id} chatId={pickedCode.chatId || chatOfProject(pickedCode.id)} projectId={pickedCode.id} />
             </div>
           )}

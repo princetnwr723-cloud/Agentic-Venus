@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FieldPath, doc, onSnapshot, updateDoc } from "firebase/firestore";
-import { Download, Eye, File as FileIcon, Maximize2, RefreshCw, RotateCcw, Square, Terminal, X } from "lucide-react";
+import { Copy, Download, Eye, AlertTriangle, File as FileIcon, Maximize2, RefreshCw, RotateCcw, Square, Terminal, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import Markdown from "@/components/Markdown";
 import { useAuth } from "@/lib/auth-context";
@@ -10,6 +10,7 @@ import { useKeys } from "@/lib/keys-context";
 import { db } from "@/lib/firebase";
 import { touch } from "@/lib/computers";
 import { listChats, type Chat } from "@/lib/chats";
+import { getActiveChat } from "@/lib/avatar-activity";
 import { setStop, watchCodeProject, type CodeProject } from "@/lib/code-store";
 import { wsCall, type CodeEnv } from "@/lib/code-agent";
 import type { ProjectKind } from "@/lib/code-kind";
@@ -38,6 +39,10 @@ function DiffBox({ lines }: { lines: NonNullable<CodeProject["log"][number]["lin
 }
 
 type Live = { state: "idle" | "starting" | "ready" | "failed"; url: string | null; log: string ; plan?: { label: string; dir: string; cmd: string; note: string } | null };
+// Errors inside the preview are caught and shown with a one-tap "Fix it" (the agent gets the error and repairs the app).
+const ERR_CATCHER = `<script>(function(){var s=function(m){try{parent.postMessage({venusErr:String(m).slice(0,300)},"*")}catch(e){}};addEventListener("error",function(e){s((e.message||"Error")+(e.lineno?" (line "+e.lineno+")":""))});addEventListener("unhandledrejection",function(e){s("Promise: "+(e.reason&&e.reason.message||e.reason))})})()</script>`;
+const withErrCatcher = (html: string): string => (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + ERR_CATCHER) : ERR_CATCHER + html);
+
 type Tab = "preview" | "files" | "terminal" | "checkpoints" | "repo";
 
 /** The one place where an app is built, watched live and run: used inside the Apps panel (there is no separate Code page any more). */
@@ -54,6 +59,8 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
   const [mview, setMview] = useState<"work" | "side">("side");
   const [tree, setTree] = useState<string[]>([]);
   const [file, setFile] = useState<{ path: string; content: string } | null>(null);
+  const [pageErr, setPageErr] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
   const [checks, setChecks] = useState<Array<{ sha: string; when: string; msg: string }>>([]);
   const [page, setPage] = useState<{ html: string; entry: string; files: string[]; hasPackage?: boolean } | null>(null);
   const [entry, setEntry] = useState("");
@@ -236,10 +243,14 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
     setLive({ state: "idle", url: null, log: "" });
   }
 
+  useEffect(() => { setPageErr(""); }, [page?.html]);
+
   // links between local pages inside the static preview
   useEffect(() => {
     const on = (e: MessageEvent) => {
       if (!page || e.source !== frameRef.current?.contentWindow) return;
+      const er = e.data && typeof e.data === "object" ? (e.data as { venusErr?: unknown }).venusErr : null;
+      if (typeof er === "string") { setPageErr((cur) => cur || er); return; }
       const h = e.data && typeof e.data === "object" ? (e.data as { venusNav?: unknown }).venusNav : null;
       if (typeof h !== "string") return;
       const cur = entry || page.entry;
@@ -363,7 +374,7 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
   const inp = "w-full rounded-md border border-line bg-bg px-2.5 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold focus:outline-none";
 
   return (
-    <div className="flex h-[74dvh] min-h-[420px] flex-col bg-bg md:h-[min(74dvh,640px)] md:flex-row">
+    <div className="flex h-[74dvh] min-h-[420px] flex-col bg-bg md:h-[calc(100dvh-8.5rem)] md:flex-row">
       {/* phone: top bar */}
       <header className="flex shrink-0 items-center gap-2 pb-2 md:hidden">
         <div className="min-w-0 flex-1">
@@ -426,7 +437,7 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
 
             <aside className={`${mview === "side" ? "flex" : "hidden"} min-h-0 w-full min-w-0 flex-1 flex-col p-0 md:flex md:w-[50%] md:min-w-[340px] md:flex-none md:p-3`}>
               <div className="flex gap-1 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {(["preview", "files", "terminal", "checkpoints", "repo"] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-xs capitalize ${tab === t ? "bg-panel2 text-ink" : "text-muted hover:text-ink"}`}>{t}</button>)}
+                {(["preview", "files", "terminal", "checkpoints", "repo"] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-xs capitalize ${tab === t ? "bg-panel2 text-ink" : "text-muted hover:text-ink"}`}>{t === "checkpoints" ? "versions" : t}</button>)}
                 <button onClick={() => { refreshSide(); if (mode === "static") refreshPreview(); }} className="ml-auto text-muted hover:text-ink"><RefreshCw size={13} /></button>
               </div>
               <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-panel">
@@ -449,11 +460,18 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
                       )}
                       <span className="ml-auto flex gap-1">{(["desktop", "tablet", "mobile"] as const).map((d) => <button key={d} onClick={() => setDevice(d)} className={`rounded px-1.5 py-0.5 ${device === d ? "bg-panel2 text-ink" : "text-muted"}`}>{d === "desktop" ? "🖥" : d === "tablet" ? "▭" : "📱"}</button>)}</span>
                     </div>
+                    {pageErr && (
+                      <div className="flex items-center gap-2 border-b border-line bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">
+                        <AlertTriangle size={13} className="shrink-0" /><span className="min-w-0 flex-1 truncate" title={pageErr}>{pageErr}</span>
+                        {chatId === getActiveChat() && !proj?.running && <button onClick={() => { window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId, text: `The app shows an error in the preview. Please find the cause and fix it: ${pageErr}` } })); setPageErr(""); }} className="shrink-0 rounded-md bg-red-500 px-2 py-0.5 font-medium text-white">Fix it</button>}
+                        <button onClick={() => setPageErr("")} aria-label="Dismiss" className="shrink-0 text-red-300/70 hover:text-red-200"><X size={12} /></button>
+                      </div>
+                    )}
                     <div className={full ? "fixed inset-0 z-50 overflow-auto bg-[#0b0c10] p-3" : "relative min-h-0 flex-1 overflow-auto bg-[#0b0c10] p-2"}>
                       <button onClick={() => setFull((v) => !v)} title={full ? "Exit fullscreen" : "Fullscreen preview"} className="absolute right-3 top-3 z-10 rounded-md bg-black/60 p-1.5 text-white hover:bg-black/80">{full ? <X size={15} /> : <Maximize2 size={15} />}</button>
                       {vercelPanel ? vercelPanel : mode === "static" ? (
                         page?.html ? (
-                          <iframe ref={frameRef} key={page.entry + ":" + hash(page.html)} sandbox="allow-scripts allow-forms allow-popups" srcDoc={page.html} title="Preview" style={{ width: devW ?? "100%", maxWidth: "100%" }} className={frameCls} />
+                          <iframe ref={frameRef} key={page.entry + ":" + hash(page.html)} sandbox="allow-scripts allow-forms allow-popups" srcDoc={withErrCatcher(page.html)} title="Preview" style={{ width: devW ?? "100%", maxWidth: "100%" }} className={frameCls} />
                         ) : (
                           <div className="mx-auto mt-10 max-w-xs space-y-3 text-center text-xs text-muted">
                             <p>{err || "Nothing to show yet. Ask the agent in the chat to build your app — it appears here as soon as it is finished."}</p>
@@ -478,7 +496,12 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
                       {tree.length === 0 && <p className="p-2 text-xs text-faint">No files yet.</p>}
                       {tree.map((f) => <button key={f} onClick={() => openFile(f)} style={{ paddingLeft: 6 + (f.split("/").length - 1) * 10 }} className={`flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left font-mono text-[11px] hover:bg-panel2 ${file?.path === f ? "bg-panel2 text-gold" : "text-muted"}`}><FileIcon size={11} />{f}</button>)}
                     </div>
-                    {file && <pre className="min-h-0 flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink">{file.content}</pre>}
+                    {file && (
+                      <div className="relative min-h-0 flex-1">
+                        <button onClick={async () => { try { await navigator.clipboard.writeText(file.content); setCopiedCode(true); setTimeout(() => setCopiedCode(false), 1500); } catch { /* clipboard blocked */ } }} className="absolute right-2 top-2 z-10 flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-[10px] text-white hover:bg-black/80"><Copy size={11} />{copiedCode ? "Copied" : "Copy"}</button>
+                        <pre className="h-full overflow-auto p-3 font-mono text-[11px] leading-relaxed text-ink">{file.content}</pre>
+                      </div>
+                    )}
                   </div>
                 )}
                 {sandboxId && tab === "terminal" && (
@@ -493,10 +516,12 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
                       <button onClick={zip} className="flex items-center gap-1.5 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2"><Download size={12} /> Create zip</button>
                       {zipUrl && <a href={zipUrl} className="text-xs text-gold underline">Download project.zip</a>}
                     </div>
-                    {checks.map((c) => (
+                    {checks.length === 0 && <p className="text-xs text-faint">Every change the agent makes is saved as a version. Restore any of them with one tap.</p>}
+                    {checks.map((c, i) => (
                       <div key={c.sha} className="flex items-center gap-2 border-b border-line py-2 text-xs">
-                        <span className="font-mono text-gold">{c.sha}</span><span className="min-w-0 flex-1 truncate text-ink">{c.msg}</span><span className="text-faint">{c.when}</span>
-                        <button onClick={() => restore(c.sha)} title="Restore" className="text-muted hover:text-ink"><RotateCcw size={13} /></button>
+                        <span className="w-8 shrink-0 font-semibold text-gold">v{checks.length - i}</span><span className="min-w-0 flex-1 truncate text-ink">{c.msg}</span><span className="text-faint">{c.when}</span>
+                        <span className="font-mono text-[10px] text-faint">{c.sha}</span>
+                        {i === 0 ? <span className="rounded bg-panel2 px-1.5 py-0.5 text-[10px] text-muted">current</span> : <button onClick={() => restore(c.sha)} title="Restore this version" className="text-muted hover:text-ink"><RotateCcw size={13} /></button>}
                       </div>
                     ))}
                   </div>

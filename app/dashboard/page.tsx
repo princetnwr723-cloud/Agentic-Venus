@@ -1570,6 +1570,15 @@ export default function DashboardPage() {
   }
 
   /** Used by the composer AND by the two suggestion buttons under every reply. */
+  // other parts of the app (the Apps panel "Fix it" button) can send a message into the open chat
+  const sendRef = useRef<(t: string, cid?: string) => void>(() => {});
+  sendRef.current = (t, cid) => { if (cid && cid !== activeChat?.id) return; void submitText(t); };
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<{ chatId?: string; text?: string }>).detail; if (d?.text) sendRef.current(d.text, d.chatId); };
+    window.addEventListener("venus:send-chat", on);
+    return () => window.removeEventListener("venus:send-chat", on);
+  }, []);
+
   async function submitText(text: string) {
     if (!text || !user || !activeChat || sending) return;
     const chat = activeChat;
