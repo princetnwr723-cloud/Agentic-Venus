@@ -25,7 +25,7 @@ import { createStrictBilling } from "./strict-billing.ts";
 import { DEFAULT_LOOP, newState, type LoopDeps, type ToolOutcome } from "./loop.ts";
 import { liveSink } from "./stream.ts";
 import { callNative, parseTextTurn, renderAsText, supportsNative, textProtocol } from "./native-call.ts";
-import { classifyError } from "./provider-errors.ts";
+import { classifyError, isSoft, userMessage } from "./provider-errors.ts";
 import { fallbackModels } from "./model-fallback.ts";
 import { HITL_TOOLS } from "./hitl.ts";
 import { buildNameMap, toolDef } from "./tool-schema.ts";
@@ -216,8 +216,8 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       return { ...turn, usage: { inTok, outTok: Math.ceil(text.length / 4), cacheRead: 0, cacheWrite: 0 } };
     };
 
-    let backupsLoaded = false;
     let pref = 0; // the candidate that answered last: no need to knock on a dead door every round
+    const expanded = new Set<string>();
     const callWithFallback = async (req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
       let last: unknown;
       for (let i = pref; i < cands.length; i++) {
@@ -226,16 +226,17 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
           last = e;
           const c = classifyError(e);
           if (!c.switchProvider) throw e;
-          // the last candidate failed too: look up backup models of the SAME provider and key, once per slice, whatever model the chat uses
-          if (i === cands.length - 1 && !backupsLoaded) {
-            backupsLoaded = true;
-            const primary = cands[0];
-            for (const m of await fallbackModels(primary.provider, primary.apiKey, primary.model).catch(() => [] as string[])) {
-              if (!cands.some((x) => x.provider === primary.provider && x.model === m)) cands.push({ ...primary, model: m });
-            }
+          // this model did not answer: first try other models of the SAME provider and key (whatever the chat uses), right after it,
+          // before any other provider. Once per provider and slice. A bad key or no credit is not a model problem: no point.
+          const cand = cands[i];
+          if (isSoft(c) && !expanded.has(cand.provider)) {
+            expanded.add(cand.provider);
+            const extra = await fallbackModels(cand.provider, cand.apiKey, cand.model).catch(() => [] as string[]);
+            const fresh = extra.filter((m) => !cands.some((x) => x.provider === cand.provider && x.model === m));
+            cands.splice(i + 1, 0, ...fresh.map((m) => ({ ...cand, model: m })));
           }
           if (i === cands.length - 1) throw e;
-          await emit({ kind: "info", text: `${cands[i].model} did not answer. Continuing with ${cands[i + 1].model}.` });
+          await emit({ kind: "info", text: `${cand.model} did not answer. Continuing with ${cands[i + 1].model}.` });
         }
       }
       throw last;
@@ -313,7 +314,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     const message = e instanceof Error ? e.message.slice(0, 300) : "The run failed.";
     // our own crashes (code "unknown") alert the operator; a bad key or a provider outage is the owner's / the provider's matter and is only logged
     await captureError(e, { where: "agent/worker", uid, runId, chatId: run.chatId, level: c.code === "unknown" ? "error" : "warning" }).catch(() => undefined);
-    await emit({ kind: "error", text: message });
+    await emit({ kind: "error", text: c.code === "unknown" ? message : userMessage(c) });
     // a crash before the loop started: the run is over, but never silently
     await finish({ status: "error", endedAt: Date.now(), error: { code: c.code, message } }, null).catch(() => {});
     await cleanup();
