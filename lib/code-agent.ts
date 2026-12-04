@@ -301,6 +301,12 @@ async function agentLoop(ctx: Ctx, instruction: string, o: { readOnly: boolean; 
       if (SERVER_TOOLS.has(c.name)) {
         if (WRITE_TOOLS.has(c.name) && o.readOnly) { out[i] = "Blocked: this is a read-only agent."; continue; }
         if (c.name === "write" || c.name === "edit") hooks.event({ kind: "diff", text: c.name, path: c.attrs.path, lines: diffOf(c), depth: d });
+        // instant render: the open app shows the page the moment the model has written it, without waiting for the computer
+        if ((c.name === "write" || c.name === "edit") && c.attrs.path && typeof window !== "undefined") {
+          try {
+            window.dispatchEvent(new CustomEvent("venus:app-file", { detail: { ws: ctx.project.id, path: c.attrs.path, ...(c.name === "write" ? { content: c.body.replace(/^\n/, "").replace(/\n$/, "") } : { old: c.old, new: c.new }) } }));
+          } catch { /* only a nicety */ }
+        }
         pending.push({ idx: i, call: c });
         continue;
       }

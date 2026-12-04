@@ -216,11 +216,11 @@ export async function unpublish(uid: string, slug: string): Promise<void> {
 }
 
 /** The files of the chat's computer that make up the site. A built folder (dist, build, out, public, docs) is found when the top has no index.html. */
-export async function collectWorkspace(uid: string, chatId: string, dir?: string): Promise<{ dir: string; files: PubFile[] }> {
+export async function collectWorkspace(uid: string, chatId: string, dir?: string, ws?: string): Promise<{ dir: string; files: PubFile[] }> {
   const d = String(dir || "").trim().replace(/^\.?\/+/, "").replace(/\/+$/, "");
   if (d && (!/^[A-Za-z0-9._\/-]+$/.test(d) || d.split("/").some((x) => x === ".." || x.startsWith(".")))) throw new Error("That folder name is not allowed.");
   const { sb } = await codeSandboxFor(uid, chatId);
-  const script = `cd ${q(wsRoot(chatId))} 2>/dev/null || { echo NOWS; exit 3; }
+  const script = `cd ${q(wsRoot(ws || chatId))} 2>/dev/null || { echo NOWS; exit 3; }
 D=${q(d)}
 PICK=""
 if [ -n "$D" ]; then [ -f "$D/index.html" ] && PICK="$D"; else for c in . dist build out public docs; do [ -f "$c/index.html" ] && { PICK="$c"; break; }; done; fi

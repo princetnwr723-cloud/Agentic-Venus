@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { slugFromName, slugProblem } from "@/lib/site-core";
 import {
-  connectSupabase, deleteRow, getAppInsights, getOwnedSite, getStatsView, listRows, listSites, sitesDomain, supabaseRows, supabaseTables, tierFor, unpublish, urlFor, switchToManaged,
+  collectWorkspace, publishFiles, connectSupabase, deleteRow, getAppInsights, getOwnedSite, getStatsView, listRows, listSites, sitesDomain, supabaseRows, supabaseTables, tierFor, unpublish, urlFor, switchToManaged,
   type SiteDoc,
 } from "@/lib/site-server";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60; // publishing reads the files from the chat computer first
 
 const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 // What the panel may see about a site. Keys never leave the server: only whether a secret key is saved.
 const view = (s: SiteDoc) => ({
-  slug: s.slug, title: s.title, url: urlFor(s.slug), version: s.version, files: Object.keys(s.files).length, bytes: s.total, rows: s.rows,
+  slug: s.slug, chatId: s.chatId, title: s.title, url: urlFor(s.slug), version: s.version, files: Object.keys(s.files).length, bytes: s.total, rows: s.rows,
   createdAt: s.createdAt, updatedAt: s.updatedAt, suspended: !!s.suspended,
   backend: s.backend.mode === "supabase" && s.backend.supabase
     ? { mode: "supabase" as const, url: s.backend.supabase.url, hasService: s.backend.supabase.hasService }
@@ -42,6 +43,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ...(await listRows(s.slug, str(body.collection, 40) || undefined, 100)) }, { headers: { "Cache-Control": "no-store" } });
     }
     if (action === "row_delete") { const s = await getOwnedSite(uid, slug); return NextResponse.json({ ok: true, deleted: await deleteRow(s.slug, str(body.id, 40)) }); }
+    // One-click publish from the Apps panel: the owner pressing the button is the approval (the agent tool asks in chat instead).
+    if (action === "publish") {
+      if (!sitesDomain()) throw new Error("Site hosting is not switched on yet: set SITES_DOMAIN in the server settings.");
+      const chatId = str(body.chatId, 80), ws = str(body.ws, 120) || chatId;
+      if (!chatId || !(ws === chatId || ws.startsWith(chatId + "__"))) throw new Error("That app does not belong to this chat.");
+      const name = slugFromName(str(body.name, 60).split(".")[0]) || slugFromName(body.title);
+      if (!name) throw new Error("Give the site a name (letters, digits, hyphens).");
+      const bad = slugProblem(name);
+      if (bad) throw new Error(`"${name}": ${bad}`);
+      const { dir, files } = await collectWorkspace(uid, chatId, str(body.dir, 120), ws);
+      const r = await publishFiles(uid, chatId, name, str(body.title, 80) || name, files, (await tierFor(uid)).sites);
+      return NextResponse.json({ ok: true, slug: name, url: r.url, version: r.version, files: r.files, bytes: r.bytes, created: r.created, dir });
+    }
     if (action === "unpublish") { await unpublish(uid, slug); return NextResponse.json({ ok: true }); }
     if (action === "connect_supabase") {
       await connectSupabase(uid, slug, { url: body.url, anonKey: body.anonKey, serviceKey: body.serviceKey });

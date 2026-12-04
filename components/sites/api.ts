@@ -2,7 +2,7 @@
 import { auth } from "@/lib/firebase";
 
 export type SiteView = {
-  slug: string; title: string; url: string; version: number; files: number; bytes: number; rows: number; createdAt: number; updatedAt: number; suspended: boolean;
+  slug: string; chatId?: string; title: string; url: string; version: number; files: number; bytes: number; rows: number; createdAt: number; updatedAt: number; suspended: boolean;
   backend: { mode: "managed" } | { mode: "supabase"; url: string; hasService: boolean };
 };
 export type TierInfo = { id: string; name: string; sites: number; historyDays: number };

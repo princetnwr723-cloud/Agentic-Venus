@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FieldPath, doc, onSnapshot, updateDoc } from "firebase/firestore";
-import { Copy, Download, Eye, AlertTriangle, File as FileIcon, Maximize2, RefreshCw, RotateCcw, Square, Terminal, X } from "lucide-react";
+import { Check, Copy, Download, Globe, Eye, AlertTriangle, File as FileIcon, Maximize2, RefreshCw, RotateCcw, Square, Terminal, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import Markdown from "@/components/Markdown";
 import { useAuth } from "@/lib/auth-context";
@@ -11,6 +11,8 @@ import { db } from "@/lib/firebase";
 import { touch } from "@/lib/computers";
 import { listChats, type Chat } from "@/lib/chats";
 import { getActiveChat } from "@/lib/avatar-activity";
+import { sitesApi, type SiteView } from "@/components/sites/api";
+import { slugFromName } from "@/lib/site-core";
 import { setStop, watchCodeProject, type CodeProject } from "@/lib/code-store";
 import { wsCall, type CodeEnv } from "@/lib/code-agent";
 import type { ProjectKind } from "@/lib/code-kind";
@@ -43,6 +45,34 @@ type Live = { state: "idle" | "starting" | "ready" | "failed"; url: string | nul
 const ERR_CATCHER = `<script>(function(){var s=function(m){try{parent.postMessage({venusErr:String(m).slice(0,300)},"*")}catch(e){}};addEventListener("error",function(e){s((e.message||"Error")+(e.lineno?" (line "+e.lineno+")":""))});addEventListener("unhandledrejection",function(e){s("Promise: "+(e.reason&&e.reason.message||e.reason))})})()</script>`;
 const withErrCatcher = (html: string): string => (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + ERR_CATCHER) : ERR_CATCHER + html);
 
+// ---- Instant render: pages written by the agent are shown at once, assembled in the browser (CSS and JS files inlined) ----
+const norm = (p: string) => p.replace(/^.*\/work\/[^/]+\//, "").replace(/^\.?\/+/, "");
+const joinRel = (base: string, ref: string) => {
+  const out: string[] = [];
+  for (const x of ((ref.startsWith("/") ? ref.slice(1) : (base ? base + "/" : "") + ref).split("?")[0].split("#")[0]).split("/")) { if (!x || x === ".") continue; if (x === "..") out.pop(); else out.push(x); }
+  return out.join("/");
+};
+function instantPage(files: Record<string, string>): string | null {
+  const htmls = Object.keys(files).filter((f) => /\.html?$/i.test(f)).sort((a, b) => (a === "index.html" ? -1 : b === "index.html" ? 1 : a.split("/").length - b.split("/").length));
+  const idx = htmls[0];
+  if (!idx) return null;
+  const base = idx.includes("/") ? idx.slice(0, idx.lastIndexOf("/")) : "";
+  const local = (u: string) => !/^([a-z]+:)?\/\//i.test(u) && !u.startsWith("data:");
+  return files[idx]
+    .replace(/<link\b[^>]*>/gi, (tag) => {
+      const href = /href\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+      if (!href || !/rel\s*=\s*["']?stylesheet/i.test(tag) || !local(href)) return tag;
+      const css = files[joinRel(base, href)];
+      return css === undefined ? tag : `<style>${css.replace(/<\/style/gi, "<\\/style")}</style>`;
+    })
+    .replace(/<script\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (tag, a: string, src: string, b: string) => {
+      if (!local(src)) return tag;
+      const js = files[joinRel(base, src)];
+      return js === undefined ? tag : `<script${a}${b}>${js.replace(/<\/script/gi, "<\\/script")}</script>`;
+    });
+}
+const snapKey = (ws: string) => "venus:snap:" + ws;
+
 type Tab = "preview" | "files" | "terminal" | "checkpoints" | "repo";
 
 /** The one place where an app is built, watched live and run: used inside the Apps panel (there is no separate Code page any more). */
@@ -60,6 +90,14 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
   const [tree, setTree] = useState<string[]>([]);
   const [file, setFile] = useState<{ path: string; content: string } | null>(null);
   const [pageErr, setPageErr] = useState("");
+  const [instant, setInstant] = useState<string | null>(null);   // the page as the agent wrote it, before the computer has even saved it
+  const instFiles = useRef<Record<string, string>>({});
+  const [snap, setSnap] = useState<string | null>(null);          // the last finished page, kept on this device: opens at once, no computer needed
+  const [pubSite, setPubSite] = useState<SiteView | null>(null);   // the site this chat is already published as
+  const [pubBusy, setPubBusy] = useState(false);
+  const [pubMsg, setPubMsg] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
+  const [pubName, setPubName] = useState("");
+  const [pubCopied, setPubCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [checks, setChecks] = useState<Array<{ sha: string; when: string; msg: string }>>([]);
   const [page, setPage] = useState<{ html: string; entry: string; files: string[]; hasPackage?: boolean } | null>(null);
@@ -120,7 +158,8 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
   useEffect(() => {
     const now = Boolean(proj?.running);
     if (wasRunning.current && !now) { setTab("preview"); setMview("side"); }
-    if (!wasRunning.current && now) { setMview("work"); }
+    if (!wasRunning.current && now) { setMview("work"); instFiles.current = {}; setInstant(null); }
+    if (!now) { instFiles.current = {}; setInstant(null); }
     wasRunning.current = now;
   }, [proj?.running]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [proj?.log?.length]);
@@ -243,14 +282,60 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
     setLive({ state: "idle", url: null, log: "" });
   }
 
-  useEffect(() => { setPageErr(""); }, [page?.html]);
+  useEffect(() => { setPageErr(""); }, [page?.html, instant]);
+
+  // the agent just wrote (or edited) a file of this app: show the page right away
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ ws?: string; path?: string; content?: string; old?: string; new?: string }>).detail;
+      if (!d || d.ws !== wsId || !d.path) return;
+      const p = norm(d.path), f = instFiles.current;
+      if (typeof d.content === "string") f[p] = d.content;
+      else if (typeof d.old === "string" && typeof d.new === "string" && f[p] !== undefined) f[p] = f[p].replace(d.old, d.new);
+      else return;
+      const html = instantPage(f);
+      if (html) setInstant(html);
+    };
+    window.addEventListener("venus:app-file", on);
+    return () => window.removeEventListener("venus:app-file", on);
+  }, [wsId]);
+
+  // keep the last finished page on this device, and show it first the next time
+  useEffect(() => { try { setSnap(localStorage.getItem(snapKey(wsId))); } catch { setSnap(null); } }, [wsId]);
+  useEffect(() => {
+    if (page?.html && page.html.length < 700_000 && !proj?.running) { try { localStorage.setItem(snapKey(wsId), page.html); } catch { /* storage full or blocked: only the shortcut is lost */ } }
+  }, [page?.html, wsId, proj?.running]);
+
+  // is this chat already published? (then the button says Update and keeps the same address)
+  useEffect(() => {
+    if (!user) return;
+    let off = false;
+    sitesApi<{ sites: SiteView[] }>({ action: "list" }).then((r) => { if (!off) setPubSite(r.sites.find((x) => x.chatId === chatId) ?? null); }).catch(() => {});
+    return () => { off = true; };
+  }, [user, chatId]);
+
+  async function publish(nameIn?: string) {
+    if (pubBusy) return;
+    const name = slugFromName(nameIn || pubSite?.slug || pubName || proj?.name || "my-app");
+    setPubBusy(true); setPubMsg(null);
+    try {
+      const r = await sitesApi<{ ok: boolean; slug: string; url: string; version: number; created: boolean }>({ action: "publish", chatId, ws: wsId, name, title: proj?.name || name });
+      setPubMsg({ ok: true, url: r.url, text: `${r.created ? "Published" : "Updated"} · version ${r.version}` });
+      setPubName(r.slug);
+      sitesApi<{ sites: SiteView[] }>({ action: "list" }).then((x) => setPubSite(x.sites.find((s) => s.chatId === chatId) ?? null)).catch(() => {});
+    } catch (x) {
+      setPubName(name);
+      setPubMsg({ ok: false, text: x instanceof Error ? x.message : "Publishing failed." });
+    } finally { setPubBusy(false); }
+  }
 
   // links between local pages inside the static preview
   useEffect(() => {
     const on = (e: MessageEvent) => {
-      if (!page || e.source !== frameRef.current?.contentWindow) return;
+      if (e.source !== frameRef.current?.contentWindow) return;
       const er = e.data && typeof e.data === "object" ? (e.data as { venusErr?: unknown }).venusErr : null;
       if (typeof er === "string") { setPageErr((cur) => cur || er); return; }
+      if (!page) return;
       const h = e.data && typeof e.data === "object" ? (e.data as { venusNav?: unknown }).venusNav : null;
       if (typeof h !== "string") return;
       const cur = entry || page.entry;
@@ -329,6 +414,7 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
   const log = proj?.log ?? [];
   const shown = log.filter((e) => e.kind !== "term");
   const term = log.filter((e) => e.kind === "term");
+  const shownHtml: string | null = (proj?.running && instant) ? instant : (page?.html ?? snap ?? null);
   const devW = device === "mobile" ? 390 : device === "tablet" ? 768 : undefined;
   const frameCls = `mx-auto rounded-md border border-line bg-white ${full ? "h-[calc(100dvh-24px)]" : "h-full min-h-[420px]"}`;
   const vercelPanel = kind && (kind.mode === "vercel" || (kind.mode === "run" && !runWeb)) ? (
@@ -442,8 +528,8 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
               </div>
               <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-panel">
                 {tab !== "repo" && !e2bKey && <p className="p-4 text-xs text-muted">Add your E2B key under API keys in the dashboard to see the computer.</p>}
-                {tab !== "repo" && e2bKey && !sandboxId && <p className="p-4 text-xs text-muted">This app has no computer yet. It starts automatically the first time you ask for an app or a website in the chat.</p>}
-                {sandboxId && tab === "preview" && (
+                {tab !== "repo" && e2bKey && !sandboxId && !(tab === "preview" && shownHtml) && <p className="p-4 text-xs text-muted">This app has no computer yet. It starts automatically the first time you ask for an app or a website in the chat.</p>}
+                {(sandboxId || shownHtml) && tab === "preview" && (
                   <div className="flex h-full flex-col">
                     <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs">
                       <span className={`flex overflow-hidden rounded border border-line${vercelPanel ? " hidden" : ""}`}>
@@ -458,8 +544,22 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
                           {live.plan && <span className="max-w-[16rem] truncate text-faint" title={live.plan.note}>{live.plan.label}{live.plan.dir ? ` · ${live.plan.dir}/` : ""}</span>}
                         </>
                       )}
+                      {proj?.running && instant && <span className="text-[10px] text-gold">Live as it is written</span>}
+                      {!page && !instant && snap && <span className="text-[10px] text-faint">Saved copy</span>}
+                      {shownHtml && !vercelPanel && mode === "static" && !proj?.running && (
+                        <button onClick={() => void publish()} disabled={pubBusy} title={pubSite ? `Put the latest version on ${pubSite.url}` : "Put this app online with one click"} className="flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-medium text-bg disabled:opacity-60"><Globe size={11} />{pubBusy ? "Publishing…" : pubSite ? "Update site" : "Publish"}</button>
+                      )}
                       <span className="ml-auto flex gap-1">{(["desktop", "tablet", "mobile"] as const).map((d) => <button key={d} onClick={() => setDevice(d)} className={`rounded px-1.5 py-0.5 ${device === d ? "bg-panel2 text-ink" : "text-muted"}`}>{d === "desktop" ? "🖥" : d === "tablet" ? "▭" : "📱"}</button>)}</span>
                     </div>
+                    {pubMsg && (
+                      <div className={`flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-[11px] ${pubMsg.ok ? "bg-green-500/10 text-green-300" : "bg-red-500/10 text-red-300"}`}>
+                        {pubMsg.ok ? <Check size={13} className="shrink-0" /> : <AlertTriangle size={13} className="shrink-0" />}
+                        <span className="min-w-0 flex-1">{pubMsg.text}{pubMsg.url && <> · <a href={pubMsg.url} target="_blank" rel="noreferrer" className="underline">{pubMsg.url.replace(/^https?:\/\//, "")}</a></>}</span>
+                        {pubMsg.url && <button onClick={async () => { try { await navigator.clipboard.writeText(pubMsg.url as string); setPubCopied(true); setTimeout(() => setPubCopied(false), 1500); } catch { /* clipboard blocked */ } }} className="rounded-md border border-green-300/30 px-2 py-0.5">{pubCopied ? "Copied" : "Copy link"}</button>}
+                        {!pubMsg.ok && !pubSite && <><input value={pubName} onChange={(e) => setPubName(e.target.value)} placeholder="another-name" aria-label="Site name" className="w-32 rounded border border-line bg-bg px-1.5 py-0.5 text-ink" /><button onClick={() => void publish(pubName)} disabled={pubBusy || !pubName.trim()} className="rounded-md bg-white px-2 py-0.5 font-medium text-bg disabled:opacity-60">Try this name</button></>}
+                        <button onClick={() => setPubMsg(null)} aria-label="Dismiss" className="shrink-0 opacity-70 hover:opacity-100"><X size={12} /></button>
+                      </div>
+                    )}
                     {pageErr && (
                       <div className="flex items-center gap-2 border-b border-line bg-red-500/10 px-3 py-1.5 text-[11px] text-red-300">
                         <AlertTriangle size={13} className="shrink-0" /><span className="min-w-0 flex-1 truncate" title={pageErr}>{pageErr}</span>
@@ -470,8 +570,8 @@ export default function AppWorkspace({ chatId: chatIdProp, projectId }: { chatId
                     <div className={full ? "fixed inset-0 z-50 overflow-auto bg-[#0b0c10] p-3" : "relative min-h-0 flex-1 overflow-auto bg-[#0b0c10] p-2"}>
                       <button onClick={() => setFull((v) => !v)} title={full ? "Exit fullscreen" : "Fullscreen preview"} className="absolute right-3 top-3 z-10 rounded-md bg-black/60 p-1.5 text-white hover:bg-black/80">{full ? <X size={15} /> : <Maximize2 size={15} />}</button>
                       {vercelPanel ? vercelPanel : mode === "static" ? (
-                        page?.html ? (
-                          <iframe ref={frameRef} key={page.entry + ":" + hash(page.html)} sandbox="allow-scripts allow-forms allow-popups" srcDoc={withErrCatcher(page.html)} title="Preview" style={{ width: devW ?? "100%", maxWidth: "100%" }} className={frameCls} />
+                        shownHtml ? (
+                          <iframe ref={frameRef} key={(page?.entry ?? "") + ":" + hash(shownHtml)} sandbox="allow-scripts allow-forms allow-popups" srcDoc={withErrCatcher(shownHtml)} title="Preview" style={{ width: devW ?? "100%", maxWidth: "100%" }} className={frameCls} />
                         ) : (
                           <div className="mx-auto mt-10 max-w-xs space-y-3 text-center text-xs text-muted">
                             <p>{err || "Nothing to show yet. Ask the agent in the chat to build your app — it appears here as soon as it is finished."}</p>
