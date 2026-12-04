@@ -49,7 +49,11 @@ export default function ChatGptSignIn() {
       setProviderRef("chatgpt", "vault:provider.chatgpt");
       setPasted(""); setStep("idle");
       await load();
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not finish the sign-in."); }
+    } catch (e) {
+      // a sign-in code works only once, so pasting the same address again can never succeed: go back to the start button
+      setError(e instanceof Error ? e.message : "Could not finish the sign-in.");
+      setPasted(""); setStep("idle");
+    }
     setBusy(false);
   }
 

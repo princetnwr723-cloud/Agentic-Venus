@@ -146,7 +146,7 @@ export async function completeSignIn(uid: string, pasted: string): Promise<{ ema
 
   const snap = await pendingRef(uid).get();
   const pending = snap.data() as Pending | undefined;
-  if (!pending) throw new Error("No sign-in is waiting. Press “Sign in with ChatGPT” again.");
+  if (!pending) throw new Error("No sign-in is waiting. A sign-in code works only once, so if an earlier try failed (or you pressed Finish twice) press “Sign in with ChatGPT” again and use the new page.");
   if (Date.now() - pending.at > PENDING_TTL_MS) { await pendingRef(uid).delete().catch(() => {}); throw new Error("That sign-in took too long. Please start again."); }
   if (!sameStr(state, pending.state)) throw new Error("This address belongs to a different sign-in attempt. Please start again.");
 
@@ -164,20 +164,23 @@ export async function completeSignIn(uid: string, pasted: string): Promise<{ ema
   } catch (e) {
     await pendingRef(uid).delete().catch(() => {}); // the code is single use: start over
     if ((e as { code?: string }).code === "invalid_grant") throw new Error("That sign-in code was already used or expired. Please start again.");
-    throw e;
+    throw new Error(`ChatGPT refused the sign-in code: ${e instanceof Error ? e.message : "unknown error"}`);
   }
   await pendingRef(uid).delete().catch(() => {});
 
   const granted = String(tok.scope ?? "").split(/[\s,]+/);
-  if (!granted.includes(PLAN_SCOPE)) throw new Error("ChatGPT did not allow plan usage for this account. Make sure you approve every permission on the consent page.");
-  if (!tok.access_token || !tok.refresh_token || !tok.id_token) throw new Error("ChatGPT did not return everything we need. Please try again.");
+  if (!granted.includes(PLAN_SCOPE)) throw new Error(`ChatGPT did not allow plan usage for this account (granted: ${granted.filter(Boolean).join(" ") || "nothing"}). Approve every permission on the consent page. Some plans may not be eligible.`);
+  const missing = ["access_token", "refresh_token", "id_token"].filter((k) => !(tok as Record<string, unknown>)[k]);
+  if (missing.length) throw new Error(`ChatGPT did not return: ${missing.join(", ")}. Please start again.`);
 
-  const who = await verifyIdToken(tok.id_token, clientId, pending.nonce);
+  let who: { sub: string; email?: string };
+  try { who = await verifyIdToken(tok.id_token!, clientId, pending.nonce); }
+  catch (e) { throw new Error(`Could not verify the ChatGPT account: ${e instanceof Error ? e.message : "unknown error"}`); }
   const cfg = await readCfg(uid);
   if (cfg.sub && cfg.sub !== who.sub) throw new Error("This is a different ChatGPT account from the one connected before. Disconnect first, then sign in again.");
 
   const tokens: Tokens = {
-    clientId, access: tok.access_token, refresh: tok.refresh_token, idToken: tok.id_token,
+    clientId, access: tok.access_token!, refresh: tok.refresh_token!, idToken: tok.id_token,
     exp: Date.now() + Math.max(60, Number(tok.expires_in) || 3600) * 1000, sub: who.sub, email: who.email,
   };
   const ph = await vaultPut(uid, CHATGPT_SECRET, JSON.stringify(tokens), false);
