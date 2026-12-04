@@ -136,9 +136,16 @@ export async function completeSignIn(uid: string, pasted: string): Promise<{ ema
   const text = String(pasted || "").trim();
   if (!text || text.length > 4000) throw new Error("Paste the full address from the page that did not load.");
 
-  let params: URLSearchParams;
-  try { params = new URL(text).searchParams; }
-  catch { params = new URLSearchParams(text.replace(/^[^?]*\?/, "")); }
+  const query = (text.includes("?") ? text.slice(text.indexOf("?") + 1) : text).split("#")[0];
+  const raw = new Map<string, string>();
+  for (const part of query.split("&")) {
+    const i = part.indexOf("=");
+    if (i < 1) continue;
+    let v = part.slice(i + 1);
+    try { v = decodeURIComponent(v); } catch { /* keep as typed */ }
+    raw.set(part.slice(0, i), v);
+  }
+  const params = { get: (k: string) => raw.get(k) ?? null };
   if (params.get("error")) throw new Error(`ChatGPT said: ${params.get("error_description") || params.get("error")}`);
   const code = params.get("code");
   const state = params.get("state");
@@ -166,7 +173,7 @@ export async function completeSignIn(uid: string, pasted: string): Promise<{ ema
     const secs = Math.round((Date.now() - pending.at) / 1000);
     const why = e instanceof Error ? e.message : "unknown error";
     console.error("[chatgpt] code exchange failed", { code: (e as { code?: string }).code, why, secs, newRegistration: pending.clientId === NEW_CLIENT, clientIdPrefix: clientId.slice(0, 8) });
-    if ((e as { code?: string }).code === "invalid_grant") throw new Error(`ChatGPT refused the sign-in code (invalid_grant: ${why}). It was ${secs}s after you pressed Sign in. Codes are short-lived and work once: paste the address right after the page fails to load, then start again.`);
+    if ((e as { code?: string }).code === "invalid_grant") throw new Error(`ChatGPT refused the sign-in code (invalid_grant: ${why}). It was ${secs}s after you pressed Sign in. [diag: callback had ${Array.from(raw.keys()).join(",")}; code ${code.length} chars; client ${clientId.slice(0, 8)}…; ${pending.clientId === NEW_CLIENT ? "new registration" : "returning"}]`);
     throw new Error(`ChatGPT refused the sign-in code: ${why}`);
   }
   await pendingRef(uid).delete().catch(() => {});
