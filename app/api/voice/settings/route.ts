@@ -97,7 +97,7 @@ export async function POST(req: Request) {
       });
     }
 
-    // Starts the local voice model on this chat's cloud PC (first time: it installs itself, 1-2 minutes).
+    // Starts the local voice model on this chat's browser (first time: it installs itself, 1-2 minutes).
     if (body.action === "prepare_local") {
       const current = await getVoiceSettings(uid);
       const chatId = current.voiceChatId || (await defaultChatId(uid));
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
       await audit(uid, { kind: "voice_local_prepare", text: `Local voice: ${st.state}` });
       return NextResponse.json({
         ok: st.state === "ready", state: st.state,
-        message: st.state === "ready" ? "✅ Local voice is ready: calls will now use the voice model on your cloud PC." : st.detail,
+        message: st.state === "ready" ? "✅ Local voice is ready: calls will now use the voice model on your browser." : st.detail,
         settings: await publicSettings(uid, await getVoiceSettings(uid)),
       });
     }

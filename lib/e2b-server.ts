@@ -129,6 +129,9 @@ if ! command -v google-chrome >/dev/null 2>&1; then
   sudo apt-get install -y /tmp/chrome.deb || sudo apt-get -f install -y
 fi
 mkdir -p ~/Documents ~/Downloads
+# Chrome policy: uBlock Origin Lite is installed by Chrome itself, downloads go to ~/Downloads without asking.
+sudo mkdir -p /etc/opt/chrome/policies/managed
+echo '{"ExtensionInstallForcelist":["ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"],"DownloadDirectory":"/home/user/Downloads","PromptForDownloadLocation":false,"DefaultBrowserSettingEnabled":false,"MetricsReportingEnabled":false,"PasswordManagerEnabled":true}' | sudo tee /etc/opt/chrome/policies/managed/venus.json >/dev/null
 echo provisioned
 EOF
 nohup bash /tmp/provision.sh > /tmp/provision.log 2>&1 < /dev/null &
@@ -204,7 +207,8 @@ export async function createSandbox(
   const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
   const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
   const envs: Record<string, string> = { ...(tz ? { TZ: tz } : {}), ...(lang ? { VENUS_LANG: lang } : {}) };
-  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true }, ...(template ? { template } : {}), ...(Object.keys(envs).length ? { envs } : {}) };
+  // resolution: a big, sharp 1920x1080 screen (the stock image is about 1024x768).
+  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true }, resolution: [1920, 1080] as [number, number], ...(template ? { template } : {}), ...(Object.keys(envs).length ? { envs } : {}) };
   const attempts: Array<{ mode: PersistenceMode; opts: Record<string, unknown> }> = [
     { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true } } },
     { mode: "autoPause", opts: { ...base, autoPause: true } },
@@ -246,6 +250,8 @@ xsetroot -solid black 2>/dev/null
 mkdir -p /home/user/.chrome-agent
 while true; do
   pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfce4-power-manager; pkill -x Thunar; pkill -x xfce4-terminal; pkill -x xterm
+  # the agent (or a profile restore) is restarting Chrome on purpose: do not race it
+  if [ -n "$(find /tmp/chrome-restart.lock -mmin -2 2>/dev/null)" ]; then sleep 1; continue; fi
   if command -v google-chrome >/dev/null 2>&1 && ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
     setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized --window-position=0,0 --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
   fi

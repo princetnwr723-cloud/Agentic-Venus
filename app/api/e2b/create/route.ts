@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSandbox, loadSdk, recoveryDownloadUrl, restoreComputerState } from "@/lib/e2b-server";
+import { connect, createSandbox, exec, loadSdk, recoveryDownloadUrl, restoreComputerState } from "@/lib/e2b-server";
+import { chatOfRecoveryPath, restoreBrowserProfile } from "@/lib/browser-profile";
 import { readBody, requestStatus } from "@/lib/request";
 
 export const runtime = "nodejs";
@@ -24,6 +25,12 @@ export async function POST(req: Request) {
     const timezone = typeof body.timezone === "string" ? body.timezone : undefined;
     const lang = typeof body.lang === "string" ? body.lang : undefined;
     const { sandboxId, persistence } = await createSandbox(apiKey, { timezone, lang });
+    // The browser reports the person's own location (from the request, no permission prompt): pages that ask for it get the same place.
+    const lat = Number(req.headers.get("x-vercel-ip-latitude")), lon = Number(req.headers.get("x-vercel-ip-longitude"));
+    if (Number.isFinite(lat) && Number.isFinite(lon) && req.headers.get("x-vercel-ip-latitude")) {
+      const gsb = await connect(apiKey, sandboxId).catch(() => null);
+      if (gsb) await exec(gsb, `echo '{"latitude":${lat},"longitude":${lon}}' > /home/user/.venus-geo`, 8_000).catch(() => null);
+    }
     let restored = false;
     const recoveryPath = typeof body.recoveryPath === "string" ? body.recoveryPath : "";
     if (recoveryPath) {
@@ -35,6 +42,10 @@ export async function POST(req: Request) {
       const { connect } = await import("@/lib/e2b-server");
       const sb = await connect(apiKey, sandboxId);
       restored = await restoreComputerState(sb, signed).catch(() => false);
+      // saved logins, cookies and extensions of this chat's browser (encrypted backup)
+      const owner2 = owner.replace(/[^A-Za-z0-9_-]/g, "");
+      const chat = chatOfRecoveryPath(recoveryPath);
+      if (chat) await restoreBrowserProfile(sb, owner2, chat).catch(() => false);
     }
     return NextResponse.json({ sandboxId, persistence, restored });
   } catch (err) {

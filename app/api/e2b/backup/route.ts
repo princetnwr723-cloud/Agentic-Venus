@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { backupComputerState } from "@/lib/e2b-server";
+import { backupBrowserProfile } from "@/lib/browser-profile";
 import { readBody, requestStatus } from "@/lib/request";
 
 export const runtime = "nodejs";
@@ -15,7 +16,10 @@ export async function POST(req: Request) {
     if (!sandboxId || !uid || !chatId) {
       return NextResponse.json({ error: "sandboxId, uid and chatId are required." }, { status: 400 });
     }
-    const path = await backupComputerState(apiKey, sandboxId, uid, chatId);
+    const [path] = await Promise.all([
+      backupComputerState(apiKey, sandboxId, uid, chatId),
+      backupBrowserProfile(apiKey, sandboxId, uid, chatId).catch(() => false), // encrypted logins / extensions; never blocks the main backup
+    ]);
     return NextResponse.json({ ok: true, path, savedAt: Date.now() });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Computer backup failed." }, { status: requestStatus(err) });

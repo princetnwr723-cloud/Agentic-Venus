@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     const base = appBaseUrl(req);
     const callToken = signVoiceToken({ uid: claims.uid, callId, purpose: "call", exp: Date.now() + 4 * 3600_000 });
 
-    // REAL-TIME mode (beta): the audio goes to the bridge on the cloud PC, where the caller can interrupt the agent.
+    // REAL-TIME mode (beta): the audio goes to the bridge on the browser, where the caller can interrupt the agent.
     // When the bridge or the key is not ready within a few seconds, the call simply runs in the normal turn-based mode below.
     const rt = settings.realtime === true ? await prepareRealtime(claims.uid, chatId, base, settings, 6500) : null;
     if (rt) {

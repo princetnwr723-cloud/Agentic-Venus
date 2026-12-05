@@ -48,7 +48,7 @@ export async function POST(req: Request) {
       return NextResponse.json(await voiceStatus(uid));
     }
 
-    // Wakes the local voice model on the cloud PC (installs it if needed). One request waits up to ~50 s; the pipeline asks again until it is ready.
+    // Wakes the local voice model on the browser (installs it if needed). One request waits up to ~50 s; the pipeline asks again until it is ready.
     if (body.action === "voice-warm") {
       const chatId = typeof body.chatId === "string" && body.chatId ? body.chatId : undefined;
       const st = await ensureLocalVoice(uid, chatId, 48_000);

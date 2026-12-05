@@ -10,7 +10,7 @@ import { buildRtSession, cachedSession, sessionFor } from "@/lib/voice-rt";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// The real-time bridge (running on the cloud PC) talks to this app here. The only credential it holds is the signed token of ONE call.
+// The real-time bridge (running on the browser) talks to this app here. The only credential it holds is the signed token of ONE call.
 //   session    → the instructions, voice and tools of the agent for this call
 //   tool       → run one tool (only on calls with the verified owner; a write tool needs confirmed:true after the owner said yes)
 //   transcript → one line of the conversation (kept for the summary that is posted in the chat)

@@ -10,7 +10,7 @@
 // v9: proxy for the browser (vPassword proxy entry), Google account session loaded up front, payments only with a server-side approval ticket, budgets, anti-bot Chrome flags.
 // v10: before a payment is asked for, the runner reads the product from the page (name, price, usual price, rating, small picture) so the chat can show an order card.
 // v11: human-like mouse and typing (a curved mouse path before a click, typing with natural pauses) so sites that block robots let the owner's own agent work. Off with VENUS_HUMAN_INPUT=0.
-export const PC_RUNNER_VERSION = "13";
+export const PC_RUNNER_VERSION = "14";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -186,13 +186,24 @@ async function ask(req) {
 }
 
 // ---------------- screen (real mouse + keyboard) ----------------
+let SCALE = 1; // real screen pixels per picture pixel (the picture the model sees can be smaller than the screen)
 function screenshot() {
   const out = "/tmp/pc-" + id + ".png";
   try { fs.unlinkSync(out); } catch (e) {}
   spawnSync("bash", ["-lc", "scrot -o " + out + " 2>/dev/null || import -window root " + out + " 2>/dev/null"], {timeout: 20000});
   if (!fs.existsSync(out)) throw new Error("Could not take a screenshot (is the desktop running?)");
-  const buf = fs.readFileSync(out);
-  return {data: buf.toString("base64"), mediaType: "image/png", width: buf.readUInt32BE(16), height: buf.readUInt32BE(20)};
+  let buf = fs.readFileSync(out);
+  let w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+  SCALE = 1;
+  if (w > 1600) {
+    const small = out + ".s.png";
+    spawnSync("bash", ["-lc", "(convert " + out + " -resize 1280x " + small + " || magick " + out + " -resize 1280x " + small + ") 2>/dev/null"], {timeout: 20000});
+    if (fs.existsSync(small)) {
+      const sb2 = fs.readFileSync(small), w2 = sb2.readUInt32BE(16);
+      if (w2 > 100) { SCALE = w / w2; buf = sb2; h = sb2.readUInt32BE(20); w = w2; }
+    }
+  }
+  return {data: buf.toString("base64"), mediaType: "image/png", width: w, height: h};
 }
 function xdo(args) {
   const r = spawnSync("xdotool", args.map(String), {timeout: 15000, encoding: "utf8"});
@@ -217,13 +228,14 @@ function screenAction(a, shot) {
   if (x <= 1 && y <= 1 && (!Number.isInteger(x) || !Number.isInteger(y))) { x *= shot.width; y *= shot.height; }
   x = Math.round(Math.min(Math.max(x, 0), shot.width - 1));
   y = Math.round(Math.min(Math.max(y, 0), shot.height - 1));
+  const X = Math.round(x * SCALE), Y = Math.round(y * SCALE);
   switch (a.type) {
-    case "click": xdo(["mousemove", x, y, "click", 1]); return "click (" + x + ", " + y + ")";
-    case "double_click": xdo(["mousemove", x, y, "click", "--repeat", 2, "--delay", 80, 1]); return "double-click (" + x + ", " + y + ")";
-    case "right_click": xdo(["mousemove", x, y, "click", 3]); return "right-click (" + x + ", " + y + ")";
+    case "click": xdo(["mousemove", X, Y, "click", 1]); return "click (" + x + ", " + y + ")";
+    case "double_click": xdo(["mousemove", X, Y, "click", "--repeat", 2, "--delay", 80, 1]); return "double-click (" + x + ", " + y + ")";
+    case "right_click": xdo(["mousemove", X, Y, "click", 3]); return "right-click (" + x + ", " + y + ")";
     case "type": xdo(["type", "--delay", 25, "--clearmodifiers", "--", String(a.text || "")]); return "type " + JSON.stringify(String(a.text || "").slice(0, 60));
     case "key": xdo(["key", "--clearmodifiers", String(a.keys || "").split("+").map(nk).join("+")]); return "press " + a.keys;
-    case "scroll": xdo(["mousemove", x, y, "click", "--repeat", Math.min(Math.max(Number(a.amount) || 3, 1), 15), a.direction === "up" ? 4 : 5]); return "scroll " + (a.direction === "up" ? "up" : "down");
+    case "scroll": xdo(["mousemove", X, Y, "click", "--repeat", Math.min(Math.max(Number(a.amount) || 3, 1), 15), a.direction === "up" ? 4 : 5]); return "scroll " + (a.direction === "up" ? "up" : "down");
     default: throw new Error("Unknown screen action " + a.type);
   }
 }
@@ -437,19 +449,20 @@ async function ensureBrowser() {
   pw = m.chromium ? m : m.default;
   if ((await cdpUp()) && !chromeMatches()) {
     emit("info", "Restarting Chrome so it uses the right proxy setting.");
-    spawnSync("bash", ["-lc", "pkill -f '[g]oogle-chrome'; sleep 2"], {timeout: 12000});
+    spawnSync("bash", ["-lc", "touch /tmp/chrome-restart.lock; pkill -f '[g]oogle-chrome'; sleep 2"], {timeout: 12000});
     for (let i = 0; i < 10 && (await cdpUp()); i++) await sleep(500);
   }
   if (!(await cdpUp())) {
-    spawnSync("bash", ["-lc", "pkill -f '[g]oogle-chrome'; sleep 1"], {timeout: 10000});
+    spawnSync("bash", ["-lc", "touch /tmp/chrome-restart.lock; pkill -f '[g]oogle-chrome'; sleep 1"], {timeout: 10000});
     bg(chromeCmd() + " about:blank");
     for (let i = 0; i < 30 && !(await cdpUp()); i++) await sleep(1000);
   }
   if (!(await cdpUp())) throw new Error("Could not open the browser on the screen.");
   browser = await pw.chromium.connectOverCDP("http://127.0.0.1:9222");
+  try { fs.unlinkSync("/tmp/chrome-restart.lock"); } catch (e) {}
   return browser;
 }
-let activeTab = -1;
+let activeTab = -1, geoDone = false, lastGoodUrl = "";
 async function getPage() {
   const b = await ensureBrowser();
   const ctx = b.contexts()[0] || (await b.newContext());
@@ -458,6 +471,19 @@ async function getPage() {
   const page = (activeTab >= 0 && activeTab < pages.length ? pages[activeTab] : pages[pages.length - 1]) || (await ctx.newPage());
   page.setDefaultTimeout(8000);
   await page.bringToFront().catch(() => {});
+  if (!geoDone) {
+    geoDone = true;
+    try {
+      const g = JSON.parse(fs.readFileSync("/home/user/.venus-geo", "utf8"));
+      if (Number.isFinite(g.latitude) && Number.isFinite(g.longitude)) {
+        await ctx.grantPermissions(["geolocation"]).catch(() => {});
+        await ctx.setGeolocation({latitude: g.latitude, longitude: g.longitude}).catch(() => {});
+      }
+    } catch (e) {}
+  }
+  const u = page.url();
+  if (/^https?:/i.test(u)) lastGoodUrl = u;
+  else if (/^chrome-error:/i.test(u) && lastGoodUrl) { await page.goto(lastGoodUrl, {waitUntil: "domcontentloaded", timeout: 15000}).catch(() => {}); }
   return page;
 }
 async function tagAll(page) {
@@ -1173,7 +1199,7 @@ async function main() {
   let lastBrowse = "";
   const history = [], notes = [];
   let lastOutput = job.healSnapshot ? "The browser is already open on " + (job.startUrl || "the page") + ". Current page:\n" + job.healSnapshot.slice(0, 3500) : "";
-  let invalid = 0, actions = 0, runningJob = null, first = true;
+  let invalid = 0, actions = 0, runningJob = null, first = true, sameN = 0, lastSig = "";
   const max = job.maxSteps || 90;
   const deadline = Date.now() + 120 * 60000;
 
@@ -1209,6 +1235,20 @@ async function main() {
     }
     invalid = 0;
     const a = parsed.action;
+
+    // Stuck guard: the same action over and over (clicks, typing, navigation) means the plan is not working.
+    if (!/^(wait|shell_check|note|done|ask_user|need_login)$/.test(a.type)) {
+      const sig = JSON.stringify(a);
+      sameN = sig === lastSig ? sameN + 1 : 1; lastSig = sig;
+      if (sameN >= 9) return finishUp("error", "Stopped: the same action was repeated 9 times without any change. Tell me what to try differently.");
+      if (sameN === 5) {
+        try { const pg = await getPage(); if (lastGoodUrl) await pg.goto(lastGoodUrl, {waitUntil: "domcontentloaded", timeout: 15000}).catch(() => {}); else await pg.reload({timeout: 15000}).catch(() => {}); } catch (e) {}
+        lastOutput = "STOP: you did the same action 5 times with no change. The page was reloaded. Do NOT repeat it: pick another element, another page or another way to reach the goal.";
+        emit("info", "Same action repeated - reloaded the page and asked for a different approach.");
+        continue;
+      }
+      if (sameN === 3) lastOutput = "WARNING: you did this exact action 3 times and nothing changed. Try something different now.";
+    }
 
     if (a.type === "done") {
       // quota gate: a list is not finished until enough items are INDEPENDENTLY verified

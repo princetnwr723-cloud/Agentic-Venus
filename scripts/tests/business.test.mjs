@@ -140,7 +140,7 @@ test('jobOutcome and jobRun describe the job honestly', () => {
 test('stepTask carries the business, the focus, the earlier results and stays under the server limit', () => {
   const hunter = memberById('hunter');
   const t = stepTask(hunter, { ...S(1, 'hunter', [0]), task: 'collect emails' }, { goal: 'GOAL', profile: { ...emptyProfile(), name: 'Acme', offer: 'Shoes' }, results: [{ name: 'Scout', text: 'x'.repeat(5000) }] });
-  assert.match(t, /Acme/); assert.match(t, /Cloud PC/); assert.match(t, /EARLIER STEP 1 \(Scout\)/); assert.match(t, /step 2/);
+  assert.match(t, /Acme/); assert.match(t, /real Chrome browser/); assert.match(t, /EARLIER STEP 1 \(Scout\)/); assert.match(t, /step 2/);
   assert.ok(t.length <= 7800);
   assert.match(stepTask(memberById('closer'), S(0, 'closer', []), { goal: 'g', profile: emptyProfile(), results: [] }), /DRAFT/);
 });

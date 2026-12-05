@@ -138,7 +138,7 @@ export default function AppLogin() {
         </div>
 
         <div className="rise mt-6 flex flex-wrap justify-center gap-2" style={{ animationDelay: "340ms" }}>
-          {["Cloud computer included", "Works in background", "Asks before paying"].map((t) => (
+          {["Browser included", "Works in background", "Asks before paying"].map((t) => (
             <span key={t} className="rounded-full border border-line bg-panel px-3 py-1 text-[11px] text-muted">{t}</span>
           ))}
         </div>

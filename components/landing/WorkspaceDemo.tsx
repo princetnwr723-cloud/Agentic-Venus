@@ -53,7 +53,7 @@ export default function WorkspaceDemo() {
               </div>
               <div className="flex items-center gap-2 text-sm text-ink">
                 <Monitor size={15} className="text-muted" />
-                Cloud computer
+                Browser
                 <ChevronDown size={14} className="text-muted" />
               </div>
               <Plus size={18} className="text-muted" />

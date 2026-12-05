@@ -217,7 +217,7 @@ export async function speechXml(uid: string, base: string, text: string, s: Voic
   const language = s.language && s.language !== "auto" ? s.language : "en-US";
   if ((s.ttsProvider ?? "twilio") !== "twilio") {
     try {
-      // "local" = the voice model on your cloud PC speaks the words the chat model wrote
+      // "local" = the voice model on your browser speaks the words the chat model wrote
       const job = s.ttsProvider === "local"
         ? localTts(s, text, speechLanguage(text, language), { uid, chatId, wake: true })
         : ttsBytes(uid, text, s);
@@ -286,7 +286,7 @@ export async function placeOutboundCall(uid: string, p: { to: string; goal?: str
   const limit = st.dailyLimit ?? 50;
   if ((await outboundToday(uid)) >= limit) throw new VoiceError(`The daily outbound limit (${limit}) is reached.`, 429);
 
-  // While the phone rings, the cloud PC wakes up and the local voice loads, so the first sentence is fast.
+  // While the phone rings, the browser wakes up and the local voice loads, so the first sentence is fast.
   if (st.ttsProvider === "local") {
     try { waitUntil(warmLocalVoice(uid, agent.chatId, resolveLanguage(st.language, to), 24_000).then(() => undefined, () => undefined)); } catch { /* not on Vercel */ }
   }

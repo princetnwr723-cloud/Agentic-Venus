@@ -14,7 +14,7 @@ import { isNativeApp } from "@/lib/native";
 type Phase = "idle" | "opening" | "waiting" | "error";
 
 const INCLUDED = [
-  "Your own cloud computer, ready in seconds",
+  "Your own browser, ready in seconds",
   "Chat, memory and skills",
   `${TRIAL.chats} chats to try your first teammates`,
   "Every tool, one use each",

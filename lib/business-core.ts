@@ -29,7 +29,7 @@ export const emptyProfile = (): BizProfile => ({
 
 export type Lead = { name: string; why: string; website?: string; contact?: string; source?: string };
 
-/** think/research/leads run quickly in the open Hub; "agent" members run as background server agents with ALL tools (Cloud PC, Venus Apps, Venus Pro, mail, routines...). */
+/** think/research/leads run quickly in the open Hub; "agent" members run as background server agents with ALL tools (Browser, Venus Apps, Venus Pro, mail, routines...). */
 export type BizTool = "think" | "research" | "leads" | "agent";
 export type BizMember = { id: string; name: string; title: string; color: AvatarColor; tool: BizTool; skill: string; drafts?: boolean; focus?: string };
 
@@ -44,7 +44,7 @@ export const BIZ_TEAM: BizMember[] = [
   { id: "ledger", name: "Ledger", title: "Pricing & offers", color: "amber", tool: "think", skill: "Reviews prices, margins and offers and suggests packages and discounts with clear assumptions." },
   { id: "atlas", name: "Atlas", title: "Operations", color: "violet", tool: "think", skill: "Turns work into checklists, SOPs, schedules and follow-up routines the business can repeat." },
   { id: "lingo", name: "Lingo", title: "Translator", color: "sky", tool: "think", drafts: true, skill: "Translates and localises messages and pages naturally, keeping tone and meaning." },
-  { id: "hunter", name: "Hunter", title: "Computer operator", color: "teal", tool: "agent", skill: "Works on the Cloud PC with a real browser: finds contacts in directories, fills forms, logs in with your saved logins, downloads files and collects data into sheets.", focus: "Use the Cloud PC (computer tools) for this job." },
+  { id: "hunter", name: "Hunter", title: "Computer operator", color: "teal", tool: "agent", skill: "Works in a real Chrome browser: finds contacts in directories, fills forms, logs in with your saved logins, downloads files and collects data into sheets.", focus: "Use the Browser (computer tools) for this job." },
   { id: "forge", name: "Forge", title: "Website & app builder", color: "amber", tool: "agent", skill: "Builds and changes websites and apps with the coding tools (Venus Apps) and reports the link or the files.", focus: "Use the coding and repository tools to build or change the site or app, then report the link or the files." },
   { id: "frame", name: "Frame", title: "Video producer", color: "violet", tool: "agent", skill: "Makes motion-graphics and short videos with Venus Pro and returns the finished video link.", focus: "Use the Venus video tools to make the video, then return the link." },
   { id: "clock", name: "Clock", title: "Scheduler (routines)", color: "sage", tool: "agent", skill: "Sets up recurring work with routines (cron): weekly lead hunts, daily reports, follow-up reminders.", focus: "Use the routine tools to create or change the recurring routines for this chat, then list what is now scheduled." },
@@ -67,7 +67,7 @@ export type Msg = {
 export type StepStatus = "queued" | "running" | "done" | "failed" | "skipped";
 export type RunStep = { i: number; member: string; task: string; after: number[]; status: StepStatus; note?: string };
 export type BizRun = { id: string; goal: string; status: "planning" | "running" | "done" | "partial" | "failed"; steps: RunStep[]; startedAt: number; endedAt?: number };
-export type BizDoc = { profile: BizProfile; team: string[]; msgs: Msg[]; working: Record<string, string>; leads: Lead[]; run?: BizRun; /** the dashboard chat the background agents work in (connectors, Cloud PC, results) */ chatId?: string; updatedAt: number };
+export type BizDoc = { profile: BizProfile; team: string[]; msgs: Msg[]; working: Record<string, string>; leads: Lead[]; run?: BizRun; /** the dashboard chat the background agents work in (connectors, Browser, results) */ chatId?: string; updatedAt: number };
 /** What the SERVER writes while the team works in the background (a second document, so the browser and the server never overwrite each other). */
 export type BgDoc = { msgs: Msg[]; run?: BizRun; updatedAt: number };
 export type PlanStep = { member: string; task: string; after: number[] };

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import BotAvatar from "@/components/BotAvatar";
+import BrowserTools from "@/components/dashboard/BrowserTools";
 import { avatarFor, getActiveChat } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
 
@@ -186,6 +187,8 @@ export default function PcPanel({
   hasComputer,
   agentName,
   agentColor,
+  apiKey,
+  sandboxId,
   status,
   error,
   screenUrl,
@@ -208,6 +211,8 @@ export default function PcPanel({
   hasComputer: boolean;
   agentName?: string;
   agentColor?: AvatarColor;
+  apiKey?: string;
+  sandboxId?: string;
   status: PcStatus;
   error: string | null;
   screenUrl: string | null;
@@ -488,6 +493,7 @@ export default function PcPanel({
                 </button>
               </div>
             </div>
+            {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
           </div>
         )}
       </div>

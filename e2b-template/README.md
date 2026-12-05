@@ -10,4 +10,9 @@ e2b template build -n agenticvenus-browser -d e2b.Dockerfile --cpu-count 2 --mem
 Then set `E2B_TEMPLATE=agenticvenus-browser` in Vercel (next to `E2B_API_KEY`) and redeploy.
 Without `E2B_TEMPLATE` the app falls back to the stock e2b desktop image and installs Chrome on first start (slow, ~1-3 min).
 
+What is inside: Google Chrome (one profile, `/home/user/.chrome-agent`), a 1920x1080 screen, no desktop (a watchdog reopens Chrome within a second if it is closed),
+uBlock Origin Lite (force-installed by Chrome policy, `chrome-policy.json`), downloads go to `~/Downloads`, Node 22, Python libraries, ffmpeg, LibreOffice (convert only).
+
+Also set `VAULT_KEY` on the server: saved logins/cookies/extensions of each browser are backed up ENCRYPTED with it (AES-256-GCM, bound to user + chat).
+
 If you change `PC_SETUP_VERSION` in `lib/pc-toolbelt.ts`, change the `echo 9` line in `e2b.Dockerfile` too and rebuild.

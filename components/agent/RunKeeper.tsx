@@ -3,7 +3,7 @@
 // Keeps EVERY background task of the account moving, on every page and in every chat.
 // Before, only the chat that was open woke its own stuck task (the card above the message box did that), so a task in chat A
 // seemed to stop the moment you opened chat B. This watcher is mounted once for the whole app: it follows all running tasks,
-// wakes the ones that stopped moving (a slice died, a limit was reset), for the cloud computer.
+// wakes the ones that stopped moving (a slice died, a limit was reset), for the browser.
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { agentApi, isActiveRun, watchRuns, type RunView } from "@/lib/agent/client";

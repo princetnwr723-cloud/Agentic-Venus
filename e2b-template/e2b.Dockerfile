@@ -46,4 +46,7 @@ RUN echo 9 > /home/user/.code-version && touch /home/user/.code-ready /home/user
 USER root
 COPY session.sh /usr/local/bin/startxfce4
 RUN chmod +x /usr/local/bin/startxfce4
+# Chrome policy: uBlock Origin Lite is force-installed by Chrome, downloads go to ~/Downloads without a prompt.
+RUN mkdir -p /etc/opt/chrome/policies/managed
+COPY chrome-policy.json /etc/opt/chrome/policies/managed/venus.json
 USER user

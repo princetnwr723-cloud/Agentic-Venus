@@ -34,7 +34,7 @@ export const SECTIONS_C: Group[] = [
       { t: "Routes", p: "Distance and time for driving, walking and cycling." },
       { t: "Map cards in chat", p: "Maps with markers and routes appear inside the answer." },
       { t: "One-call search", tag: "New", p: "Say it in your own words, for example \"dentists in Hisar\" or \"Hisar se Delhi tak\". One call finds the place, the nearby businesses, the leads or the route." },
-      { t: "No computer needed", tag: "New", p: "Maps, nearby places, routes and local leads run on the server in seconds. The agent never has to switch on the cloud computer for them." },
+      { t: "No computer needed", tag: "New", p: "Maps, nearby places, routes and local leads run on the server in seconds. The agent never has to switch on the browser for them." },
       { t: "Lead finding", p: "Search several kinds of business at once, for example dentist and clinic. Duplicates are merged and the nearest are found even in a crowded city." },
       { t: "Lead score", tag: "New", p: "Every lead gets a score from 0 to 100 and a grade A to D: how easy it is to reach today. Best leads come first." },
       { t: "Lead enrichment", p: "Each lead gets its website, email, phone, social links and a one-line summary of what the business does." },

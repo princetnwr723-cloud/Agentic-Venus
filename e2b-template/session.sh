@@ -15,6 +15,8 @@ mkdir -p /home/user/.chrome-agent
 xsetroot -solid black 2>/dev/null
 # Watchdog: if Chrome is closed (by the person or a crash) it is back within a second, so nothing else is ever on screen.
 while true; do
+  # the agent (or a profile restore) is restarting Chrome on purpose: do not race it
+  if [ -n "$(find /tmp/chrome-restart.lock -mmin -2 2>/dev/null)" ]; then sleep 1; continue; fi
   if ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
   google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
   --disable-blink-features=AutomationControlled --disable-features=Translate,InfiniteSessionRestore \

@@ -113,7 +113,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
 
             <h3 className="mb-1.5 text-sm text-ink">Computer</h3>
             <p className="text-xs leading-relaxed text-muted">
-              Included. Every chat and every agent tool gets its cloud computer automatically &mdash; no key to add.
+              Included. Every chat and every agent tool gets its browser automatically &mdash; no key to add.
             </p>
           </>
         )}

@@ -5,7 +5,7 @@ export const SECTIONS_A: Group[] = [
     id: "intro", title: "Introduction", icon: "book",
     blurb: "What AgenticVenus is, who it is for and how these docs are organised.",
     items: [
-      { t: "What is AgenticVenus", kw: "overview intro", p: "AgenticVenus is an AI agent team. Every chat is a **teammate** with a name, a role you give it, its own memory and skills, its own connected tools and, when the job needs it, its own cloud computer and phone number." },
+      { t: "What is AgenticVenus", kw: "overview intro", p: "AgenticVenus is an AI agent team. Every chat is a **teammate** with a name, a role you give it, its own memory and skills, its own connected tools and, when the job needs it, its own browser and phone number." },
       { t: "The one-line promise", p: "You hand over work in plain language. The agent plans it, does it, checks it and reports back with proof. You only step in for decisions." },
       { t: "Who it is for", pts: ["**Founders and operators** who want leads, outreach, inbox and reports handled.", "**Developers** who want features built and tested on a safe computer.", "**Agencies and creators** who need videos, decks and sites at speed.", "**Sales and recruiting teams** who need verified lists and follow-up calls."] },
       { t: "A teammate, not a chatbot", p: "A chatbot answers. A teammate **finishes**. It opens real websites, writes and runs code, makes videos, calls people and keeps going after you close the tab." },
@@ -79,10 +79,10 @@ export const SECTIONS_A: Group[] = [
     ],
   },
   {
-    id: "computer", title: "Computer agent", icon: "monitor",
+    id: "computer", title: "Browser agent", icon: "monitor",
     blurb: "A private desktop per chat that the agent drives and you can watch.",
     items: [
-      { t: "A cloud computer per chat", p: "Each chat gets a private Linux desktop. Files and logins stay between sessions." },
+      { t: "A browser per chat", p: "Each chat gets a private Linux desktop. Files and logins stay between sessions." },
       { t: "The visible screen", p: "The agent works on a real screen you can watch live, not behind a hidden API." },
       { t: "Real Chrome", p: "A real browser window: click, type, select, upload, tabs, downloads. Cookie banners are dismissed automatically." },
       { t: "Real terminal", p: "Run commands, scripts and data tools in a real shell." },

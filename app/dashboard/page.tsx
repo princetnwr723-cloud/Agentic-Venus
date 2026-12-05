@@ -763,7 +763,7 @@ export default function DashboardPage() {
   async function composeReport(chat: Chat, m: { task: string; summary: string; steps: string[] }): Promise<string | null> {
     try {
       return await callLLM(chat, "", [
-        "You are writing the FINAL message to the user after a computer agent finished their task.",
+        "You are writing the FINAL message to the user after a browser agent finished their task.",
         "Rules: write in clear English. Use markdown. Start with ONE line for the outcome (✅ done / ⚠️ partly done / ❌ failed). Then short bullets of what was done. Then the concrete results: facts, names, numbers, versions, file paths, and links with their source names. If anything failed or is unfinished, say exactly what and the next step. Never invent anything that is not in the material below. Be concise — no filler. If the agent's result starts with a VERIFIED line, keep that line, the table and the download link exactly as they are.",
         "", `USER'S TASK:\n${m.task}`, "", `AGENT'S RESULT:\n${m.summary}`, "", `LAST STEPS:\n${m.steps.slice(-25).join("\n")}`,
       ].join("\n"), [], "report");
@@ -875,7 +875,7 @@ export default function DashboardPage() {
     }
   }
 
-  // ---- The computer agent (visible on the screen) ----
+  // ---- The browser agent (visible on the screen) ----
 
   async function finishPcRun(chat: Chat, task: string, out: PcOutcome, opts?: { quiet?: boolean; verify?: boolean; heal?: HealCtx }): Promise<string> {
     if (!user || !e2bKey) return out.summary;
@@ -2006,7 +2006,7 @@ export default function DashboardPage() {
         )}
         {pcOpen && !teamOpen && activeChat && (
           <PcPanel
-            key={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
+            key={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} apiKey={e2bKey} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
             steps={session.steps} running={session.running} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
             onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
             onStart={() => void createPc(activeChat.id)}

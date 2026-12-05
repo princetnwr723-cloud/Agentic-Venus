@@ -84,7 +84,7 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
           )}
           <div className="space-y-3">
             <Meter label="AI usage" pct={s.tokens.pct} text={`${s.tokens.pct}% used`} />
-            <Meter label="Computer agent" pct={s.pc.pct} text={s.pc.alwaysOn ? "Always on" : `${s.pc.pct}% used`} />
+            <Meter label="Browser agent" pct={s.pc.pct} text={s.pc.alwaysOn ? "Always on" : `${s.pc.pct}% used`} />
             <Meter label="Videos today (Venus Pro)" pct={s.video.limit ? Math.min(100, Math.round((s.video.used / s.video.limit) * 100)) : 0} text={`${n(s.video.used)} / ${n(s.video.limit)}`} />
             <Meter label="Websites today (Venus Apps)" pct={s.site.limit ? Math.min(100, Math.round((s.site.used / s.site.limit) * 100)) : 0} text={`${n(s.site.used)} / ${n(s.site.limit)}`} />
           </div>

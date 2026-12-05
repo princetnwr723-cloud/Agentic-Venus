@@ -1,6 +1,6 @@
 # AgenticVenus
 
-An AI agent team that chats, builds websites, makes videos and works on a cloud computer.
+An AI agent team that chats, builds websites, makes videos and works on a browser.
 The agent is **open source**. The **official hosted service** keeps its plans, limits and payments on our servers.
 
 ## How "open" works here
