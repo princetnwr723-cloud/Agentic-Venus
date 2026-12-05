@@ -10,7 +10,7 @@
 // v9: proxy for the browser (vPassword proxy entry), Google account session loaded up front, payments only with a server-side approval ticket, budgets, anti-bot Chrome flags.
 // v10: before a payment is asked for, the runner reads the product from the page (name, price, usual price, rating, small picture) so the chat can show an order card.
 // v11: human-like mouse and typing (a curved mouse path before a click, typing with natural pauses) so sites that block robots let the owner's own agent work. Off with VENUS_HUMAN_INPUT=0.
-export const PC_RUNNER_VERSION = "12";
+export const PC_RUNNER_VERSION = "13";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -260,6 +260,7 @@ async function doShell(a, check) {
   else {
     const cmd = String(a.command || "").trim();
     if (!cmd) return {text: "FAILED shell: empty command", output: "ERROR: empty command"};
+    if (/\bcurl\b/.test(cmd) && /https?:\/\//.test(cmd) && !/(\s-[a-zA-Z]*[oO]\b|--output|--remote-name|>\s*\S)/.test(cmd)) return {text: "BLOCKED shell: curl on a web page", output: "BLOCKED: do not read web pages with curl. Open the page with browse (a real click-and-type browser) instead."};
     if (SHELL_GUARD.test(cmd)) return {text: "BLOCKED shell: protected path", output: "BLOCKED: that command touches the agent's own runner folder or /proc, which is off limits. Do the task another way."};
     jid = startShell(cmd);
   }
@@ -1115,7 +1116,7 @@ function systemPrompt(w, h, tools) {
     vl ? "VPASSWORD ENTRIES YOU MAY USE (you only know their names; you can never see the values):\n" + vl + "\nSaved sessions are restored automatically when you open their site, so you may already be signed in." : "No vPassword entries are allowed for this chat.",
     idState.addr ? "YOUR OWN EMAIL ADDRESS: " + idState.addr + " . Use it (never the user's email) when a site needs an email; read the verification mail with identity.wait_for_mail." : "You have no email of your own yet.",
     "RULES",
-    "0. BROWSER FIRST: everything on a website is done with browse (numbered elements). The shell is only for files, data and code. Screen clicks are a last resort. Use only the tools listed here; do not try to open other programs.",
+    "0. BROWSER FIRST: everything on a website is done with browse (numbered elements). The shell is only for files, data and code. Screen clicks are a last resort. Use only the tools listed here; do not try to open other programs. To search, read, log in or fill anything online: browse with click and type on the numbered elements, like a person at a keyboard and mouse; if a site ignores that, use the screen actions (real mouse click, real typing).",
     "1. TOOL FIRST: if a connected tool can do the job (GitHub, Telegram, Notion, an MCP server, an API, your inbox), USE THE TOOL instead of the browser. Never claim you lack access to something that is in the tool list.",
     "2. Anything about a website (scraping, forms, logins, checking a page, downloads) is done in the visible Chrome with browse / page_text. Terminal work is done with shell. Never try to build a software project here: if the task is really about writing a software project, say so in done.",
     "3. If a tool or action fails, classify the failure first (wrong target, stale page, login/session, network, permissions, rate limit, or app error), then recover: refresh/reopen, use a different selector/tool, wait and retry with backoff, or switch to a safe alternative. Never repeat the identical failed action more than twice. Do not abandon the task just because one route failed.",
@@ -1156,7 +1157,7 @@ async function main() {
   if (contract) { recOk = false; emit("info", "Contract: " + contract.quota + " verified " + contract.item + "s required. The system verifies them independently."); }
   const need = ["xdotool", "scrot", "ffmpeg"].filter((b) => spawnSync("bash", ["-lc", "command -v " + b]).status !== 0);
   if (need.length) {
-    emit("info", "Installing screen tools (" + need.join(", ") + ")...");
+    emit("info", "Preparing browser tools (" + need.join(", ") + ")...");
     spawnSync("bash", ["-lc", "sudo apt-get -o DPkg::Lock::Timeout=600 update -y; sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y " + need.join(" ")], {timeout: 900000});
   }
   const ir = await api("/api/identity", {action: "get"});

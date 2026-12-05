@@ -28,19 +28,16 @@ async function post(env: PcEnv, url: string, body: Record<string, unknown>) {
 
 /** The background agent needs Node + git etc. on the computer: same one-time setup Venus Apps uses. */
 export async function ensureNode(env: PcEnv, sandboxId: string, onLine: (l: string) => void) {
-  const s = await post(env, "/api/code/ws", { action: "status", sandboxId });
+  const s = await post(env, "/api/code/ws", { action: "status", sandboxId, light: true });
   if (s.state === "ready") return;
-  if (s.state !== "installing") {
-    onLine("⚙️ First time on this computer: installing tools (a few minutes, once)…");
-    await post(env, "/api/code/ws", { action: "setup", sandboxId });
-  }
+  if (s.state !== "installing") await post(env, "/api/code/ws", { action: "setup", sandboxId });
   for (let i = 0; i < 160; i++) {
-    await sleep(5000);
-    const t = await post(env, "/api/code/ws", { action: "status", sandboxId });
+    await sleep(2000);
+    const t = await post(env, "/api/code/ws", { action: "status", sandboxId, light: true });
     if (t.state === "ready") return;
-    if (t.state === "failed") throw new Error("Computer setup failed:\n" + String(t.log).slice(-400));
+    if (t.state === "failed") throw new Error("Browser setup failed:\n" + String(t.log).slice(-400));
   }
-  throw new Error("Computer setup timed out.");
+  throw new Error("Browser setup timed out.");
 }
 
 /** "100 leads" becomes a contract the runner enforces: only independently verified items count. */

@@ -54,6 +54,12 @@ export async function codeState(sb: Sb): Promise<{ state: "none" | "installing" 
   return { state: "none", log };
 }
 
+/** The browser agent only needs Node 18+. The full toolbelt (Office, Python libraries, ...) can finish installing in the background. */
+export async function nodeReady(sb: Sb): Promise<boolean> {
+  const r = await exec(sb, "node -p 'process.versions.node.split(\".\")[0]' 2>/dev/null || echo 0", 8_000).catch(() => null);
+  return (parseInt(r?.stdout.trim() ?? "0", 10) || 0) >= 18;
+}
+
 export async function startCodeSetup(sb: Sb) {
   await startJob(sb, "codesetup", CODE_SETUP_SCRIPT);
 }

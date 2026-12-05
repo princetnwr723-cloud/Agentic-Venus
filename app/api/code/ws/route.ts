@@ -6,7 +6,7 @@ import { webRead, webSearch } from "@/lib/web-tools-server";
 import { consumeFeature } from "@/lib/billing-server";
 import { DIR, safeId, writeBinary } from "@/lib/venus-server";
 import {
-  ASSETS, ROOT, checkpoint, codeState, ensureWorkspace, htmlBundle, listAssets, listTree, q, resolvePath, runTool,
+  ASSETS, ROOT, checkpoint, codeState, ensureWorkspace, htmlBundle, listAssets, listTree, nodeReady, q, resolvePath, runTool,
   startCodeSetup, wsRoot, type ToolResult,
 } from "@/lib/code-server";
 import type { ToolCall } from "@/lib/code-prompts";
@@ -118,8 +118,15 @@ export async function POST(req: Request) {
         await exec(sb, "rm -f /tmp/jobs/codesetup.tries", 8_000).catch(() => null);
         await startCodeSetup(sb);
         return NextResponse.json({ ok: true });
-      case "status":
-        return NextResponse.json(await codeStateWithRepair(sb));
+      case "status": {
+        const st = await codeStateWithRepair(sb);
+        // light: the caller (the browser agent) can start as soon as Node exists; the toolbelt keeps installing in the background.
+        if (body.light && st.state !== "ready" && st.state !== "failed" && (await nodeReady(sb))) {
+          if (st.state === "none") await startCodeSetup(sb);
+          return NextResponse.json({ state: "ready", log: "", background: true });
+        }
+        return NextResponse.json(st);
+      }
 
       case "ensure": {
         let restoreUrl: string | undefined;

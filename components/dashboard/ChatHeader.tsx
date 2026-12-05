@@ -13,7 +13,7 @@ import {
   Maximize2,
   Menu,
   Minimize2,
-  Monitor,
+  Globe,
   MapPin,
   MoreHorizontal,
   Plug,
@@ -181,11 +181,11 @@ export default function ChatHeader({
   }, [menuOpen]);
   useEffect(() => { if (!mobile) setSheet(false); else setMenuOpen(false); }, [mobile]);
 
-  const pcHint = !hasComputer ? "Not created yet" : pcPaused ? "Off · saved" : "On";
-  const pcLabel = !hasComputer ? "Computer (not created yet)" : pcPaused ? "Computer (off · saved)" : "Computer";
+  const pcHint = !hasComputer ? "Not opened yet" : pcPaused ? "Asleep · saved" : "On";
+  const pcLabel = !hasComputer ? "Browser (not opened yet)" : pcPaused ? "Browser (asleep · saved)" : "Browser";
 
   const defs: Def[] = [
-    { key: "pc", label: pcLabel, hint: pcHint, tone: "teal", icon: (s) => <Monitor size={s} />, onClick: onPc, active: pcOpen, dot: hasComputer && !pcPaused, pinned: true, words: "computer pc browser screen" },
+    { key: "pc", label: pcLabel, hint: pcHint, tone: "teal", icon: (s) => <Globe size={s} />, onClick: onPc, active: pcOpen, dot: hasComputer && !pcPaused, pinned: true, words: "browser computer pc browser screen" },
     { key: "team", label: "Team", hint: teamRunning ? "Working" : "Add teammates", tone: "violet", icon: (s) => <Users size={s} />, onClick: onTeam, active: teamOpen, dot: teamRunning, pinned: true, words: "agents members" },
     { key: "routines", label: "Routines", hint: hasRoutines ? "Active" : "Schedule tasks", tone: "gold", icon: (s) => <Clock size={s} />, onClick: onRoutines, dot: hasRoutines, words: "schedule repeat" },
     { key: "autopilot", label: "Autopilot", hint: "Proposals, meetings, team", tone: "gold", icon: (s) => <Bell size={s} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")), words: "proposals suggestions meetings notetaker workspace" },
@@ -316,7 +316,7 @@ export default function ChatHeader({
                     pcDef.active ? "bg-white/15 text-ink" : "text-muted"
                   }`}
                 >
-                  <Monitor size={20} />
+                  <Globe size={20} />
                   {pcDef.dot && (
                     <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(231,178,77,0.9)]" />
                   )}

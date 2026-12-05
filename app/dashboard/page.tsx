@@ -934,22 +934,21 @@ export default function DashboardPage() {
     patchSession(chatId, { running: true, steps: [`▶ ${task.slice(0, 300)}`], request: null });
     const showWork = !opts?.quiet;
     const showPanel = !opts?.quiet || Boolean(opts?.showPanel);
-    if (showWork) workStart(chatId, opts?.resume ? "Reconnecting to the running task…" : "Starting the computer…", "pc");
+    if (showWork) workStart(chatId, opts?.resume ? "Reconnecting to the running task…" : "Opening the browser…", "pc");
     if (activeIdRef.current === chatId && showPanel) { setPcOpen(true); setTeamOpen(false); }
     const trace = beginTrace(user.uid, chatId, task.slice(0, 80), "computer");
     const env = { uid: user.uid, token: () => user.getIdToken(), e2bKey };
     let finalText = "";
 
     try {
-      pushStep(chatId, "🖥️ Starting the computer…");
+      pushStep(chatId, "🌐 Opening the browser…");
       const sid = opts?.resume?.sandboxId ?? (await startOrResumePc(chatId));
-      if (!sid) throw new Error(sessionsRef.current[chatId]?.error || "The computer could not be started — see the panel for the reason.");
+      if (!sid) throw new Error(sessionsRef.current[chatId]?.error || "The browser could not be started — see the panel for the reason.");
       let jobId = opts?.resume?.jobId;
       if (!jobId) {
-        pushStep(chatId, "⚙️ Preparing the computer…");
         await ensureNode(env, sid, (l) => pushStep(chatId, l));
         jobId = await startPcJob(env, { sandboxId: sid, chatId, task, provider: chat.provider, model: chat.model, apiKey: key, context: brainPrompt(brainOf(chatId), task), heal: opts?.heal });
-        pushStep(chatId, "🚀 Working on the computer screen — you can watch it live.");
+        pushStep(chatId, "🌐 Working in the browser — you can watch it live.");
       } else pushStep(chatId, "🔗 Re-attached to the running task.");
 
       const out = await followPcJob({
@@ -986,7 +985,7 @@ export default function DashboardPage() {
       const at = Date.now();
       const shown = withNext(finalText || "Finished.", await suggestNext(chat, finalText || "Finished."));
       appendMessages(chatId, logTask
-        ? [{ role: "user", content: `🖥️ Task on the computer: ${task.slice(0, 600)}`, at }, { role: "assistant", content: shown, at }]
+        ? [{ role: "user", content: `🌐 Browser task: ${task.slice(0, 600)}`, at }, { role: "assistant", content: shown, at }]
         : [{ role: "assistant", content: shown, at }]);
     }
     // Quiet/background/team tasks also get the same persistence + credit-saving lifecycle.

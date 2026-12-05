@@ -1,5 +1,5 @@
-// Starts computer-agent (browser) tasks WITHOUT the website: from a chat app, a mission or a routine.
-// A task goes into users/{uid}/pcQueue. advancePcQueue() walks it forward: make or wake the computer -> one-time setup -> start the
+// Starts browser-agent (browser) tasks WITHOUT the website: from a chat app, a mission or a routine.
+// A task goes into users/{uid}/pcQueue. advancePcQueue() walks it forward: make or wake the browser -> one-time setup -> start the
 // background job. Everything is safe to call again and again (the watcher does, every few seconds).
 import { waitUntil } from "@vercel/functions";
 import { getAdminDb } from "@/lib/firebase-admin";
@@ -7,7 +7,7 @@ import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent } from "@/lib/voice-calls";
 import { resolveValue } from "@/lib/vault";
 import { connect, createSandbox, GONE_PREFIX } from "@/lib/e2b-server";
-import { codeState, startCodeSetup } from "@/lib/code-server";
+import { codeState, nodeReady, startCodeSetup } from "@/lib/code-server";
 import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
 import { startPcJob } from "@/lib/pc-runner-server";
 import { assertPcAllowed, openPcJob } from "@/lib/billing-server";
@@ -74,7 +74,7 @@ export async function queuePcTask(uid: string, chatId: string, task: string): Pr
   const t = String(task ?? "").trim().slice(0, 6000);
   if (t.length < 10) throw new Error("The task is too short: say what to do, on which site, and what result you want. Give full detail.");
   const waiting = (await queue(uid).where("status", "in", ACTIVE).get()).docs.filter((d) => (d.data() as Q).chatId === chatId);
-  if (waiting.length >= 3) throw new Error("This agent already has 3 computer tasks in the queue. Wait for them to finish or send /stop.");
+  if (waiting.length >= 3) throw new Error("This agent already has 3 browser tasks in the queue. Wait for them to finish or send /stop.");
   const ref = queue(uid).doc();
   const now = Date.now();
   const q: Q = { chatId, task: t, status: "queued", createdAt: now, updatedAt: now };
@@ -92,10 +92,10 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
   };
   const fail = async (msg: string) => {
     await ref.update({ status: "failed", error: msg.slice(0, 300), updatedAt: Date.now() });
-    await notifyOwner(uid, q.chatId, `⚠️ Could not start the computer task: ${msg}`).catch(() => null);
+    await notifyOwner(uid, q.chatId, `⚠️ Could not start the browser task: ${msg}`).catch(() => null);
   };
   try {
-    if (Date.now() - q.createdAt > SETUP_TIMEOUT_MS) return fail("The computer took too long to get ready (25 minutes). Please send it again.");
+    if (Date.now() - q.createdAt > SETUP_TIMEOUT_MS) return fail("The browser took too long to get ready (25 minutes). Please send it again.");
     const e2bKey = await e2bKeyOf(uid);
     const chatRef = userRef(uid).collection("chats").doc(q.chatId);
     const chat = ((await chatRef.get()).data() ?? {}) as { pcSandboxId?: string | null };
@@ -103,11 +103,11 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     let sandboxId = chat.pcSandboxId || "";
     let sb: Awaited<ReturnType<typeof connect>> | null = null;
     if (sandboxId) {
-      try { sb = await connect(e2bKey, sandboxId); } // resumes a paused computer
+      try { sb = await connect(e2bKey, sandboxId); } // resumes a paused browser
       catch (e) { if (!(e instanceof Error) || !e.message.startsWith(GONE_PREFIX)) throw e; sandboxId = ""; }
     }
     if (!sb) {
-      await say("create", "🖥️ Creating a new computer…");
+      await say("create", "🖥️ Creating a new browser…");
       sandboxId = (await createSandbox(e2bKey)).sandboxId;
       sb = await connect(e2bKey, sandboxId);
       await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now() });
@@ -117,21 +117,23 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
 
     const st = await codeState(sb);
     if (st.state === "failed") {
-      if ((q.setupTries ?? 0) >= 2) return fail("Computer setup failed: " + clip(st.log.slice(-200), 200));
+      if ((q.setupTries ?? 0) >= 2) return fail("Browser setup failed: " + clip(st.log.slice(-200), 200));
       q.setupTries = (q.setupTries ?? 0) + 1;
       await ref.update({ setupTries: q.setupTries, status: "setup", updatedAt: Date.now() });
       await startCodeSetup(sb); // the setup script is safe to run again
       return;
     }
-    if (st.state === "none" || st.state === "installing") {
+    if ((st.state === "none" || st.state === "installing") && (await nodeReady(sb))) {
+      if (st.state === "none") await startCodeSetup(sb); // the toolbelt finishes in the background; the browser task starts now
+    } else if (st.state === "none" || st.state === "installing") {
       if (st.state === "none") await startCodeSetup(sb);
       await ref.update({ status: "setup", updatedAt: Date.now() });
-      await say("setup", "⚙️ The computer is being set up for the first time (a few minutes, only once). Then the work will start by itself.");
+      await say("setup", "⚙️ The browser is being set up for the first time (a few minutes, only once). Then the work will start by itself.");
       return;
     }
 
     // ready: start the background job
-    await assertPcAllowed(uid); // plan limit: throws a clear message when the plan's computer time is used up
+    await assertPcAllowed(uid); // plan limit: throws a clear message when the plan's browser time is used up
     const agent = await loadAgent(uid, q.chatId);
     const llm = async (system: string, prompt: string) =>
       callProvider({
@@ -149,14 +151,14 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
       });
       jobId = r.jobId;
     } catch (e) {
-      if (e instanceof BusyError) { await say("busy", "⏳ The computer is already busy with another job. This task is queued and will start after it."); return; }
+      if (e instanceof BusyError) { await say("busy", "⏳ The browser is already busy with another job. This task is queued and will start after it."); return; }
       throw e;
     }
     await openPcJob(uid, jobId, sandboxId);
     // hb: 0 = "nobody has the website open": the tick/watcher owns this job and reports to your chat apps.
     await userRef(uid).collection("pcJobs").doc(q.chatId).set({ running: true, task: q.task.slice(0, 300), startedAt: Date.now(), via: "channel", job: { id: jobId, sandboxId, offset: 0, hb: 0 } });
     await ref.update({ status: "started", jobId, updatedAt: Date.now() });
-    await notifyOwner(uid, q.chatId, `🚀 Computer task started: ${clip(q.task, 140)}\n\nIt keeps running even if you close the website. Questions or approvals will arrive here. Use /status to check progress and /stop to stop it.`).catch(() => null);
+    await notifyOwner(uid, q.chatId, `🚀 Browser task started: ${clip(q.task, 140)}\n\nIt keeps running even if you close the website. Questions or approvals will arrive here. Use /status to check progress and /stop to stop it.`).catch(() => null);
   } catch (e) {
     await fail(e instanceof Error ? e.message : "Unknown error.");
   }
@@ -174,7 +176,7 @@ export async function advancePcQueue(uid: string) {
 export async function pcStatusText(uid: string, chatId: string): Promise<string> {
   const lines: string[] = [];
   const waiting = (await queue(uid).where("status", "in", ACTIVE).get()).docs.map((d) => d.data() as Q).filter((q) => q.chatId === chatId);
-  for (const q of waiting) lines.push(`⏳ Queued (${q.status === "setup" ? "computer setup" : "waiting to start"}): ${clip(q.task, 100)}`);
+  for (const q of waiting) lines.push(`⏳ Queued (${q.status === "setup" ? "browser setup" : "waiting to start"}): ${clip(q.task, 100)}`);
 
   const j = (await userRef(uid).collection("pcJobs").doc(chatId).get()).data() as { running?: boolean; task?: string; job?: { id: string; sandboxId: string } } | undefined;
   if (j?.running && j.job) {
@@ -183,9 +185,9 @@ export async function pcStatusText(uid: string, chatId: string): Promise<string>
       const s = await runnerStatus(sb, j.job.id, 0);
       const last = s.events.filter((e) => e.k !== "done").slice(-4).map((e) => "• " + clip(String(e.text), 140));
       lines.push(`🖥️ ${s.state.status === "running" ? "Running" : s.state.status}: ${clip(j.task ?? "", 100)}\nStep ${s.state.step ?? "?"}${last.length ? "\n" + last.join("\n") : ""}`);
-    } catch { lines.push(`🖥️ A task was running (${clip(j.task ?? "", 100)}), but the computer cannot be reached right now.`); }
+    } catch { lines.push(`🖥️ A task was running (${clip(j.task ?? "", 100)}), but the browser cannot be reached right now.`); }
   }
-  return lines.length ? lines.join("\n\n") : "No computer task is running right now.";
+  return lines.length ? lines.join("\n\n") : "No browser task is running right now.";
 }
 
 export async function stopPcTask(uid: string, chatId: string): Promise<string> {
@@ -201,5 +203,5 @@ export async function stopPcTask(uid: string, chatId: string): Promise<string> {
       return "🛑 The task was stopped. A report of what got done will arrive here shortly.";
     } catch (e) { return `Problem stopping the task: ${e instanceof Error ? e.message : "unknown"}`; }
   }
-  return n ? `🛑 Cancelled ${n} queued task(s).` : "No computer task found to stop.";
+  return n ? `🛑 Cancelled ${n} queued task(s).` : "No browser task found to stop.";
 }
