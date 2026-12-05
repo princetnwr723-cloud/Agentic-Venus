@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, ExternalLink } from "lucide-react";
+import { CheckCircle2, ExternalLink, Plug } from "lucide-react";
+import { PROVIDER_LOGO, brandSlug } from "@/lib/tools/brand";
 
 /** What the server puts into a ```connect block (see lib/tools/connect.ts). */
 export type ConnectCardData = { v: 1; via: "oauth" | "mcp"; key: string; name: string; domain: string; u: string; n: string; chatId: string };
@@ -25,16 +26,31 @@ export function parseConnectCard(text: string): ConnectCardData | null {
   } catch { return null; }
 }
 
-/** The service's logo: its site icon, then a second icon service, then the first letter. */
-export function ServiceLogo({ domain, name, size = 44 }: { domain: string; name: string; size?: number }) {
+/** The service's real logo: its brand logo (Simple Icons, in brand colours), then the site's own icon, then a second icon service, then the first letter. */
+export function ServiceLogo({ domain, name, size = 44, slug }: { domain: string; name: string; size?: number; slug?: string }) {
   const [step, setStep] = useState(0);
-  const src = step === 0 ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128` : step === 1 ? `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico` : "";
+  const brand = slug || brandSlug(domain);
+  const src =
+    step === 0 && brand ? `https://cdn.simpleicons.org/${encodeURIComponent(brand)}`
+    : step <= 1 ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+    : step === 2 ? `https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico` : "";
   if (!src) {
     return <div style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-xl border border-line bg-panel text-base font-semibold text-gold" aria-hidden="true">{(name || "?").slice(0, 1).toUpperCase()}</div>;
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setStep((s) => s + 1)} style={{ width: size, height: size }} className="shrink-0 rounded-xl border border-line bg-white object-contain p-1.5" />
+    <img src={src} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setStep((n) => (n === 0 && !brand ? 2 : n + 1))} style={{ width: size, height: size }} className="shrink-0 rounded-xl border border-line bg-white object-contain p-1.5" />
+  );
+}
+
+/** One or two real logos for a connector id in the Apps tab (see PROVIDER_LOGO). */
+export function ConnectorLogo({ id, name, size = 30 }: { id: string; name: string; size?: number }) {
+  const specs = PROVIDER_LOGO[id];
+  if (!specs) return <span style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-xl border border-line bg-panel text-gold" aria-hidden="true"><Plug size={Math.round(size * 0.55)} /></span>;
+  return (
+    <span className="flex shrink-0 items-center -space-x-2">
+      {specs.map((l) => <ServiceLogo key={l.domain} domain={l.domain} slug={l.slug} name={name} size={size} />)}
+    </span>
   );
 }
 

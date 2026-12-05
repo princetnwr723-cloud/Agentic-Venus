@@ -42,7 +42,7 @@ export const SECTIONS_B: Group[] = [
     blurb: "Connect your tools once; the agent uses them everywhere.",
     items: [
       { t: "Connect once per chat", p: "The agent's tool list is rebuilt on every message, and an \"Agent updated\" note explains what it can now do." },
-      { t: "App sign-in", p: "Google (Gmail, Sheets, Drive, Calendar), Microsoft 365, Slack, GitHub, Notion, Linear, HubSpot, Asana, Zoom, Figma, Webflow and Dropbox." },
+      { t: "App sign-in", p: "Google (Gmail, Sheets, Drive, Calendar), Microsoft 365, Slack, GitHub, Notion, Linear, HubSpot, Asana, Zoom, Figma, Canva, Webflow and Dropbox." },
       { t: "MCP servers", p: "Search a service name or paste a remote MCP address." },
       { t: "Automatic MCP sign-in", p: "Servers that need login use automatic OAuth sign-in." },
       { t: "REST APIs", p: "Give a base URL and a key. Reads are free, writes ask for approval." },

@@ -26,6 +26,10 @@ export async function identifyAccount(providerId: string, access: string, shop?:
       const r = await http("https://slack.com/api/auth.test", { method: "POST", headers: h }, 10_000);
       return r.json?.ok ? `${r.json.user ?? "user"} @ ${r.json.team ?? "workspace"}` : "";
     }
+    if (providerId === "canva") {
+      const r = await http("https://api.canva.com/rest/v1/users/me/profile", { headers: h }, 10_000);
+      return String(r.json?.profile?.display_name ?? "");
+    }
     // ---- social media ----
     if (providerId === "x") {
       const r = await http("https://api.x.com/2/users/me", { headers: h }, 10_000);

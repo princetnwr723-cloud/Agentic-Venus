@@ -200,6 +200,7 @@ const OAUTH_ALIASES: Record<string, string[]> = {
   asana: ["asana"],
   zoom: ["zoom"],
   figma: ["figma"],
+  canva: ["canva"],
   webflow: ["webflow"],
   youtube: ["youtube", "yt"],
   x: ["x", "twitter", "xtwitter"],

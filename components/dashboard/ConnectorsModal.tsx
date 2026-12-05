@@ -6,7 +6,7 @@ import { FREE_PACK, PLUGINS, safeId } from "@/lib/tools/catalog";
 import { OAUTH_PROVIDERS } from "@/lib/tools/oauth-catalog";
 import { apiPayload, findPreset } from "@/lib/tools/api-presets";
 import { brandDomain } from "@/lib/tools/brand";
-import { ServiceLogo } from "@/components/dashboard/ConnectCard";
+import { ConnectorLogo, ServiceLogo } from "@/components/dashboard/ConnectCard";
 import McpCatalogBrowser, { type CatalogItem } from "@/components/dashboard/McpCatalogBrowser";
 
 type TestResult = { ok: boolean; label?: string; error?: string; needsOAuth?: boolean; resourceMetadata?: string };
@@ -235,7 +235,7 @@ export default function ConnectorsModal({
                   return (
                     <div key={p.id} className="rounded-md border border-line p-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-ink">{p.label}</span>
+                        <span className="flex min-w-0 items-center gap-2"><ConnectorLogo id={p.id} name={p.label} size={26} /><span className="truncate text-xs text-ink">{p.label}</span></span>
                         {on ? <span className="text-[10px] text-avatar-teal">{status.broken.includes(`oauth:${p.id}`) ? "Needs reconnect" : `Connected${status.accounts[p.id] ? " as " + status.accounts[p.id] : ""}`}</span> : <button disabled={busy === p.id} onClick={() => void startOAuth(p.id)} className="rounded-md bg-white px-2 py-1 text-[10px] font-medium text-bg disabled:opacity-50">{busy === p.id ? "Opening…" : "Connect"}</button>}
                       </div>
                       <p className="mt-1 text-[10px] leading-relaxed text-muted">{p.note}</p>
@@ -260,7 +260,7 @@ export default function ConnectorsModal({
               return (
                 <div key={p.id} className="rounded-lg border border-line p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-ink">{p.label}</span>
+                    <span className="flex min-w-0 items-center gap-2.5"><ConnectorLogo id={p.id} name={p.label} size={28} /><span className="truncate text-sm text-ink">{p.label}</span></span>
                     <div className="flex items-center gap-2">
                       {on && <span className="text-[11px] text-avatar-teal">Connected</span>}
                       {p.keysUrl && <a href={p.keysUrl} target="_blank" rel="noreferrer" title="Get the key" className="text-faint hover:text-muted"><ExternalLink size={13} /></a>}
