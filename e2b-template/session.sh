@@ -14,6 +14,17 @@ openbox >/dev/null 2>&1 &
 mkdir -p /home/user/.chrome-agent
 xsetroot -solid black 2>/dev/null
 # Watchdog: if Chrome is closed (by the person or a crash) it is back within a second, so nothing else is ever on screen.
+# Make every Chrome window fill the whole screen.
+fit() {
+  GEO=$(xdotool getdisplaygeometry 2>/dev/null) || return
+  W=${GEO% *}; H=${GEO#* }
+  for wid in $(xdotool search --onlyvisible --name " - Google Chrome$" 2>/dev/null); do
+    eval "$(xdotool getwindowgeometry --shell $wid 2>/dev/null)"
+    if [ "${WIDTH:-0}" -gt 300 ] 2>/dev/null && { [ "$WIDTH" -lt $((W-8)) ] || [ "$HEIGHT" -lt $((H-8)) ]; }; then
+      xdotool windowmove $wid 0 0 windowsize $wid $W $H 2>/dev/null
+    fi
+  done
+}
 while true; do
   # the agent (or a profile restore) is restarting Chrome on purpose: do not race it
   if [ -n "$(find /tmp/chrome-restart.lock -mmin -2 2>/dev/null)" ]; then sleep 1; continue; fi
@@ -21,7 +32,8 @@ while true; do
   google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
   --disable-blink-features=AutomationControlled --disable-features=Translate,InfiniteSessionRestore \
   --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent \
-  --start-maximized --window-position=0,0 --password-store=basic $LANG_ARG about:blank >/dev/null 2>&1 &
+  --window-position=0,0 --window-size=$(xdotool getdisplaygeometry 2>/dev/null | tr " " "," || echo 1920,1080) --password-store=basic $LANG_ARG about:blank >/dev/null 2>&1 &
   fi
+  fit
   sleep 1
 done

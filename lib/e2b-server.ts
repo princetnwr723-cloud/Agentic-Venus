@@ -254,22 +254,36 @@ export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezo
   const script = `
 export DISPLAY=:0
 ${tz ? `export TZ=${shellQuote(tz)}` : ""}
-exec 9>/tmp/browser-watch.lock; flock -n 9 || exit 0
+exec 9>/tmp/browser-watch2.lock; flock -n 9 || exit 0
 xsetroot -solid black 2>/dev/null
 mkdir -p /home/user/.chrome-agent
+# Make every Chrome window fill the whole screen (the window must never be a small box in a corner).
+fit() {
+  GEO=$(xdotool getdisplaygeometry 2>/dev/null) || return
+  W=\${GEO% *}; H=\${GEO#* }
+  for wid in $(xdotool search --onlyvisible --name " - Google Chrome$" 2>/dev/null); do
+    eval "$(xdotool getwindowgeometry --shell $wid 2>/dev/null)"
+    if [ "\${WIDTH:-0}" -gt 300 ] 2>/dev/null && { [ "$WIDTH" -lt $((W-8)) ] || [ "$HEIGHT" -lt $((H-8)) ]; }; then
+      xdotool windowmove $wid 0 0 windowsize $wid $W $H 2>/dev/null
+    fi
+  done
+}
 while true; do
   pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfce4-power-manager; pkill -x Thunar; pkill -x xfce4-terminal; pkill -x xterm
   # the agent (or a profile restore) is restarting Chrome on purpose: do not race it
   if [ -n "$(find /tmp/chrome-restart.lock -mmin -2 2>/dev/null)" ]; then sleep 1; continue; fi
   if command -v google-chrome >/dev/null 2>&1 && ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
-    setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized --window-position=0,0 --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
+    GEO=$(xdotool getdisplaygeometry 2>/dev/null || echo "1920 1080")
+    setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --window-position=0,0 --window-size=$(echo $GEO | tr ' ' ',') --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
+    sleep 3
   fi
+  fit
   sleep 1
 done
 `.trim();
   const b64 = Buffer.from(script, "utf8").toString("base64");
   try {
-    await exec(sandbox, `echo ${b64} | base64 -d > /tmp/browser-watch.sh && (setsid nohup bash /tmp/browser-watch.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
+    await exec(sandbox, `pkill -f "[b]rowser-watch.sh"; echo ${b64} | base64 -d > /tmp/browser-watch-v2.sh && (setsid nohup bash /tmp/browser-watch-v2.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
   } catch {
     // not fatal
   }
