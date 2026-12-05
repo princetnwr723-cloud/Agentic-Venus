@@ -226,7 +226,35 @@ export async function createSandbox(
   if (!sandbox) throw new Error(describeError(lastErr, "Could not create a computer."));
 
   if (!template && opts?.provision !== false) await startProvisioningInBackground(sandbox);
+  if (!template) await ensureBrowserOnly(sandbox, { timezone: tz, lang });
   return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence };
+}
+
+/**
+ * Browser only, no desktop. On the stock e2b desktop image (no E2B_TEMPLATE) the desktop panel, icons and wallpaper would show,
+ * so they are shut down and Chrome is started maximized with the one profile the agent uses. Safe to run again and again
+ * (a resumed sandbox, a reload of the view). With the prebuilt template this is already what the sandbox does at boot.
+ */
+export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezone?: string; lang?: string }): Promise<void> {
+  const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
+  const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
+  const script = `
+export DISPLAY=:0
+${tz ? `export TZ=${shellQuote(tz)}` : ""}
+pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfce4-power-manager; pkill -x Thunar; pkill -x xfce4-terminal
+for i in $(seq 1 120); do command -v google-chrome >/dev/null 2>&1 && break; sleep 3; done
+command -v google-chrome >/dev/null 2>&1 || exit 0
+if ! curl -fsS -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
+  mkdir -p /home/user/.chrome-agent
+  setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized --window-position=0,0 --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
+fi
+`.trim();
+  const b64 = Buffer.from(script, "utf8").toString("base64");
+  try {
+    await exec(sandbox, `echo ${b64} | base64 -d > /tmp/browser-only.sh && (setsid nohup bash /tmp/browser-only.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
+  } catch {
+    // not fatal
+  }
 }
 
 export async function pauseSandbox(apiKeyInput: string, sandboxId: string): Promise<void> {
@@ -271,6 +299,7 @@ export async function getScreenUrl(apiKey: string, sandboxId: string): Promise<s
     return LOCAL_VIEW_PREFIX + sandboxId;
   }
   const sandbox = await connect(apiKey, sandboxId);
+  if (!String(process.env.E2B_TEMPLATE ?? "").trim()) await ensureBrowserOnly(sandbox);
   const stream = loose(sandbox).stream;
   let problem = "";
 

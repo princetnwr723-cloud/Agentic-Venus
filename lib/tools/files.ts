@@ -161,7 +161,7 @@ export const FILE_TOOLS: Def[] = [
       if (!TEXT_MIME[ext]) throw new Error(`file.create makes text files only (${Object.keys(TEXT_MIME).join(", ")}). For PDF use file.pdf, for Word file.docx, for Excel file.xlsx, for PowerPoint file.pptx, for several files file.zip, for images use the computer.`);
       const content = String(a.content ?? "");
       if (!content.trim()) throw new Error("content is empty.");
-      if (content.length > 2_000_000) throw new Error("The file is too big for this tool (2 MB). Use the computer for it.");
+      if (content.length > 2_000_000) throw new Error("The file is too big for this tool (2 MB). Use the browser agent (browser.run) for it.");
       return saveFile(c, name, TEXT_MIME[ext], Buffer.from(content, "utf8"));
     },
   },
@@ -186,7 +186,7 @@ export const FILE_TOOLS: Def[] = [
       let total = 0;
       const add = (name: string, data: Buffer) => {
         total += data.length;
-        if (total > 60 * 1024 * 1024) throw new Error("The zip would be bigger than 60 MB. Use the computer for it.");
+        if (total > 60 * 1024 * 1024) throw new Error("The zip would be bigger than 60 MB. Use the browser agent (browser.run) for it.");
         entries.push({ name: entryName(name), data });
       };
       for (const f of Array.isArray(a.files) ? (a.files as Array<Record<string, unknown>>).slice(0, 200) : []) {
@@ -233,7 +233,7 @@ export const FILE_TOOLS: Def[] = [
       if (Array.isArray(a.sheets)) for (const sh of (a.sheets as Array<Record<string, unknown>>).slice(0, 30)) { const rows = toRows(sh?.rows, sh?.csv); if (rows.length) sheets.push({ name: s(sh?.name, 31) || `Sheet${sheets.length + 1}`, rows }); }
       if (!sheets.length) { const rows = toRows(a.rows, a.csv); if (rows.length) sheets.push({ name: s(a.sheet, 31) || "Sheet1", rows }); }
       if (!sheets.length) throw new Error("Give rows (list of lists or list of objects), csv text, or sheets.");
-      if (sheets.reduce((n, sh) => n + sh.rows.length, 0) > 200_000) throw new Error("Too many rows for this tool (200,000). Use the computer with pandas.");
+      if (sheets.reduce((n, sh) => n + sh.rows.length, 0) > 200_000) throw new Error("Too many rows for this tool (200,000). Use the browser agent (browser.run) with pandas.");
       const header = !(a.header === false || String(a.header).toLowerCase() === "false");
       return saveFile(c, cleanName(s(a.name, 90), "xlsx").replace(/\.[A-Za-z0-9]{1,8}$/, ".xlsx"), OFFICE_MIME.xlsx, zipOf(xlsxEntries(sheets, { header })));
     },

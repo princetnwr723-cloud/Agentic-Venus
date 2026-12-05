@@ -21,7 +21,7 @@ function partOfDay(d = new Date()): string {
 const IDEAS: Array<{ label: string; text: string; icon: React.ReactNode }> = [
   { label: "Build a website", text: "Build me a landing page for ", icon: <Code2 size={15} /> },
   { label: "Research", text: "Research this and write a short report with sources: ", icon: <Globe2 size={15} /> },
-  { label: "Use the computer", text: "Open the browser on your computer and ", icon: <Monitor size={15} /> },
+  { label: "Use the browser", text: "Open the browser and ", icon: <Monitor size={15} /> },
   { label: "Make a video", text: "Make a 30 second video about ", icon: <Film size={15} /> },
   { label: "Presentation", text: "/deck ", icon: <Presentation size={15} /> },
 ];

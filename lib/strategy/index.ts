@@ -33,7 +33,7 @@ export function strategyPrompt(plan: Plan): string {
   return `\n\nSTRATEGY (chosen by code from the request + your real tools; follow it unless a tool result proves it wrong):\n` +
     `- Best route: ${p.label}. Why: ${p.reasons.join("; ") || "best fit"}.${p.tools.length ? ` Try first: ${p.tools.join(", ")}.` : ""}\n` +
     (alt ? `- If it fails: ${alt}.\n` : "") +
-    `- Use the computer / browser ONLY when the job needs a real screen. Prefer a tool that gives exact, checkable output over a guess.\n` +
+    `- Use the browser ONLY when the job needs a real screen. Prefer a tool that gives exact, checkable output over a guess.\n` +
     `- Accuracy level: ${plan.profile.accuracy}. DONE means:\n${a.criteria.map((c) => `  • ${c}`).join("\n")}\n` +
     (a.verifiers.length ? `- Run these checks before answering: ${a.verifiers.join(", ")}.\n` : "") +
     (a.recompute ? `- Re-compute every important number a second way and compare.\n` : "") +
