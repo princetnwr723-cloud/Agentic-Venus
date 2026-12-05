@@ -220,7 +220,14 @@ export async function createSandbox(
   let lastErr: unknown;
   for (const a of attempts) {
     try {
-      sandbox = (await Sandbox.create(a.opts as never)) as unknown as DesktopSandbox;
+      if (template) {
+        const rest: Record<string, unknown> = { ...(a.opts as Record<string, unknown>) };
+        delete rest.template;
+        try { sandbox = (await (Sandbox as unknown as { create: (t: string, o: unknown) => Promise<unknown> }).create(template, rest)) as unknown as DesktopSandbox; }
+        catch { sandbox = (await Sandbox.create({ ...rest, template } as never)) as unknown as DesktopSandbox; }
+      } else {
+        sandbox = (await Sandbox.create(a.opts as never)) as unknown as DesktopSandbox;
+      }
       persistence = a.mode;
       break;
     } catch (err) {
@@ -229,8 +236,10 @@ export async function createSandbox(
   }
   if (!sandbox) throw new Error(describeError(lastErr, "Could not create a computer."));
 
-  if (!template && opts?.provision !== false) await startProvisioningInBackground(sandbox);
-  if (!template) await ensureBrowserOnly(sandbox, { timezone: tz, lang });
+  // Look at what was really created (a missing/ignored template gives the stock desktop image, which has no Chrome).
+  const probe = await exec(sandbox, "command -v google-chrome >/dev/null 2>&1 && echo chrome; echo probed", 10_000).catch(() => null);
+  if (!probe?.stdout.includes("chrome") && opts?.provision !== false) await startProvisioningInBackground(sandbox);
+  await ensureBrowserOnly(sandbox, { timezone: tz, lang });
   return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence };
 }
 
@@ -308,7 +317,7 @@ export async function getScreenUrl(apiKey: string, sandboxId: string): Promise<s
     return LOCAL_VIEW_PREFIX + sandboxId;
   }
   const sandbox = await connect(apiKey, sandboxId);
-  if (!String(process.env.E2B_TEMPLATE ?? "").trim()) await ensureBrowserOnly(sandbox);
+  await ensureBrowserOnly(sandbox);
   const stream = loose(sandbox).stream;
   let problem = "";
 
