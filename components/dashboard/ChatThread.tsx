@@ -12,7 +12,7 @@ import { previewFor } from "@/lib/attach-client";
 import { parseWork } from "@/lib/chat-files";
 import AttachCard from "@/components/dashboard/AttachCard";
 import FileCard from "@/components/dashboard/FileCard";
-import { CodeCard, LiveComputerCard, ReplayCard, VideoCard } from "@/components/dashboard/WorkCards";
+import { CodeCard, ReplayCard, VideoCard } from "@/components/dashboard/WorkCards";
 import FountFeedback from "@/components/fount/FountFeedback";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
@@ -327,8 +327,7 @@ export default function ChatThread({
         </div>
       )}
 
-      {/* The computer starts working: its live screen appears right here in the chat, and goes away when the task ends */}
-      {chatId && <LiveComputerCard chatId={chatId} agentName={agentName} />}
+      {/* The browser is only shown in the browser panel, never in the chat. */}
 
       {/* The agent wants to pay: its message and the order card (product, card, total, Allow / Deny) right here in the chat */}
       {chatId && <PayCards chatId={chatId} agentName={agentName} />}

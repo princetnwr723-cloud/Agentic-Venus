@@ -62,7 +62,7 @@ export async function startPcJob(env: PcEnv, a: {
   const instruction = a.heal ? a.task : a.task + contractPrompt(contract);
   const r = await post(env, "/api/runner", {
     action: "pcstart", sandboxId: a.sandboxId, chatId: a.chatId, task: instruction, provider: a.provider, model: a.model, apiKey: a.apiKey,
-    context: a.context, appUrl: window.location.origin, proof: true,
+    context: a.context, appUrl: window.location.origin, proof: false,
     contract: contract.kind === "list" ? contract : undefined,
     maxSteps: contract.kind === "list" ? Math.min(200, 70 + contract.quota) : undefined,
     ...(a.heal ? { session: a.heal.session, healSnapshot: a.heal.snapshot, startUrl: a.heal.url } : {}),

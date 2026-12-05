@@ -241,17 +241,20 @@ export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezo
   const script = `
 export DISPLAY=:0
 ${tz ? `export TZ=${shellQuote(tz)}` : ""}
-pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfce4-power-manager; pkill -x Thunar; pkill -x xfce4-terminal
-for i in $(seq 1 120); do command -v google-chrome >/dev/null 2>&1 && break; sleep 3; done
-command -v google-chrome >/dev/null 2>&1 || exit 0
-if ! curl -fsS -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
-  mkdir -p /home/user/.chrome-agent
-  setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized --window-position=0,0 --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
-fi
+exec 9>/tmp/browser-watch.lock; flock -n 9 || exit 0
+xsetroot -solid black 2>/dev/null
+mkdir -p /home/user/.chrome-agent
+while true; do
+  pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfce4-power-manager; pkill -x Thunar; pkill -x xfce4-terminal; pkill -x xterm
+  if command -v google-chrome >/dev/null 2>&1 && ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
+    setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized --window-position=0,0 --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
+  fi
+  sleep 1
+done
 `.trim();
   const b64 = Buffer.from(script, "utf8").toString("base64");
   try {
-    await exec(sandbox, `echo ${b64} | base64 -d > /tmp/browser-only.sh && (setsid nohup bash /tmp/browser-only.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
+    await exec(sandbox, `echo ${b64} | base64 -d > /tmp/browser-watch.sh && (setsid nohup bash /tmp/browser-watch.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
   } catch {
     // not fatal
   }

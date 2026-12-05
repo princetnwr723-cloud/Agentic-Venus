@@ -145,7 +145,7 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     try {
       const r = await startPcJob(sb, {
         uid, chatId: q.chatId, task: q.task + contractPrompt(contract), provider: agent.provider, model: agent.model, apiKey: agent.apiKey,
-        appUrl: appBaseUrl(), proof: true,
+        appUrl: appBaseUrl(), proof: false,
         contract: contract.kind === "list" ? contract : undefined,
         maxSteps: contract.kind === "list" ? Math.min(200, 70 + contract.quota) : undefined,
       });

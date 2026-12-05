@@ -12,7 +12,14 @@ openbox >/dev/null 2>&1 &
 # Persistent profile = cookies, logins, extensions and settings survive pause/resume. Chrome keeps it in /home/user/.chrome-agent
 # (the same folder the agent runner uses, so there is exactly ONE Chrome and ONE profile).
 mkdir -p /home/user/.chrome-agent
-exec google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
+xsetroot -solid black 2>/dev/null
+# Watchdog: if Chrome is closed (by the person or a crash) it is back within a second, so nothing else is ever on screen.
+while true; do
+  if ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
+  google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
   --disable-blink-features=AutomationControlled --disable-features=Translate,InfiniteSessionRestore \
   --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent \
-  --start-maximized --window-position=0,0 --password-store=basic $LANG_ARG about:blank >/dev/null 2>&1
+  --start-maximized --window-position=0,0 --password-store=basic $LANG_ARG about:blank >/dev/null 2>&1 &
+  fi
+  sleep 1
+done
