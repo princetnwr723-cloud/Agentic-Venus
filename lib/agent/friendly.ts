@@ -27,7 +27,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/slack|discord|telegram|whatsapp/i, "Working with messages"],
   [/youtube|video/i, "Working with video"],
   [/post|tweet|reddit|linkedin|instagram|social/i, "Preparing a post"],
-  [/pc[._]|desktop|screen|click|type/i, "Using the cloud PC"],
+  [/(pc|browser)[._]|desktop|screen|click|type/i, "Using the browser"],
   [/memory|remember/i, "Checking memory"],
   [/plan[._]/i, "Planning the steps"],
   [/file|read|write/i, "Working with files"],

@@ -373,7 +373,7 @@ export async function assertCanRun(uid: string, chatId: string): Promise<void> {
 
 const trialToolsRef = (uid: string) => base(uid).doc("trial");
 /** Housekeeping tools that must never count: they are how the agent plans, remembers and finds tools. The computer (pc.*) is included in the trial. */
-const TRIAL_FREE_TOOL = /^(plan\.|tools\.(search|families)$|memory\.|profile\.|soul\.|recall\.|skill\.(list|read|file)$|pc\.|connect\.(list|find)$|attachments\.|files\.read$|verify\.)/;
+const TRIAL_FREE_TOOL = /^(plan\.|tools\.(search|families)$|memory\.|profile\.|soul\.|recall\.|skill\.(list|read|file)$|(pc|browser)\.|connect\.(list|find)$|attachments\.|files\.read$|verify\.)/;
 
 /**
  * Inside the free trial every tool can be used ONCE. Returns null when the call may go on, or the text the agent gets back

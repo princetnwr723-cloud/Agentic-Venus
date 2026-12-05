@@ -1,7 +1,7 @@
 // Server only. Connects the MCP protocol to AgenticVenus. v2: Claude is the brain and works INSIDE one AgenticVenus chat.
 //  - venus__chats lists every chat of the account; the person picks one; Claude then passes it as `chat` on every tool.
 //  - The chat's own connected tools (Gmail, GitHub, MCP servers, API keys ...), schedules and team belong to that chat.
-//  - Tools that would run the chat's saved model on the server (mission.start, pc.run, routine.run) are hidden: Claude does that work.
+//  - Tools that would run the chat's saved model on the server (mission.start, browser.run, routine.run) are hidden: Claude does that work.
 //  - connect.* is never exposed; write tools run ONLY when "Actions" is ON for the connection; every write is logged in the audit trail.
 import { getAdminDb } from "@/lib/firebase-admin";
 import { audit } from "@/lib/audit";
@@ -20,7 +20,7 @@ export const MCP_CHAT = "mcp";
 type Site = { baseUrl?: string; origin?: string };
 
 /** Engine tools: they start a server-side model run with the chat's saved key. In Claude they are replaced (video) or done by Claude itself. */
-export const HIDDEN = new Set(["mission.start", "pc.run", "routine.run"]);
+export const HIDDEN = new Set(["mission.start", "browser.run", "routine.run"]);
 /** These work without a chat. */
 const NO_CHAT = /^(web\.|weather\.|scout\.)/;
 

@@ -116,22 +116,19 @@ function pickString(value: unknown): string | null {
   return null;
 }
 
+/** Only used when no prebuilt template is configured (E2B_TEMPLATE): installs Chrome on a stock image. Slow; the template avoids it. */
 async function startProvisioningInBackground(sandbox: DesktopSandbox) {
   const cmd = `
 cat > /tmp/provision.sh <<'EOF'
 set -e
 echo 'DPkg::Lock::Timeout "900";' | sudo tee /etc/apt/apt.conf.d/99locktimeout >/dev/null
 export DEBIAN_FRONTEND=noninteractive
-sudo apt-get update -y
 if ! command -v google-chrome >/dev/null 2>&1; then
+  sudo apt-get update -y
   curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
   sudo apt-get install -y /tmp/chrome.deb || sudo apt-get -f install -y
 fi
-if ! command -v code >/dev/null 2>&1; then
-  curl -fsSL -o /tmp/vscode.deb https://go.microsoft.com/fwlink/?LinkID=760868
-  sudo apt-get install -y /tmp/vscode.deb || sudo apt-get -f install -y
-fi
-mkdir -p ~/Desktop ~/Documents ~/Downloads
+mkdir -p ~/Documents ~/Downloads
 echo provisioned
 EOF
 nohup bash /tmp/provision.sh > /tmp/provision.log 2>&1 < /dev/null &
@@ -143,8 +140,6 @@ echo started
     // not fatal
   }
 }
-
-
 
 /**
  * Durable computer recovery: E2B lifecycle persistence is the fast path, while this
@@ -165,8 +160,8 @@ export async function backupComputerState(apiKeyInput: string, sandboxId: string
 set -e
 rm -f /tmp/venus-pc-recovery.tgz
 # Keep a small machine manifest for reinstall/recovery diagnostics.
-{ echo '--- Venus PC recovery manifest ---'; date -u; echo '--- packages ---'; dpkg-query -W -f='\${Package}\t\${Version}\n' 2>/dev/null | tail -n 3000; echo '--- vscode extensions ---'; code --list-extensions 2>/dev/null | head -n 500; } > /tmp/venus-pc-manifest.txt || true
-tar -czf /tmp/venus-pc-recovery.tgz --ignore-failed-read -C /home/user work venus-assets Documents Desktop Downloads .code-version .code-ready .npm-global .config/Code/User -C /tmp venus-pc-manifest.txt 2>/dev/null || true
+{ echo '--- Venus PC recovery manifest ---'; date -u; echo '--- packages ---'; dpkg-query -W -f='\${Package}\t\${Version}\n' 2>/dev/null | tail -n 3000; } > /tmp/venus-pc-manifest.txt || true
+tar -czf /tmp/venus-pc-recovery.tgz --ignore-failed-read -C /home/user work venus-assets Documents Desktop Downloads .code-version .code-ready .npm-global -C /tmp venus-pc-manifest.txt 2>/dev/null || true
 code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 55 -X PUT ${shellQuote(upload)} -H 'Content-Type: application/gzip' -H 'x-upsert: true' --data-binary @/tmp/venus-pc-recovery.tgz)
 echo $code
 `.trim();
@@ -190,7 +185,7 @@ export type PersistenceMode = "lifecycle" | "autoPause" | "none";
 
 export async function createSandbox(
   apiKeyInput: string,
-  opts?: { provision?: boolean }
+  opts?: { provision?: boolean; timezone?: string; lang?: string }
 ): Promise<{ sandboxId: string; persistence: PersistenceMode }> {
   const apiKey = cleanKey(apiKeyInput);
   if (isLocalKey(apiKey)) {
@@ -203,7 +198,13 @@ export async function createSandbox(
   const { Sandbox } = await loadSdk();
   // network.allowPublicTraffic: newer E2B accounts/SDKs can lock a sandbox's web addresses behind an "e2b-traffic-access-token" header.
   // The live screen (noVNC iframe), previews and the voice server are opened by the browser, which cannot send that header: it showed "403 MISSING TRAFFIC ACCESS TOKEN".
-  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true } };
+  // E2B_TEMPLATE = the prebuilt browser image (see e2b-template/): Chrome, Node, tools and the live view are already inside,
+  // so the sandbox is ready in a second or two. TZ / VENUS_LANG make the browser show the person's own time and language.
+  const template = String(process.env.E2B_TEMPLATE ?? "").trim();
+  const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
+  const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
+  const envs: Record<string, string> = { ...(tz ? { TZ: tz } : {}), ...(lang ? { VENUS_LANG: lang } : {}) };
+  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true }, ...(template ? { template } : {}), ...(Object.keys(envs).length ? { envs } : {}) };
   const attempts: Array<{ mode: PersistenceMode; opts: Record<string, unknown> }> = [
     { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true } } },
     { mode: "autoPause", opts: { ...base, autoPause: true } },
@@ -224,7 +225,7 @@ export async function createSandbox(
   }
   if (!sandbox) throw new Error(describeError(lastErr, "Could not create a computer."));
 
-  if (opts?.provision !== false) await startProvisioningInBackground(sandbox);
+  if (!template && opts?.provision !== false) await startProvisioningInBackground(sandbox);
   return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence };
 }
 
@@ -388,37 +389,15 @@ export async function shellStart(apiKey: string, sandboxId: string, command: str
   const jobId = "j" + Date.now().toString(36);
   const b64 = Buffer.from(command, "utf8").toString("base64");
 
+  // The command runs in the background of the sandbox (no window is opened: the browser stays the only thing on screen).
   const runner = `#!/bin/bash
-touch /tmp/jobs/${jobId}.started
 cd ~
-export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
-npm config set prefix "$HOME/.npm-global" >/dev/null 2>&1 || true
-sudo sh -c 'echo "DPkg::Lock::Timeout \\"900\\";" > /etc/apt/apt.conf.d/99locktimeout' >/dev/null 2>&1 || true
-grep -q 'npm-global' ~/.bashrc 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc
-printf '\\033[1;33m$ %s\\033[0m\\n\\n' "$(head -c 800 /tmp/jobs/${jobId}.sh)"
-bash /tmp/jobs/${jobId}.sh 2>&1 | tee /tmp/jobs/${jobId}.log
-code=\${PIPESTATUS[0]}
-echo $code > /tmp/jobs/${jobId}.exit
-printf '\\n\\033[1;32m[finished - exit code %s]\\033[0m\\n' "$code"
-sleep 25
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH" CI=1 DEBIAN_FRONTEND=noninteractive
+bash /tmp/jobs/${jobId}.sh > /tmp/jobs/${jobId}.log 2>&1
+echo $? > /tmp/jobs/${jobId}.exit
 `;
   const rb64 = Buffer.from(runner, "utf8").toString("base64");
-
-  await exec(sandbox, `mkdir -p /tmp/jobs && echo ${b64} | base64 -d > /tmp/jobs/${jobId}.sh && echo ${rb64} | base64 -d > /tmp/jobs/${jobId}.run.sh`, 15_000);
-
-  const run = `/tmp/jobs/${jobId}.run.sh`;
-  const launch = `export DISPLAY=:0
-if command -v xfce4-terminal >/dev/null 2>&1; then
-  nohup xfce4-terminal --geometry=110x30 --title="Agent terminal" -x bash ${run} >/dev/null 2>&1 &
-elif command -v xterm >/dev/null 2>&1; then
-  nohup xterm -geometry 110x30 -e bash ${run} >/dev/null 2>&1 &
-elif command -v x-terminal-emulator >/dev/null 2>&1; then
-  nohup x-terminal-emulator -e bash ${run} >/dev/null 2>&1 &
-fi
-sleep 4
-test -f /tmp/jobs/${jobId}.started && echo visible || echo headless`;
-  const l = await exec(sandbox, launch, 20_000);
-  if (!l.stdout.includes("visible")) await exec(sandbox, `(nohup bash ${run} >/dev/null 2>&1 &); echo ok`, 10_000);
+  await exec(sandbox, `mkdir -p /tmp/jobs && echo ${b64} | base64 -d > /tmp/jobs/${jobId}.sh && echo ${rb64} | base64 -d > /tmp/jobs/${jobId}.run.sh && (setsid nohup bash /tmp/jobs/${jobId}.run.sh >/dev/null 2>&1 < /dev/null &) ; echo ok`, 15_000);
   return pollJob(sandbox, jobId, 28_000);
 }
 
@@ -452,6 +431,8 @@ function normalizeUrl(input: string): string {
   return withScheme;
 }
 
+const CHROME_CMD = "google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized";
+
 export async function openUrl(sandbox: DesktopSandbox, url: string) {
   if (isLocalSandbox(sandbox)) {
     const d = sandbox as unknown as { open?: (target: string) => Promise<unknown> };
@@ -462,13 +443,11 @@ export async function openUrl(sandbox: DesktopSandbox, url: string) {
     await exec(sandbox, `DISPLAY=:0 nohup xdg-open '${safeLocal}' >/dev/null 2>&1 &`, 15_000);
     return;
   }
-  // Chrome opens the link in the window that is already running, or starts a new one.
+  // A new tab in the Chrome that is already running (same profile, same logins). If it is not running, start it with that profile.
   const quoted = shellQuote(url);
-  try {
-    await startOnDesktop(sandbox, `google-chrome --no-sandbox --no-first-run --no-default-browser-check ${quoted}`);
-  } catch {
-    await startOnDesktop(sandbox, `xdg-open ${quoted}`);
-  }
+  const tab = await exec(sandbox, `curl -fsS -m 5 -X PUT ${shellQuote("http://127.0.0.1:9222/json/new?" + encodeURIComponent(url))} >/dev/null && echo tab`, 10_000).catch(() => null);
+  if (tab?.stdout.includes("tab")) return;
+  await startOnDesktop(sandbox, `${CHROME_CMD} ${quoted}`);
 }
 
 export async function performAction(apiKey: string, sandboxId: string, action: PcAction): Promise<string> {
@@ -541,15 +520,10 @@ export async function performAction(apiKey: string, sandboxId: string, action: P
       return `search "${q.slice(0, 80)}"`;
     }
     case "launch": {
-      const app = (action.app ?? "").trim().toLowerCase();
-      const chrome = "google-chrome --no-sandbox --no-first-run --no-default-browser-check";
-      const code = "code --no-sandbox --user-data-dir=/home/user/.vscode-agent";
-      const apps: Record<string, string> = { chrome, "google-chrome": chrome, firefox: "firefox", terminal: "xfce4-terminal", code, vscode: code, files: "thunar" };
-      const c = apps[app];
-      if (!c) throw new Error("Unknown app. Use chrome, firefox, terminal, code or files.");
-      if (local) await exec(sandbox, `DISPLAY=:0 nohup ${c} >/dev/null 2>&1 &`, 15_000); else await startOnDesktop(sandbox, c);
-      await sleep(3500);
-      return `launch ${app}`;
+      // There is only the browser. "launch" is kept so older callers still work: every app name opens the browser.
+      if (local) await exec(sandbox, `DISPLAY=:0 nohup ${CHROME_CMD} >/dev/null 2>&1 &`, 15_000); else await startOnDesktop(sandbox, CHROME_CMD);
+      await sleep(2500);
+      return "browser";
     }
     default:
       throw new Error(`Unknown action type "${action.type}".`);

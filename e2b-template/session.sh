@@ -1,0 +1,18 @@
+#!/bin/bash
+# Starts the visible browser. Runs once per sandbox boot (called by the e2b desktop SDK as "startxfce4").
+export DISPLAY="${DISPLAY:-:0}"
+TZ_FILE=/home/user/.venus-tz
+[ -f "$TZ_FILE" ] && export TZ="$(cat $TZ_FILE)"
+# Time zone and language of the person (the server passes TZ / VENUS_LANG when it creates the sandbox).
+LANG_ARG=""
+[ -n "$VENUS_LANG" ] && LANG_ARG="--lang=$VENUS_LANG"
+
+openbox >/dev/null 2>&1 &
+
+# Persistent profile = cookies, logins, extensions and settings survive pause/resume. Chrome keeps it in /home/user/.chrome-agent
+# (the same folder the agent runner uses, so there is exactly ONE Chrome and ONE profile).
+mkdir -p /home/user/.chrome-agent
+exec google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
+  --disable-blink-features=AutomationControlled --disable-features=Translate,InfiniteSessionRestore \
+  --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent \
+  --start-maximized --window-position=0,0 --password-store=basic $LANG_ARG about:blank >/dev/null 2>&1

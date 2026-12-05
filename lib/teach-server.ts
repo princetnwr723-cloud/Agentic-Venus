@@ -19,7 +19,7 @@ const ID_RE = /^t[a-z0-9]{6,20}$/;
 
 type Session = { id: string; name: string; goal: string; fixed: string[]; startedAt: number; sandboxId: string; status: "recording" | "stopped" };
 
-/** The chat's cloud computer (the same one pc.run uses). It must already exist: recording a computer that was never created makes no sense. */
+/** The chat's browser (the same one browser.run uses). It must already exist: recording a computer that was never created makes no sense. */
 async function sandboxOf(uid: string, chatId: string): Promise<{ sb: Sb; sandboxId: string }> {
   const raw = ((await userDoc(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
   const e2bKey = pickE2bKey(raw ? await resolveValue(uid, raw) : "");

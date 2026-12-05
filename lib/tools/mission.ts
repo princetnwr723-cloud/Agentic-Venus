@@ -31,18 +31,18 @@ const MISSION_LIST: Def[] = [
     },
   },
   {
-    name: "pc.run", risk: "write", params: "task:string (complete instructions)",
-    description: "Start a task on the owner's background COMPUTER (a real browser): open sites, fill forms, log in with the owner's saved vPassword logins, scrape, download, buy with an approved card. It keeps running when the website is closed. Questions, login help and payment approvals reach the owner's chat apps and the final result is sent there. Returns at once: do NOT wait for it. Put EVERY detail in `task`: site, what to do, what result is wanted, any limits.",
+    name: "browser.run", risk: "write", params: "task:string (complete instructions)",
+    description: "Start a task in the owner's background BROWSER (a real Chrome with the owner's logins): open sites, fill forms, log in with the owner's saved vPassword logins, scrape, download, buy with an approved card. It keeps running when the website is closed. Questions, login help and payment approvals reach the owner's chat apps and the final result is sent there. Returns at once: do NOT wait for it. Put EVERY detail in `task`: site, what to do, what result is wanted, any limits.",
     run: async (a, _cred, ctx) => {
-      if (!ctx) throw new Error("Computer tasks can only be started from a chat.");
+      if (!ctx) throw new Error("Browser tasks can only be started from a chat.");
       const { queuePcTask } = await import("@/lib/pc-start-server");
       const id = await queuePcTask(ctx.uid, ctx.chatId, String(a.task ?? ""));
-      return `Computer task ${id} is queued and starts in a moment (the first time on a new computer it needs a few minutes of setup). It runs in the background: the owner gets questions, approvals and the final result in the chat apps. Tell the owner it started; do not wait.`;
+      return `Browser task ${id} is queued and starts in a moment. It runs in the background: the owner gets questions, approvals and the final result in the chat apps. Tell the owner it started; do not wait.`;
     },
   },
   {
-    name: "pc.status", risk: "read", params: "",
-    description: "What the background computer is doing right now (queued, running, latest steps).",
+    name: "browser.status", risk: "read", params: "",
+    description: "What the background browser is doing right now (queued, running, latest steps).",
     run: async (_a, _cred, ctx) => {
       if (!ctx) throw new Error("Not available here.");
       const { pcStatusText } = await import("@/lib/pc-start-server");
@@ -50,8 +50,8 @@ const MISSION_LIST: Def[] = [
     },
   },
   {
-    name: "pc.stop", risk: "write", params: "",
-    description: "Stop the running or queued computer task of this chat.",
+    name: "browser.stop", risk: "write", params: "",
+    description: "Stop the running or queued browser task of this chat.",
     run: async (_a, _cred, ctx) => {
       if (!ctx) throw new Error("Not available here.");
       const { stopPcTask } = await import("@/lib/pc-start-server");

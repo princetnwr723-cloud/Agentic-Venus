@@ -35,4 +35,4 @@ export function pickE2bKey(stored?: string | null): string {
   return isLocalKey(k as unknown) || k.startsWith("vault:") ? k : MANAGED_E2B_KEY;
 }
 
-export const E2B_NOT_CONFIGURED = "The cloud computer is not set up on this server yet: the owner must add E2B_API_KEY to the server environment (.env.local / Vercel).";
+export const E2B_NOT_CONFIGURED = "The browser sandbox is not set up on this server yet: the owner must add E2B_API_KEY to the server environment (.env.local / Vercel).";

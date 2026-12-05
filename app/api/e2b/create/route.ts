@@ -21,7 +21,9 @@ export async function POST(req: Request) {
   try {
     const body = await readBody(req);
     const apiKey = String(body.apiKey || "");
-    const { sandboxId, persistence } = await createSandbox(apiKey);
+    const timezone = typeof body.timezone === "string" ? body.timezone : undefined;
+    const lang = typeof body.lang === "string" ? body.lang : undefined;
+    const { sandboxId, persistence } = await createSandbox(apiKey, { timezone, lang });
     let restored = false;
     const recoveryPath = typeof body.recoveryPath === "string" ? body.recoveryPath : "";
     if (recoveryPath) {

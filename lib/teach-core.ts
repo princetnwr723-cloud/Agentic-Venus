@@ -276,7 +276,7 @@ export function fillValues(params: Param[], given: Record<string, unknown> | und
 
 export const TASK_LIMIT = 5800; // queuePcTask accepts 6000 characters
 
-/** The complete task text for the cloud computer (pc.run). Inputs are filled in; secrets stay as placeholders. */
+/** The complete task text for the browser agent (browser.run). Inputs are filled in; secrets stay as placeholders. */
 export function buildReplayTask(d: StepsDoc, name: string, values: Record<string, string>): string {
   const fill = (t: string) => t.replace(/\{\{([a-z0-9_\u0900-\u097f]+)\}\}/g, (m, k: string) => (k in values ? JSON.stringify(values[k]) : m));
   const lines = d.steps.map((s) => `${s.n}. ${fill(stepText(s))}${isRiskyStep(s) ? "   [ASK THE OWNER FOR APPROVAL FIRST]" : ""}`);

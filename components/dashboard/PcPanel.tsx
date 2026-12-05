@@ -5,11 +5,11 @@ import {
   ArrowUp,
   ExternalLink,
   Eye,
+  Globe,
   Hand,
   Loader2,
   Maximize2,
   Minimize2,
-  Monitor,
   Play,
   Power,
   RefreshCw,
@@ -18,6 +18,20 @@ import {
   X,
 } from "lucide-react";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
+import BotAvatar from "@/components/BotAvatar";
+import { avatarFor, getActiveChat } from "@/lib/avatar-activity";
+import type { AvatarColor } from "@/lib/bots";
+
+/** Live clock in the person's own time zone (the browser's, so it matches the sandbox, which is created with the same zone). */
+function useClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
 
 export type PcStatus = "idle" | "creating" | "loading" | "ready" | "paused" | "error";
 
@@ -98,7 +112,7 @@ function RequestCard({
             </button>
           </div>
           <p className="text-[10px] leading-relaxed text-faint">
-            The password is typed on the computer for you — the AI model never sees it.
+            The password is typed in the browser for you — the AI model never sees it.
           </p>
         </div>
       </div>
@@ -170,6 +184,8 @@ function RequestCard({
 
 export default function PcPanel({
   hasComputer,
+  agentName,
+  agentColor,
   status,
   error,
   screenUrl,
@@ -190,6 +206,8 @@ export default function PcPanel({
   onToggleFullscreen,
 }: {
   hasComputer: boolean;
+  agentName?: string;
+  agentColor?: AvatarColor;
   status: PcStatus;
   error: string | null;
   screenUrl: string | null;
@@ -212,6 +230,7 @@ export default function PcPanel({
   const [takeControl, setTakeControl] = useState(false);
   const [task, setTask] = useState("");
   const logEnd = useRef<HTMLDivElement>(null);
+  const clock = useClock();
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth" });
@@ -275,14 +294,19 @@ export default function PcPanel({
     <aside className={rootClass} style={{ "--pc-w": sideWidth } as React.CSSProperties}>
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
-          <Monitor size={15} className="shrink-0" />
-          <span className="truncate">Your team&rsquo;s computer</span>
+          <Globe size={15} className="shrink-0" />
+          <span className="truncate">{agentName ? `${agentName}'s browser` : "Browser"}</span>
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               status === "ready" ? "bg-avatar-teal" : busy ? "bg-gold" : "bg-faint"
             }`}
           />
-          {status === "paused" && <span className="shrink-0 text-[11px] text-muted">off · saved</span>}
+          {status === "paused" && <span className="shrink-0 text-[11px] text-muted">asleep · saved</span>}
+          {clock && (
+            <span className="ml-1 hidden shrink-0 text-[11px] tabular-nums text-faint sm:inline" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
+              {clock.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+            </span>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {status === "ready" && (
@@ -301,7 +325,7 @@ export default function PcPanel({
               </button>
               <button
                 onClick={onReload}
-                title="Reload the screen"
+                title="Reload the view"
                 className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink"
               >
                 <RefreshCw size={14} />
@@ -311,7 +335,7 @@ export default function PcPanel({
                   href={src}
                   target="_blank"
                   rel="noreferrer"
-                  title="Open the screen in its own tab"
+                  title="Open the browser in its own tab"
                   className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink"
                 >
                   <ExternalLink size={14} />
@@ -320,7 +344,7 @@ export default function PcPanel({
               <button
                 onClick={onPause}
                 disabled={running}
-                title="Turn the computer off (everything is saved)"
+                title="Put the browser to sleep (logins and tabs are saved)"
                 className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink disabled:opacity-40"
               >
                 <Power size={14} />
@@ -340,7 +364,7 @@ export default function PcPanel({
             <button
               onClick={onDelete}
               disabled={busy || running}
-              title="Delete this computer for good"
+              title="Delete this browser for good"
               className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-red-400 disabled:opacity-40"
             >
               <Trash2 size={14} />
@@ -361,24 +385,24 @@ export default function PcPanel({
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center text-xs text-muted">
             <Loader2 size={20} className="animate-spin" />
             {status === "creating"
-              ? "Setting up a fresh computer — this can take up to a minute."
-              : "Working on the computer…"}
+              ? "Opening your browser…"
+              : "Waking the browser…"}
           </div>
         )}
 
         {!busy && !hasComputer && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-            <Monitor size={26} className="text-faint" />
-            <p className="text-sm text-ink">Give your team a computer</p>
+            <Globe size={26} className="text-faint" />
+            <p className="text-sm text-ink">Open your browser</p>
             <p className="max-w-xs text-xs leading-relaxed text-muted">
-              A private Linux desktop with a browser. You watch its screen live
-              right here, and can take over any time.
+              A real Chrome browser your agent works in. Watch it live right here,
+              and use it yourself like any normal browser: sign in, add extensions, take over any time.
             </p>
             <button
               onClick={onStart}
               className="rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"
             >
-              Create computer
+              Open browser
             </button>
             {status === "error" && error && (
               <p className="max-w-sm break-words text-xs leading-relaxed text-red-300">
@@ -391,16 +415,16 @@ export default function PcPanel({
         {!busy && hasComputer && status === "paused" && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <Power size={26} className="text-faint" />
-            <p className="text-sm text-ink">The computer is off</p>
+            <p className="text-sm text-ink">The browser is asleep</p>
             <p className="max-w-xs text-xs leading-relaxed text-muted">
-              Everything on it — files, open apps, logins — is saved. Turn it on
+              Your tabs, logins and extensions are saved. Wake it up
               and it continues exactly where it stopped.
             </p>
             <button
               onClick={onReload}
               className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"
             >
-              <Play size={14} /> Turn on
+              <Play size={14} /> Wake up
             </button>
           </div>
         )}
@@ -425,13 +449,46 @@ export default function PcPanel({
         )}
 
         {status === "ready" && src && (
-          <iframe
-            key={src}
-            src={src}
-            title="Team computer screen"
-            allow="clipboard-read; clipboard-write"
-            className="h-full w-full border-0"
-          />
+          <div className="absolute inset-0 flex flex-col p-3">
+            <div
+              className={`relative min-h-0 flex-1 overflow-hidden rounded-2xl border-[3px] bg-white shadow-lg transition-colors ${
+                running ? "border-[#ff6b4a]" : takeControl ? "border-avatar-teal" : "border-line"
+              }`}
+            >
+              <iframe
+                key={src}
+                src={src}
+                title="Browser"
+                allow="clipboard-read; clipboard-write"
+                className="h-full w-full border-0"
+              />
+              {running && !takeControl && (
+                <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
+                  {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
+                  {agentName ? `${agentName} is working` : "Working"}
+                </div>
+              )}
+            </div>
+            <div className="mt-2 flex justify-center">
+              <div
+                className={`flex items-center gap-3 rounded-full px-4 py-1.5 text-xs ${
+                  takeControl ? "bg-[#ff6b4a] text-white" : "bg-panel2 text-muted"
+                }`}
+              >
+                <span>
+                  {takeControl ? "You have control" : running ? "Watching the agent work" : "Watch only"}
+                </span>
+                <button
+                  onClick={() => setTakeControl((v) => !v)}
+                  className={`rounded-full px-2.5 py-0.5 font-medium ${
+                    takeControl ? "bg-white/90 text-[#c2410c] hover:bg-white" : "bg-ink text-bg hover:opacity-90"
+                  }`}
+                >
+                  {takeControl ? "Return control" : "Take control"}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
@@ -465,7 +522,7 @@ export default function PcPanel({
               value={task}
               onChange={(e) => setTask(e.target.value)}
               disabled={running}
-              placeholder="Give it a task on the computer…"
+              placeholder="Give it a task in the browser…"
               className="flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none disabled:opacity-60"
             />
             {running ? (

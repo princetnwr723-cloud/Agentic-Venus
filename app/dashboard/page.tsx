@@ -528,7 +528,7 @@ export default function DashboardPage() {
     patchSession(chatId, { status: "creating", error: null, screenUrl: null });
     try {
       const recoveryPath = chatsRef.current.find((c) => c.id === chatId)?.pcRecoveryPath ?? "";
-      const res = await fetch("/api/e2b/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: e2bKey, uid: user.uid, recoveryPath: recoveryPath || undefined }) });
+      const res = await fetch("/api/e2b/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, apiKey: e2bKey, uid: user.uid, recoveryPath: recoveryPath || undefined }) });
       const data = await readJson(res);
       if (!res.ok) throw new Error(data?.error || "Could not create a computer.");
       setSandboxId(chatId, data.sandboxId);
@@ -2007,7 +2007,7 @@ export default function DashboardPage() {
         )}
         {pcOpen && !teamOpen && activeChat && (
           <PcPanel
-            key={activeChat.id} hasComputer={Boolean(activeSandboxId)} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
+            key={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
             steps={session.steps} running={session.running} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
             onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
             onStart={() => void createPc(activeChat.id)}
