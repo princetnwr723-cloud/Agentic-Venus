@@ -127,8 +127,9 @@ export const KIND_EXT: Record<ArtifactKind, string> = { html: "html", react: "ht
 /* ------------------------------------------------------------------ */
 
 export type VideoEl = Record<string, unknown>;
-export type VideoScene = { duration: number; bg?: unknown; elements: VideoEl[]; caption?: string; narration?: string; transition?: string };
-export type VideoSpec = { width: number; height: number; fps: number; bg: string; music: string; voice: boolean; title: string; scenes: VideoScene[] };
+export type SceneNotes = { goal?: string; tried?: string[]; chosen?: string; why?: string };
+export type VideoScene = { duration: number; bg?: unknown; elements: VideoEl[]; caption?: string; narration?: string; transition?: string; notes?: SceneNotes };
+export type VideoSpec = { width: number; height: number; fps: number; bg: string; music: string; voice: boolean; title: string; scenes: VideoScene[]; plan?: string };
 
 const num = (v: unknown, d: number, lo: number, hi: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
@@ -209,6 +210,33 @@ function normEl(e: any, W: number, H: number): VideoEl | null {
   return o;
 }
 
+/** One scene written in any of the shapes models use -> a clean VideoScene (or null when it has nothing to show). */
+export function normScene(s: any, width: number, height: number): VideoScene | null {
+  if (!s || typeof s !== "object") return null;
+  const els: unknown[] = Array.isArray(s.elements) ? s.elements : Array.isArray(s.items) ? s.items : Array.isArray(s.layers) ? s.layers : [];
+  const made = els.map((e) => normEl(e, width, height)).filter(Boolean) as VideoEl[];
+  if (!made.length) {
+    // a scene written as plain fields: { title, subtitle, text }
+    const head = s.title ?? s.headline ?? s.heading, sub = s.subtitle ?? s.subheading, body = s.text ?? s.body ?? s.content;
+    if (head) made.push({ type: "text", text: String(head).slice(0, 200), x: 0.5, y: sub || body ? 0.4 : 0.5, size: 84, weight: 800, anim: "fadeUp", color: "#ffffff" });
+    if (sub) made.push({ type: "text", text: String(sub).slice(0, 300), x: 0.5, y: 0.6, size: 44, anim: "fade", delay: 0.4, color: "#e5e7eb" });
+    if (body && typeof body === "string") made.push({ type: "text", text: body.slice(0, 400), x: 0.5, y: head ? 0.62 : 0.5, size: 52, anim: "fadeUp", delay: 0.3, color: "#ffffff" });
+  }
+  const start = asNum(s.start), end = asNum(s.end);
+  const dur = asNum(s.duration ?? s.seconds ?? s.length ?? s.time) ?? (start !== null && end !== null && end > start ? end - start : 4);
+  const bgRaw = s.bg ?? s.background ?? s.backgroundColor ?? s.color;
+  const bg = typeof bgRaw === "string" || (bgRaw && typeof bgRaw === "object") ? bgRaw : undefined;
+  const narr = s.narration ?? s.voiceover ?? s.voice_over ?? s.voice ?? s.script;
+  const cap = s.caption ?? s.subtitles ?? s.captionText;
+  if (!made.length && !cap) return null;
+  let notes: SceneNotes | undefined;
+  if (s.notes && typeof s.notes === "object") {
+    const n = s.notes;
+    notes = { goal: n.goal ? String(n.goal).slice(0, 200) : undefined, tried: Array.isArray(n.tried) ? n.tried.slice(0, 12).map((x: unknown) => String(x).slice(0, 60)) : undefined, chosen: n.chosen ? String(n.chosen).slice(0, 80) : undefined, why: n.why ? String(n.why).slice(0, 240) : undefined };
+  }
+  return { duration: Math.min(60, Math.max(0.5, dur)), bg, elements: made.slice(0, 80), caption: cap ? String(cap).slice(0, 300) : undefined, narration: typeof narr === "string" && narr ? narr.slice(0, 600) : undefined, transition: s.transition ? String(s.transition).slice(0, 12) : undefined, notes };
+}
+
 /** Reads the JSON of a video artifact. Tolerant of the many ways a model writes it; returns null only when there is nothing playable. */
 export function parseVideoSpec(content: string): VideoSpec | null {
   const raw = lenientJson(content);
@@ -221,30 +249,11 @@ export function parseVideoSpec(content: string): VideoSpec | null {
   else if (/1\s*:\s*1|square/i.test(aspect)) { width = 1080; height = 1080; }
   else if (/16\s*:\s*9/.test(aspect) && !raw.width) { width = 1280; height = 720; }
   const scenes: VideoScene[] = [];
-  for (const s of list.slice(0, 60)) {
-    if (!s || typeof s !== "object") continue;
-    let els: unknown[] = Array.isArray(s.elements) ? s.elements : Array.isArray(s.items) ? s.items : Array.isArray(s.layers) ? s.layers : [];
-    const made = els.map((e) => normEl(e, width, height)).filter(Boolean) as VideoEl[];
-    if (!made.length) {
-      // a scene written as plain fields: { title, subtitle, text }
-      const head = s.title ?? s.headline ?? s.heading, sub = s.subtitle ?? s.subheading, body = s.text ?? s.body ?? s.content;
-      if (head) made.push({ type: "text", text: String(head).slice(0, 200), x: 0.5, y: sub || body ? 0.4 : 0.5, size: 84, weight: 800, anim: "fadeUp", color: "#ffffff" });
-      if (sub) made.push({ type: "text", text: String(sub).slice(0, 300), x: 0.5, y: 0.6, size: 44, anim: "fade", delay: 0.4, color: "#e5e7eb" });
-      if (body && typeof body === "string") made.push({ type: "text", text: body.slice(0, 400), x: 0.5, y: head ? 0.62 : 0.5, size: 52, anim: "fadeUp", delay: 0.3, color: "#ffffff" });
-    }
-    const start = asNum(s.start), end = asNum(s.end);
-    const dur = asNum(s.duration ?? s.seconds ?? s.length ?? s.time) ?? (start !== null && end !== null && end > start ? end - start : 4);
-    const bgRaw = s.bg ?? s.background ?? s.backgroundColor ?? s.color;
-    const bg = typeof bgRaw === "string" || (bgRaw && typeof bgRaw === "object") ? bgRaw : undefined;
-    const narr = s.narration ?? s.voiceover ?? s.voice_over ?? s.voice ?? s.script;
-    const cap = s.caption ?? s.subtitles ?? s.captionText;
-    if (!made.length && !cap) continue;
-    scenes.push({ duration: Math.min(60, Math.max(0.5, dur)), bg, elements: made.slice(0, 80), caption: cap ? String(cap).slice(0, 300) : undefined, narration: typeof narr === "string" && narr ? narr.slice(0, 600) : undefined, transition: s.transition ? String(s.transition).slice(0, 12) : undefined });
-  }
+  for (const s of list.slice(0, 60)) { const sc = normScene(s, width, height); if (sc) scenes.push(sc); }
   if (!scenes.length) return null;
   const musicRaw = String(raw.music ?? raw.soundtrack ?? raw.audio ?? "calm").toLowerCase();
   const music = musicRaw.includes("none") || musicRaw === "off" || musicRaw === "false" ? "none" : musicRaw.includes("upbeat") || musicRaw.includes("energ") || musicRaw.includes("happy") || musicRaw.includes("fun") ? "upbeat" : musicRaw.includes("cinema") || musicRaw.includes("epic") || musicRaw.includes("dramatic") ? "cinematic" : "calm";
-  return { width, height, fps: num(raw.fps, 30, 12, 60), bg: String(raw.bg ?? raw.background ?? "#0b0b10").slice(0, 40), music, voice: raw.voice !== false && raw.voiceover !== false, title: String(raw.title ?? raw.name ?? "").slice(0, 100), scenes };
+  return { width, height, fps: num(raw.fps, 30, 12, 60), bg: String(raw.bg ?? raw.background ?? "#0b0b10").slice(0, 40), music, voice: raw.voice !== false && raw.voiceover !== false, title: String(raw.title ?? raw.name ?? "").slice(0, 100), scenes, plan: raw.plan ? String(typeof raw.plan === "string" ? raw.plan : JSON.stringify(raw.plan)).slice(0, 1500) : undefined };
 }
 export const videoSeconds = (v: VideoSpec) => v.scenes.reduce((n, s) => n + s.duration, 0);
 
@@ -397,19 +406,28 @@ function deckDoc(content: string): string {
 
 const VIDEO_CSS = `html,body{margin:0;height:100%;background:#050507;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,system-ui,sans-serif;overflow:hidden}
 #wrap{position:fixed;inset:0;display:flex;flex-direction:column}
-#view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
-canvas{max-width:100%;max-height:100%;background:#000;border-radius:10px;box-shadow:0 10px 50px rgba(0,0,0,.6)}
-#ctl{display:flex;align-items:center;gap:10px;padding:8px 12px 12px;font-size:12px}
+#view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 8px 2px}
+canvas#cv{max-width:100%;max-height:100%;background:#000;border-radius:10px;box-shadow:0 10px 50px rgba(0,0,0,.6)}
+#ctl{display:flex;align-items:center;gap:10px;padding:6px 12px 8px;font-size:12px}
 #ctl button{all:unset;cursor:pointer;width:34px;height:34px;border-radius:999px;background:#ffffff1a;display:flex;align-items:center;justify-content:center;font-size:14px}#ctl button:hover{background:#ffffff33}
 #seek{flex:1;accent-color:#3FC9AE;height:4px}
-#exp{width:auto!important;padding:0 14px;font-size:12px;background:#3FC9AE!important;color:#06201b;font-weight:600}
-#msg{position:absolute;left:0;right:0;top:12px;text-align:center;font-size:12px;opacity:.85;pointer-events:none}`;
+#exp{width:auto!important;padding:0 14px;font-size:12px;background:#3FC9AE!important;color:#06201b;font-weight:600}#exp[disabled]{opacity:.6;cursor:default}
+#msg{position:absolute;left:0;right:0;top:12px;text-align:center;font-size:12px;opacity:.9;pointer-events:none;text-shadow:0 1px 6px #000}
+#strip{display:flex;gap:8px;overflow-x:auto;padding:4px 12px 8px;scrollbar-width:thin}
+.sc{all:unset;cursor:pointer;flex:0 0 auto;position:relative;border-radius:8px;outline:2px solid transparent;opacity:.72;transition:opacity .15s,outline-color .15s}
+.sc:hover{opacity:1}.sc.on{opacity:1;outline-color:#3FC9AE}
+.sc canvas{display:block;height:58px;width:auto;border-radius:7px;background:#000}
+.sc b{position:absolute;left:5px;top:4px;font-size:10px;background:#000a;padding:1px 6px;border-radius:999px}
+.sc i{position:absolute;right:5px;bottom:4px;font-size:10px;font-style:normal;background:#000a;padding:1px 6px;border-radius:999px}
+#info{padding:2px 14px 12px;font-size:12px;line-height:1.45;max-height:112px;overflow:auto;color:#d4d4d8}
+#info .h{font-weight:700;color:#fff;font-size:12.5px}#info .d{color:#a1a1aa;margin-top:2px}#info .t{color:#3FC9AE}
+@media (max-height:560px){#info{display:none}.sc canvas{height:44px}}`;
 
 /** The player. Draws every scene on one canvas, plays music with WebAudio, speaks narration (preview), and exports a real .webm file. */
 const VIDEO_JS = String.raw`(function(){
 var S=window.__SPEC,W=S.width,H=S.height,FPS=S.fps,cv=document.getElementById("cv"),g=cv.getContext("2d");cv.width=W;cv.height=H;
 var T=0,total=0,starts=[];S.scenes.forEach(function(s){starts.push(total);total+=s.duration});
-var playing=false,last=0,seek=document.getElementById("seek"),tl=document.getElementById("tl"),pb=document.getElementById("pb"),msg=document.getElementById("msg"),exporting=false;
+var playing=false,last=0,seek=document.getElementById("seek"),tl=document.getElementById("tl"),pb=document.getElementById("pb"),msg=document.getElementById("msg"),exporting=false,strip=document.getElementById("strip"),info=document.getElementById("info"),cur=-1,thumbEls=[],sel=-1;
 var imgs={};function img(src){if(!/^data:image\//.test(src))return null;if(!imgs[src]){var i=new Image();i.src=src;imgs[src]=i}return imgs[src].complete&&imgs[src].naturalWidth?imgs[src]:null}
 function ease(t){t=Math.max(0,Math.min(1,t));return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2}
 function col(c,d){return typeof c==="string"&&c?c:d}
@@ -437,8 +455,17 @@ function render(t){t=Math.max(0,Math.min(total-.001,t));var k=0;for(var i=0;i<st
 sc.elements.forEach(function(e){drawEl(e,lt)});
 var cap=sc.caption;if(cap&&S.captions!==false){var fs=Math.round(W*.026);g.font="600 "+fs+"px -apple-system,Segoe UI,sans-serif";var ls=wrap(cap,W*.8,g.font);g.textAlign="center";g.textBaseline="middle";var bh2=ls.length*fs*1.35+fs*.8,by=H-bh2/2-H*.05;g.fillStyle="rgba(0,0,0,.55)";var bw2=Math.min(W*.86,Math.max.apply(null,ls.map(function(l){return g.measureText(l).width}))+fs*1.6);g.beginPath();if(g.roundRect)g.roundRect(W/2-bw2/2,by-bh2/2,bw2,bh2,fs*.5);else g.rect(W/2-bw2/2,by-bh2/2,bw2,bh2);g.fill();g.fillStyle="#fff";ls.forEach(function(l,i){g.fillText(l,W/2,by-bh2/2+fs*.4+fs*.675+i*fs*1.35)})}
 var tr=sc.transition||"fade";if(tr!=="none"&&lt<.35&&k>0){g.fillStyle="rgba(0,0,0,"+(1-ease(lt/.35))*.85+")";g.fillRect(0,0,W,H)}
-seek.value=String(Math.round(t/total*1000));tl.textContent=fmt(t)+" / "+fmt(total);return k}
+seek.value=String(Math.round(t/total*1000));tl.textContent=fmt(t)+" / "+fmt(total);if(k!==cur){cur=k;mark(k)}return k}
 function fmt(t){t=Math.floor(t);return Math.floor(t/60)+":"+("0"+t%60).slice(-2)}
+
+function mkEl(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function mark(k){thumbEls.forEach(function(b,j){b.className="sc"+(j===k?" on":"")});if(thumbEls[k]&&!exporting)try{thumbEls[k].scrollIntoView({block:"nearest",inline:"nearest"})}catch(e){}if(sel<0||playing||exporting)showInfo(k)}
+function showInfo(k){var s=S.scenes[k];if(!s)return;info.textContent="";var n=s.notes||{};info.appendChild(mkEl("div","h","Scene "+(k+1)+" of "+S.scenes.length+" · "+Math.round(s.duration*10)/10+"s"+(n.goal?" · "+n.goal:"")));if(s.narration)info.appendChild(mkEl("div","d","Voice-over: "+s.narration));if(s.caption)info.appendChild(mkEl("div","d","Subtitle: "+s.caption));if(n.tried&&n.tried.length){var d=mkEl("div","d");d.appendChild(document.createTextNode("Designed "+n.tried.length+" ways: "+n.tried.join(" · ")+". Kept: "));d.appendChild(mkEl("span","t",n.chosen||""));if(n.why)d.appendChild(document.createTextNode(" ("+n.why+")"));info.appendChild(d)}else if(n.chosen){info.appendChild(mkEl("div","d","Design: "+n.chosen+(n.why?" ("+n.why+")":"")))}}
+function buildStrip(){var tw=S.width>=S.height?192:108,th=S.width>=S.height?108:192;S.scenes.forEach(function(s,k){var b=mkEl("button","sc");b.type="button";b.title="Scene "+(k+1);var c=document.createElement("canvas");c.width=tw;c.height=th;b.appendChild(c);b.appendChild(mkEl("b","",String(k+1)));b.appendChild(mkEl("i","",(Math.round(s.duration*10)/10)+"s"));b.onclick=function(){if(exporting)return;pause();sel=k;T=starts[k];render(starts[k]+Math.min(S.scenes[k].duration*.75,Math.max(0,S.scenes[k].duration-.05)));showInfo(k)};strip.appendChild(b);thumbEls.push(b)})}
+function thumbs(){var keep=T;S.scenes.forEach(function(s,k){var c=thumbEls[k].firstChild;render(starts[k]+Math.min(s.duration*.78,Math.max(0,s.duration-.05)));c.getContext("2d").drawImage(cv,0,0,c.width,c.height)});cur=-1;render(keep)}
+var MIMES=["video/mp4;codecs=avc1.640028,mp4a.40.2","video/mp4;codecs=avc1.42E01E,mp4a.40.2","video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+function pickMime(){if(!window.MediaRecorder)return"";for(var i=0;i<MIMES.length;i++){try{if(MediaRecorder.isTypeSupported(MIMES[i]))return MIMES[i]}catch(e){}}return""}
+var MIME=pickMime(),EXT=/mp4/.test(MIME)?"mp4":"webm";
 /* music */
 var AC=null,musicNodes=[],dest=null;
 function startMusic(forRecord){if(S.music==="none")return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();var out=AC.createGain();out.gain.value=0;out.gain.linearRampToValueAtTime(.16,AC.currentTime+1.5);out.connect(AC.destination);if(forRecord){dest=AC.createMediaStreamDestination();out.connect(dest)}
@@ -455,17 +482,23 @@ function pause(){playing=false;pb.textContent="▶";stopMusic();try{speechSynthe
 pb.onclick=function(){playing?pause():play()};
 seek.oninput=function(){var was=playing;if(was)pause();T=seek.value/1000*total;render(T);spoken=-1};
 document.addEventListener("keydown",function(e){if(e.key===" "){e.preventDefault();pb.click()}});
-/* export: records the canvas in real time (plus the music) into a .webm file */
-document.getElementById("exp").onclick=function(){if(exporting)return;if(!window.MediaRecorder||!cv.captureStream){msg.textContent="This browser cannot export video. Use Chrome, Edge or Firefox.";return}
-exporting=true;pause();T=0;render(0);var btn=this;btn.textContent="Recording 0%";var mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].filter(function(m){return MediaRecorder.isTypeSupported(m)})[0]||"video/webm";
-startMusic(true);var tracks=cv.captureStream(FPS).getTracks();if(dest)dest.stream.getAudioTracks().forEach(function(t){tracks.push(t)});var rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mime,videoBitsPerSecond:W>1280?9e6:5e6}),chunks=[];rec.ondataavailable=function(ev){if(ev.data.size)chunks.push(ev.data)};
-rec.onstop=function(){stopMusic();exporting=false;btn.textContent="Download .webm";var blob=new Blob(chunks,{type:"video/webm"});var rd=new FileReader();rd.onload=function(){parent.postMessage({__art:1,t:"download",name:(S.title||"video").replace(/[^\w-]+/g,"-").slice(0,40)+".webm",mime:"video/webm",data:rd.result},"*");msg.textContent="Video saved. If no download started, press Download in the top bar."};rd.readAsDataURL(blob);T=0;render(0)};
-rec.start(250);var t0=performance.now();(function tick(){var el=(performance.now()-t0)/1000;T=Math.min(total-.001,el);var k=render(T);btn.textContent="Recording "+Math.round(el/total*100)+"%";if(el>=total){setTimeout(function(){rec.stop()},300);return}requestAnimationFrame(tick)})()};
-render(0);parent.postMessage({__art:1,t:"video",seconds:total,scenes:S.scenes.length},"*");
+/* export: records the canvas in real time (plus the music) into an MP4 file (WebM where the browser cannot make MP4) */
+var exp=document.getElementById("exp");exp.textContent="Export "+EXT.toUpperCase();if(!MIME)exp.disabled=true;
+exp.onclick=function(){if(exporting||!MIME||!cv.captureStream){msg.textContent="This browser cannot export video. Use Chrome, Edge or Safari.";return}
+exporting=true;sel=-1;pause();T=0;cur=-1;render(0);exp.disabled=true;exp.textContent="Recording 0%";
+startMusic(true);var tracks=cv.captureStream(FPS).getTracks();if(dest)dest.stream.getAudioTracks().forEach(function(t){tracks.push(t)});
+var rec;try{rec=new MediaRecorder(new MediaStream(tracks),{mimeType:MIME,videoBitsPerSecond:W>1280?9e6:6e6})}catch(e){rec=new MediaRecorder(new MediaStream(tracks))}
+var chunks=[];rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data)};
+rec.onstop=function(){stopMusic();exporting=false;exp.disabled=false;exp.textContent="Export "+EXT.toUpperCase();var type=(MIME.split(";")[0])||"video/"+EXT;var blob=new Blob(chunks,{type:type});
+parent.postMessage({__art:1,t:"download",name:(S.title||"video").replace(/[^\w-]+/g,"-").slice(0,40)+"."+EXT,mime:type,blob:blob},"*");
+msg.textContent=EXT==="mp4"?"MP4 saved. If no download started, press Download in the top bar.":"Saved as WebM (this browser cannot make MP4). Open this chat in Chrome, Edge or Safari for MP4.";T=0;cur=-1;render(0)};
+rec.start(250);var t0=performance.now();(function tick(){var el=(performance.now()-t0)/1000;T=Math.min(total-.001,el);render(T);exp.textContent="Recording "+Math.round(Math.min(1,el/total)*100)+"%";if(el>=total){setTimeout(function(){rec.stop()},300);return}requestAnimationFrame(tick)})()};
+buildStrip();render(0);thumbs();if(!MIME)msg.textContent="Preview only: this browser cannot export video.";
+parent.postMessage({__art:1,t:"video",seconds:total,scenes:S.scenes.length},"*");
 })();`;
 
 function videoDoc(spec: VideoSpec): string {
-  return `<!doctype html><html><head>${head()}<style>${VIDEO_CSS}</style></head><body><div id="wrap"><div id="view"><canvas id="cv"></canvas></div><div id="msg"></div><div id="ctl"><button id="pb" aria-label="Play">▶</button><input id="seek" type="range" min="0" max="1000" value="0"><span id="tl">0:00</span><button id="exp">Export .webm</button></div></div><script>window.__SPEC=${jsonForScript(spec)};</script><script>${VIDEO_JS}</script></body></html>`;
+  return `<!doctype html><html><head>${head()}<style>${VIDEO_CSS}</style></head><body><div id="wrap"><div id="view"><canvas id="cv"></canvas></div><div id="msg"></div><div id="ctl"><button id="pb" aria-label="Play">▶</button><input id="seek" type="range" min="0" max="1000" value="0"><span id="tl">0:00</span><button id="exp">Export</button></div><div id="strip"></div><div id="info"></div></div><script>window.__SPEC=${jsonForScript(spec)};</script><script>${VIDEO_JS}</script></body></html>`;
 }
 
 /* ---------------- code projects ---------------- */

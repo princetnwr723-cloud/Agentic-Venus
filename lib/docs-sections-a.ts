@@ -102,7 +102,7 @@ export const SECTIONS_A: Group[] = [
       { t: "What an artifact is", p: "Ask for something to look at, run or keep and it appears as a card in the chat. Tap it to open it full screen, with Preview and Code tabs, versions, copy, download and publish." },
       { t: "Web pages, apps and games", p: "One self-contained page that runs in a sandbox. Data can be kept between visits, and an app can even ask the AI for text." },
       { t: "Presentations", p: "Slides you can click through, present in fullscreen and save as PDF. Ask for a change and the whole deck is updated as a new version." },
-      { t: "Videos", p: "A finished video with scenes, text, motion and music. Press play to watch it, then export a real .webm file to download." },
+      { t: "Videos", p: "A finished video with scenes, text, motion and music. Press play to watch it, then export an MP4 file to download." },
       { t: "Code projects", p: "Several files at once. A project with an index.html runs as a page, a single JavaScript or Python file runs and shows its output, and the whole project downloads as a .zip." },
       { t: "Diagrams, images and documents", p: "Mermaid diagrams, SVG images and long markdown documents open in the same window." },
       { t: "Versions", p: "Every change is a new version of the same artifact. Switch between versions from the top bar." },

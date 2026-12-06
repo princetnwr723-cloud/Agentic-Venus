@@ -117,7 +117,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
                 <button type="button" onClick={download} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">{a.kind === "code" ? "This file" : a.kind === "markdown" ? "Markdown (.md)" : a.kind === "svg" ? "SVG image" : "Standalone .html file"}</button>
                 {a.kind === "code" && a.files && a.files.length > 0 && <button type="button" onClick={zip} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">Whole project (.zip)</button>}
                 {(isDeck || a.kind === "html" || a.kind === "react") && <button type="button" onClick={print} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">{isDeck ? "PDF (print all slides)" : "Print / save as PDF"}</button>}
-                {a.kind === "video" && <div className="px-3 py-2 text-[11.5px] text-faint">Video: press “Export .webm” under the player.</div>}
+                {a.kind === "video" && <div className="px-3 py-2 text-[11.5px] text-faint">Video: press “Export” under the player to save the MP4.</div>}
               </div>
             )}
           </div>

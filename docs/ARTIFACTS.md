@@ -35,7 +35,16 @@ Types: `html`, `react`, `deck`, `video`, `code`, `svg`, `mermaid`, `markdown`. S
 
 ## Video
 
-The agent writes a JSON storyboard (scenes, text, shapes, counters, bars, data-URL images, music style, narration). The player draws it on a canvas, plays generated music with WebAudio, speaks narration (preview only), and **Export .webm** records the canvas plus the music into a real video file in the browser. No server, no render computer.
+A new video is **directed**, not written in one go (`lib/video-director.ts`, started from `runVideoDirector` in the dashboard):
+
+1. **Plan**: title, aspect, music, palette and a list of scenes (goal, narration, caption, idea). The plan is posted in the chat first.
+2. **Design**: for every scene the model designs **10 clearly different versions** (layout, motion, type scale, colour, metaphor), three scenes at a time.
+3. **Critic**: code scores every version (text fits the frame, no overlapping text, readable contrast, motion variety, not too crowded, nothing appears too late). The best score wins; the model's own pick is only a tie-breaker.
+4. **Assemble**: the winners become one video artifact. Every scene keeps notes: what was tried, what won, why.
+
+If a model answer is cut off the finished versions are rescued; if a scene cannot be designed a clean standard layout is used, so a video is always produced.
+The player draws the JSON on a canvas, plays generated music with WebAudio, speaks narration (preview only), shows a **scene strip** with a thumbnail per scene and the scene's voice-over, subtitle and design notes, and **Export** records an **MP4** in the browser (WebM only where the browser cannot make MP4). No server, no render computer.
+A change to an existing video ("scene 3 shorter") goes through the normal chat and returns the whole updated JSON as a new version.
 
 ## What was removed
 

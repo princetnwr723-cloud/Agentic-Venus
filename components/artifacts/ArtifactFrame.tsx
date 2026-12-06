@@ -4,7 +4,7 @@
 // and only these messages are understood: storage, ai, error, log, open, download, fullscreen, slide, ready.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { buildSrcDoc, type Artifact } from "@/lib/artifacts";
-import { saveDataUrl, storageCall } from "@/lib/artifacts-client";
+import { saveBlob, saveDataUrl, storageCall } from "@/lib/artifacts-client";
 import { useKeys } from "@/lib/keys-context";
 import { useAuth } from "@/lib/auth-context";
 import { getModelPref } from "@/lib/model-pref";
@@ -75,7 +75,12 @@ const ArtifactFrame = forwardRef<FrameHandle, {
         case "fullscreen": ev?.onFullscreen?.(); break;
         case "slide": ev?.onSlide?.(Number(d.i) || 0, Number(d.n) || 0); break;
         case "open": { const u = String(d.url ?? ""); if (/^https:\/\/[^\s]+$/.test(u) && window.confirm(`This artifact wants to open:\n${u}\n\nOpen it in a new tab?`)) window.open(u, "_blank", "noopener,noreferrer"); break; }
-        case "download": if (typeof d.data === "string" && d.data.startsWith("data:")) saveDataUrl(String(d.name || "download").replace(/[^\w.-]+/g, "-").slice(0, 80), d.data); break;
+        case "download": {
+          const name = String(d.name || "download").replace(/[^\w.-]+/g, "-").slice(0, 80);
+          if (d.blob instanceof Blob) saveBlob(name, d.blob);
+          else if (typeof d.data === "string" && d.data.startsWith("data:")) saveDataUrl(name, d.data);
+          break;
+        }
       }
     };
     window.addEventListener("message", on);

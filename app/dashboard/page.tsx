@@ -39,6 +39,8 @@ import { connectIntent, type ConnectIntent } from "@/lib/connect-intent";
 import type { ToolSpec } from "@/lib/tools/types";
 import { toolPrompt, extractToolCalls } from "@/lib/tools/prompt";
 import { ARTIFACT_PROMPT } from "@/lib/artifact-prompt";
+import { directVideo, wantsNewVideo } from "@/lib/video-director";
+import { chatArtifacts } from "@/lib/artifacts-client";
 import {
   EMPTY_SESSION, IDLE_PAUSE_MS, RUN_CYCLE_MS, analyzePcMessage, defaultProviderAndModel,
   extractCommands, normSite, readJson, type Cmd, type PcSession,
@@ -1042,6 +1044,25 @@ export default function DashboardPage() {
     return callLLM(chat, system, task);
   }
 
+  /**
+   * A NEW video is directed, not written in one go: a plan, then every scene designed ten different ways, the best kept (see lib/video-director.ts).
+   * The plan is posted first, the finished video arrives as an artifact card with a scene strip and an MP4 export.
+   */
+  async function runVideoDirector(chat: Chat, brief: string) {
+    setSending(true);
+    workStart(chat.id, "Planning the video…", "video");
+    try {
+      const out = await directVideo(brief, (system, prompt) => callLLM(chat, system, prompt), {
+        onStatus: (label) => workSet(chat.id, label, "video"),
+        onPlan: (md) => say(chat.id, md),
+      });
+      const n = out.plan.scenes.length;
+      say(chat.id, `Your video is ready: ${n} scenes, each one picked from ${out.scenes[0]?.tried.length || 10} designs.\n\n${out.artifact}\n\nTap a scene under the player to see its voice-over and how it was designed. Press Export for the MP4.`);
+    } catch (e) {
+      say(chat.id, `I could not finish the video: ${e instanceof Error ? e.message : "something went wrong"}. Send the same request again and I will start over.`);
+    } finally { workEnd(chat.id, "video"); setSending(false); }
+  }
+
   // ---- Team ----
 
   function teamHost(chat: Chat): TeamHost {
@@ -1049,7 +1070,7 @@ export default function DashboardPage() {
       llm: (system, prompt) => callLLM(chat, system, prompt),
       runPc: (task, who, onLine) => runPcTask(chat, task, false, { quiet: true, showPanel: true, onLine }),
       runCode: (task, who) => makeArtifactFor(chat, task, who),
-      runVideo: (task, who) => makeArtifactFor(chat, task, who),
+      runVideo: async (task) => { const o = await directVideo(task, (system, prompt) => callLLM(chat, system, prompt)); return `${o.planText}\n\n${o.artifact}`; },
     };
   }
 
@@ -1233,6 +1254,8 @@ export default function DashboardPage() {
     attach.filter((a) => a.status !== "ready" || slash).forEach(revokePreview);
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     setDraft(""); setAttach([]); setReplyTo(null);
+    // a NEW video is directed (plan, ten designs per scene, the best kept); changes to an existing video go through the normal chat
+    if (!slash && files.length === 0 && wantsNewVideo(text, chatArtifacts(chat.id).some((a) => a.kind === "video"))) { void runVideoDirector(chat, text); return; }
 
     // the reply the owner pointed at travels with the task into chat, computer and the team
     const replyCtx = reply
