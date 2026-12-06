@@ -41,3 +41,16 @@ test("saved logins are sealed before they leave the sandbox", () => {
   assert.match(s, /seal\(b64/);
   assert.match(s, /--password-store=basic|Cookies/);
 });
+
+test("the new-tab page ships inside the bundle and matches the template copy", async () => {
+  const { NEWTAB_HTML } = await import("../../lib/browser-newtab-html.ts");
+  assert.equal(NEWTAB_HTML, read("e2b-template/newtab/index.html"));
+  // the policy in the template file and in the server code carry the same keys
+  const policy = JSON.parse(read("e2b-template/chrome-policy.json"));
+  const code = read("lib/browser-newtab.ts");
+  for (const k of Object.keys(policy)) assert.ok(code.includes(k + ":"), "policy key missing in lib/browser-newtab.ts: " + k);
+  // the page script itself is valid JavaScript
+  const js = /<script>([\s\S]*?)<\/script>\s*<\/body>/.exec(NEWTAB_HTML)[1];
+  fs.writeFileSync("/tmp/_ntp.js", js);
+  assert.equal(spawnSync("node", ["--check", "/tmp/_ntp.js"]).status, 0);
+});

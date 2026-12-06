@@ -10,7 +10,7 @@
 // v9: proxy for the browser (vPassword proxy entry), Google account session loaded up front, payments only with a server-side approval ticket, budgets, anti-bot Chrome flags.
 // v10: before a payment is asked for, the runner reads the product from the page (name, price, usual price, rating, small picture) so the chat can show an order card.
 // v11: human-like mouse and typing (a curved mouse path before a click, typing with natural pauses) so sites that block robots let the owner's own agent work. Off with VENUS_HUMAN_INPUT=0.
-export const PC_RUNNER_VERSION = "14";
+export const PC_RUNNER_VERSION = "15";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -574,7 +574,7 @@ async function wirePage(page) {
 }
 async function settle(page) {
   await page.waitForLoadState("domcontentloaded", {timeout: 6000}).catch(() => {});
-  await page.waitForLoadState("networkidle", {timeout: 2500}).catch(() => {});
+  await page.waitForLoadState("networkidle", {timeout: 1200}).catch(() => {});
 }
 async function dismissBanners(page) {
   try {
@@ -714,7 +714,7 @@ async function browse(a, ops) {
       } else if (kind === "hover") {
         await el().hover({timeout: 5000});
         log.push("hovered [" + op.id + "]");
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(250);
       } else if (kind === "scroll_to") {
         await el().scrollIntoViewIfNeeded({timeout: 5000});
         log.push("scrolled to [" + op.id + "]");
@@ -767,13 +767,13 @@ async function browse(a, ops) {
       } else if (kind === "press") {
         await page.keyboard.press(String(op.key || "Enter"));
         log.push("pressed " + op.key);
-        await page.waitForTimeout(1000);
+        await page.waitForTimeout(450);
         await settle(page);
         if (page.url() !== before) { log.push("page changed - remaining actions skipped"); break; }
       } else if (kind === "scroll") {
         await page.mouse.wheel(0, op.dir === "up" ? -700 : 700);
         log.push("scrolled " + (op.dir === "up" ? "up" : "down"));
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(200);
       } else if (kind === "wait") {
         await page.waitForTimeout(Math.min(Math.max(Number(op.ms) || 1000, 200), 4000));
         log.push("waited");

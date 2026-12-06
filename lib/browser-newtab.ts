@@ -1,0 +1,58 @@
+// The browser's own look: a themed new-tab page (agent buddy, speech bubble, big clock in the person's time zone) and the Chrome
+// theme colour. The page is a tiny static site served from 127.0.0.1:8765 inside the sandbox; Chrome is pointed to it by policy.
+import { NEWTAB_HTML } from "./browser-newtab-html";
+
+export const NEWTAB_URL = "http://127.0.0.1:8765/";
+
+/** Chrome managed policy: theme, new tab page, no sign-in nags, extensions, download folder. Same content as e2b-template/chrome-policy.json. */
+export const CHROME_POLICY = {
+  ExtensionInstallForcelist: ["ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"],
+  DownloadDirectory: "/home/user/Downloads",
+  PromptForDownloadLocation: false,
+  DefaultBrowserSettingEnabled: false,
+  MetricsReportingEnabled: false,
+  PasswordManagerEnabled: true,
+  NewTabPageLocation: NEWTAB_URL,
+  HomepageLocation: NEWTAB_URL,
+  HomepageIsNewTabPage: true,
+  RestoreOnStartup: 5,
+  BrowserThemeColor: "#FFD9CC",
+  BrowserSignin: 0,
+  SyncDisabled: true,
+  BookmarkBarEnabled: false,
+  PromotionalTabsEnabled: false,
+  TranslateEnabled: false,
+};
+
+const newtabHtml = () => NEWTAB_HTML;
+
+export type NewTabConfig = { name?: string; hex?: string; tz?: string; lang?: string };
+
+const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
+
+/**
+ * Bash that (re)writes the new-tab page, the Chrome policy and starts the little web server. Safe to run again and again.
+ * config.js is only rewritten when a config is given (a first start with no config keeps whatever is there, or an empty default).
+ */
+export function newtabSetupScript(cfg?: NewTabConfig): string {
+  const conf = cfg
+    ? `window.VENUS=${JSON.stringify({
+        name: String(cfg.name ?? "").slice(0, 40),
+        hex: /^#[0-9a-fA-F]{6}$/.test(cfg.hex ?? "") ? cfg.hex : "",
+        tz: String(cfg.tz ?? "").slice(0, 60),
+        lang: String(cfg.lang ?? "").slice(0, 20),
+      }).replace(/</g, "\\u003c")};`
+    : "";
+  return [
+    "mkdir -p /home/user/venus-newtab",
+    `echo ${b64(newtabHtml())} | base64 -d > /home/user/venus-newtab/index.html`,
+    conf
+      ? `echo ${b64(conf)} | base64 -d > /home/user/venus-newtab/config.js`
+      : "[ -f /home/user/venus-newtab/config.js ] || echo 'window.VENUS={};' > /home/user/venus-newtab/config.js",
+    `sudo mkdir -p /etc/opt/chrome/policies/managed && echo ${b64(JSON.stringify(CHROME_POLICY))} | base64 -d | sudo tee /etc/opt/chrome/policies/managed/venus.json >/dev/null`,
+  ].join("\n");
+}
+
+/** One line, used inside the watchdog loop: keeps the new-tab web server alive. */
+export const NEWTAB_SERVER_CMD =
+  'pgrep -f "http.server 8765" >/dev/null 2>&1 || { (cd /home/user/venus-newtab && setsid nohup python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 < /dev/null &); sleep 1; }';

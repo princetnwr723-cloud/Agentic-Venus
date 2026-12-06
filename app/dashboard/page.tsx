@@ -14,7 +14,7 @@ import { listChats, createChat, appendChatMessages, updateChatModel, updateChatP
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
 import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, recordManualRun, type Routine } from "@/lib/routines";
 import { setModelPref } from "@/lib/model-pref";
-import { PRESET_AGENTS, type AvatarColor } from "@/lib/bots";
+import { PRESET_AGENTS, parseAvatar, type AvatarColor } from "@/lib/bots";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { addMemory, brainPrompt, forgetMemory, loadBrain, rankSkills, reflect, setRole, type Brain, type Verdict } from "@/lib/brain";
 import { runCodeAgent, type CodeHooks } from "@/lib/code-agent";
@@ -528,7 +528,7 @@ export default function DashboardPage() {
     patchSession(chatId, { status: "creating", error: null, screenUrl: null });
     try {
       const recoveryPath = chatsRef.current.find((c) => c.id === chatId)?.pcRecoveryPath ?? "";
-      const res = await fetch("/api/e2b/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, apiKey: e2bKey, uid: user.uid, recoveryPath: recoveryPath || undefined }) });
+      const res = await fetch("/api/e2b/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: (() => { const ch = chatsRef.current.find((c) => c.id === chatId); return ch ? { name: ch.agentName, hex: parseAvatar(ch.agentColor).hex } : undefined; })(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, apiKey: e2bKey, uid: user.uid, recoveryPath: recoveryPath || undefined }) });
       const data = await readJson(res);
       if (!res.ok) throw new Error(data?.error || "Could not create a computer.");
       setSandboxId(chatId, data.sandboxId);

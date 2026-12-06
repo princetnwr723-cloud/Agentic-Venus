@@ -1,4 +1,5 @@
 // Server-only. One E2B Desktop sandbox per chat.
+import { NEWTAB_SERVER_CMD, NEWTAB_URL, newtabSetupScript } from "@/lib/browser-newtab";
 import type { Sandbox as SandboxClass } from "@e2b/desktop";
 import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server";
 import { assertDeviceOnline, localSandbox } from "@/lib/local-relay";
@@ -129,9 +130,6 @@ if ! command -v google-chrome >/dev/null 2>&1; then
   sudo apt-get install -y /tmp/chrome.deb || sudo apt-get -f install -y
 fi
 mkdir -p ~/Documents ~/Downloads
-# Chrome policy: uBlock Origin Lite is installed by Chrome itself, downloads go to ~/Downloads without asking.
-sudo mkdir -p /etc/opt/chrome/policies/managed
-echo '{"ExtensionInstallForcelist":["ddkjiahejlhfcafbddmgiahcphecmpfh;https://clients2.google.com/service/update2/crx"],"DownloadDirectory":"/home/user/Downloads","PromptForDownloadLocation":false,"DefaultBrowserSettingEnabled":false,"MetricsReportingEnabled":false,"PasswordManagerEnabled":true}' | sudo tee /etc/opt/chrome/policies/managed/venus.json >/dev/null
 echo provisioned
 EOF
 nohup bash /tmp/provision.sh > /tmp/provision.log 2>&1 < /dev/null &
@@ -188,7 +186,7 @@ export type PersistenceMode = "lifecycle" | "autoPause" | "none";
 
 export async function createSandbox(
   apiKeyInput: string,
-  opts?: { provision?: boolean; timezone?: string; lang?: string }
+  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string } }
 ): Promise<{ sandboxId: string; persistence: PersistenceMode }> {
   const apiKey = cleanKey(apiKeyInput);
   if (isLocalKey(apiKey)) {
@@ -239,7 +237,7 @@ export async function createSandbox(
   // Look at what was really created (a missing/ignored template gives the stock desktop image, which has no Chrome).
   const probe = await exec(sandbox, "command -v google-chrome >/dev/null 2>&1 && echo chrome; echo probed", 10_000).catch(() => null);
   if (!probe?.stdout.includes("chrome") && opts?.provision !== false) await startProvisioningInBackground(sandbox);
-  await ensureBrowserOnly(sandbox, { timezone: tz, lang });
+  await ensureBrowserOnly(sandbox, { timezone: tz, lang, agent: opts?.agent });
   return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence };
 }
 
@@ -248,13 +246,14 @@ export async function createSandbox(
  * so they are shut down and Chrome is started maximized with the one profile the agent uses. Safe to run again and again
  * (a resumed sandbox, a reload of the view). With the prebuilt template this is already what the sandbox does at boot.
  */
-export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezone?: string; lang?: string }): Promise<void> {
+export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezone?: string; lang?: string; agent?: { name?: string; hex?: string } }): Promise<void> {
   const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
   const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
   const script = `
 export DISPLAY=:0
 ${tz ? `export TZ=${shellQuote(tz)}` : ""}
 exec 9>/tmp/browser-watch2.lock; flock -n 9 || exit 0
+${newtabSetupScript(opts?.agent ? { ...opts.agent, tz, lang } : undefined)}
 xsetroot -solid black 2>/dev/null
 mkdir -p /home/user/.chrome-agent
 # Make every Chrome window fill the whole screen (the window must never be a small box in a corner).
@@ -271,10 +270,11 @@ fit() {
 while true; do
   pkill -x xfce4-panel; pkill -x xfdesktop; pkill -x xfce4-power-manager; pkill -x Thunar; pkill -x xfce4-terminal; pkill -x xterm
   # the agent (or a profile restore) is restarting Chrome on purpose: do not race it
+  ${NEWTAB_SERVER_CMD}
   if [ -n "$(find /tmp/chrome-restart.lock -mmin -2 2>/dev/null)" ]; then sleep 1; continue; fi
   if command -v google-chrome >/dev/null 2>&1 && ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
     GEO=$(xdotool getdisplaygeometry 2>/dev/null || echo "1920 1080")
-    setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --window-position=0,0 --window-size=$(echo $GEO | tr ' ' ',') --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} about:blank >/dev/null 2>&1 < /dev/null &
+    setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --window-position=0,0 --window-size=$(echo $GEO | tr ' ' ',') --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} ${NEWTAB_URL} >/dev/null 2>&1 < /dev/null &
     sleep 3
   fi
   fit

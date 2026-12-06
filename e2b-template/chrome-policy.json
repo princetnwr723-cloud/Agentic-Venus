@@ -4,5 +4,15 @@
   "PromptForDownloadLocation": false,
   "DefaultBrowserSettingEnabled": false,
   "MetricsReportingEnabled": false,
-  "PasswordManagerEnabled": true
+  "PasswordManagerEnabled": true,
+  "NewTabPageLocation": "http://127.0.0.1:8765/",
+  "HomepageLocation": "http://127.0.0.1:8765/",
+  "HomepageIsNewTabPage": true,
+  "RestoreOnStartup": 5,
+  "BrowserThemeColor": "#FFD9CC",
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "BookmarkBarEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "TranslateEnabled": false
 }

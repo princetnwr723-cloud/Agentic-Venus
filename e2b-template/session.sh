@@ -13,6 +13,8 @@ openbox >/dev/null 2>&1 &
 # (the same folder the agent runner uses, so there is exactly ONE Chrome and ONE profile).
 mkdir -p /home/user/.chrome-agent
 xsetroot -solid black 2>/dev/null
+# The themed new-tab page (agent buddy, bubble, clock) is a tiny local site; Chrome is pointed to it by policy.
+mkdir -p /home/user/venus-newtab; [ -f /home/user/venus-newtab/config.js ] || echo 'window.VENUS={};' > /home/user/venus-newtab/config.js
 # Watchdog: if Chrome is closed (by the person or a crash) it is back within a second, so nothing else is ever on screen.
 # Make every Chrome window fill the whole screen.
 fit() {
@@ -26,13 +28,14 @@ fit() {
   done
 }
 while true; do
+  pgrep -f "http.server 8765" >/dev/null 2>&1 || { (cd /home/user/venus-newtab && setsid nohup python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 < /dev/null &); sleep 1; }
   # the agent (or a profile restore) is restarting Chrome on purpose: do not race it
   if [ -n "$(find /tmp/chrome-restart.lock -mmin -2 2>/dev/null)" ]; then sleep 1; continue; fi
   if ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
   google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check \
   --disable-blink-features=AutomationControlled --disable-features=Translate,InfiniteSessionRestore \
   --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent \
-  --window-position=0,0 --window-size=$(xdotool getdisplaygeometry 2>/dev/null | tr " " "," || echo 1920,1080) --password-store=basic $LANG_ARG about:blank >/dev/null 2>&1 &
+  --window-position=0,0 --window-size=$(xdotool getdisplaygeometry 2>/dev/null | tr " " "," || echo 1920,1080) --password-store=basic $LANG_ARG http://127.0.0.1:8765/ >/dev/null 2>&1 &
   fi
   fit
   sleep 1
