@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus, RequestError } from "@/lib/request";
 import { appBaseUrl } from "@/lib/voice-server";
+import { touchPresence } from "@/lib/presence";
 import {
-  getAutoSettings, getMeeting, joinMeeting, leaveMeeting, listMeetings, liveMeetings, meetingsConfigured, saveAutoSettings, skipUpcoming, upcomingMeetings,
+  getAutoSettings, getMeeting, joinMeeting, leaveMeeting, listMeetings, liveMeetings, meetingsConfigured, saveAutoSettings, setMeetingMode, skipUpcoming, upcomingMeetings,
 } from "@/lib/meetings-server";
 
 export const runtime = "nodejs";
@@ -12,14 +13,16 @@ const chatOf = (body: Record<string, unknown>) => (typeof body.chatId === "strin
 const siteOf = (req: Request) => { try { return appBaseUrl(req); } catch { return ""; } };
 
 // The owner's side of the meeting bot: send it into a call, follow it live, list meetings, read the notes, calendar auto-join.
+// Every call from the page also tells the bot that the owner is around (so it asks "talk or only notes?" instead of just talking).
 export async function POST(req: Request) {
   try {
     const body = await readBody(req);
     const uid = String(body.uid);
+    await touchPresence(uid);
     switch (String(body.action || "list")) {
       case "status": return NextResponse.json({ ok: true, configured: meetingsConfigured() });
       case "join": {
-        const m = await joinMeeting(uid, { url: String(body.url ?? ""), chatId: chatOf(body), title: String(body.title ?? ""), site: siteOf(req) });
+        const m = await joinMeeting(uid, { url: String(body.url ?? ""), chatId: chatOf(body), title: String(body.title ?? ""), site: siteOf(req), mode: body.mode, briefing: typeof body.briefing === "string" ? body.briefing : undefined });
         return NextResponse.json({ ok: true, meeting: { ...m, url: "" } });
       }
       case "list": return NextResponse.json({ ok: true, meetings: await listMeetings(uid) });
@@ -33,6 +36,7 @@ export async function POST(req: Request) {
         await leaveMeeting(uid, String(body.botId ?? ""));
         return NextResponse.json({ ok: true });
       }
+      case "mode": return NextResponse.json({ ok: true, message: await setMeetingMode(uid, { id: typeof body.botId === "string" ? body.botId : undefined, chatId: chatOf(body), mode: body.mode, briefing: typeof body.briefing === "string" ? body.briefing : undefined }) });
       case "upcoming": return NextResponse.json({ ok: true, ...(await upcomingMeetings(uid, chatOf(body))) });
       case "auto_get": return NextResponse.json({ ok: true, settings: await getAutoSettings(uid) });
       case "auto_set": {

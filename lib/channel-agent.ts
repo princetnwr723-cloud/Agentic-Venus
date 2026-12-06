@@ -36,6 +36,12 @@ export async function handleInbound(p: { uid: string; chatId: string; channel: s
   try {
     // The owner's commands (/jobs, approve <id> <PIN>, card payments) are never available to team members.
     const isOwnerUser = !p.actor || p.actor.role === "owner";
+    if (isOwnerUser) runAfter(import("@/lib/presence").then((m) => m.touchPresence(uid))); // the meeting bot asks (not talks) while the owner is around
+    // "baat karo" / "sirf notes": the owner's answer to "should I talk in the meeting or only take notes?" (a short message while such a question waits)
+    if (isOwnerUser && p.text.trim().length <= 60 && p.text.trim().split(/\s+/).length <= 7) {
+      const mq = await import("@/lib/meetings-server").then((m) => m.answerMeetingQuestion(uid, p.text)).catch(() => null);
+      if (mq) { await p.reply(mq); return; }
+    }
     if (isOwnerUser && (await handleChannelCommand({ uid, chatId: p.chatId, text: p.text, reply: p.reply, wipe: p.wipe }))) return;
 
     // "YES p1a2b3c4" / "NO p1a2b3c4": the owner's answer to a proactive proposal (see watchers-core.ts)

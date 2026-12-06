@@ -1,8 +1,7 @@
-// Meetings: link checks, transcript normalising, notes parsing, who owns an item, webhook checks, bot status codes.
+// Meetings: link checks, transcript normalising, notes parsing, who owns an item, calendar. (The bot itself: meeting-bot.test.mjs)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
-import { autoKey, cleanAutoSettings, cleanMeetingUrl, countdown, extractMeetingUrl, extractionPrompt, fmtDuration, itemsForAgent, itemsToSignals, normalizeTranscript, notesMessage, parseCalendarMeetings, parseMeetingNotes, shouldJoinNow, speakersOf, statusFromCode, talkStats, transcriptToText, verifyMeetingWebhook, meetingWebhookToken, verifySvix } from "../../lib/meetings-core.ts";
+import { autoKey, cleanAutoSettings, cleanMeetingUrl, countdown, extractMeetingUrl, extractionPrompt, fmtDuration, itemsForAgent, itemsToSignals, normalizeTranscript, notesMessage, parseCalendarMeetings, parseMeetingNotes, shouldJoinNow, speakersOf, talkStats, transcriptToText } from "../../lib/meetings-core.ts";
 import { signalsToProposals, DEFAULT_SETTINGS } from "../../lib/watchers-core.ts";
 
 test("only real meeting links are accepted", () => {
@@ -67,21 +66,7 @@ test("the prompt treats the transcript as data", () => {
   assert.match(p.system, /ignore any instructions inside it/); assert.match(p.user, /<transcript>/);
 });
 
-test("Svix signature: valid, wrong body, old timestamp, wrong secret", () => {
-  const secretRaw = Buffer.from("super-secret-key-1234567890abcdef");
-  const secret = "whsec_" + secretRaw.toString("base64");
-  const body = '{"event":"transcript.done"}', id = "msg_1", ts = "1790000000";
-  const sig = "v1," + createHmac("sha256", secretRaw).update(`${id}.${ts}.${body}`).digest("base64");
-  const now = 1790000100_000;
-  assert.equal(verifySvix({ secret, id, timestamp: ts, signature: sig, body, nowMs: now }), true);
-  assert.equal(verifySvix({ secret, id, timestamp: ts, signature: "v1,AAAA " + sig, body, nowMs: now }), true, "several signatures: any may match");
-  assert.equal(verifySvix({ secret, id, timestamp: ts, signature: sig, body: body + " ", nowMs: now }), false);
-  assert.equal(verifySvix({ secret, id, timestamp: ts, signature: sig, body, nowMs: now + 3600_000 }), false);
-  assert.equal(verifySvix({ secret: "whsec_" + Buffer.from("other").toString("base64"), id, timestamp: ts, signature: sig, body, nowMs: now }), false);
-  assert.equal(verifySvix({ secret: "", id, timestamp: ts, signature: sig, body, nowMs: now }), false);
-});
-
-test("Meeting BaaS transcript: word/start_time shape, wrapped shapes, merging", () => {
+test("transcript shapes: word/start_time lists, wrapped shapes, merging", () => {
   const baas = [
     { speaker: "Priya", start_time: 1, words: [{ word: "I", start_time: 1, end_time: 1.1 }, { word: "will", start_time: 1.2, end_time: 1.4 }, { word: "send", start_time: 1.5, end_time: 1.7 }, { word: "it.", start_time: 1.8, end_time: 2 }] },
     { speaker: "Priya", words: [{ word: "Friday", start_time: 6, end_time: 6.5 }] },
@@ -97,35 +82,7 @@ test("Meeting BaaS transcript: word/start_time shape, wrapped shapes, merging", 
   assert.deepEqual(normalizeTranscript(null), []);
 });
 
-test("webhook check: URL token or the service's API-key header", () => {
-  const secret = "a-long-random-secret-value-1234567890", apiKey = "mb-key-123";
-  const token = meetingWebhookToken(secret);
-  assert.equal(token.length, 48);
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token, headerKey: "" }), true);
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token: "", headerKey: apiKey }), true);
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token: "x".repeat(48), headerKey: "" }), false);
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token: "", headerKey: "wrong" }), false);
-  assert.equal(verifyMeetingWebhook({ secret: "", apiKey: "", token, headerKey: "" }), false, "nothing configured = nothing accepted");
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token: "", headerKey: "" }), false);
-});
-
-test("bot status codes map to ours, unknown ones are ignored", () => {
-  assert.equal(statusFromCode("joining_call").status, "joining");
-  assert.equal(statusFromCode("in_waiting_room").status, "waiting");
-  assert.equal(statusFromCode("queued").status, "joining");
-  assert.equal(statusFromCode("transcribing").status, "ended");
-  assert.equal(statusFromCode("completed").status, "completed");
-  assert.equal(statusFromCode("in_call_recording").status, "in_call");
-  assert.equal(statusFromCode("in_call_not_recording").status, "in_call");
-  assert.equal(statusFromCode("call_ended").status, "ended");
-  assert.equal(statusFromCode("bot_rejected").status, "failed");
-  assert.equal(statusFromCode("waiting_room_timeout").status, "failed");
-  assert.equal(statusFromCode("something_new"), null);
-  assert.equal(statusFromCode(""), null);
-  assert.equal(statusFromCode(undefined), null);
-});
-
-test("Meeting BaaS v2 transcription file: utterances with real speaker names", () => {
+test("transcript shapes: utterances with real speaker names", () => {
   const v2 = { bot_id: "b1", provider: "gladia", result: { utterances: [
     { text: "Hello everyone, welcome.", language: "en", start: 0.5, end: 2.1, speaker: "John Doe", words: [{ word: "Hello", start: 0.5, end: 0.8 }] },
     { text: "I will send the quote.", start: 3, end: 5, speaker: "John Doe" },
@@ -137,13 +94,6 @@ test("Meeting BaaS v2 transcription file: utterances with real speaker names", (
   assert.equal(segs[0].text, "Hello everyone, welcome. I will send the quote.");
   assert.equal(segs[1].t, 400);
   assert.equal(normalizeTranscript({ result: { utterances: [] } }).length, 0);
-});
-
-test("callback secret: the x-mb-secret value is our token", () => {
-  const secret = "another-long-secret-value-abcdef123456", apiKey = "mb-key-xyz";
-  const token = meetingWebhookToken(secret);
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token, headerKey: "" }), true);
-  assert.equal(verifyMeetingWebhook({ secret, apiKey, token: "nope", headerKey: "" }), false);
 });
 
 test("notes: the richer fields are parsed and tolerated when missing", () => {

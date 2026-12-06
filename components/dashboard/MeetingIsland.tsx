@@ -10,7 +10,7 @@ import { getActiveChat } from "@/lib/avatar-activity";
 type Status = "joining" | "waiting" | "in_call" | "ended" | "processing" | "done" | "failed";
 type Live = {
   botId: string; title: string; platform: string; status: Status; createdAt: number; updatedAt: number; joinedAt?: number;
-  botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number;
+  botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: "notes" | "speak" | "ask";
 };
 const ACTIVE: Status[] = ["joining", "waiting", "in_call", "ended", "processing"];
 const PLATFORM: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
@@ -125,7 +125,7 @@ export default function MeetingIsland() {
   switch (m.status) {
     case "joining": head = `Joining ${m.title}`; sub = `${platform} · connecting`; break;
     case "waiting": head = "Waiting in the lobby"; sub = `Admit “${m.botName}” to let ${m.agentName} in`; tone = "text-amber-400 border-amber-400/40 bg-amber-400/10"; break;
-    case "in_call": head = `${m.agentName} is in a meeting`; sub = `${m.title} · listening and taking notes`; tone = "text-red-400 border-red-400/40 bg-red-400/10"; break;
+    case "in_call": head = `${m.agentName} is in a meeting`; sub = `${m.title} · ${m.mode === "speak" ? "talking for you and taking notes" : m.mode === "ask" ? "taking notes, waiting for your answer in the chat" : "listening and taking notes"}`; tone = "text-red-400 border-red-400/40 bg-red-400/10"; break;
     case "ended": head = "Meeting ended"; sub = "Getting the transcript"; break;
     case "processing": head = "Writing the notes"; sub = `${m.agentName} is reading the transcript`; break;
     case "done": head = "Notes are ready"; sub = m.items ? `${m.items} action item${m.items === 1 ? "" : "s"} · ${m.title}` : m.title; tone = "text-emerald-400 border-emerald-400/40 bg-emerald-400/10"; break;
@@ -202,7 +202,7 @@ export default function MeetingIsland() {
             {m.summary && <p className="text-ink/90">{m.summary}</p>}
             {m.status === "failed" && m.note && <p className="text-red-400">{m.note}</p>}
             {m.status === "done" && <p className="text-muted">The full notes are in this chat.</p>}
-            {m.status === "in_call" && <p className="text-muted">Everyone left? Tap “Leave meeting” to end it now. The notetaker also leaves by itself a little while after the last person goes.</p>}
+            {m.status === "in_call" && <p className="text-muted">Everyone left? Tap “Leave meeting” to end it now. The agent also leaves by itself a little while after the last person goes.</p>}
             {err && <p className="text-red-400">{err}</p>}
             <div className="flex gap-2">
               {canLeave && (

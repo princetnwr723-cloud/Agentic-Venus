@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-liberation fonts-noto-core fonts-noto-color-emoji \
     python3 python3-pip python3-venv build-essential ripgrep sqlite3 tree \
     libreoffice-writer libreoffice-calc libreoffice-impress \
-    ffmpeg pandoc poppler-utils qpdf ghostscript tesseract-ocr tesseract-ocr-hin p7zip-full \
+    ffmpeg pulseaudio pulseaudio-utils pandoc poppler-utils qpdf ghostscript tesseract-ocr tesseract-ocr-hin p7zip-full \
     && locale-gen en_US.UTF-8 && rm -rf /var/lib/apt/lists/*
 
 # Real Google Chrome (not Chromium): extensions, sign-in and the normal Chrome UI work.

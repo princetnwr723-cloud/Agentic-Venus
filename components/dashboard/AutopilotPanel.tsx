@@ -149,11 +149,11 @@ export default function AutopilotPanel() {
 
             {tab === "meetings" && (
               <div className="space-y-3">
-                {configured === false && <div className="rounded-lg bg-amber-500/15 px-3 py-2 text-amber-100">The meeting bot is not set up on this server yet (add MEETINGBAAS_API_KEY and redeploy).</div>}
+                {configured === false && <div className="rounded-lg bg-amber-500/15 px-3 py-2 text-amber-100">The meeting bot is not set up on this server yet (it needs E2B_API_KEY and ROUTINE_RUNNER_SECRET, or MEETING_BOT_SECRET, in the server environment).</div>}
 
                 <div className="rounded-lg bg-white/5 px-3 py-2">
                   <label className="flex items-center justify-between gap-3">
-                    <span>Join my calendar meetings by itself<br /><span className="text-xs text-zinc-400">A few minutes before each Google Meet, Zoom or Teams meeting in your Google Calendar. Everyone sees “{calAgent || "your agent"} (notetaker)” in the call.</span></span>
+                    <span>Join my calendar meetings by itself<br /><span className="text-xs text-zinc-400">A few minutes before each Google Meet, Zoom or Teams meeting in your Google Calendar. Everyone sees “{calAgent || "your agent"} (AI assistant)” in the call. If you are away it talks for you; if you are online it asks you in the chat first.</span></span>
                     <input type="checkbox" disabled={busy === "auto"} checked={Boolean(auto?.enabled)} onChange={(e) => void setAutoJoin({ enabled: e.target.checked })} className="h-5 w-5" />
                   </label>
                   <div className="mt-2 flex items-center gap-2 text-xs text-zinc-400">
