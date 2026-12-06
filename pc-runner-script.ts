@@ -10,7 +10,7 @@
 // v9: proxy for the browser (vPassword proxy entry), Google account session loaded up front, payments only with a server-side approval ticket, budgets, anti-bot Chrome flags.
 // v10: before a payment is asked for, the runner reads the product from the page (name, price, usual price, rating, small picture) so the chat can show an order card.
 // v11: human-like mouse and typing (a curved mouse path before a click, typing with natural pauses) so sites that block robots let the owner's own agent work. Off with VENUS_HUMAN_INPUT=0.
-export const PC_RUNNER_VERSION = "15";
+export const PC_RUNNER_VERSION = "16";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -1181,19 +1181,18 @@ async function finishUp(status, summary) {
 async function main() {
   emit("info", "Browser agent started. Watch the browser - everything happens there.");
   if (contract) { recOk = false; emit("info", "Contract: " + contract.quota + " verified " + contract.item + "s required. The system verifies them independently."); }
-  const need = ["xdotool", "scrot", "ffmpeg"].filter((b) => spawnSync("bash", ["-lc", "command -v " + b]).status !== 0);
+  const need = (job.proof ? ["xdotool", "scrot", "ffmpeg"] : ["xdotool", "scrot"]).filter((b) => spawnSync("bash", ["-lc", "command -v " + b]).status !== 0);
   if (need.length) {
     emit("info", "Preparing browser tools (" + need.join(", ") + ")...");
     spawnSync("bash", ["-lc", "sudo apt-get -o DPkg::Lock::Timeout=600 update -y; sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y " + need.join(" ")], {timeout: 900000});
   }
-  const ir = await api("/api/identity", {action: "get"});
+  // three requests to the app at the same time instead of one after the other (a faster start)
+  const [ir, , tl] = await Promise.all([api("/api/identity", {action: "get"}), loadVp(), api("/api/tools", {action: "list"})]);
   if (ir.ok && ir.d.address) idState.addr = String(ir.d.address);
-  await loadVp();
   const shown = vp.entries.filter((x) => x.kind !== "proxy").length;
   if (shown) emit("info", shown + " vPassword entr" + (shown === 1 ? "y is" : "ies are") + " available to this agent (names only).");
   await setupProxy();
   let tools = "";
-  const tl = await api("/api/tools", {action: "list"});
   if (tl.ok && Array.isArray(tl.d.specs)) tools = tl.d.specs.filter((s) => s.name.indexOf("web.") !== 0).slice(0, 40).map((s) => "- " + s.name + "(" + s.params + ")" + (s.risk === "write" ? " (write) " : " ") + "- " + s.description).join("\n");
 
   let lastBrowse = "";

@@ -31,8 +31,12 @@ export async function ensureNode(env: PcEnv, sandboxId: string, onLine: (l: stri
   const s = await post(env, "/api/computer-setup", { action: "status", sandboxId, light: true });
   if (s.state === "ready") return;
   if (s.state !== "installing") await post(env, "/api/computer-setup", { action: "setup", sandboxId });
+  const t0 = Date.now();
+  let told = false;
   for (let i = 0; i < 160; i++) {
-    await sleep(2000);
+    await sleep(1500);
+    // Only a slow first start says anything (a normal start is silent and instant).
+    if (!told && Date.now() - t0 > 8000) { told = true; onLine("Getting the browser ready (first time only)…"); }
     const t = await post(env, "/api/computer-setup", { action: "status", sandboxId, light: true });
     if (t.state === "ready") return;
     if (t.state === "failed") throw new Error("Browser setup failed:\n" + String(t.log).slice(-400));
@@ -41,7 +45,15 @@ export async function ensureNode(env: PcEnv, sandboxId: string, onLine: (l: stri
 }
 
 /** "100 leads" becomes a contract the runner enforces: only independently verified items count. */
+/** Only tasks that ask for a counted list ("100 leads", "find 50 companies") need a contract. Everything else starts at once. */
+const LIST_TASK = /\b\d{2,4}\b[^.\n]{0,60}\b(leads?|companies|businesses|emails?|contacts|prospects|listings|profiles|products|jobs|people|names|addresses|numbers|results|links|urls|items|rows|restaurants|shops|stores)\b|\b(leads?|prospects|scrape|collect|list of)\b[^.\n]{0,60}\b\d{2,4}\b/i;
+
 async function contractFor(env: PcEnv, a: { provider: ProviderId; model: string; apiKey: string; task: string }): Promise<Contract> {
+  if (!LIST_TASK.test(a.task)) return NO_CONTRACT;
+  return Promise.race([contractForSlow(env, a), new Promise<Contract>((r) => setTimeout(() => r(NO_CONTRACT), 10_000))]);
+}
+
+async function contractForSlow(env: PcEnv, a: { provider: ProviderId; model: string; apiKey: string; task: string }): Promise<Contract> {
   const llm = async (system: string, prompt: string) => {
     const res = await fetch("/api/chat", {
       method: "POST",
@@ -57,8 +69,11 @@ async function contractFor(env: PcEnv, a: { provider: ProviderId; model: string;
 
 export async function startPcJob(env: PcEnv, a: {
   sandboxId: string; chatId: string; jobKey?: string; task: string; provider: ProviderId; model: string; apiKey: string; context?: string; heal?: HealCtx;
+  /** work that must finish before the agent starts (the browser's setup); it runs at the same time as the contract step */
+  before?: Promise<unknown>;
 }): Promise<string> {
-  const contract = a.heal ? NO_CONTRACT : await contractFor(env, a).catch(() => NO_CONTRACT);
+  const contractP = a.heal ? Promise.resolve(NO_CONTRACT) : contractFor(env, a).catch(() => NO_CONTRACT);
+  const [contract] = await Promise.all([contractP, a.before ?? Promise.resolve()]);
   const instruction = a.heal ? a.task : a.task + contractPrompt(contract);
   const r = await post(env, "/api/runner", {
     action: "pcstart", sandboxId: a.sandboxId, chatId: a.chatId, task: instruction, provider: a.provider, model: a.model, apiKey: a.apiKey,

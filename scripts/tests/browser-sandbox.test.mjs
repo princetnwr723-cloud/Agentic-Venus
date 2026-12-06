@@ -56,3 +56,14 @@ test("the new-tab page ships inside the bundle and matches the template copy", a
   fs.writeFileSync("/tmp/_ntp.js", js);
   assert.equal(spawnSync("node", ["--check", "/tmp/_ntp.js"]).status, 0);
 });
+
+test("a task starts at once: no silent waits, no filler steps", () => {
+  const dash = read("app/dashboard/page.tsx");
+  assert.doesNotMatch(dash, /pushStep\(chatId, "🌐 Opening the browser/);
+  const agent = read("lib/pc-agent.ts");
+  assert.match(agent, /LIST_TASK/); // the contract model call only for counted-list tasks
+  assert.match(agent, /before\?: Promise<unknown>/); // browser setup runs at the same time as the contract step
+  const runner = read("lib/pc-runner-script.ts");
+  assert.match(runner, /job\.proof \? \["xdotool", "scrot", "ffmpeg"\] : \["xdotool", "scrot"\]/); // ffmpeg only for recordings
+  assert.match(runner, /Promise\.all\(\[api\("\/api\/identity"/);
+});

@@ -845,21 +845,19 @@ export default function DashboardPage() {
     patchSession(chatId, { running: true, steps: [`▶ ${task.slice(0, 300)}`], request: null });
     const showWork = !opts?.quiet;
     const showPanel = !opts?.quiet || Boolean(opts?.showPanel);
-    if (showWork) workStart(chatId, opts?.resume ? "Reconnecting to the running task…" : "Opening the browser…", "pc");
+    if (showWork) workStart(chatId, opts?.resume ? "Reconnecting to the running task…" : "Working in the browser…", "pc");
     if (activeIdRef.current === chatId && showPanel) { setPcOpen(true); setTeamOpen(false); }
     const trace = beginTrace(user.uid, chatId, task.slice(0, 80), "computer");
     const env = { uid: user.uid, token: () => user.getIdToken(), e2bKey };
     let finalText = "";
 
     try {
-      pushStep(chatId, "🌐 Opening the browser…");
       const sid = opts?.resume?.sandboxId ?? (await startOrResumePc(chatId));
       if (!sid) throw new Error(sessionsRef.current[chatId]?.error || "The browser could not be started — see the panel for the reason.");
       let jobId = opts?.resume?.jobId;
       if (!jobId) {
-        await ensureNode(env, sid, (l) => pushStep(chatId, l));
-        jobId = await startPcJob(env, { sandboxId: sid, chatId, task, provider: chat.provider, model: chat.model, apiKey: key, context: brainPrompt(brainOf(chatId), task), heal: opts?.heal });
-        pushStep(chatId, "🌐 Working in the browser — you can watch it live.");
+        // the browser setup check and the contract step run at the same time; the agent starts the moment both are done
+        jobId = await startPcJob(env, { sandboxId: sid, chatId, task, provider: chat.provider, model: chat.model, apiKey: key, context: brainPrompt(brainOf(chatId), task), heal: opts?.heal, before: ensureNode(env, sid, (l) => pushStep(chatId, l)) });
       } else pushStep(chatId, "🔗 Re-attached to the running task.");
 
       const out = await followPcJob({
