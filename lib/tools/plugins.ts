@@ -1,4 +1,4 @@
-import { webRead, webSearch } from "@/lib/web-tools-server";
+import { webRead } from "@/lib/web-tools-server";
 import { assertPublicUrl, http } from "./net";
 import { VMAPS_TOOLS } from "./vmaps";
 import type { Risk, ToolCtx } from "./types";
@@ -16,10 +16,6 @@ const strip = (x: string) => x.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*
 
 // ---------------- free pack (no key) ----------------
 export const FREE_TOOLS: Def[] = [
-  {
-    name: "web.search", description: "Search the web (titles, links, snippets).", params: "query:string", risk: "read",
-    run: async (a) => webSearch(s(a.query)),
-  },
   {
     name: "web.read", description: "Read a public web page as plain text.", params: "url:string", risk: "read",
     run: async (a) => webRead(s(a.url), 4500),

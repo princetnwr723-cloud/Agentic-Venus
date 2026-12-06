@@ -1303,7 +1303,7 @@ export default function DashboardPage() {
     extraSystem += extra + connectHint;
     // the owner's connected services: say so on EVERY message, so the agent uses them where they fit (and never forgets them in a long chat)
     const liveSvc = Object.keys(chatsRef.current.find((c) => c.id === chat.id)?.connectors ?? {}).filter((k) => /^(mcp|api|oauth):/.test(k));
-    if (liveSvc.length) extraSystem += `\n\nCONNECTED SERVICES (chosen by the owner): ${liveSvc.join(", ")}. When a task fits what one of them does, use ITS tools (the mcp_*, api_*, oauth_* groups in your tool list) before web.search, web.read or the computer. Example: research or scraping with a connected Firecrawl means the firecrawl tools.`;
+    if (liveSvc.length) extraSystem += `\n\nCONNECTED SERVICES (chosen by the owner): ${liveSvc.join(", ")}. When a task fits what one of them does, use ITS tools (the mcp_*, api_*, oauth_* groups in your tool list) before web.read or the cloud browser. Example: research or scraping with a connected Firecrawl means the firecrawl tools.`;
 
     // the user switched on Computer mode: that is an explicit order
     if (e2bKey && computerMode) {
