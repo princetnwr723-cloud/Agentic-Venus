@@ -132,32 +132,119 @@ export type VideoSpec = { width: number; height: number; fps: number; bg: string
 
 const num = (v: unknown, d: number, lo: number, hi: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
-/** Reads the JSON of a video artifact. Tolerates code fences and trailing commas; returns null when there is nothing playable. */
-export function parseVideoSpec(content: string): VideoSpec | null {
-  let t = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+const asNum = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") { const m = /^\s*(-?\d+(?:\.\d+)?)\s*(%|s|px)?\s*$/.exec(v); if (m) return m[2] === "%" ? Number(m[1]) / 100 : Number(m[1]); }
+  return null;
+};
+/** Reads JSON the way a forgiving person would: code fences, comments, smart quotes, single quotes and trailing commas are all fine. */
+export function lenientJson(text: string): any | null {
+  let t = String(text ?? "").trim().replace(/^```[\w-]*\s*/i, "").replace(/```\s*$/, "").trim();
   const i = t.indexOf("{"), j = t.lastIndexOf("}");
   if (i < 0 || j <= i) return null;
-  t = t.slice(i, j + 1);
-  let raw: any;
-  try { raw = JSON.parse(t); } catch { try { raw = JSON.parse(t.replace(/,\s*([}\]])/g, "$1")); } catch { return null; } }
-  if (!raw || typeof raw !== "object" || !Array.isArray(raw.scenes)) return null;
-  const aspect = String(raw.aspect ?? "");
-  let width = num(raw.width, 1280, 320, 1920), height = num(raw.height, 720, 320, 1920);
-  if (aspect === "9:16") { width = 720; height = 1280; } else if (aspect === "1:1") { width = 1080; height = 1080; } else if (aspect === "16:9" && !raw.width) { width = 1280; height = 720; }
-  const scenes: VideoScene[] = raw.scenes.slice(0, 60).map((s: any) => ({
-    duration: num(s?.duration, 4, 0.5, 60),
-    bg: s?.bg,
-    elements: Array.isArray(s?.elements) ? s.elements.slice(0, 80).filter((e: unknown) => e && typeof e === "object") : [],
-    caption: s?.caption ? String(s.caption).slice(0, 300) : undefined,
-    narration: s?.narration ? String(s.narration).slice(0, 600) : undefined,
-    transition: s?.transition ? String(s.transition).slice(0, 12) : undefined,
-  })).filter((s: VideoScene) => s.elements.length || s.caption);
-  if (!scenes.length) return null;
-  return {
-    width, height, fps: num(raw.fps, 30, 12, 60), bg: String(raw.bg ?? "#0b0b10").slice(0, 40),
-    music: ["none", "calm", "upbeat", "cinematic"].includes(String(raw.music)) ? String(raw.music) : "calm",
-    voice: raw.voice !== false, title: String(raw.title ?? "").slice(0, 100), scenes,
+  t = t.slice(i, j + 1).replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  const stripComments = (x: string) => {
+    let out = "", q = "";
+    for (let k = 0; k < x.length; k++) {
+      const c = x[k], n = x[k + 1];
+      if (q) { out += c; if (c === "\\") { out += n ?? ""; k++; } else if (c === q) q = ""; continue; }
+      if (c === '"' || c === "'") { q = c; out += c; continue; }
+      if (c === "/" && n === "/") { while (k < x.length && x[k] !== "\n") k++; out += "\n"; continue; }
+      if (c === "/" && n === "*") { k += 2; while (k < x.length && !(x[k] === "*" && x[k + 1] === "/")) k++; k++; continue; }
+      out += c;
+    }
+    return out;
   };
+  const noTrail = (x: string) => x.replace(/,\s*([}\]])/g, "$1");
+  const tries = [
+    (x: string) => x,
+    (x: string) => noTrail(x),
+    (x: string) => noTrail(stripComments(x)),
+    (x: string) => noTrail(stripComments(x)).replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/'([^'\\\n]*)'/g, '"$1"'),
+  ];
+  for (const f of tries) { try { return JSON.parse(f(t)); } catch { /* next */ } }
+  return null;
+}
+
+const EL_TYPE: Record<string, string> = { text: "text", title: "text", heading: "text", headline: "text", subtitle: "text", subheading: "text", label: "text", caption: "text", paragraph: "text", body: "text", quote: "text", shape: "shape", rect: "shape", rectangle: "shape", box: "shape", square: "shape", circle: "shape", ellipse: "shape", dot: "shape", line: "shape", bar: "bar", progress: "bar", counter: "counter", number: "counter", stat: "counter", image: "image", photo: "image", img: "image", picture: "image" };
+const ANIMS = ["fade", "fadeUp", "fadeDown", "slideLeft", "slideRight", "zoom", "pop", "spin", "typewriter", "none"];
+const ANIM_ALIAS: Record<string, string> = { "fade-in": "fade", fadein: "fade", "fade-up": "fadeUp", slideup: "fadeUp", "slide-up": "fadeUp", slidedown: "fadeDown", "slide-down": "fadeDown", "slide-left": "slideLeft", "slide-right": "slideRight", "zoom-in": "zoom", scale: "zoom", bounce: "pop", type: "typewriter", typing: "typewriter", rotate: "spin" };
+
+function normEl(e: any, W: number, H: number): VideoEl | null {
+  if (!e || typeof e !== "object") return null;
+  const rawType = String(e.type ?? e.kind ?? (e.text != null || e.content != null ? "text" : e.src != null ? "image" : e.shape != null ? "shape" : e.to != null ? "counter" : "text")).toLowerCase();
+  let type = EL_TYPE[rawType] ?? "text";
+  const o: VideoEl = { type };
+  const frac = (v: unknown, size: number, d: number) => { const n = asNum(v); if (n === null) return d; return n > 1.5 ? Math.min(1, Math.max(0, n / size)) : Math.min(1, Math.max(0, n)); };
+  o.x = frac(e.x ?? e.left, W, 0.5); o.y = frac(e.y ?? e.top, H, 0.5);
+  if (e.w != null || e.width != null) o.w = frac(e.w ?? e.width, W, 0.3);
+  if (e.h != null || e.height != null) o.h = frac(e.h ?? e.height, H, 0.2);
+  const color = e.color ?? e.fill ?? e.fontColor ?? e.background; if (typeof color === "string") o.color = color.slice(0, 40);
+  const anim = String(e.anim ?? e.animation ?? e.animate ?? "fade").toLowerCase();
+  const fixed = ANIMS.find((x) => x.toLowerCase() === anim) ?? ANIM_ALIAS[anim] ?? "fade"; o.anim = fixed;
+  const d = asNum(e.delay ?? e.start); if (d !== null) o.delay = Math.min(30, Math.max(0, d));
+  const du = asNum(e.dur ?? e.duration); if (du !== null) o.dur = Math.min(10, Math.max(0.1, du));
+  if (type === "text") {
+    const t = e.text ?? e.content ?? e.value ?? e.title ?? e.label ?? "";
+    o.text = Array.isArray(t) ? t.join(" ") : String(t).slice(0, 400);
+    const sz = asNum(e.size ?? e.fontSize); o.size = sz !== null ? Math.min(220, Math.max(14, sz)) : ({ title: 84, heading: 84, headline: 84, subtitle: 44, subheading: 44, caption: 34, label: 34 } as Record<string, number>)[rawType] ?? 60;
+    const wt = asNum(e.weight ?? e.fontWeight); if (wt !== null) o.weight = wt; else if (typeof e.fontWeight === "string" && /bold/i.test(e.fontWeight)) o.weight = 800;
+    if (e.align === "left" || e.align === "right" || e.align === "center") o.align = e.align;
+    if (!String(o.text).trim()) return null;
+  } else if (type === "shape") {
+    o.shape = rawType === "circle" || rawType === "ellipse" || rawType === "dot" ? "circle" : rawType === "line" ? "line" : ["rect", "circle", "line"].includes(String(e.shape)) ? e.shape : String(e.shape) === "ellipse" ? "circle" : "rect";
+    if (o.w == null) o.w = 0.2; if (o.h == null) o.h = o.shape === "line" ? 0.01 : 0.2;
+    const r = asNum(e.radius); if (r !== null) o.radius = Math.min(1, Math.max(0, r > 1 ? r / 100 : r));
+  } else if (type === "bar") {
+    const v = asNum(e.value ?? e.progress ?? e.percent); o.value = v === null ? 0.7 : v > 1 ? Math.min(1, v / 100) : Math.max(0, v);
+    if (o.w == null) o.w = 0.5; if (o.h == null) o.h = 0.03;
+  } else if (type === "counter") {
+    o.from = asNum(e.from) ?? 0; o.to = asNum(e.to ?? e.value ?? e.number) ?? 100;
+    if (typeof e.prefix === "string") o.prefix = e.prefix.slice(0, 8); if (typeof e.suffix === "string") o.suffix = e.suffix.slice(0, 8);
+    const sz = asNum(e.size ?? e.fontSize); o.size = sz !== null ? Math.min(260, Math.max(20, sz)) : 110;
+  } else if (type === "image") {
+    if (typeof e.src !== "string" || !/^data:image\//.test(e.src)) return null; // only inline pictures can be recorded
+    o.src = e.src; if (o.w == null) o.w = 0.4;
+  }
+  return o;
+}
+
+/** Reads the JSON of a video artifact. Tolerant of the many ways a model writes it; returns null only when there is nothing playable. */
+export function parseVideoSpec(content: string): VideoSpec | null {
+  const raw = lenientJson(content);
+  if (!raw || typeof raw !== "object") return null;
+  const list = Array.isArray(raw.scenes) ? raw.scenes : Array.isArray(raw.storyboard) ? raw.storyboard : Array.isArray(raw.slides) ? raw.slides : Array.isArray(raw.frames) ? raw.frames : Array.isArray(raw) ? raw : null;
+  if (!list) return null;
+  const aspect = String(raw.aspect ?? raw.aspectRatio ?? raw.format ?? "");
+  let width = num(raw.width, 1280, 320, 1920), height = num(raw.height, 720, 320, 1920);
+  if (/9\s*:\s*16|vertical|portrait|reel|shorts?/i.test(aspect)) { width = 720; height = 1280; }
+  else if (/1\s*:\s*1|square/i.test(aspect)) { width = 1080; height = 1080; }
+  else if (/16\s*:\s*9/.test(aspect) && !raw.width) { width = 1280; height = 720; }
+  const scenes: VideoScene[] = [];
+  for (const s of list.slice(0, 60)) {
+    if (!s || typeof s !== "object") continue;
+    let els: unknown[] = Array.isArray(s.elements) ? s.elements : Array.isArray(s.items) ? s.items : Array.isArray(s.layers) ? s.layers : [];
+    const made = els.map((e) => normEl(e, width, height)).filter(Boolean) as VideoEl[];
+    if (!made.length) {
+      // a scene written as plain fields: { title, subtitle, text }
+      const head = s.title ?? s.headline ?? s.heading, sub = s.subtitle ?? s.subheading, body = s.text ?? s.body ?? s.content;
+      if (head) made.push({ type: "text", text: String(head).slice(0, 200), x: 0.5, y: sub || body ? 0.4 : 0.5, size: 84, weight: 800, anim: "fadeUp", color: "#ffffff" });
+      if (sub) made.push({ type: "text", text: String(sub).slice(0, 300), x: 0.5, y: 0.6, size: 44, anim: "fade", delay: 0.4, color: "#e5e7eb" });
+      if (body && typeof body === "string") made.push({ type: "text", text: body.slice(0, 400), x: 0.5, y: head ? 0.62 : 0.5, size: 52, anim: "fadeUp", delay: 0.3, color: "#ffffff" });
+    }
+    const start = asNum(s.start), end = asNum(s.end);
+    const dur = asNum(s.duration ?? s.seconds ?? s.length ?? s.time) ?? (start !== null && end !== null && end > start ? end - start : 4);
+    const bgRaw = s.bg ?? s.background ?? s.backgroundColor ?? s.color;
+    const bg = typeof bgRaw === "string" || (bgRaw && typeof bgRaw === "object") ? bgRaw : undefined;
+    const narr = s.narration ?? s.voiceover ?? s.voice_over ?? s.voice ?? s.script;
+    const cap = s.caption ?? s.subtitles ?? s.captionText;
+    if (!made.length && !cap) continue;
+    scenes.push({ duration: Math.min(60, Math.max(0.5, dur)), bg, elements: made.slice(0, 80), caption: cap ? String(cap).slice(0, 300) : undefined, narration: typeof narr === "string" && narr ? narr.slice(0, 600) : undefined, transition: s.transition ? String(s.transition).slice(0, 12) : undefined });
+  }
+  if (!scenes.length) return null;
+  const musicRaw = String(raw.music ?? raw.soundtrack ?? raw.audio ?? "calm").toLowerCase();
+  const music = musicRaw.includes("none") || musicRaw === "off" || musicRaw === "false" ? "none" : musicRaw.includes("upbeat") || musicRaw.includes("energ") || musicRaw.includes("happy") || musicRaw.includes("fun") ? "upbeat" : musicRaw.includes("cinema") || musicRaw.includes("epic") || musicRaw.includes("dramatic") ? "cinematic" : "calm";
+  return { width, height, fps: num(raw.fps, 30, 12, 60), bg: String(raw.bg ?? raw.background ?? "#0b0b10").slice(0, 40), music, voice: raw.voice !== false && raw.voiceover !== false, title: String(raw.title ?? raw.name ?? "").slice(0, 100), scenes };
 }
 export const videoSeconds = (v: VideoSpec) => v.scenes.reduce((n, s) => n + s.duration, 0);
 
@@ -460,3 +547,29 @@ export function downloadable(a: Artifact): { name: string; mime: string; text: s
 
 /** Does this finished artifact have something visual to show? */
 export const hasPreview = (a: Artifact): boolean => a.kind === "markdown" ? true : buildSrcDoc(a) !== null;
+
+/* ------------------------------------------------------------------ */
+/* Plain code blocks that are really artifacts                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Smaller models often write a page in an ordinary ```html block instead of an artifact block. The chat treats such a block as an
+ * artifact anyway (a card with a live preview) when it is clearly a whole page, an SVG image or a React component.
+ * Returns the artifact attributes, or null when the block is just code to read.
+ */
+export function plainFenceArtifact(lang: string, code: string): { type: ArtifactKind } | null {
+  const l = lang.toLowerCase();
+  const head = code.trimStart().slice(0, 400).toLowerCase();
+  if (l === "html" || l === "htm" || l === "xhtml") {
+    if (/^<!doctype html|^<html[\s>]/.test(head)) return { type: "html" };
+    return code.split("\n").length >= 25 && /<(body|div|section|main|header|style|script)\b/i.test(code) ? { type: "html" } : null;
+  }
+  if (l === "svg" || (l === "xml" && head.startsWith("<svg"))) return head.startsWith("<svg") ? { type: "svg" } : null;
+  if ((l === "json" || l === "video" || l === "") && head.startsWith("{") && /"(scenes|storyboard)"\s*:/.test(code.slice(0, 3000))) return { type: "video" };
+  if (l === "mermaid" && /^(graph|flowchart|sequencediagram|classdiagram|statediagram|erdiagram|gantt|pie|mindmap|journey)\b/.test(head)) return { type: "mermaid" };
+  if ((l === "markdown" || l === "md") && code.split("\n").length >= 40) return { type: "markdown" };
+  if (l === "jsx" || l === "tsx" || l === "react") {
+    return /export\s+default|function\s+App\b|const\s+App\b/.test(code) && /return\s*\(?\s*</.test(code) ? { type: "react" } : null;
+  }
+  return null;
+}

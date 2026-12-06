@@ -219,6 +219,9 @@ ${a.text.slice(0, 1500)}`
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "presentation: written in the chat as an artifact";
     }
 
+    // Building something (page, app, slides, video...) never waits for a question: the agent makes it and states its assumptions.
+    if (intent === "clarify" && (appIntent(a.text) || CODE_RE.test(a.text) || SITE_WORD.test(a.text) || deckIntent(a.text) || D_VIDEO.test(a.text))) { u.intent = intent = "chat"; u.reply = ""; u.why = "artifact: built right away, no question"; }
+
     // A work order must never be answered as plain chat (that is how fake "verified leads" appeared).
     if (forced && (intent === "chat" || intent === "clarify")) { u.intent = intent = "pc"; u.why = "work order: forced to the computer"; }
     // ...and a job a connected tool does in a call must never open the computer.

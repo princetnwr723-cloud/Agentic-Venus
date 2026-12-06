@@ -9,7 +9,7 @@ import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import VCalendarCard from "@/components/rich/VCalendarCard";
 import ArtifactCard from "@/components/artifacts/ArtifactCard";
-import { artifactFenceEnd, artifactFenceStart } from "@/lib/artifacts";
+import { artifactFenceEnd, artifactFenceStart, plainFenceArtifact } from "@/lib/artifacts";
 
 /* ------------------------------------------------------------------ */
 /* Images                                                              */
@@ -595,6 +595,12 @@ export default function Markdown({ text }: { text: string }) {
       const k = key++;
       out.push(<Collage key={k} items={run.items} credits={run.credits.map((c, n) => (c ? <span key={n}>{renderInline(c, `cr${k}-${n}`)}</span> : null))} />);
       i = run.next;
+    } else if (/^\s*(<!doctype html|<html[\s>])/i.test(line)) {
+      // a whole HTML page written with no code fence at all: it is still a page, show it as one
+      const body: string[] = [];
+      let closed = false;
+      while (i < lines.length) { body.push(lines[i]); if (/<\/html>/i.test(lines[i])) { closed = true; i++; break; } i++; }
+      out.push(<ArtifactCard key={key++} info={'type="html"'} body={body.join("\n")} closed={closed} />);
     } else if (artifactFenceStart(line)) {
       // an artifact block: closed only by a fence at least as long as the one that opened it
       const st = artifactFenceStart(line)!;
@@ -611,7 +617,10 @@ export default function Markdown({ text }: { text: string }) {
       while (i < lines.length && !isFence(lines[i])) { code.push(lines[i]); i++; }
       const closed = i < lines.length;
       i++;
-      out.push(<FenceBlock key={key++} lang={lang} code={code.join("\n")} closed={closed} />);
+      const text = code.join("\n");
+      const asArtifact = plainFenceArtifact(lang, text);
+      if (asArtifact) out.push(<ArtifactCard key={key++} info={`type="${asArtifact.type}"`} body={text} closed={closed} />);
+      else out.push(<FenceBlock key={key++} lang={lang} code={text} closed={closed} />);
     } else if (tableStarts(lines, i)) {
       const head = splitRow(line);
       const align = splitRow(lines[i + 1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "left")) as Array<"left" | "center" | "right">;

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseInfo, artifactFenceStart, artifactFenceEnd, makeArtifact, buildSrcDoc, parseVideoSpec, videoSeconds, deckCount, codePreview, downloadable, cleanPath } from "../../lib/artifacts.ts";
+import { parseInfo, artifactFenceStart, artifactFenceEnd, makeArtifact, buildSrcDoc, plainFenceArtifact, parseVideoSpec, videoSeconds, deckCount, codePreview, downloadable, cleanPath } from "../../lib/artifacts.ts";
 
 test("fence line: attributes, and a longer fence closes only with a fence as long", () => {
   assert.deepEqual(parseInfo(`type="html" id='snake' title="Snake game"`), { type: "html", id: "snake", title: "Snake game" });
@@ -89,4 +89,23 @@ test("the agent is told how to write artifacts, and never about the removed tool
   for (const bad of ["Venus Pro", "Venus Apps", "Venus Deck", "Venus Code", "vapp.", "deck.create", "make_video"]) assert.ok(!prompt.includes(bad), bad);
   const tools = readFileSync(new URL("../../lib/tools/registry.ts", import.meta.url), "utf8");
   for (const bad of ["VAPP_TOOLS", "VENUS_TOOLS", "SITE_TOOLS"]) assert.ok(!tools.includes(bad), bad);
+});
+
+test("a plain ```html block that is a whole page becomes an artifact; small snippets stay code", () => {
+  assert.deepEqual(plainFenceArtifact("html", "<!DOCTYPE html>\n<html lang=\"hi\">"), { type: "html" });
+  assert.deepEqual(plainFenceArtifact("svg", "<svg viewBox='0 0 1 1'/>"), { type: "svg" });
+  assert.deepEqual(plainFenceArtifact("tsx", "export default function App(){ return (<div/>) }"), { type: "react" });
+  assert.equal(plainFenceArtifact("html", "<div>hi</div>"), null);
+  assert.equal(plainFenceArtifact("js", "console.log(1)"), null);
+});
+
+test("video JSON written sloppily is still played: comments, curly quotes, plain fields, pixel positions, odd names", () => {
+  const sloppy = `{ // my video\n title: 'Tips', aspect: "vertical", music: "Upbeat energetic",\n scenes: [ {title:"5 Study Tips", subtitle:"Boost your grades", seconds: 3, background:"#1e3a8a"},\n {duration:"4", elements:[{type:"heading",text:"Tip 1",x:640,y:200,fontSize:90,animation:"fade-in"},{type:"rectangle",x:"50%",y:"60%",width:300,height:80,fill:"#f59e0b"}]},\n {text:"Thanks for watching!"}, ] }`;
+  const s = parseVideoSpec(sloppy);
+  assert.equal(s.height, 1280); assert.equal(s.music, "upbeat"); assert.equal(s.scenes.length, 3);
+  assert.equal(s.scenes[1].elements[0].type, "text"); assert.equal(s.scenes[1].elements[0].anim, "fade");
+  for (const sc of s.scenes) for (const e of sc.elements) { assert.ok(e.x >= 0 && e.x <= 1 && e.y >= 0 && e.y <= 1); }
+  assert.equal(parseVideoSpec(`{“scenes”:[{“duration”:2,“elements”:[{“type”:“text”,“text”:“Hi”}]}]}`).scenes.length, 1);
+  assert.equal(parseVideoSpec("hello"), null);
+  assert.deepEqual(plainFenceArtifact("json", '{"scenes":[{"duration":2}]}'), { type: "video" });
 });

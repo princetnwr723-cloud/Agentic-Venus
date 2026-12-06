@@ -102,6 +102,12 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
         {latest && visual && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><Thumb a={a} ns={ns} /></div>}
         {latest && a.kind === "markdown" && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><MarkdownTeaser text={a.content} /></div>}
         {latest && a.kind === "code" && !visual && <pre className="m-0 max-h-24 cursor-pointer overflow-hidden border-t border-line px-4 py-2 font-mono text-[11px] leading-snug text-faint" onClick={() => setOpen(true)}>{(a.files?.[0]?.content ?? a.content).split("\n").slice(0, 5).join("\n")}</pre>}
+        {!visual && a.kind !== "markdown" && a.kind !== "code" && (
+          <div className="flex items-center gap-2 border-t border-line bg-avatar-coral/10 px-4 py-2 text-[12px] text-ink">
+            <span className="min-w-0 flex-1">The preview could not be built from this {KIND_LABEL[a.kind].toLowerCase()}.</span>
+            <button type="button" onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId: getActiveChat() ?? undefined, text: `The ${a.kind} artifact "${a.title}" could not be previewed (its content is not valid). Rewrite it completely, correctly, and send it again as an artifact with the same id "${a.id}".` } })); }} className="shrink-0 rounded-md bg-avatar-coral/20 px-2.5 py-1 font-medium text-avatar-coral hover:bg-avatar-coral/30">Fix it</button>
+          </div>
+        )}
         <div className="flex items-center gap-0.5 border-t border-line px-2 py-1">
           <button type="button" onClick={() => setOpen(true)} className={btn}>Open</button>
           <button type="button" onClick={copy} className={btn}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}</button>

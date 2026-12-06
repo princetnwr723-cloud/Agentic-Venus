@@ -133,6 +133,13 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
             <button type="button" onClick={() => setPub({ url: "", busy: false, msg: "" })} className="text-faint hover:text-ink" aria-label="Dismiss"><X size={13} /></button>
           </div>
         )}
+        {!hasView && a.kind !== "code" && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-avatar-coral/30 bg-avatar-coral/10 px-3 py-1.5 text-xs text-ink">
+            <AlertTriangle size={14} className="shrink-0 text-avatar-coral" />
+            <span className="min-w-0 flex-1">The preview could not be built from this {KIND_LABEL[a.kind].toLowerCase()}.</span>
+            <button type="button" onClick={() => { setErr("the preview could not be built; the content is not valid " + a.kind); window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId: chatId ?? undefined, text: `The ${a.kind} artifact "${a.title}" could not be previewed (its content is not valid). Rewrite it completely, correctly, and send it again as an artifact with the same id "${a.id}".` } })); onClose(); }} className="shrink-0 rounded-md bg-avatar-coral/20 px-2.5 py-1 font-medium text-avatar-coral hover:bg-avatar-coral/30">Fix it</button>
+          </div>
+        )}
         {err && tab === "preview" && (
           <div className="flex shrink-0 items-center gap-2 border-b border-avatar-coral/30 bg-avatar-coral/10 px-3 py-1.5 text-xs text-ink">
             <AlertTriangle size={14} className="shrink-0 text-avatar-coral" />
