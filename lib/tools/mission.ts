@@ -32,7 +32,7 @@ const MISSION_LIST: Def[] = [
   },
   {
     name: "browser.run", risk: "write", params: "task:string (complete instructions)",
-    description: "Start a task in the CLOUD BROWSER (a real Chrome in the cloud with the owner's logins): open sites, fill forms, log in with the owner's saved vPassword logins, scrape, download, buy with an approved card. This is the only browser for browser tasks; no background tool is used. Questions, login help and payment approvals reach the owner's chat apps and the final result is sent there. Put EVERY detail in `task`: site, what to do, what result is wanted, any limits.",
+    description: "Start a task in the CLOUD BROWSER (a real Chrome with the owner's logins): open sites, fill forms, log in with the owner's saved vPassword logins, scrape, download, buy with an approved card. Runs in the cloud. Questions, login help and payment approvals reach the owner's chat apps and the final result is sent there.  Put EVERY detail in `task`: site, what to do, what result is wanted, any limits.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Browser tasks can only be started from a chat.");
       const { queuePcTask } = await import("@/lib/pc-start-server");

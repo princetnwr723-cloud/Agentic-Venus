@@ -12,7 +12,6 @@ import { ROUTINE_TOOLS } from "./routine";
 import { LEARNING_TOOLS } from "./learning";
 import { REPO_TOOLS } from "./repo";
 import { VISUAL_TOOLS } from "./visual";
-import { SCOUT_TOOLS } from "./scout";
 import { MAIL_TOOLS } from "./mail";
 import { PLAN_TOOLS } from "./plan";
 import { GMAIL_TOOLS } from "./gmail";
@@ -37,7 +36,7 @@ const ALL: Record<string, Def[]> = {
   identity: IDENTITY_TOOLS,
   ...CHANNEL_TOOLS,
 };
-const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...SCOUT_TOOLS, ...MAIL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...CONNECT_TOOLS, ...(META_TOOLS as unknown as Def[])];
+const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...MAIL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...CONNECT_TOOLS, ...(META_TOOLS as unknown as Def[])];
 /** "Unknown tool" with the closest real names, so the model fixes the name instead of giving up. */
 const unknownTool = (name: string): ToolResult => {
   const near = suggest(name, 5);

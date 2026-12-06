@@ -8,7 +8,6 @@ import { UNIT_TOOLS } from "./units.ts";
 import { VALIDATE_TOOLS } from "./validate.ts";
 import { ENCODE_TOOLS } from "./encode.ts";
 import { DATA_TOOLS } from "./data.ts";
-import { LEADS_TOOLS } from "./leads.ts";
 import { FINANCE_TOOLS } from "./finance.ts";
 import { WEB_TOOLS } from "./web.ts";
 import { FIELD_TOOLS } from "./fields.ts";
@@ -18,7 +17,7 @@ type Run = (args: Record<string, unknown>, cred: string[], ctx?: unknown) => Pro
 export type MetaDef = { name: string; description: string; params: string; risk: "read"; run: Run };
 
 export const PACK: PackTool[] = (() => {
-  const all = [...TEXT_TOOLS, ...MATH_TOOLS, ...DATE_TOOLS, ...UNIT_TOOLS, ...VALIDATE_TOOLS, ...ENCODE_TOOLS, ...DATA_TOOLS, ...LEADS_TOOLS, ...FINANCE_TOOLS, ...WEB_TOOLS, ...FIELD_TOOLS, ...PC_TOOLS];
+  const all = [...TEXT_TOOLS, ...MATH_TOOLS, ...DATE_TOOLS, ...UNIT_TOOLS, ...VALIDATE_TOOLS, ...ENCODE_TOOLS, ...DATA_TOOLS, ...FINANCE_TOOLS, ...WEB_TOOLS, ...FIELD_TOOLS, ...PC_TOOLS];
   const seen = new Set<string>();
   const out: PackTool[] = [];
   for (const t of all) { if (seen.has(t.name)) throw new Error(`Duplicate pack tool name: ${t.name}`); seen.add(t.name); out.push(t); }
@@ -40,7 +39,7 @@ export const ALIASES: Record<string, string> = {
 export const resolveAlias = (name: string) => ALIASES[name.toLowerCase()] ?? name;
 
 /** Tools whose result contains text from the outside world (so it is wrapped as untrusted). The rest are computed by our own code. */
-export const isExternalPack = (name: string) => /^(web\.|dns\.|email\.domain_health|domain\.|text\.extract_between)/.test(name) && !name.startsWith("web.search") && !name.startsWith("web.read");
+export const isExternalPack = (name: string) => /^(web\.|dns\.|email\.domain_health|domain\.|text\.extract_between)/.test(name) && !name.startsWith("cloud browser") && !name.startsWith("web.read");
 
 const usage = (t: PackTool) => `${t.name}(${t.params})`;
 export function suggest(name: string, n = 5): string[] {
