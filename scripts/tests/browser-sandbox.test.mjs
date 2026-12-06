@@ -45,6 +45,8 @@ test("saved logins are sealed before they leave the sandbox", () => {
 test("the new-tab page ships inside the bundle and matches the template copy", async () => {
   const { NEWTAB_HTML } = await import("../../lib/browser-newtab-html.ts");
   assert.equal(NEWTAB_HTML, read("e2b-template/newtab/index.html"));
+  const { NEWTAB_AVATAR_CSS } = await import("../../lib/browser-newtab-html.ts");
+  assert.equal(NEWTAB_AVATAR_CSS, read("e2b-template/newtab/avatar.css"));
   // the policy in the template file and in the server code carry the same keys
   const policy = JSON.parse(read("e2b-template/chrome-policy.json"));
   const code = read("lib/browser-newtab.ts");

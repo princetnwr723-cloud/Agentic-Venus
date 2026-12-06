@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>New Tab</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="avatar.css">
 <script src="config.js"></script>
 <style>
 :root{--ink:#3a1f16;--soft:#8a6a5e;--bg:#fff3ec;--accent:#ff6b4a}
@@ -22,7 +23,9 @@ background:
 .cheek.l{left:14px}.cheek.r{right:14px}
 .mouth{position:absolute;left:50%;top:60px;width:14px;height:7px;margin-left:-7px;border-bottom:3px solid #1b0f0a;border-radius:0 0 14px 14px}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
-.name{margin-top:14px;font-size:13px;color:var(--soft);letter-spacing:.04em}
+.buddy-svg{margin-top:14px;width:168px;height:168px;display:flex;align-items:center;justify-content:center}
+.buddy-svg>div,.buddy-svg svg{width:168px!important;height:168px!important}
+.name{margin-top:6px;font-size:13px;color:var(--soft);letter-spacing:.04em}
 .time{margin-top:6px;font-size:96px;font-weight:300;letter-spacing:-.03em;line-height:1;display:flex;align-items:flex-end;gap:8px}
 .time small{font-size:18px;font-weight:500;color:var(--soft);padding-bottom:12px}
 .date{margin-top:10px;font-size:15px;letter-spacing:.14em;color:var(--soft);font-weight:500}
@@ -30,7 +33,7 @@ background:
 .brand b{color:var(--accent)}
 </style></head><body>
 <div class="bubble" id="bubble">This is my browser. Watch me work, or take control when you need to.</div>
-<div class="buddy"><i class="eye l"></i><i class="eye r"></i><i class="cheek l"></i><i class="cheek r"></i><i class="mouth"></i></div>
+<div class="buddy" id="buddy"><i class="eye l"></i><i class="eye r"></i><i class="cheek l"></i><i class="cheek r"></i><i class="mouth"></i></div>
 <div class="name" id="name"></div>
 <div class="time"><span id="t"></span><small id="ap"></small></div>
 <div class="date" id="d"></div>
@@ -39,6 +42,7 @@ background:
 (function(){
   var c=window.VENUS||{};
   if(c.hex)document.documentElement.style.setProperty('--hex',c.hex);
+  if(c.svg){var b=document.getElementById('buddy');b.className='buddy-svg';b.removeAttribute('style');b.innerHTML=c.svg;}
   document.getElementById('name').textContent=c.name||'';
   var tz=c.tz||undefined, lang=c.lang||undefined;
   function tick(){

@@ -186,7 +186,7 @@ export type PersistenceMode = "lifecycle" | "autoPause" | "none";
 
 export async function createSandbox(
   apiKeyInput: string,
-  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string } }
+  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string } }
 ): Promise<{ sandboxId: string; persistence: PersistenceMode }> {
   const apiKey = cleanKey(apiKeyInput);
   if (isLocalKey(apiKey)) {
@@ -246,14 +246,13 @@ export async function createSandbox(
  * so they are shut down and Chrome is started maximized with the one profile the agent uses. Safe to run again and again
  * (a resumed sandbox, a reload of the view). With the prebuilt template this is already what the sandbox does at boot.
  */
-export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezone?: string; lang?: string; agent?: { name?: string; hex?: string } }): Promise<void> {
+export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string } }): Promise<void> {
   const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
   const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
   const script = `
 export DISPLAY=:0
 ${tz ? `export TZ=${shellQuote(tz)}` : ""}
 exec 9>/tmp/browser-watch2.lock; flock -n 9 || exit 0
-${newtabSetupScript(opts?.agent ? { ...opts.agent, tz, lang } : undefined)}
 xsetroot -solid black 2>/dev/null
 mkdir -p /home/user/.chrome-agent
 # Make every Chrome window fill the whole screen (the window must never be a small box in a corner).
@@ -282,6 +281,13 @@ while true; do
 done
 `.trim();
   const b64 = Buffer.from(script, "utf8").toString("base64");
+  try {
+    // The page, its colours and the buddy are written on EVERY call (the watchdog below may already be running and then exits at its lock).
+    const setup = Buffer.from(newtabSetupScript(opts?.agent ? { ...opts.agent, tz, lang } : undefined), "utf8").toString("base64");
+    await exec(sandbox, `echo ${setup} | base64 -d > /tmp/newtab-setup.sh && bash /tmp/newtab-setup.sh`, 20_000);
+  } catch {
+    // not fatal
+  }
   try {
     await exec(sandbox, `pkill -f "[b]rowser-watch.sh"; echo ${b64} | base64 -d > /tmp/browser-watch-v2.sh && (setsid nohup bash /tmp/browser-watch-v2.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
   } catch {
@@ -323,7 +329,7 @@ export async function deleteSandbox(apiKey: string, sandboxId: string): Promise<
   }
 }
 
-export async function getScreenUrl(apiKey: string, sandboxId: string): Promise<string> {
+export async function getScreenUrl(apiKey: string, sandboxId: string, agent?: { name?: string; hex?: string; svg?: string }): Promise<string> {
   // A computer on the user's own phone or PC has no web screen server. The website draws its live picture itself
   // (components/dashboard/LocalScreen.tsx: screenshots + taps through /api/e2b/view), so we only say "this one is local".
   if (isLocalSandboxId(sandboxId)) {
@@ -331,7 +337,7 @@ export async function getScreenUrl(apiKey: string, sandboxId: string): Promise<s
     return LOCAL_VIEW_PREFIX + sandboxId;
   }
   const sandbox = await connect(apiKey, sandboxId);
-  await ensureBrowserOnly(sandbox);
+  await ensureBrowserOnly(sandbox, { agent });
   const stream = loose(sandbox).stream;
   let problem = "";
 

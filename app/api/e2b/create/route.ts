@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const apiKey = String(body.apiKey || "");
     const timezone = typeof body.timezone === "string" ? body.timezone : undefined;
     const lang = typeof body.lang === "string" ? body.lang : undefined;
-    const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? "") } : undefined;
+    const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? ""), svg: typeof (body.agent as { svg?: unknown }).svg === "string" ? String((body.agent as { svg?: string }).svg) : "" } : undefined;
     const { sandboxId, persistence } = await createSandbox(apiKey, { timezone, lang, agent });
     // The browser reports the person's own location (from the request, no permission prompt): pages that ask for it get the same place.
     const lat = Number(req.headers.get("x-vercel-ip-latitude")), lon = Number(req.headers.get("x-vercel-ip-longitude"));

@@ -1,6 +1,6 @@
 // The browser's own look: a themed new-tab page (agent buddy, speech bubble, big clock in the person's time zone) and the Chrome
 // theme colour. The page is a tiny static site served from 127.0.0.1:8765 inside the sandbox; Chrome is pointed to it by policy.
-import { NEWTAB_HTML } from "./browser-newtab-html";
+import { NEWTAB_AVATAR_CSS, NEWTAB_HTML } from "./browser-newtab-html";
 
 export const NEWTAB_URL = "http://127.0.0.1:8765/";
 
@@ -26,7 +26,16 @@ export const CHROME_POLICY = {
 
 const newtabHtml = () => NEWTAB_HTML;
 
-export type NewTabConfig = { name?: string; hex?: string; tz?: string; lang?: string };
+export type NewTabConfig = { name?: string; hex?: string; tz?: string; lang?: string; svg?: string };
+
+/** The buddy picture comes from the person's own browser (the same component as in the chat). Keep only plain drawing markup. */
+export function cleanBuddySvg(raw: unknown): string {
+  let s = typeof raw === "string" ? raw.trim() : "";
+  if (!s || s.length > 60_000 || !/^<(div|svg)[\s>]/i.test(s) || !/<svg[\s>]/i.test(s)) return "";
+  s = s.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<(iframe|object|embed|link|meta|foreignObject)[\s\S]*?(<\/\1>|\/>)/gi, "");
+  s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/javascript:/gi, "");
+  return s;
+}
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
@@ -41,11 +50,13 @@ export function newtabSetupScript(cfg?: NewTabConfig): string {
         hex: /^#[0-9a-fA-F]{6}$/.test(cfg.hex ?? "") ? cfg.hex : "",
         tz: String(cfg.tz ?? "").slice(0, 60),
         lang: String(cfg.lang ?? "").slice(0, 20),
+        svg: cleanBuddySvg(cfg.svg),
       }).replace(/</g, "\\u003c")};`
     : "";
   return [
     "mkdir -p /home/user/venus-newtab",
     `echo ${b64(newtabHtml())} | base64 -d > /home/user/venus-newtab/index.html`,
+    `echo ${b64(NEWTAB_AVATAR_CSS)} | base64 -d > /home/user/venus-newtab/avatar.css`,
     conf
       ? `echo ${b64(conf)} | base64 -d > /home/user/venus-newtab/config.js`
       : "[ -f /home/user/venus-newtab/config.js ] || echo 'window.VENUS={};' > /home/user/venus-newtab/config.js",

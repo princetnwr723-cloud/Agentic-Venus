@@ -1,5 +1,8 @@
 "use client";
 
+import { renderToStaticMarkup } from "react-dom/server";
+import BotAvatar from "@/components/BotAvatar";
+import { avatarFor } from "@/lib/avatar-activity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
@@ -66,6 +69,16 @@ import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dash
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
 import { isVenusActive, startVenusServer, watchVenusRuns } from "@/lib/venus-run-client";
+
+/** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
+function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
+  if (!chat) return undefined;
+  const value = avatarFor(chat.id, chat.agentColor);
+  let svg = "";
+  try { svg = renderToStaticMarkup(<BotAvatar color={value} size={168} />); } catch { /* the page falls back to a simple round buddy */ }
+  return { name: chat.agentName, hex: parseAvatar(value).hex, svg };
+}
+
 
 const toRequest = (p: PcPending): AgentRequest =>
   p.kind === "login" ? { kind: "login", site: p.site ?? "" }
@@ -500,7 +513,7 @@ export default function DashboardPage() {
     const wasPaused = sessionsRef.current[chatId]?.status === "paused";
     patchSession(chatId, { status: "loading", error: null });
     try {
-      const res = await fetch("/api/e2b/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: e2bKey, sandboxId }) });
+      const res = await fetch("/api/e2b/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: e2bKey, sandboxId, agent: buddyForBrowser(chatsRef.current.find((c) => c.id === chatId)) }) });
       const data = await readJson(res);
       if (!res.ok) throw new Error(data?.error || "Could not open the computer's screen.");
       patchSession(chatId, { screenUrl: data.url, status: "ready" });
@@ -528,7 +541,7 @@ export default function DashboardPage() {
     patchSession(chatId, { status: "creating", error: null, screenUrl: null });
     try {
       const recoveryPath = chatsRef.current.find((c) => c.id === chatId)?.pcRecoveryPath ?? "";
-      const res = await fetch("/api/e2b/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: (() => { const ch = chatsRef.current.find((c) => c.id === chatId); return ch ? { name: ch.agentName, hex: parseAvatar(ch.agentColor).hex } : undefined; })(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, apiKey: e2bKey, uid: user.uid, recoveryPath: recoveryPath || undefined }) });
+      const res = await fetch("/api/e2b/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: buddyForBrowser(chatsRef.current.find((c) => c.id === chatId)), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, apiKey: e2bKey, uid: user.uid, recoveryPath: recoveryPath || undefined }) });
       const data = await readJson(res);
       if (!res.ok) throw new Error(data?.error || "Could not create a computer.");
       setSandboxId(chatId, data.sandboxId);
