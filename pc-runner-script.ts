@@ -1200,7 +1200,7 @@ async function main() {
   const history = [], notes = [];
   let lastOutput = job.healSnapshot ? "The browser is already open on " + (job.startUrl || "the page") + ". Current page:\n" + job.healSnapshot.slice(0, 3500) : "";
   let invalid = 0, actions = 0, runningJob = null, first = true, sameN = 0, lastSig = "";
-  const max = job.maxSteps || 90;
+  const max = job.maxSteps || 10000; // unlimited
   const deadline = Date.now() + 120 * 60000;
 
   for (let step = 0; step < max * 2 && actions < max; step++) {

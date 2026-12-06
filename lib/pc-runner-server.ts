@@ -48,7 +48,7 @@ export async function startPcJob(
     [`${dir}/job.json`]: JSON.stringify({
       jobId, instruction: o.task.slice(0, 9000), provider: o.provider, model: o.model, appUrl: o.appUrl,
       token: signJob(o.uid, o.chatId, jobId), context: (PC_TOOLBELT_PROMPT + "\n\n" + (o.context ?? "")).slice(0, 9000),
-      maxSteps: Math.min(200, Math.max(10, o.maxSteps ?? 90)), proof: o.proof === true, // no screen recording unless asked for: faster
+      maxSteps: Math.max(10, o.maxSteps ?? 10000), proof: o.proof === true, // unlimited practically
       session: o.session ?? null, healSnapshot: o.healSnapshot?.slice(0, 6000), startUrl: o.startUrl,
       contract: cleanContract(o.contract),
     }),

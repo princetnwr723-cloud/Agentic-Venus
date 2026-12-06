@@ -64,7 +64,7 @@ export async function startPcJob(env: PcEnv, a: {
     action: "pcstart", sandboxId: a.sandboxId, chatId: a.chatId, task: instruction, provider: a.provider, model: a.model, apiKey: a.apiKey,
     context: a.context, appUrl: window.location.origin, proof: false,
     contract: contract.kind === "list" ? contract : undefined,
-    maxSteps: contract.kind === "list" ? Math.min(200, 70 + contract.quota) : undefined,
+    maxSteps: contract.kind === "list" ? Math.max(10000, 70 + (contract.quota || 0)) : 10000,
     ...(a.heal ? { session: a.heal.session, healSnapshot: a.heal.snapshot, startUrl: a.heal.url } : {}),
   });
   const jobId = String(r.jobId);

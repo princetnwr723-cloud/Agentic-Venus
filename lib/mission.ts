@@ -53,7 +53,7 @@ export async function startMission(uid: string, p: { chatId: string; goal: strin
   const ref = col(uid).doc();
   const now = Date.now();
   const m: Mission = {
-    chatId: p.chatId, goal, status: "running", steps: 0, maxSteps: Math.max(10, Math.min(120, Math.floor(Number(p.maxSteps) || 60))),
+    chatId: p.chatId, goal, status: "running", steps: 0, maxSteps: Math.max(10, Math.floor(Number(p.maxSteps) || 10000)), // unlimited
     calls: 0, maxCalls, allowWrites: Boolean(p.allowWrites), tainted: false, notify: (p.notify ?? []).map(String).slice(0, 6),
     callOwner: p.callOwner === true || (p.callOwner !== false && CALL_ME_RE.test(goal)),
     messages: [{ role: "user", content: `MISSION GOAL:\n${goal}` }], notes: "", log: [{ t: now, text: "Mission started" }],
