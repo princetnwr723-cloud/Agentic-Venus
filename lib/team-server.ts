@@ -102,7 +102,7 @@ const say = (uid: string, chatId: string, text: string) =>
 const stepTask = (j: TeamJob, i: number, mem: string): string => {
   const s = j.steps[i], m = byId(s.member) ?? CATALOG[0];
   const deps = s.after.map((k, n) => `RESULT OF EARLIER STEP ${n + 1} (${j.steps[k].name}):\n${clip(j.steps[k].result ?? "", 1800)}`).join("\n\n");
-  const tool = m.tool === "pc" ? "Real websites, lists, logins or downloads: use browser.run (the background browser)." : m.tool === "video" ? "A video: use the Venus video tools." : m.tool === "research" ? "Use web search and cite links." : "";
+  const tool = m.tool === "pc" ? "Real websites, lists, logins or downloads: use browser.run (the background browser)." : m.tool === "video" ? "A video: write it as an artifact in your reply." : m.tool === "research" ? "Use web search and cite links." : "";
   return clip(`${personaOf(m)}\n\nTHE TEAM'S OVERALL GOAL\n${clip(j.goal, 600)}\n\nYOUR STEP (step ${i + 1})\n${clip(s.task, 1800)}\n${tool ? `\n${tool}\n` : ""}${deps ? `\n${deps}\n` : ""}${mem ? `\n${mem}\n` : ""}\nRULES: Never invent facts, names or contact details. Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Optional, on its own line at the very end: NOTE: <one lasting fact about the owner or the project that you will want next time; never a password or key>.`, 7800);
 };
 

@@ -2,7 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NATIVE_SPECS, runNative, isNative, WRITE_OFF } from "../../lib/mcp/native.ts";
-import { planClaudeVideo } from "../../lib/mcp/video-core.ts";
 import { handleRpc } from "../../lib/mcp/rpc.ts";
 import { listable, toNative, fromNative } from "../../lib/mcp/names.ts";
 
@@ -46,27 +45,11 @@ test("venus.chat, screenshot (image result), shell, action", async () => {
 });
 
 test("write tools are refused when Actions is OFF; read tools still work", async () => {
-  for (const [n, a] of [["computer.shell", { command: "ls" }], ["computer.act", { type: "key", keys: "a" }], ["code.write", { path: "a", content: "x" }], ["code.edit", { path: "a", old: "x", new: "y" }], ["code.bash", { command: "ls" }], ["venus.make_video", { title: "t", scenes: [{ type: "title", seconds: 4, headline: "x" }] }]]) {
+  for (const [n, a] of [["computer.shell", { command: "ls" }], ["computer.act", { type: "key", keys: "a" }]]) {
     const r = await run(n, { chat: "c1", ...a }, false);
     assert.equal(r.isError, true, n); assert.equal(r.text, WRITE_OFF);
   }
-  assert.equal((await run("code.read", { chat: "c1", path: "a.ts" }, false)).isError, false);
   assert.equal((await run("team.roster", { chat: "c1" }, false)).isError, false);
-});
-
-test("code tools become the right Venus Code calls", async () => {
-  const log = [];
-  await run("code.write", { chat: "c1", path: "src/a.ts", content: "const a=1;\n" }, true, log);
-  await run("code.edit", { chat: "c1", path: "src/a.ts", old: "a=1", new: "a=2", replace_all: true }, true, log);
-  await run("code.bash", { chat: "c1", command: "npm test", timeout: 20, background: true }, true, log);
-  await run("code.grep", { chat: "c1", pattern: "foo", glob: "*.ts" }, true, log);
-  const calls = log.filter((l) => l[0] === "code").map((l) => l[2]);
-  assert.deepEqual(calls[0], { name: "write", attrs: { path: "src/a.ts" }, body: "const a=1;\n" });
-  assert.deepEqual(calls[1], { name: "edit", attrs: { path: "src/a.ts", replace_all: "true" }, body: "", old: "a=1", new: "a=2" });
-  assert.deepEqual(calls[2], { name: "bash", attrs: { timeout: "20", background: "true" }, body: "npm test" });
-  assert.deepEqual(calls[3], { name: "grep", attrs: { pattern: "foo", glob: "*.ts" }, body: "" });
-  assert.equal((await run("code.read", { chat: "c1" })).isError, true);
-  assert.equal((await run("code.edit", { chat: "c1", path: "a", old: "" })).isError, true);
 });
 
 test("browser.run needs no chat and drops unsafe ops (no secret/login ops)", async () => {
@@ -77,34 +60,6 @@ test("browser.run needs no chat and drops unsafe ops (no secret/login ops)", asy
   assert.equal(call[1], "https://example.com");
   assert.deepEqual(call[2], [{ op: "click_label", label: "x" }]);
   assert.equal((await run("browser.run", {}, false)).isError, true);
-});
-
-test("Claude-written video: scenes are cleaned, custom without code becomes text, bad code is refused", () => {
-  const p = planClaudeVideo({ title: "Launch", aspect: "9:16", theme: "neon", scenes: [
-    { type: "title", seconds: 4, headline: "Hello" }, { type: "bullets", seconds: 5, headline: "Why", items: ["a", "b"] },
-    { type: "custom", seconds: 4, headline: "Big", brief: "x" },
-    { type: "custom", seconds: 4, code: "export default function S(){ return fetch('x') }  // aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-    { type: "nonsense", seconds: 999 },
-  ] });
-  assert.equal(p.error, undefined);
-  assert.equal(p.aspect, "9:16"); assert.equal(p.theme, "neon"); assert.equal(p.scenes, 5); assert.equal(p.voice, false);
-  const sb = JSON.parse(p.storyboardJson);
-  assert.equal(sb.width, 720); assert.equal(sb.height, 1280);
-  assert.equal(sb.scenes[2].type, "title"); assert.equal(sb.scenes[3].type, "title");
-  assert.ok(sb.scenes.every((s) => s.seconds <= 30));
-  assert.equal(p.notes.length, 2);
-  assert.ok(p.seconds >= 10);
-  assert.ok(planClaudeVideo({ title: "x", scenes: [] }).error);
-  assert.ok(planClaudeVideo({ title: "x" }).error);
-  assert.ok(planClaudeVideo({ title: "x", scenes: new Array(61).fill({ type: "title", seconds: 3 }) }).error);
-});
-
-test("venus.make_video starts the run through the deps with the cleaned plan", async () => {
-  const log = [];
-  const r = await run("venus.make_video", { chat: "c1", title: "T", scenes: [{ type: "title", seconds: 4, headline: "Hi" }, { type: "outro", seconds: 4, headline: "Bye" }] }, true, log);
-  assert.equal(r.isError, false); assert.match(r.text, /v123/);
-  assert.equal(log.find((l) => l[0] === "startVideo")[2].scenes, 2);
-  assert.equal((await run("venus.make_video", { chat: "c1", title: "T" })).isError, true);
 });
 
 test("rpc: an image result is sent as image content; other media types are dropped", async () => {

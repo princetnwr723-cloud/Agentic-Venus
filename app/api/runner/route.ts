@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { connect } from "@/lib/e2b-server";
 import { readBody, requestStatus } from "@/lib/request";
-import { createSignedDownload } from "@/lib/supabase-server";
-import { BusyError, runnerStatus, startRunnerJob, stopRunner } from "@/lib/runner-server";
+import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
 import { answerPcJob, startPcJob } from "@/lib/pc-runner-server";
 import { assertPcAllowed, listOpenPcJobs, openPcJob, pcExhausted, settlePcJob, touchPcSeen } from "@/lib/billing-server";
 
@@ -50,36 +49,6 @@ export async function POST(req: Request) {
     const sb = await connect(e2bKey, sandboxId); // also wakes a paused computer and extends its life
 
     switch (action) {
-      case "start": {
-        const provider = String(body.provider || "");
-        const model = String(body.model || "");
-        const apiKey = String(body.apiKey || "");
-        const instruction = String(body.instruction || "").trim();
-        if (!provider || !model || !apiKey || !instruction) return fail("Provider, model, key and instruction are required.", 400);
-        let restoreUrl: string | undefined;
-        if (body.backupPath && String(body.backupPath).startsWith(uid + "/")) {
-          restoreUrl = await createSignedDownload(String(body.backupPath), 600).catch(() => undefined);
-        }
-        const skills = (Array.isArray(body.skills) ? body.skills : []).slice(0, 40).map((s: Record<string, unknown>) => ({
-          name: String(s?.name ?? "").slice(0, 80),
-          description: String(s?.description ?? "").slice(0, 300),
-          instructions: String(s?.instructions ?? "").slice(0, 12000),
-        }));
-        try {
-          const r = await startRunnerJob(sb, {
-            ws: String(body.ws || ""), instruction: instruction.slice(0, 12000), provider, model, apiKey,
-            uid, appUrl: typeof body.appUrl === "string" ? body.appUrl : "",
-            persona: typeof body.persona === "string" ? body.persona.slice(0, 2000) : undefined,
-            memory: typeof body.memory === "string" ? body.memory.slice(0, 12000) : "",
-            skills, earlier: typeof body.earlier === "string" ? body.earlier : undefined,
-            maxSteps: Number(body.maxSteps) || undefined, restoreUrl,
-          });
-          return NextResponse.json(r);
-        } catch (e) {
-          if (e instanceof BusyError) return fail(e.message, 409);
-          throw e;
-        }
-      }
       case "pcstart": {
         const provider = String(body.provider || "");
         const model = String(body.model || "");

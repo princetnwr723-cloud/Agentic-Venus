@@ -11,10 +11,8 @@ import { MEETING_TOOLS } from "./meetings";
 import { ROUTINE_TOOLS } from "./routine";
 import { LEARNING_TOOLS } from "./learning";
 import { REPO_TOOLS } from "./repo";
-import { SITE_TOOLS } from "./site";
-import { VAPP_TOOLS } from "./vapp";
 import { VISUAL_TOOLS } from "./visual";
-import { VENUS_TOOLS } from "./venus-video";
+import { SCOUT_TOOLS } from "./scout";
 import { MAIL_TOOLS } from "./mail";
 import { PLAN_TOOLS } from "./plan";
 import { GMAIL_TOOLS } from "./gmail";
@@ -39,7 +37,7 @@ const ALL: Record<string, Def[]> = {
   identity: IDENTITY_TOOLS,
   ...CHANNEL_TOOLS,
 };
-const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VAPP_TOOLS, ...SITE_TOOLS, ...VISUAL_TOOLS, ...VENUS_TOOLS, ...MAIL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...CONNECT_TOOLS, ...(META_TOOLS as unknown as Def[])];
+const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...SCOUT_TOOLS, ...MAIL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...CONNECT_TOOLS, ...(META_TOOLS as unknown as Def[])];
 /** "Unknown tool" with the closest real names, so the model fixes the name instead of giving up. */
 const unknownTool = (name: string): ToolResult => {
   const near = suggest(name, 5);
@@ -156,7 +154,7 @@ function summarize(name: string, args: Record<string, unknown>): string {
     return [
       `${name} → ${where || "?"}`,
       args.title ? `Title: ${clip(args.title, 100)}` : "",
-      name === "social.post_video" ? `Video: ${args.video_id ? clip(args.video_id, 40) : "the newest finished Venus Pro video"}` : "",
+      name === "social.post_video" ? `Video: ${args.video_id ? clip(args.video_id, 40) : "the newest finished video"}` : "",
       text ? `Text: ${text}` : "",
       args.link ? `Link: ${clip(args.link, 200)}` : "",
       args.image_url ? `Picture: ${clip(args.image_url, 200)}` : "",

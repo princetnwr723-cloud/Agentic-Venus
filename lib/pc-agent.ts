@@ -26,14 +26,14 @@ async function post(env: PcEnv, url: string, body: Record<string, unknown>) {
   return data;
 }
 
-/** The background agent needs Node + git etc. on the computer: same one-time setup Venus Apps uses. */
+/** The background agent needs Node + git etc. on the computer: same one-time setup the workspace uses. */
 export async function ensureNode(env: PcEnv, sandboxId: string, onLine: (l: string) => void) {
-  const s = await post(env, "/api/code/ws", { action: "status", sandboxId, light: true });
+  const s = await post(env, "/api/computer-setup", { action: "status", sandboxId, light: true });
   if (s.state === "ready") return;
-  if (s.state !== "installing") await post(env, "/api/code/ws", { action: "setup", sandboxId });
+  if (s.state !== "installing") await post(env, "/api/computer-setup", { action: "setup", sandboxId });
   for (let i = 0; i < 160; i++) {
     await sleep(2000);
-    const t = await post(env, "/api/code/ws", { action: "status", sandboxId, light: true });
+    const t = await post(env, "/api/computer-setup", { action: "status", sandboxId, light: true });
     if (t.state === "ready") return;
     if (t.state === "failed") throw new Error("Browser setup failed:\n" + String(t.log).slice(-400));
   }
@@ -186,6 +186,6 @@ export async function followPcJob(a: {
 }
 
 export async function proofUrl(env: PcEnv, path: string): Promise<string> {
-  const d = await post(env, "/api/venus/media", { action: "url", path });
+  const d = await post(env, "/api/media", { action: "url", path });
   return String(d.url ?? "");
 }

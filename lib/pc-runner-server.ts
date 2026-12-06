@@ -1,6 +1,6 @@
 // Server-only. Installs and starts the background PC agent inside a computer.
 import { exec } from "@/lib/e2b-server";
-import { writeFiles, type Sb } from "@/lib/venus-server";
+import { writeFiles, type Sb } from "@/lib/sandbox-core";
 import { BusyError, RDIR, runnerStatus } from "@/lib/runner-server";
 import { PC_RUNNER_SOURCE, PC_RUNNER_VERSION } from "@/lib/pc-runner-script";
 import { PC_TOOLBELT_PROMPT } from "@/lib/pc-toolbelt";

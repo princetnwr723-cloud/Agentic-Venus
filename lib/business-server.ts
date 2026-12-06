@@ -1,4 +1,4 @@
-// Venus Business Hub, background side. A goal that needs the Cloud PC, Venus Apps, Venus Pro, mail or routines is run as SERVER agents
+// Venus Business Hub, background side. A goal that needs the Cloud PC, the workspace, the video maker, mail or routines is run as SERVER agents
 // (lib/agent/worker.ts): they keep working when the app is closed. This file only moves the plan forward: it starts the steps that are
 // ready, collects the finished ones, posts the team's messages and writes the report. It makes no model call of its own.
 // Who calls it: the browser while the Hub is open (every few seconds) and the scheduler through /api/agent/tick (every 5 minutes).

@@ -38,7 +38,7 @@ export function useImageUrl(src: string | undefined): { url: string | null; fail
           if (path.includes("..")) throw new Error("bad path");
           const hit = urlCache.get(path);
           if (hit) { if (!dead) setUrl(hit); return; }
-          const res = await fetch("/api/venus/media", {
+          const res = await fetch("/api/media", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: "url", path }),

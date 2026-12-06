@@ -6,7 +6,7 @@ import { cardLimitFor, cardSaveProblem, paymentRequestProblem } from "@/lib/paym
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveDeep, vaultDelete, vaultGet, vaultPut } from "@/lib/vault";
 import { connect, exec } from "@/lib/e2b-server";
-import { writeFiles } from "@/lib/venus-server";
+import { writeFiles } from "@/lib/sandbox-core";
 import { cleanProduct, type PayProduct } from "@/lib/pay-product";
 import {
   applySpend, brandOf, checkSpend, cleanProxy, hostMatches, luhn, maskUser, maxAmount, normSite, pageTotalChanged,

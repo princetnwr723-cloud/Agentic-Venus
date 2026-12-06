@@ -11,7 +11,6 @@ import { useKeys } from "@/lib/keys-context";
 import { touch } from "@/lib/computers";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import { freshLink, startDownload } from "@/lib/chat-files";
-import { openApps } from "@/lib/open-apps";
 
 /* ------------------------------------------------------------------ */
 /* small shared pieces                                                 */
@@ -202,113 +201,6 @@ export function ReplayCard({ path }: { path: string }) {
       {full && url && (
         <Overlay title="Computer replay" onClose={() => setFull(false)}>
           <video src={url} controls autoPlay playsInline className="h-full w-full rounded-xl bg-black object-contain" />
-        </Overlay>
-      )}
-    </Shell>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* 3. Venus Pro: the finished video                                    */
-/* ------------------------------------------------------------------ */
-
-export function VideoCard({ path, projectId, title }: { path: string; projectId: string; title: string }) {
-  const { url, err, user } = useLink(path);
-  const [full, setFull] = useState(false);
-  const name = `${title.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 50) || "venus-video"}.mp4`;
-  async function save() { if (!user) return; try { startDownload(await freshLink(user.uid, path, name), name); } catch { /* the card already shows errors */ } }
-  return (
-    <Shell icon={<Film size={20} />} tone="bg-[#7C3AED]" title="Venus Pro" sub={title} badge={<Pill tone="border-avatar-teal/40 bg-avatar-teal/10 text-avatar-teal"><CheckCircle2 size={11} />Ready</Pill>}>
-      <div className="relative w-full overflow-hidden rounded-xl border border-line bg-black">
-        {url ? (
-          <video src={`${url}#t=0.3`} controls playsInline preload="metadata" className="max-h-[420px] w-full object-contain" />
-        ) : (
-          <div className="flex aspect-video items-center justify-center px-6 text-center text-xs text-muted">{err ? err : <Loader2 size={18} className="animate-spin" />}</div>
-        )}
-      </div>
-      <div className="mt-2.5 grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => setFull(true)} disabled={!url} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel disabled:opacity-40"><Maximize2 size={15} /> Full screen</button>
-        <button type="button" onClick={() => void save()} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel"><Download size={15} /> Download</button>
-      </div>
-      <BigButton href={`/venus?project=${encodeURIComponent(projectId)}`}><Film size={15} /> Open &amp; edit in Venus Pro</BigButton>
-      {full && url && (
-        <Overlay title={title} onClose={() => setFull(false)}>
-          <video src={url} controls autoPlay playsInline className="h-full w-full rounded-xl bg-black object-contain" />
-        </Overlay>
-      )}
-    </Shell>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* 4. Venus Apps: the finished app, running in a preview               */
-/* ------------------------------------------------------------------ */
-
-type Preview = { state: "idle" | "loading" | "ready" | "none" | "error"; html: string; note: string };
-
-export function CodeCard({ chatId, status, fresh }: { chatId: string; status: "finished" | "stopped"; fresh: boolean }) {
-  const { user } = useAuth();
-  const { e2bKey } = useKeys();
-  const [pv, setPv] = useState<Preview>({ state: "idle", html: "", note: "" });
-  const [full, setFull] = useState(false);
-
-  async function load() {
-    if (!user || !e2bKey) { setPv({ state: "error", html: "", note: "Add your computer key first, then the preview can open." }); return; }
-    setPv({ state: "loading", html: "", note: "" });
-    try {
-      const snap = await getDoc(doc(db, "users", user.uid, "chats", chatId));
-      const c = (snap.data() ?? {}) as { computers?: Record<string, string>; pcSandboxId?: string | null; codeWs?: string | null };
-      const sandboxId = c.computers?.code ?? c.pcSandboxId ?? "";
-      const ws = c.codeWs || chatId;
-      if (!sandboxId) { setPv({ state: "none", html: "", note: "The code computer is not available any more. Open it in Apps." }); return; }
-      const res = await fetch("/api/code/preview", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "html", uid: user.uid, e2bKey, sandboxId, ws }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d?.error || "Preview failed.");
-      touch(sandboxId, e2bKey);
-      if (!d?.html) setPv({ state: "none", html: "", note: d?.hasPackage ? "This is an app that runs on a server, so there is no instant picture. Open it in Apps to run it." : "No web page to show yet. Open it in Apps to see the files." });
-      else setPv({ state: "ready", html: String(d.html), note: "" });
-    } catch (e) { setPv({ state: "error", html: "", note: e instanceof Error ? e.message : "Preview failed." }); }
-  }
-
-  // a project that has just finished opens its preview by itself; old ones wait for a tap (so no computer is woken for nothing)
-  useEffect(() => { if (fresh && user && e2bKey && pv.state === "idle") void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [fresh, user, e2bKey]);
-
-  const ok = status === "finished";
-  const frame = useMemo(() => pv.html, [pv.html]);
-  return (
-    <Shell
-      icon={<Code2 size={20} />} tone="bg-[#0F766E]" title="Your app" sub={ok ? "Your app is ready" : "Stopped before the end"}
-      badge={ok ? <Pill tone="border-avatar-teal/40 bg-avatar-teal/10 text-avatar-teal"><CheckCircle2 size={11} />Finished</Pill> : <Pill tone="border-avatar-amber/40 bg-avatar-amber/10 text-avatar-amber"><AlertTriangle size={11} />Stopped</Pill>}
-    >
-      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-line bg-white">
-        {pv.state === "ready" ? (
-          <>
-            <iframe srcDoc={frame} sandbox="allow-scripts allow-forms allow-popups" title="Project preview" className="pointer-events-none absolute left-0 top-0 border-0" style={{ width: "200%", height: "200%", transform: "scale(0.5)", transformOrigin: "top left" }} />
-            <button type="button" onClick={() => setFull(true)} aria-label="Open the preview" className="absolute inset-0 cursor-zoom-in" />
-          </>
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2.5 bg-bg px-6 text-center text-xs text-muted">
-            {pv.state === "loading" ? <><Loader2 size={18} className="animate-spin" /><span>Opening the preview…</span></> : (
-              <>
-                {pv.note && <span>{pv.note}</span>}
-                {(pv.state === "idle" || pv.state === "error") && (
-                  <button type="button" onClick={() => void load()} className="rounded-full border border-line bg-panel px-4 py-1.5 text-xs font-medium text-ink hover:bg-panel2">{pv.state === "error" ? "Try again" : "Show preview"}</button>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="mt-2.5 grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => setFull(true)} disabled={pv.state !== "ready"} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel disabled:opacity-40"><Maximize2 size={15} /> Full screen</button>
-        <button type="button" onClick={() => openApps({ chatId })} className="flex items-center justify-center gap-2 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm font-medium text-ink hover:bg-panel"><Code2 size={15} /> Open in Apps</button>
-      </div>
-      {full && pv.state === "ready" && (
-        <Overlay title="App preview" onClose={() => setFull(false)}>
-          <iframe srcDoc={frame} sandbox="allow-scripts allow-forms allow-popups" title="Project preview" className="h-full w-full rounded-xl border-0 bg-white" />
         </Overlay>
       )}
     </Shell>

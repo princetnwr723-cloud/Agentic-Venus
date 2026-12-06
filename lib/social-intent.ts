@@ -1,6 +1,6 @@
 // Deterministic guard for the "understand first" router (intent.ts).
 // Posting, uploading a finished video or researching on a connected social platform is a TOOL CALL (social.*).
-// It must never open the computer (browser upload), Venus Apps, or the video maker.
+// It must never open the computer (browser upload), the workspace, or the video maker.
 
 const PLATFORM = /\b(youtube|you tube|yt|shorts?|instagram|insta|ig|reels?|facebook|fb|tiktok|tik tok|linkedin|twitter|x\.com|threads|pinterest|reddit|social media|socials?)\b/i;
 const ACTION = /\b(upload\w*|post\w*|publish\w*|share|schedule|put|daal\w*|dal\s?do|dalo|chadha\w*|lagao|laga\s?do|dobara|again|another|ek aur|aur ek|research|search|trend\w*|analy[sz]e|stats?|numbers?|performance|views?|likes?|competitors?|ideas?)\b/i;

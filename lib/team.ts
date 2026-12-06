@@ -84,7 +84,7 @@ const LIVE = /\b(website|web ?site|webpage|url|directory|directories|linkedin|go
 // "find / collect / verify N leads|companies|contacts": always real browsing, even if the planner gave it to a writer.
 const LIST_JOB = /\b(find|collect|gather|scrape|extract|verify|enrich|compile|dhund\w*|nikal\w*)\b[\s\S]{0,60}\b(leads?|prospects?|contacts?|companies|clinics?|businesses|emails?|profiles?|listings?)\b/i;
 const WRITING = /\b(write|draft|compose|rewrite|edit|proofread|summari[sz]e|translate|subject line|copy)\b/i;
-// Venus Pro downloads assets on the chat's computer when the brief asks for them.
+// Video work downloads assets on the chat's computer when the brief asks for them.
 const ASSET = /\b(assets?|footage|stock|photos?|images?|logos?|clips?|b-?roll|download)\b/i;
 // A step that talks about the result of an earlier step.
 const DEPENDS = /\b(them|those|these|uske|unhe|inhe|usse|us ?ko|is ?ko|result|results|above|previous|earlier|same|ye sab|wahi|jo mila|jo nikla)\b/i;
@@ -154,14 +154,14 @@ export async function planTeam(llm: LlmFn, goal: string, ctx: string): Promise<S
     const reply = await llm(
       personaOf(byId("chief")!),
       `You are the planner of an agent. Split the goal into STEPS, pick the right specialist for each step from the roster, and decide what can run in parallel.
-Roster (id|name|title|tool): tool "pc" = a real computer with browser + terminal (each pc member gets its OWN computer, so pc members run in parallel); "code" = Venus Apps coding workspace; "video" = Venus Pro motion-graphics video; "research" = quick web research; "think" = writing/analysis; "email" = drafts emails (sending needs the Gmail connector).
+Roster (id|name|title|tool): tool "pc" = a real computer with browser + terminal (each pc member gets its OWN computer, so pc members run in parallel); "code" = a builder that writes software, pages and apps; "video" = a video maker; "research" = quick web research; "think" = writing/analysis; "email" = drafts emails (sending needs the Gmail connector).
 ${roster}
 
 HOW TO SPLIT
 - If the user listed steps (1, 2, 3 / pehle... phir... / then), keep EXACTLY those steps in that order: one step per item, none merged, none dropped. Example: 3 listed steps = 3 steps.
 - Otherwise split by distinct pieces of work. A single small job stays ONE step.
 - Each step = {"member": id, "task": complete self-contained instruction with every detail the member needs, "after": [indices of EARLIER steps whose RESULT this step needs]}.
-- PARALLEL: steps that do not need each other's output get an empty "after" and run at the same time (for example a website with Venus Apps and a video with Venus Pro, or two research jobs).
+- PARALLEL: steps that do not need each other's output get an empty "after" and run at the same time (for example a website and a video, or two research jobs).
 - SERIES: a step that uses the result of another step lists it in "after" (for example write emails after the leads are found).
 - Use a member ONLY if the work needs that skill. The team is brought in automatically: the user never has to ask for it. Never add members to look busy.
 - Tools: lists of leads / live websites / downloads / logins -> pc; build a website or app -> code; video -> video; writing -> think; emails -> email.
@@ -280,7 +280,7 @@ async function runWorkerPc(a: { uid: string; chatId: string; who: Member; task: 
 // ---------- running a member's step ----------
 
 async function webCall(body: Record<string, unknown>): Promise<string> {
-  const res = await fetch("/api/code/ws", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch("/api/computer-setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(d.error || "web failed");
   return String(d.text ?? "");
@@ -374,7 +374,7 @@ async function runTeamGoalInner(a: { uid: string; chatId: string; goal: string; 
   const wk: Worker | null = wenv ? { uid, chatId, ctx: a.ctx, env: wenv } : null;
 
   // 2) lanes: steps in the same lane run one after the other (they share one workspace / computer),
-  //    steps in different lanes run at the same time. Venus Apps and Venus Pro are different lanes.
+  //    steps in different lanes run at the same time. Code and video are different lanes.
   const laneOf = (i: number): string => {
     const who = byId(steps[i].member)!;
     if (who.tool === "pc") return wk ? "pc:" + who.id : "pc";

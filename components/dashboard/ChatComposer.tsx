@@ -11,9 +11,7 @@ import CallButton from "@/components/dashboard/CallButton";
 import BotAvatar from "@/components/BotAvatar";
 import type { AvatarColor } from "@/lib/bots";
 import { useAuth } from "@/lib/auth-context";
-import { deckIntent } from "@/lib/intent";
 import { wantsBusinessHub } from "@/lib/business-core";
-import { decksApi } from "@/components/decks/DeckViewer";
 
 export type Mentionable = { id: string; name: string; color: AvatarColor; hint: string; preview: string };
 
@@ -34,16 +32,6 @@ const CSS = `
 
 const MAX_TEXTAREA_PX = 168;
 
-// A normal sentence that asks for a NEW presentation ("ek presentation bana do AI par", "make a pitch deck for my startup").
-// It is made by the deck generator straight away, exactly like /deck. Changing an existing deck, questions and long texts still go to the agent.
-const NEW_DECK_VERB = /\b(make|create|build|prepare|generate|design|draft|bana\w*|bna\w*|banwa\w*|banao|tayyar|chahiye|chaahiye|de\s?do|dedo|need|want)\b/i;
-const OLD_DECK_WORK = /\b(change|edit|update|modify|fix|redo|redesign|delete|remove|shorter|existing|purani|badal\w*|slide\s*(?:no\.?\s*)?\d+)\b/i;
-const QUESTION = /^\s*(what|kya|how|why|explain|kaise|kyu|kyun|which|kaun|can you tell)\b/i;
-function wantsNewDeck(text: string): boolean {
-  const t = String(text ?? "").trim();
-  if (t.length < 8 || t.length > 1500 || t.startsWith("/") || QUESTION.test(t)) return false;
-  return deckIntent(t) && NEW_DECK_VERB.test(t) && !OLD_DECK_WORK.test(t);
-}
 
 function KindIcon({ kind, size = 18 }: { kind: AttachKind | string; size?: number }) {
   switch (kind) {
@@ -183,8 +171,6 @@ export default function ChatComposer({
   const dragDepth = useRef(0);
   const { user } = useAuth();
   const router = useRouter();
-  const [deckBusy, setDeckBusy] = useState(false);
-  const [deckSecs, setDeckSecs] = useState(0);
   const hero = variant === "hero";
 
   // ---- dictation: the mic button types what you say into the box (only where the browser can do it)
@@ -226,12 +212,6 @@ export default function ChatComposer({
     try { r.start(); setListening(true); inputRef.current?.focus(); } catch { setListening(false); }
   }
 
-  useEffect(() => {
-    if (!deckBusy) { setDeckSecs(0); return; }
-    const id = window.setInterval(() => setDeckSecs((n) => n + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [deckBusy]);
-
   // the "+" menu closes on an outside tap and on Escape
   useEffect(() => {
     if (!plusOpen) return;
@@ -246,34 +226,6 @@ export default function ChatComposer({
     return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
   }, [plusOpen]);
 
-  /**
-   * "/deck <topic>", or a normal sentence that asks for a new presentation, makes the presentation right away with this chat's model
-   * (exactly like the Decks button), so no router or agent can turn it into a website. Optional: "12 slides" anywhere, and (for /deck) "| the look".
-   * Everything is written into the chat (and saved), so it shows up like any other message.
-   */
-  async function runDeck(text: string, arg: string, natural = false) {
-    if (!user || !chatId) return;
-    const cid = chatId;
-    // the server writes the messages (a message this browser writes itself is not shown by the chat screen)
-    const post = (messages: Array<{ role: "user" | "assistant"; content: string }>) => decksApi({ action: "post", chatId: cid, messages }).catch(() => undefined);
-    const [main, ...rest] = natural ? [arg] : arg.split("|");
-    const look = rest.join("|").replace(/\s+/g, " ").trim();
-    const n = /\b(\d{1,2})\s*(?:slides?|pages?)\b/i.exec(main);
-    const slides = n ? Math.max(3, Math.min(24, Number(n[1]))) : 10;
-    const topic = main.replace(n?.[0] ?? " ", " ").replace(/\s+/g, " ").trim();
-    if (topic.length < 3) {
-      await post([{ role: "user", content: text }, { role: "assistant", content: "ℹ️ Write what the presentation is about after the command, for example:\n\n`/deck how our AI agents save 20 hours a week, for a client meeting`\n\nOptional: add a number of slides (`/deck AI for beginners 8 slides`) and a look after a `|` (`/deck my startup pitch | dark and bold like a keynote`)." }]);
-      return;
-    }
-    setDeckBusy(true);
-    await post([{ role: "user", content: text }, { role: "assistant", content: `⏳ Designing your presentation “${topic.length > 70 ? topic.slice(0, 68) + "…" : topic}” (${slides} slides). This takes about 1 to 2 minutes…` }]);
-    try {
-      // announce: the server itself writes the ✅ / ⚠️ result into the chat, even if this window is closed meanwhile
-      await decksApi({ action: "generate", chatId: cid, topic, slides, style: look || undefined, announce: true });
-    } catch { /* the server already wrote the reason into the chat */ }
-    setDeckBusy(false);
-  }
-
   function submit(e: React.FormEvent) {
     stopDictation();
     // "/business ..." or "set up a team for my business": the Business Hub opens, and what was typed is sent there as the first message
@@ -282,23 +234,6 @@ export default function ChatComposer({
       e.preventDefault();
       setDraft("");
       router.push(`/business${hub ? `?say=${encodeURIComponent(hub.slice(0, 1500))}` : ""}`);
-      return;
-    }
-    const c = /^\s*\/deck(?:\s+([\s\S]*))?$/i.exec(draft);
-    if (c && chatId && user) {
-      e.preventDefault();
-      if (deckBusy) return;
-      const text = draft.trim();
-      setDraft("");
-      void runDeck(text, (c[1] ?? "").trim());
-      return;
-    }
-    // no command needed: "presentation bana do ..." / "make slides for ..." in a normal message does the same
-    if (!c && chatId && user && !deckBusy && attach.length === 0 && !replyTo && wantsNewDeck(draft)) {
-      e.preventDefault();
-      const text = draft.trim();
-      setDraft("");
-      void runDeck(text, text, true);
       return;
     }
     onSubmit(e);
@@ -328,8 +263,6 @@ export default function ChatComposer({
   const overall = counted.length ? pct(counted.reduce((s, a) => s + (a.status === "ready" ? 1 : a.progress), 0) / counted.length) : 0;
   const canSend = (Boolean(draft.trim()) || hasReady) && !sending && !uploading;
   const full = attach.length >= MAX_ATTACH_FILES;
-  // the box starts with /app: the App button is lit and the message goes to the Venus Apps tools
-  const appMode = /^\s*\/(?:app|vapp)\b/i.test(draft);
   // an empty box shows the voice-call button where the send arrow will be (like the waveform button in Claude)
   const showCall = !canSend && !sending && !uploading;
 
@@ -398,12 +331,6 @@ export default function ChatComposer({
         </div>
       )}
 
-      {deckBusy && (
-        <p className="cc-in mb-2 flex items-center gap-2 px-3 text-[11px] text-gold" aria-live="polite">
-          <Loader2 size={12} className="animate-spin" /> Designing your presentation… {deckSecs}s <span className="text-faint">· you can keep chatting</span>
-        </p>
-      )}
-
       <form
         onSubmit={submit}
         onDragEnter={(e) => { if (e.dataTransfer?.types?.includes("Files")) { dragDepth.current++; setDragging(true); } }}
@@ -454,16 +381,18 @@ export default function ChatComposer({
               <span className="min-w-0 flex-1"><span className="block">Add files or photos</span><span className="block text-[11px] text-faint">{full ? `Up to ${MAX_ATTACH_FILES} files at a time` : "Photo, video, zip, PDF or any file"}</span></span>
             </button>
             {chatId && (
-              <button type="button" role="menuitem" onClick={() => seed("/deck ")} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
-                <Presentation size={17} className="text-muted" />
-                <span className="min-w-0 flex-1"><span className="block">Make a presentation</span><span className="block text-[11px] text-faint">Slides in one or two minutes</span></span>
-              </button>
-            )}
-            {chatId && (
-              <button type="button" role="menuitem" onClick={() => seed("/app ")} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
-                <LayoutDashboard size={17} className="text-muted" />
-                <span className="min-w-0 flex-1"><span className="block">Make an app for my business</span><span className="block text-[11px] text-faint">Dashboard, orders, bookings, QR ordering</span></span>
-              </button>
+              <>
+                {([
+                  ["Make a presentation", "Slides you can present or save as PDF", "Make a presentation about ", Presentation],
+                  ["Make a video", "A finished video with music, ready to download", "Make a video about ", Film],
+                  ["Build an app or website", "Opens live, right in the chat", "Build a ", LayoutDashboard],
+                ] as const).map(([t, d, seedText, Icon]) => (
+                  <button key={t} type="button" role="menuitem" onClick={() => seed(seedText)} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
+                    <Icon size={17} className="text-muted" />
+                    <span className="min-w-0 flex-1"><span className="block">{t}</span><span className="block text-[11px] text-faint">{d}</span></span>
+                  </button>
+                ))}
+              </>
             )}
             {mentionables.length > 0 && (
               <button type="button" role="menuitem" onClick={() => seed("@")} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
@@ -564,19 +493,6 @@ export default function ChatComposer({
 
             <div className="min-w-0 shrink">{modelSlot}</div>
 
-            {chatId && (
-              <button
-                type="button"
-                onClick={() => (appMode ? setDraft(draft.replace(/^\s*\/(?:app|vapp)\s*/i, "")) : seed("/app "))}
-                aria-pressed={appMode}
-                title="Venus App: make a dashboard, orders, bookings or QR ordering for your business, right in this chat. Click, then say what your business is."
-                className={`press flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${appMode ? "border-gold/50 bg-gold/10 text-gold" : "border-line bg-transparent text-muted hover:text-ink"}`}
-              >
-                <LayoutDashboard size={13} />
-                <span>App</span>
-              </button>
-            )}
-
             {onToggleAuto && (
               <button
                 type="button"
@@ -616,7 +532,7 @@ export default function ChatComposer({
 
       {!hero && !draft && !attach.length && !replyTo && (
         <p className="mt-1.5 hidden truncate px-12 text-center text-[11px] text-faint sm:block">
-          @agent · /deck (or just ask for a presentation) · /app · /code · /video · /team · /business · /deploy · /recipe &nbsp;—&nbsp; Shift+Enter for a new line
+          @agent · /team · /business · /recipe &nbsp;—&nbsp; Shift+Enter for a new line
         </p>
       )}
     </div>

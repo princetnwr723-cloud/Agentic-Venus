@@ -7,7 +7,7 @@ import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent } from "@/lib/voice-calls";
 import { resolveValue } from "@/lib/vault";
 import { connect, createSandbox, GONE_PREFIX } from "@/lib/e2b-server";
-import { codeState, nodeReady, startCodeSetup } from "@/lib/code-server";
+import { codeState, nodeReady, startCodeSetup } from "@/lib/sandbox-core";
 import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
 import { startPcJob } from "@/lib/pc-runner-server";
 import { assertPcAllowed, openPcJob } from "@/lib/billing-server";

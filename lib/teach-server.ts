@@ -3,7 +3,7 @@
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import { connect, exec, GONE_PREFIX } from "@/lib/e2b-server";
-import { writeFiles, type Sb } from "@/lib/venus-server";
+import { writeFiles, type Sb } from "@/lib/sandbox-core";
 import { RDIR } from "@/lib/runner-server";
 import { getSkill, listSkills, saveSkillServer } from "@/lib/learning";
 import { queuePcTask } from "@/lib/pc-start-server";

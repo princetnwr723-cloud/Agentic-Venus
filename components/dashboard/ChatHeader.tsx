@@ -7,7 +7,6 @@ import {
   Bell,
   Brain,
   Clock,
-  Film,
   KeyRound,
   LayoutDashboard,
   Maximize2,
@@ -25,10 +24,7 @@ import BotAvatar from "@/components/BotAvatar";
 import AboutModal from "@/components/dashboard/AboutModal";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ToolsMenu, { type ToolGroup, type ToolItem, type ToolTone } from "@/components/dashboard/ToolsMenu";
-import DeckStudio from "@/components/decks/DeckStudio";
-import VAppsPanel from "@/components/dashboard/VAppsPanel";
-import { OPEN_APPS_EVENT, type AppsTarget } from "@/lib/open-apps";
-import { DeckIcon } from "@/components/icons";
+import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import GlassSheet from "@/components/ui/GlassSheet";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
@@ -78,7 +74,6 @@ export default function ChatHeader({
   focusMode,
   onToggleFocus,
   onIdentity,
-  onVenus,
   onSkills,
   onRuns,
   onVpassword,
@@ -100,7 +95,6 @@ export default function ChatHeader({
   focusMode: boolean;
   onToggleFocus: () => void;
   onIdentity: () => void;
-  onVenus: () => void;
   onSkills: () => void;
   onRuns: () => void;
   onVpassword: () => void;
@@ -132,27 +126,11 @@ export default function ChatHeader({
   const [compact, setCompact] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
-  const [deckOpen, setDeckOpen] = useState(false);
-  const [appsOpen, setAppsOpen] = useState(false);
-  const [appsTarget, setAppsTarget] = useState<AppsTarget | null>(null);
-
-  // anything can open the Apps panel (a build that just started, a chat link, a card): on one app, live while it is built
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
   useEffect(() => {
-    const on = (e: Event) => { setAppsTarget((e as CustomEvent<AppsTarget>).detail ?? {}); setAppsOpen(true); };
-    window.addEventListener(OPEN_APPS_EVENT, on);
-    // old /code links and chat links arrive as /dashboard?chat=..&apps=..
-    try {
-      const q = new URLSearchParams(window.location.search);
-      const a = q.get("apps");
-      if (a) {
-        setAppsTarget({ chatId: q.get("chat") || getActiveChat() || undefined, projectId: a === "1" ? undefined : a });
-        setAppsOpen(true);
-        q.delete("apps");
-        const rest = q.toString();
-        window.history.replaceState(null, "", window.location.pathname + (rest ? "?" + rest : ""));
-      }
-    } catch { /* no URL access: the Apps button still works */ }
-    return () => window.removeEventListener(OPEN_APPS_EVENT, on);
+    const on = () => setArtifactsOpen(true);
+    window.addEventListener("venus:open-artifacts", on);
+    return () => window.removeEventListener("venus:open-artifacts", on);
   }, []);
   const [aboutOpen, setAboutOpen] = useState(false);
 
@@ -191,9 +169,7 @@ export default function ChatHeader({
     { key: "autopilot", label: "Autopilot", hint: "Proposals, meetings, team", tone: "gold", icon: (s) => <Bell size={s} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")), words: "proposals suggestions meetings notetaker workspace" },
     { key: "runs", label: "Runs", hint: "Background tasks", tone: "sky", icon: (s) => <Activity size={s} />, onClick: onRuns, words: "missions jobs" },
     { key: "vmaps", label: "Vmaps", hint: "Maps & leads", tone: "teal", icon: (s) => <MapPin size={s} />, onClick: () => router.push("/vmaps"), words: "map leads places" },
-    { key: "apps", label: "Apps", hint: "Build & run apps, websites", tone: "teal", icon: (s) => <LayoutDashboard size={s} />, onClick: () => setAppsOpen(true), active: appsOpen, pinned: true, words: "apps app dashboard business restaurant shop orders bookings menu qr code website project build deploy" },
-    { key: "venus", label: "Venus Pro", hint: "Video studio", tone: "violet", icon: (s) => <Film size={s} />, onClick: onVenus, words: "video reel editor" },
-    { key: "decks", label: "Decks", hint: "Make presentations", tone: "violet", icon: (s) => <DeckIcon size={s + 1} />, onClick: () => setDeckOpen(true), active: deckOpen, words: "slides presentation ppt" },
+    { key: "artifacts", label: "Artifacts", hint: "Pages, apps, slides, videos", tone: "teal", icon: (s) => <LayoutDashboard size={s} />, onClick: () => setArtifactsOpen(true), active: artifactsOpen, pinned: true, words: "artifacts apps website video slides presentation code documents" },
     { key: "skills", label: "Memory & Skills", hint: "What it knows", tone: "gold", icon: (s) => <Brain size={s} />, onClick: onSkills, words: "brain memory skills" },
     { key: "connectors", label: "Connectors", hint: hasConnectors ? "Connected" : "Link your tools", tone: "teal", icon: (s) => <Plug size={s} />, onClick: onConnectors, dot: hasConnectors, words: "gmail github shopify mcp" },
     { key: "vpassword", label: "vPassword", hint: "Logins & cards vault", tone: "sky", icon: (s) => <KeyRound size={s} />, onClick: onVpassword, words: "password card vault login" },
@@ -222,7 +198,7 @@ export default function ChatHeader({
   });
   const groups: ToolGroup[] = [
     groupOf("Work", ["pc", "team", "routines", "autopilot", "runs", "vmaps"]),
-    groupOf("Create", ["apps", "venus", "decks"]),
+    groupOf("Create", ["artifacts"]),
     groupOf("Brain & access", ["skills", "connectors", "vpassword"]),
     groupOf("Agent", ["profile", "focus"]),
   ].filter((g) => g.items.length > 0);
@@ -323,10 +299,10 @@ export default function ChatHeader({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAppsOpen(true)}
-                  aria-label="Apps"
-                  title="Apps"
-                  className={`press flex h-10 w-10 items-center justify-center rounded-full ${appsOpen ? "bg-white/15 text-ink" : "text-muted"}`}
+                  onClick={() => setArtifactsOpen(true)}
+                  aria-label="Artifacts"
+                  title="Artifacts"
+                  className={`press flex h-10 w-10 items-center justify-center rounded-full ${artifactsOpen ? "bg-white/15 text-ink" : "text-muted"}`}
                 >
                   <LayoutDashboard size={20} />
                 </button>
@@ -382,8 +358,7 @@ export default function ChatHeader({
       </GlassSheet>
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
-      <DeckStudio open={deckOpen} onClose={() => setDeckOpen(false)} />
-      <VAppsPanel open={appsOpen} onClose={() => { setAppsOpen(false); setAppsTarget(null); }} currentChatId={getActiveChat()} target={appsTarget} />
+      <ArtifactsPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} chatId={getActiveChat()} />
     </>
   );
 }

@@ -6,7 +6,7 @@ export type PluginMeta = {
 
 export const FREE_PACK = {
   label: "Built in",
-  note: "Always on. No key needed. Web, weather, wiki, currency, RSS, the verifiers (leads, facts, links), phone calls, missions (long background jobs), notify.send (message the owner), memory / recall / skills, and the repository tools (clone a GitHub repo into Venus Apps, edit files, push all changes).",
+  note: "Always on. No key needed. Web, weather, wiki, currency, RSS, the verifiers (leads, facts, links), phone calls, missions (long background jobs), notify.send (message the owner), memory / recall / skills, and the repository tools (clone a GitHub repo into the workspace, edit files, push all changes).",
   tools: [
     "web.search", "web.read", "weather.now", "wiki.summary", "currency.convert", "rss.read",
     "verify.leads", "verify.facts", "verify.urls", "mail.send ✎", "mail.send_many ✎", "mail.status", "plan.set", "plan.done", "plan.status", "voice.call ✎", "voice.calls", "mission.start ✎", "mission.status", "notify.send",
@@ -31,7 +31,7 @@ export const PLUGINS: PluginMeta[] = [
   },
   {
     id: "github", label: "GitHub",
-    note: "Search issues and PRs, read files, open issues, comment, open pull requests, commit to a branch, add/update/delete files directly (github.put_files), and clone/push repos into Venus Apps. Token needs repo access (classic: repo scope; fine-grained: Contents read & write).",
+    note: "Search issues and PRs, read files, open issues, comment, open pull requests, commit to a branch, add/update/delete files directly (github.put_files), and clone/push repos into the workspace. Token needs repo access (classic: repo scope; fine-grained: Contents read & write).",
     keysUrl: "https://github.com/settings/tokens",
     fields: [{ key: "token", placeholder: "ghp_… or github_pat_…", secret: true }],
     tools: [

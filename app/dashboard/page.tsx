@@ -20,13 +20,7 @@ import { setModelPref } from "@/lib/model-pref";
 import { PRESET_AGENTS, parseAvatar, type AvatarColor } from "@/lib/bots";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { addMemory, brainPrompt, forgetMemory, loadBrain, rankSkills, reflect, setRole, type Brain, type Verdict } from "@/lib/brain";
-import { runCodeAgent, type CodeHooks } from "@/lib/code-agent";
-import { appsLink, openApps } from "@/lib/open-apps";
-import { getCodeProject, newCodeProject, saveCodeProject } from "@/lib/code-store";
 import { acquire, releaseNow } from "@/lib/computers";
-import { hydrateProject, listProjects, type SourceRef, type VenusProject } from "@/lib/venus";
-import { analyzeVideoTemplate, classifyVideoRequest, lastBeat, runPipeline, signedUrl, type PipelineEnv, type PipelineHooks } from "@/lib/venus-pipeline";
-import { categoryOf, NEW_FROM_SCRATCH, pickTemplate, editPolicyOf, stripTemplateMarker, wantsTemplateFromVideo, wantsVideoEdit, type EditPolicy, type TemplateListItem, type VideoTemplate } from "@/lib/venus-clone";
 import { personaOf, type Member } from "@/lib/team-catalog";
 import { assembleTeam, runTeamGoal, type TeamHost, type TMsg } from "@/lib/team";
 import { pickModel, fallbackChain, type Role } from "@/lib/router";
@@ -40,14 +34,14 @@ import { describeStep, listRecipes, markRecipe, matchRecipes, replayRecipe, save
 import { ensureNode, followPcJob, proofUrl, startPcJob, type HealCtx, type PcOutcome, type PcPending } from "@/lib/pc-agent";
 import { SUGGEST_PROMPT, splitSuggestions, withNext } from "@/lib/suggest";
 import { looksLikeSkillInstall } from "@/lib/skills-core";
-import { repoFileIntent, repoIntent, type RepoIntent } from "@/lib/repo-intent";
+import { repoFileIntent } from "@/lib/repo-intent";
 import { connectIntent, type ConnectIntent } from "@/lib/connect-intent";
-import { SKIP_PREVIEW_RE, vercelNeeded, vercelTokenIntent } from "@/lib/code-kind";
 import type { ToolSpec } from "@/lib/tools/types";
 import { toolPrompt, extractToolCalls } from "@/lib/tools/prompt";
+import { ARTIFACT_PROMPT } from "@/lib/artifact-prompt";
 import {
-  DEPLOY_PROMPT, EMPTY_SESSION, IDLE_PAUSE_MS, RUN_CYCLE_MS, analyzePcMessage, defaultProviderAndModel,
-  extractCommands, findSeconds, guessVenusOptions, normSite, readJson, type Cmd, type PcSession,
+  EMPTY_SESSION, IDLE_PAUSE_MS, RUN_CYCLE_MS, analyzePcMessage, defaultProviderAndModel,
+  extractCommands, normSite, readJson, type Cmd, type PcSession,
 } from "@/lib/dashboard/helpers";
 import Sidebar from "@/components/dashboard/Sidebar";
 import ChatThread from "@/components/dashboard/ChatThread";
@@ -68,7 +62,6 @@ import ConnectorsModal from "@/components/dashboard/ConnectorsModal";
 import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
-import { isVenusActive, startVenusServer, watchVenusRuns } from "@/lib/venus-run-client";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
@@ -86,15 +79,14 @@ const toRequest = (p: PcPending): AgentRequest =>
   : p.kind === "handoff" ? { kind: "handoff", message: p.message ?? "" }
   : { kind: "text", question: p.question ?? "" };
 
-// Chat mode can only do light things. Heavy work (computer, code, video, team) goes through "understand first".
+// Chat mode can only do light things. Heavy work (computer, team) goes through "understand first".
 const MEMORY_PROMPT = `
 
 To save a durable fact about the user for THIS chat, end your reply with [[MEMORY:add|<fact>]]. To forget something: [[MEMORY:forget|<keyword>]]. To install a skill the user shared: [[SKILL:install|<link or text>]]. Use these only when really needed and never explain the syntax.
 If a connected tool can answer or do the request, call the tool instead of guessing.`;
 
 const INTENT_LABEL: Record<string, string> = {
-  chat: "answering", set_role: "saving the role", assemble: "building a team", pc: "computer work", code: "coding project",
-  video: "making a video", team: "team work", remember: "remembering", forget: "forgetting", clarify: "asking a question",
+  chat: "answering", set_role: "saving the role", assemble: "building a team", pc: "computer work", team: "team work", remember: "remembering", forget: "forgetting", clarify: "asking a question",
 };
 
 // A chat also carries the "Agent cooperation" switch (stored on the chat document).
@@ -110,16 +102,6 @@ const histText = (m: ChatMessage) => {
 };
 
 type Work = { label: string; startedAt: number; steps: string[]; owner: string };
-
-/** Keeps the screen awake while a video is made (a phone that goes to sleep stops the browser, and with it the video). */
-async function keepAwake(): Promise<() => void> {
-  let lock: { release?: () => Promise<void> } | null = null;
-  const take = async () => { try { lock = (await (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<{ release?: () => Promise<void> }> } }).wakeLock?.request("screen")) ?? null; } catch { lock = null; } };
-  await take();
-  const onVisible = () => { if (document.visibilityState === "visible") void take(); }; // the lock is dropped when the tab is hidden
-  document.addEventListener("visibilitychange", onVisible);
-  return () => { document.removeEventListener("visibilitychange", onVisible); try { void lock?.release?.(); } catch { /* already released */ } };
-}
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
@@ -142,9 +124,6 @@ export default function DashboardPage() {
   const [pcMessage, setPcMessage] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [computerMode, setComputerMode] = useState(false);
-  const [cfg, setCfg] = useState<{ supabase: boolean; pexels: boolean } | null>(null);
-  const [venusRun, setVenusRun] = useState<{ title: string; label: string; value: number | null } | null>(null);
-  const [codeRun, setCodeRun] = useState<{ title: string; label: string } | null>(null);
   const [teamRun, setTeamRun] = useState<string | null>(null);
   const [pcOpen, setPcOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(false);
@@ -168,19 +147,6 @@ export default function DashboardPage() {
   const chatsRef = useRef<Chat[]>([]);
   const activeIdRef = useRef<string | null>(null);
   // Locks are scoped per chat so one conversation cannot block unrelated work in another.
-  const venusBusyRef = useRef<Set<string>>(new Set());
-  // the last video attached in each chat: Venus Pro edits it (or studies it for a template) when the owner asks for a video
-  const recentVideoRef = useRef<Record<string, { id: string; name: string; at: number }>>({});
-  // how the owner wants the attached video edited, as the model understood the message (any language); used by startVenus
-  const editVerdictRef = useRef<Record<string, EditPolicy>>({});
-  // the video stays "the video of this chat" for a while after it was edited, so a follow-up like "now add motion graphics" edits the SAME video again
-  // (it used to be forgotten after the first edit, so the follow-up went to the chat agent, which did nothing); the length asked for is remembered with it
-  const lastEditRef = useRef<Record<string, { length: EditPolicy["length"]; seconds?: number }>>({});
-  const RECENT_VIDEO_MS = 3 * 3600_000;
-  const codeBusyRef = useRef<Set<string>>(new Set());
-  // a web app in Python / PHP / Go / Ruby can only be previewed on Vercel: the agent asks for the token FIRST and keeps the request until it arrives
-  const pendingCodeRef = useRef<Record<string, string>>({});
-  const vercelAskedRef = useRef<Record<string, string>>({});
   const teamBusyRef = useRef<Set<string>>(new Set());
   const brains = useRef<Record<string, Brain>>({});
   const toolCache = useRef<Record<string, { sig: string; specs: ToolSpec[] }>>({});
@@ -247,7 +213,6 @@ export default function DashboardPage() {
   }, [user, activeId]);
 
   useEffect(() => { if (!authLoading && !user) router.replace("/"); }, [authLoading, user, router]);
-  useEffect(() => { fetch("/api/venus/media").then((r) => r.json()).then(setCfg).catch(() => {}); }, []);
 
   // ---- every chat has its OWN memory + skills (nothing is shared between chats) ----
   const brainOf = (id: string): Brain => brains.current[id] ?? { memories: [], skills: [] };
@@ -282,16 +247,6 @@ export default function DashboardPage() {
   }, [user]);
 
   const activeChat = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
-  // a video that the server is making for the open chat (it goes on with the tab closed; this only shows its progress)
-  const [serverVenus, setServerVenus] = useState<{ title: string; label: string; value: number | null } | null>(null);
-  useEffect(() => {
-    if (!user || !activeChat?.id) { setServerVenus(null); return; }
-    return watchVenusRuns(user.uid, activeChat.id, (rs) => {
-      const a = rs.find(isVenusActive);
-      setServerVenus(a ? { title: a.title, label: a.label || "Working…", value: a.value } : null);
-    });
-  }, [user, activeChat?.id]);
-
   // The other agents the @ menu can offer (every other chat of this account).
   const mentionables = useMemo<Mentionable[]>(
     () =>
@@ -481,7 +436,7 @@ export default function DashboardPage() {
     );
   }
 
-  // ---- This chat's computer (for computer tasks). Venus Apps and Venus Pro get their OWN computers. ----
+  // ---- This chat's computer (for computer tasks). ----
 
   async function backupPc(chatId: string, force = false): Promise<string | null> {
     if (!user || !e2bKey) return null;
@@ -830,65 +785,6 @@ export default function DashboardPage() {
     } catch { return ""; }
   }
 
-  // ---- Venus Apps: ONLY for software projects, on its OWN computer ----
-
-  async function runCodeFor(chat: Chat, instruction: string, opts: { silent?: boolean; persona?: string; onLine?: (l: string) => void } = {}): Promise<string> {
-    if (!user) return "";
-    const out = (m: string) => { if (!opts.silent) say(chat.id, m); return m; };
-    if (!e2bKey) return out("Building apps needs an E2B key. Add it under API keys first.");
-    if (!apiKeys[chat.provider]) return out("No API key is saved for this chat's model.");
-    if (codeBusyRef.current.has(chat.id)) return out("An app is already being built in this chat. Wait for it to finish, then ask again.");
-    // Python / PHP / Go / Ruby web apps are previewed on Vercel: ask for the token BEFORE building (once per request)
-    if (!opts.silent) {
-      const lang = vercelNeeded(instruction);
-      const liveChat = chatsRef.current.find((c) => c.id === chat.id) ?? chat;
-      if (lang && !liveChat.connectors?.vercel && vercelAskedRef.current[chat.id] !== instruction) {
-        vercelAskedRef.current[chat.id] = instruction;
-        pendingCodeRef.current[chat.id] = instruction;
-        return out(`🔑 This is a **${lang}** web app. HTML shows an instant preview, but ${lang} has to run on a server, so its preview is a real deployment on **Vercel**. Send me your Vercel token first (create one at https://vercel.com/account/tokens) like this:\n\n\`connect vercel YOUR_TOKEN\`\n\nI will start building as soon as it is connected. Or say **skip** and I build it now without a live preview.`);
-      }
-    }
-    codeBusyRef.current.add(chat.id);
-    busyChats.current.add(chat.id);
-    const showWork = !opts.silent;
-    if (showWork) workStart(chat.id, "Starting my computer to build your app…", "code");
-    let sid: string | null = null;
-    try {
-      sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // its own computer: it never waits for the chat's computer
-      let project = await getCodeProject(user.uid, chat.id);
-      if (!project) { project = newCodeProject(chat.id, `${chat.agentName} codespace`); await saveCodeProject(user.uid, project); }
-      setCodeRun({ title: project.name, label: "Starting…" });
-      if (!opts.silent) say(chat.id, `💻 Building your app now. Watch it live in [Apps](${appsLink(chat.id)}) — it opens there by itself when it is finished.`);
-      if (!opts.silent) openApps({ chatId: chat.id });
-      const hooks: CodeHooks = {
-        event: (e) => {
-          if (e.kind === "tool" || e.kind === "info" || e.kind === "thought") {
-            setCodeRun((prev) => (prev ? { ...prev, label: e.text.slice(0, 100) } : prev));
-            workSet(chat.id, e.text.replace(/\s+/g, " ").slice(0, 110), "code");
-            if (e.kind === "tool" && (e.depth ?? 0) === 0) opts.onLine?.("💻 " + e.text.slice(0, 120));
-          }
-        },
-        ask: async (_q, options) => options.find((o) => /^approve/i.test(o)) ?? "Proceed with your best judgment.",
-        cancelled: () => false,
-      };
-      const res = await runCodeAgent(
-        { uid: user.uid, token: () => user.getIdToken(), e2bKey, apiKeys, provider: chat.provider, model: chat.model, chatId: chat.id, sandboxId: sid },
-        hooks, project, instruction, { brain: brainOf(chat.id), persona: opts.persona }
-      );
-      if (!opts.silent) {
-        await sayNext(chat, res.ok ? `✅ Your app is ready.\n\n${res.summary}\n\n[Open it in Apps](${appsLink(chat.id)})` : `⚠️ The build stopped: ${res.summary}\n\n[Open it in Apps](${appsLink(chat.id)})`);
-      }
-      return res.summary;
-    } catch (err) {
-      return out(`⚠️ Building the app failed: ${err instanceof Error ? err.message : "unknown error"}`);
-    } finally {
-      codeBusyRef.current.delete(chat.id); busyChats.current.delete(chat.id); setCodeRun(null);
-      if (showWork) workEnd(chat.id, "code");
-      if (sid) void releaseNow(e2bKey, sid); // work is over: its computer is switched off
-    }
-  }
-
-  // ---- The browser agent (visible on the screen) ----
 
   async function finishPcRun(chat: Chat, task: string, out: PcOutcome, opts?: { quiet?: boolean; verify?: boolean; heal?: HealCtx }): Promise<string> {
     if (!user || !e2bKey) return out.summary;
@@ -1052,7 +948,6 @@ export default function DashboardPage() {
     } finally { workEnd(chat.id, "recipe"); }
   }
 
-  // ---- GitHub repository: clone into Venus Apps's workspace, push all changes back (direct commands, no model needed) ----
 
   /**
    * "connect canva" / "firecrawl mcp <url>" / "disconnect canva": done by code, so it works in the middle of other work
@@ -1084,281 +979,28 @@ export default function DashboardPage() {
     } finally { workEnd(chat.id, "connect"); }
   }
 
-  async function runRepoCommand(chat: Chat, cmd: RepoIntent) {
-    if (!user) return;
-    if (codeBusyRef.current.has(chat.id)) return say(chat.id, "Venus Apps is working in this chat right now. Wait for it to finish, then try again.");
-    if (!e2bKey) return say(chat.id, "A cloned repository lives on your coding computer. Add your E2B key under API keys first.");
-    workStart(chat.id, cmd.kind === "clone" ? `Cloning ${cmd.repo}…` : "Pushing all changes to GitHub…", "repo");
-    try {
-      const res = await fetch("/api/code/repo", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(cmd.kind === "clone"
-          ? { action: "clone", ws: chat.id, repo: cmd.repo, branch: cmd.branch }
-          : { action: "push", ws: chat.id, branch: cmd.branch, message: cmd.message, direct: cmd.direct }),
-      });
-      const d = await readJson(res);
-      if (!res.ok) throw new Error(d?.error || "The repository command failed.");
-      if (cmd.kind === "clone") {
-        patchChat(chat.id, { repo: { owner: d.owner, name: d.name, branch: d.branch, at: Date.now() } });
-        const msg =
-          `✅ **${d.mode === "update" ? "Updated" : "Cloned"} ${d.repo}** (branch \`${d.branch}\`, ${d.files} files) in this chat's Venus Apps workspace.\n\n` +
-          `[Open it in Apps](${appsLink(chat.id)}) — the files are there now.${d.backup ? `\n\nYour previous workspace was kept as a backup folder: \`${d.backup}\`.` : ""}\n\n` +
-          `Tell me what to change (for example \`/code fix the failing tests\`), or just ask me to add or edit a file. When you are done, say **push all changes**.`;
-        await sayNext(chat, msg, ["/code Read the repo and explain how it is structured and how to run it", "Run the tests and fix any failures"]);
-        if (cmd.then) void runCodeFor(chat, cmd.then);
-      } else {
-        const msg = `✅ ${d.note}\n\n- [View the branch on GitHub](${d.url})${d.compareUrl ? `\n- [Open a pull request](${d.compareUrl})` : ""}`;
-        await sayNext(chat, msg, d.compareUrl ? ["Open a pull request for this branch", "Summarize what I changed in three lines"] : ["Summarize what I changed in three lines", "Show me the repo status"]);
-      }
-    } catch (err) {
-      say(chat.id, `⚠️ ${err instanceof Error ? err.message : "The repository command failed."}`);
-    } finally { workEnd(chat.id, "repo"); }
-  }
-
   /**
-   * "Add this file to my repo" is NOT a coding task: it never starts Venus Apps or the computer.
+   * "Add this file to my repo" is NOT a coding task: it never opens the computer.
    * Repo cloned in the workspace → repo.write_file + repo.push. Not cloned → github.put_files straight through the GitHub API.
    */
   async function repoHint(chat: Chat): Promise<string> {
     let repo = "";
     try {
-      const r = await readJson(await fetch("/api/code/repo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "info", ws: chat.id }) }));
+      const r = await readJson(await fetch("/api/repo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "info", ws: chat.id }) }));
       if (r?.repo?.owner) repo = `${r.repo.owner}/${r.repo.name}`;
     } catch { /* no info: treated as not cloned */ }
     const live = chatsRef.current.find((c) => c.id === chat.id) ?? chat;
     const hasGithub = Boolean(live.connectors?.github || live.connectors?.["oauth:github_oauth"]);
     const noGithub = hasGithub ? "" : " GitHub is NOT connected for this chat: tell the owner to open Connectors → GitHub and paste a token with write access, then try again.";
     if (repo) {
-      return `\n\nREPO TASK: the repository ${repo} is already cloned in the owner's workspace. Make the file change with repo.write_file (one call per file) and then repo.push. Do NOT start Venus Apps and do NOT open the computer. If the owner means a DIFFERENT repository, use github.put_files for that one instead.${noGithub}`;
+      return `\n\nREPO TASK: the repository ${repo} is already cloned in the owner's workspace. Make the file change with repo.write_file (one call per file) and then repo.push. Do NOT open the computer. If the owner means a DIFFERENT repository, use github.put_files for that one instead.${noGithub}`;
     }
-    return `\n\nREPO TASK: no repository is cloned in the workspace. Make the file change DIRECTLY through the GitHub API with github.put_files (all files in ONE call). Do NOT start Venus Apps, do NOT open the computer. If the owner did not name the repository (owner/name), ask which one.${noGithub}`;
+    return `\n\nREPO TASK: no repository is cloned in the workspace. Make the file change DIRECTLY through the GitHub API with github.put_files (all files in ONE call). Do NOT open the computer. If the owner did not name the repository (owner/name), ask which one.${noGithub}`;
   }
 
-  // ---- Venus Pro: its OWN studio computer. Assets (photos, logos, footage) are downloaded onto IT, never onto the chat's computer. ----
 
   /** Calls the template API of the account (list, get, save, delete). */
-  async function templateApi(action: string, extra: Record<string, unknown> = {}) {
-    if (!user) throw new Error("Not signed in.");
-    const res = await fetch("/api/venus/template", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) },
-      body: JSON.stringify({ action, uid: user.uid, ...extra }),
-    });
-    const data = await readJson(res);
-    if (!res.ok) throw new Error(data?.error || "Template request failed.");
-    return data;
-  }
-
-  /** The saved template this request means (a marker, its name, or "a launch video"), or null. */
-  async function templateFor(brief: string): Promise<VideoTemplate | null> {
-    try {
-      const all = ((await templateApi("list")).templates ?? []) as TemplateListItem[];
-      const hit = pickTemplate(brief, all);
-      return hit ? ((await templateApi("get", { id: hit.id })).template as VideoTemplate) : null;
-    } catch { return null; }
-  }
-
-  /** What Venus Pro reports while it works: the bar above the message box and the working steps of the chat. */
-  function venusHooks(chatId: string): PipelineHooks {
-    return {
-      log: (m) => { setVenusRun((prev) => (prev ? { ...prev, label: m.slice(0, 100) } : prev)); workSet(chatId, m.slice(0, 110), "venus"); },
-      progress: (p) => {
-        setVenusRun((prev) => (prev ? { ...prev, label: p?.label ?? prev.label, value: p ? p.value : null } : prev));
-        if (p) workSet(chatId, `${p.label}${p.value != null ? " " + Math.round(p.value * 100) + "%" : ""}`, "venus");
-      },
-      update: () => {}, cancelled: () => false,
-    };
-  }
-
-  /** A video that was left half-made (the tab was closed, the phone slept) is continued from the step where it stopped. */
-  async function resumeVenusProject(chat: Chat, p0: VenusProject) {
-    if (!user || !e2bKey) return;
-    venusBusyRef.current.add(chat.id);
-    busyChats.current.add(chat.id);
-    workStart(chat.id, "Venus Pro is continuing the video…", "venus");
-    setVenusRun({ title: p0.title.slice(0, 48), label: "Continuing…", value: null });
-    const releaseAwake = await keepAwake();
-    try {
-      say(chat.id, `🔄 Venus Pro was interrupted (the tab was closed or the phone went to sleep). Continuing your video “${p0.title}” from where it stopped. Keep this tab open.`);
-      const project = await hydrateProject(user.uid, p0);
-      const env: PipelineEnv = { uid: user.uid, token: () => user.getIdToken(), e2bKey, apiKeys, pexels: Boolean(cfg?.pexels) };
-      const final = await runPipeline(env, venusHooks(chat.id), project, project.stage);
-      if (final.status === "done" && final.finalPath) {
-        const url = await signedUrl(env, final.finalPath, "venus-video.mp4").catch(() => "");
-        await sayNext(chat, `✅ Your video is ready: **${final.title}**.\n\n- [Open and edit it in Venus Pro](/venus?project=${final.id})${url ? `\n- [Download the video](${url})` : ""}`, ["Make a shorter vertical version of it", "Write a caption and hashtags for this video"]);
-      } else {
-        say(chat.id, `⚠️ The video could not be finished: ${final.error ?? "unknown error"}\n\n[Open it in Venus Pro](/venus?project=${final.id}) to retry from the failed step.`);
-      }
-    } catch (err) {
-      say(chat.id, `⚠️ Venus Pro failed: ${err instanceof Error ? err.message : "unknown error"}`);
-    } finally {
-      releaseAwake();
-      venusBusyRef.current.delete(chat.id); busyChats.current.delete(chat.id); setVenusRun(null);
-      workEnd(chat.id, "venus");
-    }
-  }
-
-  /** Looks for videos of this account that are "running" but nobody is working on them any more (old heartbeat), and continues them. */
-  async function resumeStale() {
-    if (!user || !e2bKey || (cfg && !cfg.supabase)) return;
-    try {
-      const all = await listProjects(user.uid);
-      for (const p0 of all) {
-        if (p0.origin !== "chat" || p0.status !== "running" || !p0.chatId || p0.server) continue;
-        const chat = chatsRef.current.find((c) => c.id === p0.chatId);
-        if (!chat || venusBusyRef.current.has(chat.id) || !apiKeys[chat.provider]) continue;
-        const alive = Math.max(p0.updatedAt ?? 0, await lastBeat(user.uid, p0.id));
-        if (Date.now() - alive < 90_000) continue; // a browser is still working on it
-        if (Date.now() - alive > 6 * 3600_000) continue; // too old (its links have expired): retry it in Venus Pro
-        void resumeVenusProject(chat, p0);
-        return; // one at a time
-      }
-    } catch { /* the owner can still retry it in Venus Pro */ }
-  }
-
-  useEffect(() => {
-    if (!user || !chatsLoaded || !e2bKey) return;
-    void resumeStale();
-    const onVisible = () => { if (document.visibilityState === "visible") void resumeStale(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, chatsLoaded, e2bKey]);
-
-  // while a video is being made, closing the tab asks first
-  useEffect(() => {
-    if (!venusRun) return;
-    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [venusRun]);
-
-  async function startVenus(chat: Chat, briefIn: string, opts: { silent?: boolean } = {}): Promise<string> {
-    if (!user) return "";
-    const out = (m: string) => { if (!opts.silent) say(chat.id, m); return m; };
-    if (!e2bKey) return out("Venus Pro needs an E2B key. Add it under API keys first.");
-    if (cfg && !cfg.supabase) return out("Venus Pro needs Supabase for video storage. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy.");
-    if (venusBusyRef.current.has(chat.id)) return out("Venus Pro is already making a video in this chat. Wait for it to finish, then ask again.");
-    if (!apiKeys[chat.provider]) return out("No API key is saved for this chat's model.");
-
-    venusBusyRef.current.add(chat.id);
-    busyChats.current.add(chat.id);
-    const showWork = !opts.silent;
-    if (showWork) workStart(chat.id, "Venus Pro is starting…", "venus");
-    setVenusRun({ title: briefIn.replace(/\s+/g, " ").slice(0, 48), label: "Starting…", value: null });
-    const releaseAwake = await keepAwake();
-    try {
-      // 1) a video attached in this chat is EDITED (the same video), unless the owner asks for a brand-new one from scratch
-      const att = recentVideoRef.current[chat.id];
-      const editing = Boolean(att && Date.now() - att.at < RECENT_VIDEO_MS && !NEW_FROM_SCRATCH.test(briefIn));
-      let source: SourceRef | undefined;
-      if (editing && att) {
-        const links = await attachmentLinks(chat.id, [att.id]);
-        if (!links.length) return out("The attached video could not be opened. Attach it again and ask once more.");
-        source = { kind: "url", url: links[0].url, name: att.name };
-        recentVideoRef.current[chat.id] = { ...att, at: Date.now() }; // kept: the next message may ask for more edits on the same video
-      }
-      // 2) a saved template (a marker, its name, or "a launch video") is cloned: same look, pace and structure, new content
-      const tpl = editing ? null : await templateFor(briefIn);
-      const brief = stripTemplateMarker(briefIn);
-      const opt = guessVenusOptions(brief);
-      const asked = findSeconds(brief);
-      const wantsShape = /9:16|1:1|16:9|reel|shorts?|tiktok|vertical|square|story/i.test(brief);
-      // how the owner wants the video edited: nothing is shortened unless they ask for it (the length shown here is only a placeholder)
-      const editPolicy = editing ? editVerdictRef.current[chat.id] ?? editPolicyOf(brief) : undefined;
-      delete editVerdictRef.current[chat.id];
-      if (editing && editPolicy) lastEditRef.current[chat.id] = { length: editPolicy.length, ...(editPolicy.seconds ? { seconds: editPolicy.seconds } : {}) };
-      const seconds = editing ? editPolicy?.seconds ?? 60 : tpl && !asked ? Math.min(3600, Math.max(15, Math.round(tpl.seconds))) : opt.seconds;
-      const aspect = tpl && !wantsShape ? tpl.aspect : opt.aspect;
-      setVenusRun({ title: brief.replace(/\s+/g, " ").slice(0, 48), label: "Starting…", value: null });
-      if (!opts.silent) {
-        say(chat.id, editing
-          ? `✂️ Venus Pro is editing YOUR video “${att?.name}” on its own computer (${editPolicy?.length === "keep" ? "the whole video stays" : editPolicy?.length === "target" ? `about ${editPolicy.seconds}s as you asked` : editPolicy?.length === "tighten" ? "tightened: only dead air and filler go" : "shorter, as you asked"}${editPolicy?.creative ? "; the agent decides the edit itself" : "; following your instructions exactly"}). Progress shows above the message box. Keep this tab open.`
-          : tpl
-            ? `🧬 Venus Pro is making your video (${seconds}s, ${aspect}) as a clone of the template “${tpl.name}”, on its own computer. Progress shows above the message box. Keep this tab open.`
-            : `🎬 Venus Pro is making your video (${seconds}s, ${aspect}) on its own computer. Progress shows above the message box. The first video can take 15-30 minutes — keep this tab open.`);
-      }
-
-      const project: VenusProject = {
-        id: "v" + Date.now().toString(36), title: brief.replace(/\s+/g, " ").slice(0, 48), brief,
-        seconds, aspect, theme: "midnight", voice: editing ? false : Boolean(apiKeys.openai), voiceName: "nova",
-        captions: true, quality: "720p", review: true, design: "ai", music: editing ? /\bmusic\b/i.test(brief) : true, origin: "chat", chatId: chat.id,
-        provider: chat.provider, model: chat.model, stage: "studio", status: "idle", createdAt: Date.now(), updatedAt: Date.now(),
-        ...(editing
-          ? { mode: "edit" as const, source, editPolicy, keepAll: editPolicy?.length === "keep" || /\b(full|whole|entire|keep all|poora|pura)\b/i.test(brief), matchSource: !wantsShape }
-          : { mode: "make" as const }),
-        ...(tpl ? { templateJson: JSON.stringify(tpl), templateName: tpl.name } : {}),
-      };
-      // Background mode (default): the SERVER makes the video. This tab, the phone, the laptop can be closed; the finished video is
-      // posted to this chat. Only when the server cannot be reached at all does the video run in this browser, as before.
-      if (serverAgentOn()) {
-        const started = await startVenusServer(user.uid, chat.id, project);
-        if (started.ok) {
-          const note = "🌙 It runs on the server now: you can close this tab. The finished video lands in this chat. Progress shows above the message box while you are here.";
-          if (!opts.silent) say(chat.id, note);
-          return "The video was started in the background.";
-        }
-        if (started.status !== 0 && started.status < 500) return out(`⚠️ ${started.error}`);
-      }
-      const env: PipelineEnv = { uid: user.uid, token: () => user.getIdToken(), e2bKey, apiKeys, pexels: Boolean(cfg?.pexels) };
-      const final = await runPipeline(env, venusHooks(chat.id), project, "studio");
-      if (final.status === "done" && final.finalPath) {
-        const url = await signedUrl(env, final.finalPath, "venus-video.mp4").catch(() => "");
-        const msg = `✅ Your video is ready: **${final.title}**.\n\n- [Open and edit it in Venus Pro](/venus?project=${final.id})${url ? `\n- [Download the video](${url})` : ""}`;
-        if (!opts.silent) await sayNext(chat, msg, ["Make a shorter vertical version of it", "Write a caption and hashtags for this video"]);
-        return msg;
-      }
-      return out(`⚠️ The video could not be finished: ${final.error ?? "unknown error"}\n\n[Open it in Venus Pro](/venus?project=${final.id}) to retry from the failed step.`);
-    } catch (err) {
-      return out(`⚠️ Venus Pro failed: ${err instanceof Error ? err.message : "unknown error"}`);
-    } finally {
-      releaseAwake();
-      venusBusyRef.current.delete(chat.id); busyChats.current.delete(chat.id); setVenusRun(null);
-      if (showWork) workEnd(chat.id, "venus");
-    }
-  }
-
-  /** A video was attached and the owner wants it studied: Venus Pro saves its look, pace and structure as a TEMPLATE
-   *  (and as a "video" skill of this chat), so a new video can be made in the same style at any time. Works for every video. */
-  async function analyzeTemplateFor(chat: Chat, att: { id: string; name: string }, hint: string, meta: { name?: string; category?: string } = {}): Promise<string> {
-    if (!user) return "";
-    const out = (m: string) => { say(chat.id, m); return m; };
-    if (!e2bKey) return out("Venus Pro needs an E2B key. Add it under API keys first.");
-    if (cfg && !cfg.supabase) return out("Venus Pro needs Supabase for video storage. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy.");
-    if (venusBusyRef.current.has(chat.id)) return out("Venus Pro is already busy in this chat. Wait for it to finish, then ask again.");
-    if (!apiKeys[chat.provider]) return out("No API key is saved for this chat's model.");
-
-    venusBusyRef.current.add(chat.id);
-    busyChats.current.add(chat.id);
-    workStart(chat.id, "Venus Pro is studying the video…", "venus");
-    setVenusRun({ title: `Template: ${att.name}`.slice(0, 48), label: "Starting…", value: null });
-    const releaseAwake = await keepAwake();
-    try {
-      const links = await attachmentLinks(chat.id, [att.id]);
-      if (!links.length) return out("The video could not be opened. Attach it again and ask once more.");
-      say(chat.id, "🧬 Venus Pro is studying your video to save it as a template (about 5-10 minutes, the first time a little more). Progress shows above the message box. Keep this tab open.");
-      const env: PipelineEnv = { uid: user.uid, token: () => user.getIdToken(), e2bKey, apiKeys, pexels: Boolean(cfg?.pexels) };
-      const r = await analyzeVideoTemplate(env, venusHooks(chat.id), {
-        provider: chat.provider, model: chat.model, chatId: chat.id, source: { kind: "url", url: links[0].url, name: att.name },
-        name: meta.name, category: meta.category || categoryOf(hint), hint,
-      });
-      if (r.template) {
-        const t = r.template;
-        const msg = `✅ Template saved: **${t.name}** (${t.category}, ${t.seconds}s, ${t.aspect}, ${t.pace} pace)\n\n${t.summary}\n\n**Structure:** ${t.structure.map((b) => `${b.role} ${b.seconds}s`).join(" → ")}\n\nNow say, for example: “make a ${t.category} video for <your product>: tagline, features, call to action”. Venus Pro clones this style.${r.skill ? `\n\nIt is also saved as a video skill in this chat: ${r.skill}.` : ""}`;
-        await sayNext(chat, msg, [`Make a ${t.category} video like this template`, "Show my saved video templates"]);
-        return msg;
-      }
-      return out(`⚠️ The template could not be saved: ${r.error ?? "unknown error"}`);
-    } catch (err) {
-      return out(`⚠️ Venus Pro failed: ${err instanceof Error ? err.message : "unknown error"}`);
-    } finally {
-      releaseAwake();
-      venusBusyRef.current.delete(chat.id); busyChats.current.delete(chat.id); setVenusRun(null);
-      workEnd(chat.id, "venus");
-    }
-  }
-
-  // ---- Connectors & deploy ----
+  // ---- Connectors ----
 
   async function testConnector(kind: string, token: string): Promise<{ ok: boolean; label?: string; error?: string }> {
     if (!user) return { ok: false, error: "Not signed in." };
@@ -1392,28 +1034,12 @@ export default function DashboardPage() {
     delete toolCache.current[chatId];
   }
 
-  async function runDeploy(chat: Chat, name?: string): Promise<string> {
-    if (!user) return "";
-    const live = chatsRef.current.find((c) => c.id === chat.id) ?? chat;
-    const token = live.connectors?.vercel;
-    const out = (m: string) => { say(chat.id, m); return m; };
-    if (!token) return out("Vercel is not connected for this chat. Open the **Connectors** button (plug icon), add your Vercel token, then ask again.");
-    if (!e2bKey) return out("Deploy needs the computer (E2B key). Add it under API keys first.");
-    workStart(chat.id, "Starting the project computer for the deploy…", "deploy");
-    let sid: string | null = null;
-    try {
-      sid = await acquire({ uid: user.uid, e2bKey }, chat.id, "code"); // the project lives on Venus Apps's computer
-      say(chat.id, "🚀 Deploying to Vercel… this takes up to a minute.");
-      workSet(chat.id, "Deploying to Vercel…", "deploy");
-      const res = await fetch("/api/deploy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ e2bKey, sandboxId: sid, ws: chat.id, vercelToken: token, name: name?.trim() || undefined }) });
-      const data = await readJson(res);
-      if (!res.ok) return out(`⚠️ Deploy failed: ${data?.error ?? "unknown error"}`);
-      const msg = `✅ Live: [${data.url}](${data.url})${data.state && data.state !== "READY" ? `\n\nVercel is still finishing the build (${data.state}) — the link works in a minute.` : ""}`;
-      await sayNext(chat, msg);
-      return msg;
-    } catch (err) {
-      return out(`⚠️ Deploy failed: ${err instanceof Error ? err.message : "unknown error"}`);
-    } finally { workEnd(chat.id, "deploy"); if (sid) void releaseNow(e2bKey, sid); }
+  // ---- Artifacts ----
+
+  /** A teammate builds something (page, app, code, video, slides) as an artifact: one model call, the result carries the artifact block the chat draws. */
+  async function makeArtifactFor(chat: Chat, task: string, who: Member): Promise<string> {
+    const system = `You are ${chat.agentName}. ${personaOf(who)}${ARTIFACT_PROMPT}`;
+    return callLLM(chat, system, task);
   }
 
   // ---- Team ----
@@ -1422,8 +1048,8 @@ export default function DashboardPage() {
     return {
       llm: (system, prompt) => callLLM(chat, system, prompt),
       runPc: (task, who, onLine) => runPcTask(chat, task, false, { quiet: true, showPanel: true, onLine }),
-      runCode: (task, who) => runCodeFor(chat, task, { silent: true, persona: personaOf(who) }),
-      runVideo: (task) => startVenus(chat, task, { silent: true }),
+      runCode: (task, who) => makeArtifactFor(chat, task, who),
+      runVideo: (task, who) => makeArtifactFor(chat, task, who),
     };
   }
 
@@ -1485,8 +1111,6 @@ export default function DashboardPage() {
     const outs: string[] = [];
     for (const c of cmds) {
       if (c.cmd === "task" && c.arg) outs.push("🖥️ " + (await runPcTask(chat, c.arg, false, { quiet: true })));
-      else if (c.cmd === "code" && c.arg) outs.push("💻 " + (await runCodeFor(chat, c.arg, { silent: true, persona: personaOf(who) })));
-      else if (c.cmd === "venus" && c.arg) outs.push("🎬 " + (await startVenus(chat, c.arg, { silent: true })));
       else if (c.cmd === "memory" && c.arg) await applyMemoryCommand(chat, c.arg, true);
     }
     return outs.join("\n\n");
@@ -1529,8 +1153,7 @@ export default function DashboardPage() {
 
   async function runCommands(cmds: Cmd[], chat: Chat) {
     for (const c of cmds) {
-      if (c.cmd === "deploy") await runDeploy(chat, c.arg);
-      else if (c.cmd === "skill" && c.arg) say(chat.id, (await installSkillFrom(chat, c.arg)).message);
+      if (c.cmd === "skill" && c.arg) say(chat.id, (await installSkillFrom(chat, c.arg)).message);
       else if (c.cmd === "memory" && c.arg) await applyMemoryCommand(chat, c.arg);
     }
   }
@@ -1552,8 +1175,6 @@ export default function DashboardPage() {
       case "pc":
         if (!e2bKey) return say(chat.id, "That needs a computer you can watch. Add your E2B key under API keys first.");
         ack("On it — opening the computer. You can watch it work in the panel."); void runPcTask(chat, task, false); return;
-      case "code": ack("Starting this as a coding project."); void runCodeFor(chat, task); return;
-      case "video": ack("Starting the video."); void startVenus(chat, task); return;
       case "team": ack("This needs a few specialists — starting the team."); void runTeam(chat, task); return;
     }
   }
@@ -1595,24 +1216,17 @@ export default function DashboardPage() {
     if (!text || !user || !activeChat || sending) return;
     const chat = activeChat;
     const reply = replyTo; // the agent reply this message is about (null when the owner did not use the reply icon)
-    const video = /^\/video\s+([\s\S]+)/i.exec(text);
-    const code = /^\/code\s+([\s\S]+)/i.exec(text);
     const team = /^\/team\s+([\s\S]+)/i.exec(text);
-    const deploy = /^\/deploy(?:\s+([\s\S]+))?$/i.exec(text);
     const recipe = /^\/recipe(?:\s+([\s\S]*))?$/i.exec(text);
     const forget = /^\/forget\s+([\s\S]+)/i.exec(text);
     const remember = /^\/remember\s+([\s\S]+)/i.exec(text) ?? /^(?:please\s+)?remember(?:\s+that)?[:\s]+([\s\S]{3,})/i.exec(text);
-    const rIntent = repoIntent(text);
     const cIntent = connectIntent(text); // "connect canva": handled by code (below), works in the middle of other work
-    const slash = Boolean(video || code || team || deploy || recipe || rIntent);
+    const slash = Boolean(team || recipe);
     const analysis = e2bKey && !slash ? analyzePcMessage(text) : { pureCommand: null, compound: false, stopAfter: false };
     const key = apiKeys[chat.provider];
-    if (!analysis.pureCommand && !forget && !remember && !deploy && !recipe && !rIntent && !cIntent && !key && !vercelTokenIntent(text, Boolean(pendingCodeRef.current[chat.id]))) { setSettingsOpen(true); return; }
+    if (!analysis.pureCommand && !forget && !remember && !recipe && !cIntent && !key) { setSettingsOpen(true); return; }
 
     const files = slash ? [] : attach.filter((a) => a.status === "ready");
-    // a video attached here is the one Venus Pro edits (or studies for a template) when the owner asks for a video
-    const vidAtt = attach.find((a) => a.status === "ready" && a.kind === "video");
-    if (vidAtt) recentVideoRef.current[chat.id] = { id: vidAtt.id, name: vidAtt.name, at: Date.now() };
     const payload = text + attachmentBlock(files);
     const vision = files.find((a) => a.vision)?.vision;
     files.forEach((a) => rememberPreview(a.id, a.preview)); // the thumbnail stays visible in the sent message
@@ -1620,7 +1234,7 @@ export default function DashboardPage() {
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     setDraft(""); setAttach([]); setReplyTo(null);
 
-    // the reply the owner pointed at travels with the task into chat, computer, Venus Apps, Venus Pro and the team
+    // the reply the owner pointed at travels with the task into chat, computer and the team
     const replyCtx = reply
       ? `\n\nREPLY CONTEXT: the owner is replying to THIS exact earlier message of yours (they clicked its reply icon). Words like "this", "it", "that" and "the above" refer to it. Answer about it and act on it:\n"""\n${reply.preview}\n"""`
       : "";
@@ -1639,7 +1253,7 @@ export default function DashboardPage() {
       } finally { workEnd(chat.id, "collab"); setSending(false); }
     }
     const extra = collab + coopText + replyCtx;
-    // private download links for the attached files travel with a task for the computer / Venus Apps (never stored in the chat)
+    // private download links for the attached files travel with a task for the computer (never stored in the chat)
     let fileLinks = "";
     const attIds = attachmentIdsIn(payload);
     if (attIds.length) {
@@ -1649,70 +1263,10 @@ export default function DashboardPage() {
     const taskExtra = extra + fileLinks;
 
     // explicit commands: the user chose them, no guessing
-    // A video attached here (or just before): what does the owner want with it? The model reads the message in ANY language;
-    // the word lists (English + Hinglish) are the fallback when the model cannot be asked. It never depends on the chat agent's guess.
-    {
-      const recent = recentVideoRef.current[chat.id];
-      const hasRecent = Boolean(recent && Date.now() - recent.at < RECENT_VIDEO_MS);
-      const att = vidAtt ?? (hasRecent ? recent : undefined);
-      if (!video && att && text.length <= 800) {
-        const vEnv: PipelineEnv = { uid: user.uid, token: () => user.getIdToken(), e2bKey: String(e2bKey ?? ""), apiKeys, pexels: false };
-        const verdict = await classifyVideoRequest(vEnv, { provider: chat.provider, model: chat.model }, text, att.name);
-        const action: "edit" | "template" | "other" = verdict?.action
-          ?? (vidAtt && wantsTemplateFromVideo(text) ? "template"
-            : wantsVideoEdit(text) && (vidAtt || /\b(video|clip|footage|reel|ise|isko|is video)\b/i.test(text)) ? "edit" : "other");
-        if (action === "template") { void analyzeTemplateFor(chat, att, text + extra); return; }
-        if (action === "edit") {
-          {
-            // the model's reading is the main one, but the word lists (English + Hinglish) can only ADD to it: a model that misses "motion graphics",
-            // "apne hisab se" or "4 min se 1 min" must not turn the request into plain cuts
-            const fast = editPolicyOf(text);
-            const prev = lastEditRef.current[chat.id];
-            const wantsWhole = /\b(full|whole|entire|keep all|poora|pura|saara|sara)\b/i.test(text);
-            let length: EditPolicy["length"] = verdict?.length ?? fast.length;
-            let seconds: number | undefined = verdict?.seconds ?? fast.seconds;
-            if (length === "keep" && fast.length !== "keep") { length = fast.length; seconds = fast.seconds; }
-            // a follow-up that only adds something ("now with motion graphics") keeps the length that was asked before
-            if (length === "keep" && prev && prev.length !== "keep" && !wantsWhole) { length = prev.length; seconds = prev.seconds; }
-            editVerdictRef.current[chat.id] = {
-              length, ...(length === "target" && seconds ? { seconds } : {}),
-              creative: Boolean(verdict?.creative) || fast.creative,
-              graphics: Boolean(verdict?.graphics) || fast.graphics || Boolean(verdict?.creative) || fast.creative,
-            };
-          }
-          void startVenus(chat, text + extra);
-          return;
-        }
-      }
-    }
     if (recipe) { void runRecipeCmd(chat, recipe[1] ?? ""); return; }
-    if (deploy) { void runDeploy(chat, deploy[1]); return; }
-    if (video) { void startVenus(chat, video[1].trim() + extra); return; }
-    if (code) { void runCodeFor(chat, code[1].trim() + extra); return; }
     if (team) { void runTeam(chat, team[1].trim() + extra); return; }
     if (forget) { await applyMemoryCommand(chat, `forget|${forget[1].trim()}`); return; }
     if (remember) { await applyMemoryCommand(chat, `add|${remember[1].trim()}`); return; }
-    if (rIntent) { void runRepoCommand(chat, rIntent); return; } // /clone, /push, "clone github.com/a/b", "push all changes"
-    // the owner pasted the Vercel token (or said skip) after the agent asked for it
-    const waitingVercel = Boolean(pendingCodeRef.current[chat.id]);
-    const vTok = vercelTokenIntent(text, waitingVercel);
-    if (vTok) {
-      setSending(true);
-      try {
-        await saveConnector("vercel", vTok, chat.id);
-        say(chat.id, "✅ Vercel is connected. The token is stored encrypted; you can change it any time under Connectors.");
-        const pend = pendingCodeRef.current[chat.id];
-        if (pend) { delete pendingCodeRef.current[chat.id]; void runCodeFor(chat, pend); }
-      } finally { setSending(false); }
-      return;
-    }
-    if (waitingVercel && SKIP_PREVIEW_RE.test(text)) {
-      const pend = pendingCodeRef.current[chat.id];
-      delete pendingCodeRef.current[chat.id];
-      say(chat.id, "👍 Okay, building it without a live preview. You can connect Vercel later in Apps (Preview tab).");
-      void runCodeFor(chat, pend);
-      return;
-    }
     let connectHint = "";
     if (cIntent) {
       const done = await runConnectCommand(chat, cIntent);
@@ -1767,7 +1321,7 @@ export default function DashboardPage() {
       const specs = await loadTools(chat);
       const planNote = await openPlanNote(chat);
 
-      // Adding a file to a GitHub repo is not coding: skip "understand" (it could pick the computer / Venus Apps) and answer with tools.
+      // Adding a file to a GitHub repo is not coding: skip "understand" (it could pick the computer) and answer with tools.
       const repoFile = repoFileIntent(text);
       let extraRepo = "";
       let strategyNote = "";
@@ -1802,7 +1356,7 @@ export default function DashboardPage() {
       const fr = await fountBegin(chat.id, text, chat.model, chat.provider); // FOUNT: never throws, empty when off
       const system =
         `You are ${chat.agentName}, an AI teammate working inside AgenticVenus. Be direct and useful, and focus on getting real work done for the person you're talking to.` +
-        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + (chat.connectors?.vercel ? DEPLOY_PROMPT : "") + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT;
+        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT;
       const base = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
       const at = Date.now();
       const userPrompt = (history.pop()?.content ?? text) + fr.block; // FOUNT note rides on the user turn so the cached system prompt stays identical
@@ -1870,7 +1424,7 @@ export default function DashboardPage() {
       }
 
       const parsed = extractCommands(extractToolCalls(replyOut).clean);
-      cmds = parsed.cmds.filter((c) => c.cmd === "memory" || c.cmd === "skill" || c.cmd === "deploy"); // chat can never start heavy work by itself
+      cmds = parsed.cmds.filter((c) => c.cmd === "memory" || c.cmd === "skill"); // chat can never start heavy work by itself
       const body = parsed.clean || (cmds.length ? "Done." : "…");
       if (splitSuggestions(body).next.length) say(chat.id, body);
       else await sayNext(chat, body); // the model forgot the next-step line: a fast model writes it
@@ -1933,7 +1487,7 @@ export default function DashboardPage() {
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor} focusMode={focusMode} onToggleFocus={() => setFocusMode((v) => !v)}
               onIdentity={() => setIdentityOpen(true)}
-              onVenus={() => router.push("/venus")} onSkills={() => router.push(`/skills?chat=${activeChat.id}`)} onRuns={() => router.push("/runs")} onVpassword={() => router.push(`/vpassword?chat=${activeChat.id}`)}
+              onSkills={() => router.push(`/skills?chat=${activeChat.id}`)} onRuns={() => router.push("/runs")} onVpassword={() => router.push(`/vpassword?chat=${activeChat.id}`)}
               onConnectors={() => setConnectorsOpen(true)} hasConnectors={connectedNames.length > 0}
               onRoutines={() => setRoutinesOpen(true)} hasRoutines={routines.some((r) => r.enabled)}
               onTeam={handleTeamClick} teamOpen={teamOpen} teamRunning={Boolean(teamRun)}
@@ -1992,7 +1546,7 @@ export default function DashboardPage() {
                         replyingAt={replyTo?.at ?? null}
                       />
                       {/* the one run bar: a short generic line + timer, right under the last message (video / code / team runs and normal work all use it) */}
-                      {(activeWork || venusRun || serverVenus || codeRun || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={venusRun ?? serverVenus} codeRun={codeRun} teamRun={teamRun} />}
+                      {(activeWork || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={null} codeRun={null} teamRun={teamRun} />}
                     </div>
                   </div>
                   {/* only the dock slot of the Progress panel stays above the message box (no run cards there any more) */}

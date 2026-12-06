@@ -175,7 +175,7 @@ async function launchBackground(a: { uid: string; llm: Llm; biz: BizDoc; goal: s
 }
 
 async function webCall(body: Record<string, unknown>): Promise<string> {
-  const res = await fetch("/api/code/ws", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch("/api/computer-setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const d = await readJson(res);
   if (!res.ok) throw new Error(d?.error || "The web search failed.");
   return String(d.text ?? "");

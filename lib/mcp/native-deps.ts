@@ -1,19 +1,14 @@
-// Server only. The real actions behind lib/mcp/native.ts: the chat's cloud computer (E2B), Venus Apps, the headless browser, the team
-// and Venus Pro. Everything is looked up per chat of the signed-in account (users/{uid}/chats/{chat}); no other account is reachable.
+// Server only. The real actions behind lib/mcp/native.ts: the chat's cloud computer (E2B), the headless browser and the team. Everything is looked up per chat of the signed-in account (users/{uid}/chats/{chat}); no other account is reachable.
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import { connect, performAction, shellCheck, shellStart, takeScreenshot, type PcAction } from "@/lib/e2b-server";
-import { ASSETS, ROOT, checkpoint, codeState, ensureWorkspace, runTool, startCodeSetup } from "@/lib/code-server";
 import { runBrowser, type BrowserOp } from "@/lib/browser-server";
-import { consumeFeature } from "@/lib/billing-server";
 import { byId, TOOL_LABEL } from "@/lib/team-catalog";
-import { sceneCodePrompt } from "@/lib/venus-prompts";
 import { readGroupState, saveNotes, savePins, setWorking } from "@/lib/group-memory";
 import type { GMsg } from "@/lib/group-core";
 import type { ChatDetail, ChatInfo, NativeDeps } from "./native.ts";
 import { pickE2bKey } from "@/lib/e2b-key";
 
-void ASSETS; void ROOT;
 type Raw = { agentName?: string; provider?: string; model?: string; messages?: { role?: string; content?: string; at?: number }[]; pcSandboxId?: string | null; pcPaused?: boolean;
   codeWs?: string | null; repo?: { owner?: string; name?: string } | null; connectors?: Record<string, unknown> };
 
@@ -91,22 +86,6 @@ export function makeNativeDeps(site: { origin?: string; baseUrl?: string }): Nat
       const b = await box(uid, chat);
       return fmtShell(await shellCheck(b.key, b.id, job));
     },
-    async code(uid, chat, call) {
-      const b = await box(uid, chat);
-      const ws = String(b.c.codeWs || chat);
-      const sb = await connect(b.key, b.id);
-      const write = call.name === "write" || call.name === "edit" || call.name === "bash";
-      if (call.name === "write" || call.name === "edit") await consumeFeature(uid, "site", ws); // the plan's website limit applies here too
-      if (write || call.name === "look") await ensureWorkspace(sb, ws);
-      if (call.name === "bash") {
-        const st = await codeState(sb);
-        if (st.state === "none") { await startCodeSetup(sb); return { text: "Venus Apps tools are being installed on the computer (1-3 minutes). Try this command again in a minute." }; }
-        if (st.state === "installing") return { text: "Venus Apps tools are still installing. Try again in a minute." };
-      }
-      const r = await runTool(sb, ws, call, 40_000);
-      if (r.mutated && call.name !== "bash_output") await checkpoint(sb, ws, `Claude: ${call.name}${call.attrs.path ? " " + call.attrs.path : ""}`).catch(() => null);
-      return { text: r.text, ...(r.image ? { image: r.image } : {}) };
-    },
     async browser(uid, url, ops) {
       // the fast hidden browser first (no Cloud PC, no cold start once it is set up); the built-in server browser when it is not available
       try {
@@ -117,10 +96,6 @@ export function makeNativeDeps(site: { origin?: string; baseUrl?: string }): Nat
       } catch { /* fall back */ }
       const r = await runBrowser({ url, ops: ops as unknown as BrowserOp[] });
       return r.snapshot;
-    },
-    sceneGuide(aspect, seconds) {
-      const g = sceneCodePrompt({ scene: { type: "custom", seconds, headline: "(text for the scene)", brief: "(describe the picture and the motion you want)" }, aspect, frames: Math.round(seconds * 30), concept: "" });
-      return "HOW TO USE: send the scene to venus__make_video as {type:\"custom\", seconds, brief, headline, ...any fields your code reads from p, code:\"<the TSX below you write>\"}. Only the TSX goes in `code`. Ignore the line about replying with a ```tsx block: put the code in the `code` field.\n\n" + g;
     },
     async roster(uid, chat) {
       await load(uid, chat);
@@ -146,16 +121,5 @@ export function makeNativeDeps(site: { origin?: string; baseUrl?: string }): Nat
     },
     async groupSave(uid, chat, member, notes, pins) { await saveNotes(uid, chat, member, notes); await savePins(uid, chat, pins); },
     async groupWorking(uid, chat, member, text) { await setWorking(uid, chat, member, text); },
-    async startVideo(uid, chat, plan) {
-      const c = await load(uid, chat);
-      const { startVenusRun } = await import("@/lib/venus-run-server");
-      const now = Date.now();
-      return startVenusRun(uid, {
-        id: "v" + now.toString(36) + Math.random().toString(36).slice(2, 5), title: plan.title, brief: plan.title, seconds: plan.seconds, aspect: plan.aspect, theme: plan.theme,
-        voice: plan.voice, voiceName: "nova", captions: plan.captions, quality: plan.quality, review: false, design: "ai", music: true, origin: "chat", chatId: chat,
-        provider: (c.provider || "anthropic") as never, model: String(c.model || "claude"), stage: "design", status: "idle", createdAt: now, updatedAt: now, mode: "make",
-        storyboardJson: plan.storyboardJson,
-      } as never, { origin: site.origin ?? site.baseUrl ?? "", source: "agent", claudeDriven: true });
-    },
   };
 }

@@ -16,12 +16,12 @@ export const ROUTES: Route[] = [
   { id: "mail", label: "mail.* / gmail.* tools", determinism: 0.9, verifiability: 0.85, cost: 0.05, risk: 0.5 },
   { id: "social", label: "social.* tools", determinism: 0.85, verifiability: 0.85, cost: 0.1, risk: 0.5 },
   { id: "vmaps", label: "vmaps.* (local places, routes, leads)", determinism: 0.8, verifiability: 0.75, cost: 0.1, risk: 0 },
-  { id: "deck", label: "deck.create (presentations)", determinism: 0.7, verifiability: 0.6, cost: 0.15, risk: 0 },
-  { id: "vapp", label: "vapp.* (business apps)", determinism: 0.7, verifiability: 0.6, cost: 0.15, risk: 0.1 },
+  { id: "deck", label: "Write a presentation yourself (artifact)", determinism: 0.7, verifiability: 0.6, cost: 0.15, risk: 0 },
+  { id: "vapp", label: "Write a business app yourself (artifact)", determinism: 0.7, verifiability: 0.6, cost: 0.15, risk: 0.1 },
   { id: "repo", label: "repo.* / github.* tools", determinism: 0.9, verifiability: 0.9, cost: 0.05, risk: 0.4 },
   { id: "web", label: "web.search / web.read + verify.*", determinism: 0.6, verifiability: 0.7, cost: 0.1, risk: 0 },
-  { id: "code", label: "Venus Apps (build software)", determinism: 0.5, verifiability: 0.6, cost: 0.6, risk: 0.2 },
-  { id: "video", label: "Venus Pro (make a video)", determinism: 0.4, verifiability: 0.4, cost: 0.7, risk: 0.1 },
+  { id: "code", label: "Write the software yourself (artifact)", determinism: 0.5, verifiability: 0.6, cost: 0.6, risk: 0.2 },
+  { id: "video", label: "Write a video yourself (artifact)", determinism: 0.4, verifiability: 0.4, cost: 0.7, risk: 0.1 },
   { id: "pc", label: "Live browser (web tasks, files)", determinism: 0.35, verifiability: 0.5, cost: 0.9, risk: 0.5 },
   { id: "team", label: "Team of specialists (multi-step plan)", determinism: 0.4, verifiability: 0.6, cost: 0.95, risk: 0.4 },
   { id: "chat", label: "Plain answer from the model", determinism: 0.3, verifiability: 0.2, cost: 0.02, risk: 0 },
@@ -40,12 +40,12 @@ function fit(id: RouteId, p: Profile, a: Avail): { fit: number; why: string } {
     case "mail": return n.message && !n.list && hasTool(a, /^(mail|gmail)\./) ? z(0.9, "sending/reading mail has a dedicated tool") : z(0, "");
     case "social": return n.social && hasTool(a, /^social\./) ? z(0.9, "connected social account + social.* tools") : z(0, "");
     case "vmaps": return n.local && !n.ui ? z(0.85, "local places/leads are one tool call") : z(0, "");
-    case "deck": return n.deck && !n.code ? z(0.9, "presentations are made by deck.create") : z(0, "");
-    case "vapp": return n.app && !n.code ? z(0.85, "business app is made in chat by vapp.*") : z(0, "");
+    case "deck": return n.deck && !n.code ? z(0.9, "presentations are written as an artifact") : z(0, "");
+    case "vapp": return n.app && !n.code ? z(0.85, "a business app is written as an artifact in the chat") : z(0, "");
     case "repo": return n.repo && !n.code && !n.list ? z(0.8, "repo files are changed by repo/github tools") : z(0, "");
     case "web": return n.live && !n.ui && !n.list ? z(0.7, "needs fresh facts: search, read the page, verify the claim") : z(0, "");
-    case "code": return n.code ? z(0.9, "software must be written") : z(0, "");
-    case "video": return n.video ? z(0.9, "a new video must be rendered") : z(0, "");
+    case "code": return n.code ? z(0.9, "software must be written (as an artifact)") : z(0, "");
+    case "video": return n.video ? z(0.9, "a new video is written as an artifact") : z(0, "");
     case "pc": return a.hasComputer && (n.ui || (n.list && p.quota >= 3) || (n.live && n.list)) ? z(n.ui ? 0.9 : 0.6, n.ui ? "needs a real screen (login/forms/download/terminal)" : "bulk collection from live pages") : z(0, "");
     case "team": return p.steps >= 2 && [n.code, n.video, n.list || n.ui].filter(Boolean).length >= 2 ? z(0.9, "several areas of work: plan and parallelise") : z(0, "");
     case "chat": return z(0.15, "no tool is needed: answer directly");

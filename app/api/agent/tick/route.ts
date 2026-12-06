@@ -3,7 +3,6 @@ import { cronDenied } from "@/lib/cron-auth";
 import { kick, store } from "@/lib/agent/worker";
 import { appBaseUrl } from "@/lib/voice-server";
 import { planTick } from "@/lib/agent/actions";
-import { tickVenus } from "@/lib/venus-run-server";
 import { tickBusiness } from "@/lib/business-server";
 import { tickWatchers } from "@/lib/watchers-server";
 import { tickMeetings } from "@/lib/meetings-server";
@@ -60,8 +59,6 @@ export async function POST(req: Request) {
           out[plan.counted]++; break;
       }
     }
-    // Venus Pro videos that run on the server: wake the ones whose slice died, announce finished ones that were not announced
-    const venus = await tickVenus(site, now).catch(() => ({ checked: 0, resumed: 0, posted: 0 }));
     // Business Hub teams working in the background: start the next steps, collect finished ones, post the report
     const business = await tickBusiness(site, now).catch(() => ({ checked: 0 }));
     // Proactive watchers (mail / calendar / GitHub / routines -> proposals) and dashboard team runs that work in the background
@@ -73,7 +70,7 @@ export async function POST(req: Request) {
     const calendar = await tickCalendar(now).catch(() => ({ users: 0, synced: 0, briefs: 0, agendas: 0 }));
     // Long-term goals: settle finished work sessions, start the ones that are due (cadence, quiet hours and budgets are checked inside)
     const goals = await tickGoals(site, now).catch(() => ({ checked: 0, started: 0, settled: 0, released: 0, needsOwner: 0 }));
-    return NextResponse.json({ ok: true, ...out, venus, business, watchers, teams, groups, meetings, calendar, goals });
+    return NextResponse.json({ ok: true, ...out, business, watchers, teams, groups, meetings, calendar, goals });
   } catch (err) {
     return NextResponse.json({ ok: false, ...out, error: err instanceof Error ? err.message : "Agent tick failed." }, { status: 500 });
   }

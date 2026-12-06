@@ -94,7 +94,7 @@ export default function McpAuthorize() {
             <p className="mb-3 text-center text-xs text-muted">Signed in: {user.email || "your account"}</p>
             <ul className="mb-3 space-y-1 text-sm text-muted">
               <li>â¢ Tools like search, reading, files and research (view only)</li>
-              <li>â¢ Claude will see your list of chats and, for the chat you choose, run its PC, Venus Apps, team, connected apps and schedules</li>
+              <li>â¢ Claude will see your list of chats and, for the chat you choose, run its PC, team, connected apps and schedules</li>
               <li>â¢ Saved passwords and API keys are never shown to Claude</li>
             </ul>
             <label className="mb-4 flex cursor-pointer items-start gap-2 rounded-lg border border-line p-3 text-sm">

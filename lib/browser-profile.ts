@@ -3,7 +3,7 @@
 //  2) the file box: list / download / upload files in the sandbox's Downloads and Documents folders.
 // The profile is sealed with the same AES-256-GCM key as the vault, bound to (user, chat). Nothing is stored in plain text.
 import { connect, exec } from "@/lib/e2b-server";
-import { writeBinary } from "@/lib/venus-server";
+import { writeBinary } from "@/lib/sandbox-core";
 import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server";
 import { loadKeys, seal, unseal, writeKey } from "@/lib/vault-crypto";
 

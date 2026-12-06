@@ -3,7 +3,7 @@
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import { connect, exec, pauseSandbox } from "@/lib/e2b-server";
-import { listTree, q, resolvePath } from "@/lib/code-server";
+import { listTree, q, resolvePath } from "@/lib/sandbox-core";
 import { bm25 } from "@/lib/bm25";
 import { splitSuggestions } from "@/lib/suggest";
 import { rankSkillList } from "@/lib/skills-core";

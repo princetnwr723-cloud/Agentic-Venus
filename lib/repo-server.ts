@@ -2,11 +2,11 @@
 // The GitHub token is only passed to git for a single command (http.extraheader): it is never written into .git/config.
 import { getAdminDb } from "@/lib/firebase-admin";
 import { connect, createSandbox, exec, GONE_PREFIX } from "@/lib/e2b-server";
-import { writeBinary } from "@/lib/venus-server";
+import { writeBinary } from "@/lib/sandbox-core";
 import { resolveValue } from "@/lib/vault";
 import { resolveConnectorsSafe } from "@/lib/tools/connectors";
 import { unpack } from "@/lib/tools/catalog";
-import { q, resolvePath, wsRoot, type Sb } from "@/lib/code-server";
+import { q, resolvePath, wsRoot, type Sb } from "@/lib/sandbox-core";
 import { parseRepo, validBranch } from "@/lib/repo-parse";
 import { pickE2bKey } from "@/lib/e2b-key";
 

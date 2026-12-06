@@ -240,7 +240,7 @@ export const FILE_TOOLS: Def[] = [
   },
   {
     name: "file.pptx", risk: "read", params: "name:string (e.g. pitch.pptx), slides?:[{title:string, bullets?:[string], text?:string, notes?:string}] (the first slide with only a title becomes the cover), content?:string (markdown: each # or ## heading = one slide, lines under it = bullets), accent?:string (hex colour like 3F51B5)",
-    description: "Make a real PowerPoint (.pptx) yourself: clean 16:9 slides with title, bullets, text, speaker notes and a colour theme. Hindi and every other script work. For a deck with photos or charts use the computer or Venus Pro. Gives a private download link.",
+    description: "Make a real PowerPoint (.pptx) yourself: clean 16:9 slides with title, bullets, text, speaker notes and a colour theme. Hindi and every other script work. For a deck with photos or charts write it yourself as an artifact. Gives a private download link.",
     run: async (a, _c, ctx) => {
       const c = need(ctx);
       let slides: Slide[] = [];

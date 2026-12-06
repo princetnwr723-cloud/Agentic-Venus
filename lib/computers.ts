@@ -57,7 +57,7 @@ export async function acquire(env: Env, chatId: string, slot: string): Promise<s
   const existing = (snap.data() as { computers?: Record<string, string> } | undefined)?.computers?.[slot];
   if (existing) {
     try {
-      await post("/api/venus/studio", { action: "status", e2bKey: env.e2bKey, sandboxId: existing });
+      await post("/api/computer-setup", { action: "ping", e2bKey: env.e2bKey, sandboxId: existing });
       touch(existing, env.e2bKey);
       return existing;
     } catch (e) {

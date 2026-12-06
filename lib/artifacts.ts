@@ -1,0 +1,462 @@
+// Artifacts: everything the agent builds for the owner (web pages, apps, games, slide decks, videos, code projects, diagrams, documents)
+// is written by the agent INSIDE ITS REPLY as one fenced block, exactly like Claude's artifacts:
+//
+//   ```artifact type="html" id="snake" title="Snake game"
+//   <!doctype html> ... </html>
+//   ```
+//
+// The chat finds the block, draws a card, and runs the content in a sandboxed iframe (no same-origin, strict CSP).
+// Nothing is stored on the server until the owner presses Publish. This file is pure (no React, no server code).
+
+export type ArtifactKind = "html" | "react" | "svg" | "mermaid" | "markdown" | "deck" | "video" | "code";
+export const ARTIFACT_KINDS: ArtifactKind[] = ["html", "react", "svg", "mermaid", "markdown", "deck", "video", "code"];
+
+export type ArtifactFile = { path: string; content: string };
+export type Artifact = {
+  id: string;
+  kind: ArtifactKind;
+  title: string;
+  content: string;
+  /** code projects: the files (content keeps the raw text) */
+  files?: ArtifactFile[];
+  /** code projects: language of a single file */
+  lang?: string;
+};
+
+export const MAX_ARTIFACT_CHARS = 600_000;
+
+const KIND_ALIASES: Record<string, ArtifactKind> = {
+  html: "html", web: "html", website: "html", page: "html", app: "html", game: "html", "text/html": "html", "application/vnd.ant.html": "html",
+  react: "react", jsx: "react", tsx: "react", component: "react", "application/vnd.ant.react": "react",
+  svg: "svg", "image/svg+xml": "svg",
+  mermaid: "mermaid", diagram: "mermaid", flowchart: "mermaid", "application/vnd.ant.mermaid": "mermaid",
+  markdown: "markdown", md: "markdown", doc: "markdown", document: "markdown", "text/markdown": "markdown", "application/vnd.ant.markdown": "markdown",
+  deck: "deck", slides: "deck", presentation: "deck", ppt: "deck", pptx: "deck",
+  video: "video", reel: "video", animation: "video", movie: "video",
+  code: "code", project: "code", script: "code", "application/vnd.ant.code": "code",
+};
+
+/** `type="html" id="x" title="Hello"` (double or single quotes, or bare words) -> a plain object. */
+export function parseInfo(info: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(info))) out[m[1].toLowerCase()] = (m[2] ?? m[3] ?? m[4] ?? "").trim();
+  return out;
+}
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+
+/** Is this fence line the start of an artifact block? Returns the number of backticks and the attributes. */
+export function artifactFenceStart(line: string): { ticks: number; info: string } | null {
+  const m = /^\s*(`{3,})\s*artifact\b(.*)$/i.exec(line);
+  return m ? { ticks: m[1].length, info: m[2] ?? "" } : null;
+}
+/** Does this line close an artifact fence opened with `ticks` backticks? (a longer fence lets the content hold ``` lines) */
+export const artifactFenceEnd = (line: string, ticks: number) => {
+  const m = /^\s*(`{3,})\s*$/.exec(line);
+  return Boolean(m && m[1].length >= ticks);
+};
+
+/** Parses `<file path="a.js">...</file>` blocks (code projects). */
+export function parseFiles(content: string): ArtifactFile[] {
+  const out: ArtifactFile[] = [];
+  const re = /<file\s+path=(?:"([^"]+)"|'([^']+)')\s*>\n?([\s\S]*?)\n?<\/file>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(content))) {
+    const path = cleanPath(m[1] ?? m[2]);
+    if (path) out.push({ path, content: m[3] });
+  }
+  return out.slice(0, 60);
+}
+export function cleanPath(p: string): string {
+  const s = String(p ?? "").replace(/\\/g, "/").replace(/^\.?\/+/, "").replace(/\/{2,}/g, "/").trim();
+  if (!s || s.split("/").some((x) => x === ".." || x === "") || s.length > 160) return "";
+  return s;
+}
+
+const LANG_EXT: Record<string, string> = { javascript: "js", js: "js", typescript: "ts", ts: "ts", python: "py", py: "py", html: "html", css: "css", json: "json", bash: "sh", sh: "sh", java: "java", go: "go", rust: "rs", c: "c", cpp: "cpp", sql: "sql", ruby: "rb", php: "php" };
+export const extOf = (path: string) => (/\.([A-Za-z0-9]+)$/.exec(path)?.[1] ?? "").toLowerCase();
+
+/** Turns a parsed fence (attributes + body) into an Artifact. Never throws. */
+export function makeArtifact(attrs: Record<string, string>, body: string): Artifact {
+  const rawType = (attrs.type || attrs.kind || attrs.mime || "").toLowerCase().trim();
+  let kind: ArtifactKind = KIND_ALIASES[rawType] ?? guessKind(body);
+  let content = body.replace(/^\n+/, "").replace(/\s+$/, "");
+  // models sometimes wrap the content in a second fence: ```html ... ```
+  const wrapped = /^```[\w+-]*\n([\s\S]*?)\n```$/.exec(content);
+  if (wrapped) content = wrapped[1];
+  if (content.length > MAX_ARTIFACT_CHARS) content = content.slice(0, MAX_ARTIFACT_CHARS);
+  const title = (attrs.title || attrs.name || "").trim().slice(0, 100) || defaultTitle(kind, content);
+  const id = slug(attrs.id || "") || slug(title) || "artifact";
+  const a: Artifact = { id, kind, title, content };
+  if (kind === "code") {
+    const files = parseFiles(content);
+    if (files.length) a.files = files;
+    else {
+      const lang = (attrs.language || attrs.lang || "").toLowerCase();
+      const ext = LANG_EXT[lang] ?? (lang || "txt");
+      const name = cleanPath(attrs.file || attrs.filename || "") || `main.${ext}`;
+      a.files = [{ path: name, content }];
+      a.lang = lang || extOf(name);
+    }
+  }
+  if (kind === "html" && /^\s*(import\s|export\s+default|function\s+App\b|const\s+App\b)/m.test(content.slice(0, 600)) && !/<html|<body|<!doctype/i.test(content.slice(0, 400))) kind = a.kind = "react";
+  return a;
+}
+
+function guessKind(body: string): ArtifactKind {
+  const t = body.trimStart().slice(0, 300).toLowerCase();
+  if (t.startsWith("<svg")) return "svg";
+  if (t.startsWith("<!doctype") || t.startsWith("<html")) return "html";
+  if (/^(graph|flowchart|sequencediagram|classdiagram|statediagram|erdiagram|gantt|pie|mindmap|journey)\b/.test(t)) return "mermaid";
+  if (t.startsWith("{") && /"scenes"/.test(body.slice(0, 2000))) return "video";
+  if (t.startsWith("<file")) return "code";
+  return "html";
+}
+function defaultTitle(kind: ArtifactKind, content: string): string {
+  const t = /<title>([^<]{1,80})<\/title>/i.exec(content)?.[1] ?? /^#\s+(.{1,80})$/m.exec(content)?.[1] ?? "";
+  return t.trim() || { html: "Web page", react: "React app", svg: "Image", mermaid: "Diagram", markdown: "Document", deck: "Presentation", video: "Video", code: "Code" }[kind];
+}
+
+export const KIND_LABEL: Record<ArtifactKind, string> = { html: "Web page", react: "React app", svg: "SVG image", mermaid: "Diagram", markdown: "Document", deck: "Presentation", video: "Video", code: "Code" };
+export const KIND_EXT: Record<ArtifactKind, string> = { html: "html", react: "html", svg: "svg", mermaid: "mmd", markdown: "md", deck: "html", video: "json", code: "txt" };
+
+/* ------------------------------------------------------------------ */
+/* Video spec                                                          */
+/* ------------------------------------------------------------------ */
+
+export type VideoEl = Record<string, unknown>;
+export type VideoScene = { duration: number; bg?: unknown; elements: VideoEl[]; caption?: string; narration?: string; transition?: string };
+export type VideoSpec = { width: number; height: number; fps: number; bg: string; music: string; voice: boolean; title: string; scenes: VideoScene[] };
+
+const num = (v: unknown, d: number, lo: number, hi: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+
+/** Reads the JSON of a video artifact. Tolerates code fences and trailing commas; returns null when there is nothing playable. */
+export function parseVideoSpec(content: string): VideoSpec | null {
+  let t = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+  const i = t.indexOf("{"), j = t.lastIndexOf("}");
+  if (i < 0 || j <= i) return null;
+  t = t.slice(i, j + 1);
+  let raw: any;
+  try { raw = JSON.parse(t); } catch { try { raw = JSON.parse(t.replace(/,\s*([}\]])/g, "$1")); } catch { return null; } }
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.scenes)) return null;
+  const aspect = String(raw.aspect ?? "");
+  let width = num(raw.width, 1280, 320, 1920), height = num(raw.height, 720, 320, 1920);
+  if (aspect === "9:16") { width = 720; height = 1280; } else if (aspect === "1:1") { width = 1080; height = 1080; } else if (aspect === "16:9" && !raw.width) { width = 1280; height = 720; }
+  const scenes: VideoScene[] = raw.scenes.slice(0, 60).map((s: any) => ({
+    duration: num(s?.duration, 4, 0.5, 60),
+    bg: s?.bg,
+    elements: Array.isArray(s?.elements) ? s.elements.slice(0, 80).filter((e: unknown) => e && typeof e === "object") : [],
+    caption: s?.caption ? String(s.caption).slice(0, 300) : undefined,
+    narration: s?.narration ? String(s.narration).slice(0, 600) : undefined,
+    transition: s?.transition ? String(s.transition).slice(0, 12) : undefined,
+  })).filter((s: VideoScene) => s.elements.length || s.caption);
+  if (!scenes.length) return null;
+  return {
+    width, height, fps: num(raw.fps, 30, 12, 60), bg: String(raw.bg ?? "#0b0b10").slice(0, 40),
+    music: ["none", "calm", "upbeat", "cinematic"].includes(String(raw.music)) ? String(raw.music) : "calm",
+    voice: raw.voice !== false, title: String(raw.title ?? "").slice(0, 100), scenes,
+  };
+}
+export const videoSeconds = (v: VideoSpec) => v.scenes.reduce((n, s) => n + s.duration, 0);
+
+/* ------------------------------------------------------------------ */
+/* The sandbox page                                                    */
+/* ------------------------------------------------------------------ */
+
+const CSP =
+  "default-src 'none'; " +
+  "script-src 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.tailwindcss.com https://code.jquery.com; " +
+  "style-src 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
+  "font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net data:; " +
+  "img-src data: blob: https:; media-src data: blob: https:; " +
+  "connect-src https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; worker-src blob:; " +
+  "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+/** Runs first in every sandbox: storage that works without same-origin, window.storage, error reporting, print + size messages. */
+const SHIM = String.raw`(function(){
+var P=function(m){try{parent.postMessage(Object.assign({__art:1},m),"*")}catch(e){}};
+function mem(){var d={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
+["localStorage","sessionStorage"].forEach(function(n){try{void window[n]}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(_){}}});
+var pend={},seq=0;
+function call(op,a){return new Promise(function(res,rej){var id=++seq;pend[id]={res:res,rej:rej};P({t:"storage",id:id,op:op,args:a});setTimeout(function(){if(pend[id]){delete pend[id];rej(new Error("storage timeout"))}},8000)})}
+window.addEventListener("message",function(e){var d=e.data;if(!d||!d.__art)return;
+if(d.t==="storage-res"&&pend[d.id]){var p=pend[d.id];delete pend[d.id];d.err?p.rej(new Error(d.err)):p.res(d.value)}
+if(d.t==="print"){try{window.print()}catch(_){}}
+if(d.t==="ai-res"&&pend[d.id]){var q=pend[d.id];delete pend[d.id];d.err?q.rej(new Error(d.err)):q.res(d.value)}});
+window.storage={get:function(k){return call("get",[k])},set:function(k,v){return call("set",[k,v])},delete:function(k){return call("delete",[k])},list:function(p){return call("list",[p||""])}};
+window.claude={complete:function(prompt){return new Promise(function(res,rej){var id=++seq;pend[id]={res:res,rej:rej};P({t:"ai",id:id,prompt:String(prompt).slice(0,12000)});setTimeout(function(){if(pend[id]){delete pend[id];rej(new Error("AI timeout"))}},90000)})}};
+window.addEventListener("error",function(e){P({t:"error",msg:String(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"")})});
+window.addEventListener("unhandledrejection",function(e){P({t:"error",msg:"Unhandled promise: "+String((e.reason&&e.reason.message)||e.reason)})});
+var _ce=console.error;console.error=function(){try{P({t:"log",level:"error",msg:[].slice.call(arguments).map(String).join(" ").slice(0,400)})}catch(_){}_ce.apply(console,arguments)};
+var _cl=console.log;console.log=function(){try{P({t:"log",level:"log",msg:[].slice.call(arguments).map(function(x){try{return typeof x==="object"?JSON.stringify(x):String(x)}catch(_){return String(x)}}).join(" ").slice(0,400)})}catch(_){}_cl.apply(console,arguments)};
+window.addEventListener("load",function(){P({t:"ready"})});
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a){var h=a.getAttribute("href")||"";if(/^https?:/i.test(h)){e.preventDefault();P({t:"open",url:h})}}},true);
+})();`;
+
+const BASE_CSS = "html,body{margin:0;min-height:100%}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,system-ui,sans-serif}";
+const head = (extra = "") => `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${SHIM}</script>${extra}`;
+
+/** Puts our meta + shim at the start of a full HTML document the model wrote. */
+function inject(html: string, extraHead = ""): string {
+  const h = head(extraHead);
+  if (/<head[\s>]/i.test(html)) return html.replace(/<head([^>]*)>/i, (_m, a) => `<head${a}>${h}`);
+  if (/<html[\s>]/i.test(html)) return html.replace(/<html([^>]*)>/i, (_m, a) => `<html${a}><head>${h}</head>`);
+  return `<!doctype html><html><head>${h}<style>${BASE_CSS}</style></head><body>${html}</body></html>`;
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Safe to put inside <script> as a JSON string. */
+const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+const URL_REACT = "https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js";
+const URL_REACT_DOM = "https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js";
+const URL_BABEL = "https://cdn.jsdelivr.net/npm/@babel/standalone@7.26.4/babel.min.js";
+const URL_TAILWIND = "https://cdn.tailwindcss.com/3.4.17";
+const URL_RECHARTS = "https://cdn.jsdelivr.net/npm/recharts@2.12.7/umd/Recharts.js";
+const URL_PROPTYPES = "https://cdn.jsdelivr.net/npm/prop-types@15.8.1/prop-types.min.js";
+const URL_REACT_IS = "https://cdn.jsdelivr.net/npm/react-is@18.3.1/umd/react-is.production.min.js";
+const URL_MERMAID = "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js";
+const URL_PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js";
+
+/** React artifact: one JSX file with a default export. `import` lines for react / recharts are turned into globals. */
+function reactDoc(src: string): string {
+  const uses = (m: string) => new RegExp(`from\\s+['"]${m}['"]`).test(src);
+  const globals: string[] = [];
+  let code = src.replace(/^[ \t]*import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?[ \t]*$/gm, (_all, what: string, mod: string) => {
+    const m = /\{([^}]*)\}/.exec(what);
+    const list = m ? m[1].split(",").map((x) => x.trim().replace(/\s+as\s+/, ": ")).filter(Boolean) : [];
+    if (mod === "react" && list.length) globals.push(`const {${list.join(", ")}} = React;`);
+    else if (mod === "recharts" && list.length) globals.push(`const {${list.join(", ")}} = window.Recharts;`);
+    else if (mod !== "react") globals.push(`/* "${mod}" is not available in the sandbox */`);
+    return "";
+  });
+  code = code.replace(/^[ \t]*import\s+['"][^'"]+['"];?[ \t]*$/gm, "");
+  let mount = "";
+  code = code.replace(/export\s+default\s+(?:(?:async\s+)?function\s*\*?\s*|class\s+)([A-Za-z_$][\w$]*)/, (m, name: string) => { mount = name; return m.replace(/export\s+default\s+/, ""); });
+  if (!mount) code = code.replace(/export\s+default\s+([A-Za-z_$][\w$]*)\s*;?[ \t]*$/m, (_m, name: string) => { mount = name; return ""; });
+  if (!mount) code = code.replace(/export\s+default\s+/, () => { mount = "__Default"; return "const __Default = "; });
+  code = code.replace(/^export\s+(?=const|let|var|function|class)/gm, "");
+  if (!mount) mount = /(?:function|const|class)\s+(App)\b/.exec(code)?.[1] ?? "App";
+  const scripts = `<script src="${URL_REACT}"></script><script src="${URL_REACT_DOM}"></script>` +
+    (uses("recharts") ? `<script src="${URL_PROPTYPES}"></script><script src="${URL_REACT_IS}"></script><script src="${URL_RECHARTS}"></script>` : "") +
+    `<script src="${URL_TAILWIND}"></script><script src="${URL_BABEL}"></script>`;
+  const full = `const {useState,useEffect,useRef,useMemo,useCallback,useReducer,useContext,createContext,Fragment,useLayoutEffect}=React;\n${globals.join("\n")}\n${code}\n;window.__Mount=typeof ${mount}!=="undefined"?${mount}:null;`;
+  const body =
+    `<div id="root"></div><script type="text/plain" id="__src">${esc(full)}</script>` +
+    `<script>(function(){function fail(e){var m=String((e&&e.message)||e);document.getElementById("root").innerHTML='<pre style="color:#b91c1c;padding:16px;white-space:pre-wrap;font:13px monospace"></pre>';document.querySelector("#root pre").textContent=m;window.dispatchEvent(new ErrorEvent("error",{message:m}))}try{var s=document.getElementById("__src").textContent;var out=Babel.transform(s,{presets:["react"],filename:"app.jsx"}).code;(0,eval)(out);var C=window.__Mount;if(!C)throw new Error("Export a default React component.");ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(C))}catch(e){fail(e)}})();</script>`;
+  return `<!doctype html><html><head>${head(scripts)}<style>${BASE_CSS}</style></head><body>${body}</body></html>`;
+}
+
+function svgDoc(svg: string): string {
+  const safe = svg.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+\s*=\s*("[^"]*"|'[^']*')/gi, "");
+  return `<!doctype html><html><head>${head()}<style>${BASE_CSS}body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:#fff}svg{max-width:100%;max-height:100vh;height:auto}</style></head><body>${safe}</body></html>`;
+}
+
+function mermaidDoc(src: string): string {
+  return `<!doctype html><html><head>${head(`<script src="${URL_MERMAID}"></script>`)}<style>${BASE_CSS}body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:#fff;padding:12px;box-sizing:border-box}.mermaid{max-width:100%}</style></head><body><pre class="mermaid">${esc(src)}</pre><script>try{mermaid.initialize({startOnLoad:false,theme:"neutral",securityLevel:"strict"});mermaid.run({querySelector:".mermaid"}).catch(function(e){window.dispatchEvent(new ErrorEvent("error",{message:"Diagram error: "+(e&&e.message||e)}))})}catch(e){window.dispatchEvent(new ErrorEvent("error",{message:String(e.message||e)}))}</script></body></html>`;
+}
+
+/* ---------------- slide deck ---------------- */
+
+const DECK_CSS = `html,body{margin:0;height:100%;background:#0a0a0d;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,system-ui,sans-serif;color:#fff}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#scaler{width:1280px;height:720px;position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#111;box-shadow:0 20px 80px rgba(0,0,0,.5)}
+.slide{position:absolute;inset:0;width:1280px;height:720px;box-sizing:border-box;padding:64px 80px;display:none;overflow:hidden}
+.slide.on{display:block;animation:sIn .45s ease}
+:where(.slide) h1{font-size:68px;line-height:1.08;margin:0 0 24px}:where(.slide) h2{font-size:46px;line-height:1.12;margin:0 0 20px}:where(.slide) p,:where(.slide) li{font-size:28px;line-height:1.45}:where(.slide) ul{padding-left:1.1em}
+@keyframes sIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#bar{position:fixed;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12);z-index:5}#bar i{display:block;height:100%;background:#3FC9AE;width:0;transition:width .3s}
+#nav{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;z-index:6;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);padding:6px 10px;border-radius:999px;font-size:12px;opacity:0;transition:opacity .2s}
+body:hover #nav,#nav:focus-within{opacity:1}
+#nav button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;color:#fff;font-size:15px}#nav button:hover{background:rgba(255,255,255,.18)}
+@media print{html,body{height:auto;overflow:visible;background:#fff}#stage{position:static;display:block}#scaler{position:static;transform:none!important;width:1280px;height:auto;box-shadow:none;overflow:visible}.slide{display:block!important;position:relative;page-break-after:always;break-after:page;animation:none}#bar,#nav{display:none}@page{size:1280px 720px;margin:0}}`;
+const DECK_JS = String.raw`(function(){var slides=[].slice.call(document.querySelectorAll(".slide")),n=slides.length,i=0,sc=document.getElementById("scaler"),bar=document.querySelector("#bar i"),lab=document.getElementById("lab");
+function fit(){var s=Math.min(innerWidth/1280,innerHeight/720);sc.style.transform="translate(-50%,-50%) scale("+s+")"}
+function go(k){i=Math.max(0,Math.min(n-1,k));slides.forEach(function(s,j){s.classList.toggle("on",j===i)});bar.style.width=((i+1)/n*100)+"%";lab.textContent=(i+1)+" / "+n;try{history.replaceState(null,"","#"+(i+1))}catch(e){}parent.postMessage({__art:1,t:"slide",i:i,n:n},"*")}
+addEventListener("resize",fit);fit();
+addEventListener("keydown",function(e){if(["ArrowRight","PageDown"," ","Enter"].indexOf(e.key)>=0){e.preventDefault();go(i+1)}else if(["ArrowLeft","PageUp","Backspace"].indexOf(e.key)>=0){e.preventDefault();go(i-1)}else if(e.key==="Home")go(0);else if(e.key==="End")go(n-1);else if(e.key==="f"||e.key==="F"){parent.postMessage({__art:1,t:"fullscreen"},"*")}});
+var tx=0;addEventListener("touchstart",function(e){tx=e.touches[0].clientX},{passive:true});addEventListener("touchend",function(e){var d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>40)go(i+(d<0?1:-1))});
+document.getElementById("prev").onclick=function(){go(i-1)};document.getElementById("next").onclick=function(){go(i+1)};
+addEventListener("message",function(e){var d=e.data;if(d&&d.__art&&d.t==="goto")go(d.i)});
+go(0)})();`;
+
+/** Splits deck content into slides: <section> blocks. Content with no <section> is cut at <hr> / "---" lines, or becomes one slide. */
+export function deckSlides(content: string): { css: string; slides: string[] } {
+  let css = "";
+  const body = content.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi, (_m, c: string) => { css += c + "\n"; return ""; }).replace(/<!doctype[^>]*>|<\/?(?:html|head|body)[^>]*>|<meta[^>]*>|<title>[\s\S]*?<\/title>/gi, "");
+  const secs: string[] = [];
+  const re = /<section\b([^>]*)>([\s\S]*?)<\/section>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(body))) {
+    const attrs = m[1];
+    const cls = /class\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const rest = attrs.replace(/class\s*=\s*(?:"[^"]*"|'[^']*')/i, "");
+    secs.push(`<div class="slide${cls ? " " + (cls[1] ?? cls[2]) : ""}"${rest}>${m[2]}</div>`);
+  }
+  if (secs.length) return { css, slides: secs };
+  const parts = body.split(/\n\s*(?:<hr\s*\/?>|---)\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return { css, slides: (parts.length ? parts : [body]).map((p) => `<div class="slide">${p}</div>`) };
+}
+export const deckCount = (content: string) => deckSlides(content).slides.length;
+
+function deckDoc(content: string): string {
+  const { css, slides } = deckSlides(content);
+  return `<!doctype html><html><head>${head()}<style>${DECK_CSS}\n${css}</style></head><body><div id="stage"><div id="scaler">${slides.join("\n")}</div></div><div id="bar"><i></i></div><div id="nav"><button id="prev" aria-label="Previous">‹</button><span id="lab"></span><button id="next" aria-label="Next">›</button></div><script>${DECK_JS}</script></body></html>`;
+}
+
+/* ---------------- video ---------------- */
+
+const VIDEO_CSS = `html,body{margin:0;height:100%;background:#050507;color:#fff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,system-ui,sans-serif;overflow:hidden}
+#wrap{position:fixed;inset:0;display:flex;flex-direction:column}
+#view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+canvas{max-width:100%;max-height:100%;background:#000;border-radius:10px;box-shadow:0 10px 50px rgba(0,0,0,.6)}
+#ctl{display:flex;align-items:center;gap:10px;padding:8px 12px 12px;font-size:12px}
+#ctl button{all:unset;cursor:pointer;width:34px;height:34px;border-radius:999px;background:#ffffff1a;display:flex;align-items:center;justify-content:center;font-size:14px}#ctl button:hover{background:#ffffff33}
+#seek{flex:1;accent-color:#3FC9AE;height:4px}
+#exp{width:auto!important;padding:0 14px;font-size:12px;background:#3FC9AE!important;color:#06201b;font-weight:600}
+#msg{position:absolute;left:0;right:0;top:12px;text-align:center;font-size:12px;opacity:.85;pointer-events:none}`;
+
+/** The player. Draws every scene on one canvas, plays music with WebAudio, speaks narration (preview), and exports a real .webm file. */
+const VIDEO_JS = String.raw`(function(){
+var S=window.__SPEC,W=S.width,H=S.height,FPS=S.fps,cv=document.getElementById("cv"),g=cv.getContext("2d");cv.width=W;cv.height=H;
+var T=0,total=0,starts=[];S.scenes.forEach(function(s){starts.push(total);total+=s.duration});
+var playing=false,last=0,seek=document.getElementById("seek"),tl=document.getElementById("tl"),pb=document.getElementById("pb"),msg=document.getElementById("msg"),exporting=false;
+var imgs={};function img(src){if(!/^data:image\//.test(src))return null;if(!imgs[src]){var i=new Image();i.src=src;imgs[src]=i}return imgs[src].complete&&imgs[src].naturalWidth?imgs[src]:null}
+function ease(t){t=Math.max(0,Math.min(1,t));return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2}
+function col(c,d){return typeof c==="string"&&c?c:d}
+function bg(b,p){if(!b){g.fillStyle=S.bg;g.fillRect(0,0,W,H);return}
+if(typeof b==="string"){g.fillStyle=b;g.fillRect(0,0,W,H);return}
+if(b.type==="gradient"&&b.colors&&b.colors.length){var a=(b.angle==null?135:b.angle)*Math.PI/180,cx=W/2,cy=H/2,r=Math.sqrt(W*W+H*H)/2,dx=Math.cos(a)*r,dy=Math.sin(a)*r;var gr=g.createLinearGradient(cx-dx,cy-dy,cx+dx,cy+dy);b.colors.forEach(function(c,i){gr.addColorStop(i/Math.max(1,b.colors.length-1),String(c))});g.fillStyle=gr;g.fillRect(0,0,W,H);return}
+if(b.type==="radial"&&b.colors&&b.colors.length){var rg=g.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.7);b.colors.forEach(function(c,i){rg.addColorStop(i/Math.max(1,b.colors.length-1),String(c))});g.fillStyle=rg;g.fillRect(0,0,W,H);return}
+g.fillStyle=col(b.color,S.bg);g.fillRect(0,0,W,H)}
+function anim(e,t){var d=+e.delay||0,u=+e.dur||.7,k=ease((t-d)/u),o={a:1,x:0,y:0,s:1,r:0,vis:t>=d};var A=e.anim||"fade";
+if(t<d){o.a=0;return o}
+if(A==="none")return o;
+o.a=k;if(A==="fadeUp"){o.y=(1-k)*40}else if(A==="fadeDown"){o.y=-(1-k)*40}else if(A==="slideLeft"){o.x=(1-k)*-120}else if(A==="slideRight"){o.x=(1-k)*120}else if(A==="zoom"){o.s=.6+.4*k}else if(A==="pop"){var p=(t-d)/u;o.s=p<1?(1-Math.pow(1-p,3))*1.12:1.12-.12*Math.min(1,(p-1)*4)}else if(A==="spin"){o.r=(1-k)*-Math.PI/2;o.s=.5+.5*k}else if(A==="typewriter"){o.a=1;o.type=k}
+return o}
+function wrap(txt,max,font){g.font=font;var ws=String(txt).split(/\s+/),ln=[],cur="";ws.forEach(function(w){var t=cur?cur+" "+w:w;if(g.measureText(t).width>max&&cur){ln.push(cur);cur=w}else cur=t});if(cur)ln.push(cur);return ln}
+function drawEl(e,t){var o=anim(e,t);if(!o.vis||o.a<=0)return;var x=(e.x==null?.5:+e.x)*W,y=(e.y==null?.5:+e.y)*H;g.save();g.globalAlpha=Math.max(0,Math.min(1,o.a))*(e.opacity==null?1:+e.opacity);g.translate(x+o.x,y+o.y);if(o.r)g.rotate(o.r);if(o.s!==1)g.scale(o.s,o.s);
+var ty=e.type;
+if(ty==="text"){var size=(+e.size||64)*(W/1280),font=(e.weight||700)+" "+size+"px "+(e.font||"-apple-system,'Segoe UI',Inter,sans-serif");var mw=((+e.w||.8)*W);var txt=String(e.text||"");if(o.type!=null)txt=txt.slice(0,Math.ceil(txt.length*o.type));var ls=wrap(txt,mw,font);g.font=font;g.textAlign=e.align||"center";g.textBaseline="middle";g.fillStyle=col(e.color,"#fff");var lh=size*(+e.lineHeight||1.2),y0=-(ls.length-1)*lh/2;if(e.shadow){g.shadowColor="rgba(0,0,0,.45)";g.shadowBlur=size*.3;g.shadowOffsetY=size*.08}
+ls.forEach(function(l,i){g.fillText(l,0,y0+i*lh)})}
+else if(ty==="shape"){var w=(+e.w||.2)*W,h=(+e.h||.2)*H;g.fillStyle=col(e.color,"#3FC9AE");var sh=e.shape||"rect";if(sh==="circle"){g.beginPath();g.ellipse(0,0,w/2,h/2,0,0,7);g.fill()}else if(sh==="line"){g.strokeStyle=g.fillStyle;g.lineWidth=+e.stroke||4;g.beginPath();g.moveTo(-w/2,0);g.lineTo(w/2,0);g.stroke()}else{var r=Math.min(w,h)/2*Math.min(1,+e.radius||0);g.beginPath();if(g.roundRect)g.roundRect(-w/2,-h/2,w,h,r);else g.rect(-w/2,-h/2,w,h);g.fill();if(e.border){g.strokeStyle=col(e.border,"#fff");g.lineWidth=+e.stroke||3;g.stroke()}}}
+else if(ty==="bar"){var bw=(+e.w||.5)*W,bh=(+e.h||.03)*H,pr=Math.max(0,Math.min(1,(+e.value||0)*ease((t-(+e.delay||0))/(+e.dur||1))));g.fillStyle="rgba(255,255,255,.15)";g.fillRect(-bw/2,-bh/2,bw,bh);g.fillStyle=col(e.color,"#3FC9AE");g.fillRect(-bw/2,-bh/2,bw*pr,bh)}
+else if(ty==="counter"){var size2=(+e.size||96)*(W/1280),from=+e.from||0,to=+e.to||0,v=from+(to-from)*ease((t-(+e.delay||0))/(+e.dur||1.5));g.font=(e.weight||800)+" "+size2+"px -apple-system,Segoe UI,Inter,sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillStyle=col(e.color,"#fff");g.fillText((e.prefix||"")+Math.round(v).toLocaleString()+(e.suffix||""),0,0)}
+else if(ty==="image"){var im=img(String(e.src||""));if(im){var iw=(+e.w||.4)*W,ih=iw*im.naturalHeight/im.naturalWidth;g.drawImage(im,-iw/2,-ih/2,iw,ih)}}
+g.restore()}
+function render(t){t=Math.max(0,Math.min(total-.001,t));var k=0;for(var i=0;i<starts.length;i++)if(t>=starts[i])k=i;var sc=S.scenes[k],lt=t-starts[k];bg(sc.bg,lt);
+sc.elements.forEach(function(e){drawEl(e,lt)});
+var cap=sc.caption;if(cap&&S.captions!==false){var fs=Math.round(W*.026);g.font="600 "+fs+"px -apple-system,Segoe UI,sans-serif";var ls=wrap(cap,W*.8,g.font);g.textAlign="center";g.textBaseline="middle";var bh2=ls.length*fs*1.35+fs*.8,by=H-bh2/2-H*.05;g.fillStyle="rgba(0,0,0,.55)";var bw2=Math.min(W*.86,Math.max.apply(null,ls.map(function(l){return g.measureText(l).width}))+fs*1.6);g.beginPath();if(g.roundRect)g.roundRect(W/2-bw2/2,by-bh2/2,bw2,bh2,fs*.5);else g.rect(W/2-bw2/2,by-bh2/2,bw2,bh2);g.fill();g.fillStyle="#fff";ls.forEach(function(l,i){g.fillText(l,W/2,by-bh2/2+fs*.4+fs*.675+i*fs*1.35)})}
+var tr=sc.transition||"fade";if(tr!=="none"&&lt<.35&&k>0){g.fillStyle="rgba(0,0,0,"+(1-ease(lt/.35))*.85+")";g.fillRect(0,0,W,H)}
+seek.value=String(Math.round(t/total*1000));tl.textContent=fmt(t)+" / "+fmt(total);return k}
+function fmt(t){t=Math.floor(t);return Math.floor(t/60)+":"+("0"+t%60).slice(-2)}
+/* music */
+var AC=null,musicNodes=[],dest=null;
+function startMusic(forRecord){if(S.music==="none")return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();var out=AC.createGain();out.gain.value=0;out.gain.linearRampToValueAtTime(.16,AC.currentTime+1.5);out.connect(AC.destination);if(forRecord){dest=AC.createMediaStreamDestination();out.connect(dest)}
+var style={calm:[[0,4,7,12],70,"sine"],upbeat:[[0,4,7,9],120,"triangle"],cinematic:[[0,3,7,10],56,"sawtooth"]}[S.music]||[[0,4,7,12],70,"sine"];var root=(S.music==="cinematic"?110:146.83),notes=style[0],bpm=style[1],step=60/bpm;
+var lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=S.music==="cinematic"?700:1400;lp.connect(out);var t0=AC.currentTime+.05,n=Math.ceil((total-T)/step)+2;
+for(var i=0;i<n;i++){var f=root*Math.pow(2,notes[i%notes.length]/12)*(i%8>=4?1.122:1),o=AC.createOscillator(),ga=AC.createGain();o.type=style[2];o.frequency.value=f;ga.gain.setValueAtTime(0,t0+i*step);ga.gain.linearRampToValueAtTime(.5,t0+i*step+.04);ga.gain.exponentialRampToValueAtTime(.001,t0+i*step+step*1.8);o.connect(ga);ga.connect(lp);o.start(t0+i*step);o.stop(t0+i*step+step*2);musicNodes.push(o)}
+if(S.music!=="calm"){for(var j=0;j<n*2;j++){var b=AC.createOscillator(),bg2=AC.createGain();b.type="sine";b.frequency.setValueAtTime(120,t0+j*step/2);b.frequency.exponentialRampToValueAtTime(45,t0+j*step/2+.12);bg2.gain.setValueAtTime(j%2?.0:.55,t0+j*step/2);bg2.gain.exponentialRampToValueAtTime(.001,t0+j*step/2+.22);b.connect(bg2);bg2.connect(out);b.start(t0+j*step/2);b.stop(t0+j*step/2+.25);musicNodes.push(b)}}}catch(e){}}
+function stopMusic(){musicNodes.forEach(function(o){try{o.stop()}catch(e){}});musicNodes=[];try{AC&&AC.close()}catch(e){}AC=null;dest=null}
+/* narration (preview only: the browser cannot record the speech voice) */
+var spoken=-1;function speak(k){if(exporting||!S.voice||!window.speechSynthesis||k===spoken)return;spoken=k;try{speechSynthesis.cancel();var tx=S.scenes[k].narration;if(tx){var u=new SpeechSynthesisUtterance(tx);u.rate=1.02;speechSynthesis.speak(u)}}catch(e){}}
+function loop(ts){if(!playing)return;var dt=(ts-last)/1000;last=ts;T+=dt;if(T>=total){T=total-.001;render(T);pause();T=0;render(0);return}var k=render(T);speak(k);requestAnimationFrame(loop)}
+function play(){if(playing)return;if(T>=total-.01)T=0;playing=true;last=performance.now();spoken=-1;startMusic(false);pb.textContent="❚❚";requestAnimationFrame(loop)}
+function pause(){playing=false;pb.textContent="▶";stopMusic();try{speechSynthesis.cancel()}catch(e){}}
+pb.onclick=function(){playing?pause():play()};
+seek.oninput=function(){var was=playing;if(was)pause();T=seek.value/1000*total;render(T);spoken=-1};
+document.addEventListener("keydown",function(e){if(e.key===" "){e.preventDefault();pb.click()}});
+/* export: records the canvas in real time (plus the music) into a .webm file */
+document.getElementById("exp").onclick=function(){if(exporting)return;if(!window.MediaRecorder||!cv.captureStream){msg.textContent="This browser cannot export video. Use Chrome, Edge or Firefox.";return}
+exporting=true;pause();T=0;render(0);var btn=this;btn.textContent="Recording 0%";var mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].filter(function(m){return MediaRecorder.isTypeSupported(m)})[0]||"video/webm";
+startMusic(true);var tracks=cv.captureStream(FPS).getTracks();if(dest)dest.stream.getAudioTracks().forEach(function(t){tracks.push(t)});var rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mime,videoBitsPerSecond:W>1280?9e6:5e6}),chunks=[];rec.ondataavailable=function(ev){if(ev.data.size)chunks.push(ev.data)};
+rec.onstop=function(){stopMusic();exporting=false;btn.textContent="Download .webm";var blob=new Blob(chunks,{type:"video/webm"});var rd=new FileReader();rd.onload=function(){parent.postMessage({__art:1,t:"download",name:(S.title||"video").replace(/[^\w-]+/g,"-").slice(0,40)+".webm",mime:"video/webm",data:rd.result},"*");msg.textContent="Video saved. If no download started, press Download in the top bar."};rd.readAsDataURL(blob);T=0;render(0)};
+rec.start(250);var t0=performance.now();(function tick(){var el=(performance.now()-t0)/1000;T=Math.min(total-.001,el);var k=render(T);btn.textContent="Recording "+Math.round(el/total*100)+"%";if(el>=total){setTimeout(function(){rec.stop()},300);return}requestAnimationFrame(tick)})()};
+render(0);parent.postMessage({__art:1,t:"video",seconds:total,scenes:S.scenes.length},"*");
+})();`;
+
+function videoDoc(spec: VideoSpec): string {
+  return `<!doctype html><html><head>${head()}<style>${VIDEO_CSS}</style></head><body><div id="wrap"><div id="view"><canvas id="cv"></canvas></div><div id="msg"></div><div id="ctl"><button id="pb" aria-label="Play">▶</button><input id="seek" type="range" min="0" max="1000" value="0"><span id="tl">0:00</span><button id="exp">Export .webm</button></div></div><script>window.__SPEC=${jsonForScript(spec)};</script><script>${VIDEO_JS}</script></body></html>`;
+}
+
+/* ---------------- code projects ---------------- */
+
+/** Inlines local css / js files into the project's index.html so the preview needs no server. */
+function bundleHtml(files: ArtifactFile[]): string | null {
+  const find = (p: string) => files.find((f) => f.path === p || f.path.endsWith("/" + p.replace(/^\.?\//, "")));
+  const idx = files.find((f) => /(^|\/)index\.html?$/i.test(f.path)) ?? files.find((f) => /\.html?$/i.test(f.path));
+  if (!idx) return null;
+  const dir = idx.path.includes("/") ? idx.path.slice(0, idx.path.lastIndexOf("/") + 1) : "";
+  const get = (href: string) => find(cleanPath(dir + href.replace(/^\.?\//, ""))) ?? find(cleanPath(href));
+  let html = idx.content;
+  html = html.replace(/<link\b[^>]*href=["']([^"']+)["'][^>]*>/gi, (m, href: string) => {
+    if (/^(https?:)?\/\//i.test(href) || !/stylesheet|\.css/i.test(m)) return m;
+    const f = get(href); return f ? `<style>${f.content}</style>` : m;
+  });
+  html = html.replace(/<script\b([^>]*)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (m, a: string, src: string, b: string) => {
+    if (/^(https?:)?\/\//i.test(src)) return m;
+    const f = get(src); return f ? `<script${a}${b}>${f.content.replace(/<\/script/gi, "<\\/script")}</script>` : m;
+  });
+  return html;
+}
+
+const RUN_CSS = `body{margin:0;background:#0d0d10;color:#e6e6ea;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}#out{padding:14px;white-space:pre-wrap;word-break:break-word}.err{color:#ff8a80}.dim{color:#8b8a90}`;
+/** Console runner for a single .js or .py file. */
+function runnerDoc(file: ArtifactFile): string | null {
+  const ext = extOf(file.path);
+  const out = `<div id="out"></div>`;
+  const log = `var o=document.getElementById("out");function w(t,c){var d=document.createElement("div");if(c)d.className=c;d.textContent=t;o.appendChild(d)}`;
+  if (ext === "js" || ext === "mjs") {
+    return `<!doctype html><html><head>${head()}<style>${RUN_CSS}</style></head><body>${out}<script>${log}var _l=console.log;console.log=function(){w([].slice.call(arguments).map(function(x){try{return typeof x==="object"?JSON.stringify(x,null,2):String(x)}catch(e){return String(x)}}).join(" "))};console.error=function(){w([].slice.call(arguments).join(" "),"err")};window.addEventListener("error",function(e){w("Error: "+e.message,"err")});w("▶ ${esc(file.path)}","dim");</script><script>try{${file.content.replace(/<\/script/gi, "<\\/script")}\n}catch(e){w("Error: "+e.message,"err")}</script></body></html>`;
+  }
+  if (ext === "py") {
+    return `<!doctype html><html><head>${head(`<script src="${URL_PYODIDE}"></script>`)}<style>${RUN_CSS}</style></head><body>${out}<script>${log}w("Loading Python…","dim");(async function(){try{var py=await loadPyodide();py.setStdout({batched:function(s){w(s)}});py.setStderr({batched:function(s){w(s,"err")}});o.innerHTML="";w("▶ ${esc(file.path)}","dim");await py.runPythonAsync(${jsonForScript(file.content)})}catch(e){w(String(e.message||e),"err")}})();</script></body></html>`;
+  }
+  return null;
+}
+
+/** What a code project can show in its Preview tab: a bundled page, a console run, or nothing. */
+export function codePreview(files: ArtifactFile[]): { doc: string; how: "page" | "run" } | null {
+  const page = bundleHtml(files);
+  if (page) return { doc: inject(page), how: "page" };
+  const one = files.find((f) => ["js", "mjs", "py"].includes(extOf(f.path)));
+  const run = one ? runnerDoc(one) : null;
+  return run ? { doc: run, how: "run" } : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public: the document for an artifact                                */
+/* ------------------------------------------------------------------ */
+
+/** The full HTML page the sandbox iframe shows, or null when the artifact is shown natively (markdown) or cannot be shown yet. */
+export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">): string | null {
+  switch (a.kind) {
+    case "html": return inject(a.content);
+    case "react": return reactDoc(a.content);
+    case "svg": return svgDoc(a.content);
+    case "mermaid": return mermaidDoc(a.content);
+    case "deck": return deckDoc(a.content);
+    case "video": { const s = parseVideoSpec(a.content); return s ? videoDoc(s) : null; }
+    case "code": return codePreview(a.files ?? parseFiles(a.content))?.doc ?? null;
+    default: return null;
+  }
+}
+
+/** A standalone file the owner can download and open anywhere. */
+export function downloadable(a: Artifact): { name: string; mime: string; text: string } {
+  const base = slug(a.title) || "artifact";
+  if (a.kind === "html" || a.kind === "react" || a.kind === "deck" || a.kind === "video") {
+    const doc = buildSrcDoc(a) ?? a.content;
+    return { name: `${base}.html`, mime: "text/html", text: doc };
+  }
+  if (a.kind === "svg") return { name: `${base}.svg`, mime: "image/svg+xml", text: a.content };
+  if (a.kind === "markdown") return { name: `${base}.md`, mime: "text/markdown", text: a.content };
+  if (a.kind === "mermaid") return { name: `${base}.mmd`, mime: "text/plain", text: a.content };
+  const f = a.files?.[0];
+  return { name: f ? f.path.split("/").pop() || `${base}.txt` : `${base}.txt`, mime: "text/plain", text: f ? f.content : a.content };
+}
+
+/** Does this finished artifact have something visual to show? */
+export const hasPreview = (a: Artifact): boolean => a.kind === "markdown" ? true : buildSrcDoc(a) !== null;

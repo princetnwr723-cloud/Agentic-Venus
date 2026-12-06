@@ -100,7 +100,6 @@ export const SECTIONS_C: Group[] = [
       { t: "Usage window", p: "Limits refresh every 5 hours, like a session limit rather than a fixed message count." },
       { t: "Bring your own AI keys", p: "Every plan can use your own model keys." },
       { t: "Computer time", p: "Computer-agent time grows with the plan and becomes always-on on higher plans." },
-      { t: "Videos and sites per day", p: "Venus Pro videos and Venus Apps sites per day grow with the plan." },
       { t: "Early access", p: "Higher plans see new features first." },
       { t: "Upgrading", p: "Upgrade from inside the app. Limits change straight away." },
       { t: "Limits are server-side", p: "The server decides your plan, never the browser." },

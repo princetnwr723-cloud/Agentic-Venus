@@ -12,7 +12,7 @@ import { previewFor } from "@/lib/attach-client";
 import { parseWork } from "@/lib/chat-files";
 import AttachCard from "@/components/dashboard/AttachCard";
 import FileCard from "@/components/dashboard/FileCard";
-import { CodeCard, ReplayCard, VideoCard } from "@/components/dashboard/WorkCards";
+import { ReplayCard } from "@/components/dashboard/WorkCards";
 import FountFeedback from "@/components/fount/FountFeedback";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
@@ -198,7 +198,7 @@ export default function ChatThread({
         const work = isAssistant && !card ? parseWork(body) : null;
         const st = work ? statusOf(work.text) : { text: "", s: null };
         const shownText = work ? st.text : body;
-        const cardCount = work ? work.files.length + (work.replay ? 1 : 0) + (work.video ? 1 : 0) + (work.code ? 1 : 0) : 0;
+        const cardCount = work ? work.files.length + (work.replay ? 1 : 0) : 0;
         const showBubble = Boolean(card) || Boolean(shownText.trim()) || cardCount === 0;
         const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
         const sameSpeaker = i > 0 && messages[i - 1].role === "assistant";
@@ -242,8 +242,6 @@ export default function ChatThread({
 
                 {work && cardCount > 0 && (
                   <div className={`${showBubble ? "mt-2.5" : ""} space-y-2.5`}>
-                    {work.code && <CodeCard chatId={work.code.chatId} status={work.code.status} fresh={fresh} />}
-                    {work.video && <VideoCard path={work.video.path} projectId={work.video.projectId} title={work.video.title} />}
                     {work.replay && <ReplayCard path={work.replay.path} />}
                     {work.files.map((f) => <FileCard key={f.path} file={f} />)}
                   </div>

@@ -7,7 +7,7 @@ The agent is **open source**. The **official hosted service** keeps its plans, l
 
 | Part | Where it lives | Can the community change it? |
 |---|---|---|
-| Agent, tools, UI, Venus Apps, Venus Pro, connectors, skills | this repository | Yes, pull requests welcome |
+| Agent, tools, UI, artifacts (pages, apps, slides, videos), connectors, skills | this repository | Yes, pull requests welcome |
 | Plans, usage limits, payment checks | server code in this repository, running on **our** servers with **our** secrets | Reviewed by maintainers only (see `.github/protected-paths.txt`) |
 | Payment data, plan and usage records, API keys | our Firebase project and hosting | Never in the repository |
 

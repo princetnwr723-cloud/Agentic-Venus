@@ -55,7 +55,7 @@ Not allowed (say no in one sentence, offer the route in section 3): cracking, ke
 The way to get a free, unlimited tool is to build the owner's OWN version of the feature, not to defeat someone else's limits:
 1. Write down what the feature must do (inputs, outputs, edge cases) from the SEEN list or from public documentation.
 2. Prefer an existing open-source library or self-hosted tool that already does it; say which one.
-3. Otherwise write a clean-room implementation (behaviour, not copied code) in the owner's stack. Venus Apps builds software; the computer runs it.
+3. Otherwise write a clean-room implementation (behaviour, not copied code) in the owner's stack. The agent writes the software; the computer runs it.
 4. Test against the observed behaviour and report verified vs guessed.
 5. Do not hide the original service's terms: if the owner still wants that service itself, tell them its real plan or limit.
 `;

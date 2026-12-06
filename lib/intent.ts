@@ -3,35 +3,33 @@ import { socialToolIntent } from "@/lib/social-intent";
 import { REA_REFUSAL, reaBlocked } from "@/lib/rea-policy";
 import { localSearchIntent } from "@/lib/vmaps/leads";
 
-export type Intent = "chat" | "set_role" | "assemble" | "pc" | "code" | "video" | "team" | "remember" | "forget" | "clarify";
-export type Then = "pc" | "assemble" | "team" | "code";
+export type Intent = "chat" | "set_role" | "assemble" | "pc" | "team" | "remember" | "forget" | "clarify";
+export type Then = "pc" | "assemble" | "team";
 export type Understanding = { intent: Intent; task: string; reply: string; role: string; why: string; facts: string[]; then: Then[] };
 
-const INTENTS: Intent[] = ["chat", "set_role", "assemble", "pc", "code", "video", "team", "remember", "forget", "clarify"];
+const INTENTS: Intent[] = ["chat", "set_role", "assemble", "pc", "team", "remember", "forget", "clarify"];
 
 const SYSTEM = `You are the "understand first" brain of an AI agent. Read the user's latest message and decide what they REALLY want right now. Reply with ONE JSON object only (no prose, no fences):
 {"intent":"...","task":"...","reply":"...","role":"...","facts":[],"then":[],"why":"..."}
 
-HOW THE AGENT WORKS: real work that needs a live computer the user can watch is intent "pc": research on live websites, collecting leads or any list, scraping, reading a whole GitHub repository, forms, logins, downloads, terminal/system work, signing up for services, audits, comparisons that need live data. The coding studio ("code") is ONLY for building or changing software (a presentation, PPT or slide deck is NOT software: it is chat, made with the deck.create tool). Chat is for conversation AND for everything a connected tool can do in a call.
+HOW THE AGENT WORKS: real work that needs a live computer the user can watch is intent "pc": research on live websites, collecting leads or any list, scraping, reading a whole GitHub repository, forms, logins, downloads, terminal/system work, signing up for services, audits, comparisons that need live data. Building something to look at or run (a website, app, game, tool, script, presentation, video, diagram, document) is NOT computer work: the agent writes it itself right in its reply, so that is plain \"chat\".
 
 INTENTS
 - set_role: the user tells you WHO you are or gives your job ("you are my CEO", "from now on you are the lead developer of this project", "tum meri company ke head ho"). Put the role in one sentence in "role". If the same message ALSO asks for work (read the repo, assign a team...), put those steps in "then" and the remaining work as ONE self-contained instruction in "task".
 - assemble: the user asks you to hire / assemble / assign / set up a team. Nothing is started.
-- chat: questions, discussion, advice, writing, brainstorming, opinions, simple status, small lookups, AND making a presentation / PPT / PowerPoint / slides / pitch deck (the built-in deck.create tool designs it and saves it in the Decks window: NEVER code, NEVER pc, NEVER a website), AND every action a connected tool can do directly: sending, reading or searching email (gmail.*, email.*), messages (whatsapp/sms/telegram/slack), Google Sheets/Calendar/Drive (oauth_google), and posting, UPLOADING an already finished Venus Pro video (also "upload another one", "post it again"), or researching on a connected social platform (YouTube, X, LinkedIn, Facebook, Instagram, Threads, TikTok, Pinterest, Reddit) with the social.* tools, and adding / editing / deleting files in a GitHub repo (github.put_files, or repo.write_file + repo.push when the repo is cloned). This stays "chat" even for MANY recipients, files or platforms: the chat calls the tool. NEVER "pc", "video" or "code" for these ("video" means MAKING a new video, never uploading one). Leave "reply" empty.
+- chat: questions, discussion, advice, writing, brainstorming, opinions, simple status, small lookups, AND making a website / app / game / script / video / reel / presentation / PPT / slides / pitch deck / diagram / document (the agent writes it itself: NEVER pc), AND every action a connected tool can do directly: sending, reading or searching email (gmail.*, email.*), messages (whatsapp/sms/telegram/slack), Google Sheets/Calendar/Drive (oauth_google), and posting, UPLOADING an already finished video (also "upload another one", "post it again"), or researching on a connected social platform (YouTube, X, LinkedIn, Facebook, Instagram, Threads, TikTok, Pinterest, Reddit) with the social.* tools, and adding / editing / deleting files in a GitHub repo (github.put_files, or repo.write_file + repo.push when the repo is cloned). This stays "chat" even for MANY recipients, files or platforms: the chat calls the tool. NEVER "pc", "video" or "code" for these ("video" means MAKING a new video, never uploading one). Leave "reply" empty.
 - pc: ONE job that needs a live computer (see above), including analysing or reverse engineering software (REA runs on the computer). If no tool call can do it, it is pc.
-- code: ONE job that is software to build or change (website, app, script, bug fix, new feature). NEVER for research, leads, reading, writing, plans, company/role setup, sending email, or adding a file to a repo.
-- video: ONE motion-graphics video or reel.
 - team: the request has 2 or more steps (listed 1,2,3 or sequenced with "then / phir / uske baad") or needs 2+ different areas of work (for example website + video + leads). The agent splits it into steps by itself, brings the right specialists in automatically, and runs independent steps in parallel and dependent steps one after the other. The user NEVER has to say "team" or "assemble".
 - remember / forget: the user states a lasting fact or preference / asks to forget something.
 - clarify: the user wants work done but an essential detail is missing. "reply" = ONE short question.
 
 FIELDS
 - facts: durable facts or preferences the user stated about themselves, their business, their projects or how they want things done ([] if none). Max 3, each one short sentence. Never passwords, keys, tokens, card data.
-- then: ONLY with set_role. Ordered steps from "pc", "assemble", "team", "code".
+- then: ONLY with set_role. Ordered steps from "pc", "assemble", "team".
 
 RULES
-- Between chat and pc for a TASK (not a question): choose chat if a connected tool in the list can do it, otherwise pc. Between code and pc: code ONLY if software must be written.
-- One single job = pc / code / video. Two or more steps or areas = team.
+- Between chat and pc for a TASK (not a question): choose chat if a connected tool in the list can do it or if the agent can simply write the result (code, page, slides, video, document), otherwise pc.
+- One single job = pc. Two or more steps or areas = team.
 - Introductions, role statements and "what would you do" are never work orders by themselves.
 - "task" must be self-contained (resolve "do it", "haan kar do" from the recent messages).
 - "reply" is short (max 2 lines) for non-chat intents, in clear English. Never claim the work is done.`;
@@ -50,7 +48,7 @@ const MAIL_ACT = /\b(send|bhej\w*|write|draft|reply|follow\s?-?up|forward)\b/i;
 const FINDY = /\b(find|collect|gather|scrape|extract|research|generate|compile|list|dhund\w*|dhoond\w*|nikal\w*)\b/i;
 
 
-// A presentation / PPT / slide deck is made with the deck.* tools (the Decks window): never as a website in Venus Apps, never on the computer.
+// A presentation / PPT / slide deck is written by the agent as an artifact: never on the computer.
 const DECK_NOUN = /\b(presentations?|ppts?|pptx|power\s?points?|slide\s?decks?|slides?|pitch\s?decks?|decks?)\b/i;
 const DECK_VERB = /\b(make|create|build|prepare|design|generate|write|draft|need|want|redo|redesign|change|edit|update|bana\w*|bna\w*|banwa\w*|tayyar|chahiye|chaahiye|de\s?do|dedo|karo|kar\s?do|kardo|lik\w*)\b/i;
 const SITE_WORD = /\b(website|web\s?site|web\s?app|webapp|landing\s?page|react|next\.?js|html\s?page)\b/i;
@@ -63,7 +61,7 @@ export function deckIntent(t: string): boolean {
   return DECK_VERB.test(text);
 }
 
-// ---------- Venus Apps: "mera restaurant hai, dashboard bana do" is a business app made in the chat (vapp.* tools), NOT software for Venus Apps ----------
+// ---------- "mera restaurant hai, dashboard bana do" is a business app made in the chat as an artifact ----------
 const APP_CMD = /^\s*\/(?:app|vapp)(?:\s+([\s\S]*))?$/i;
 const APP_BIZ = /\b(restaurants?|restro|resto|caf[eé]s?|bakery|bakeries|dhaba|hotels?|salons?|parlou?rs?|spa|clinics?|gyms?|fitness|shops?|stores?|dukaan|dukan|kirana|pharmacy|boutique|canteen|cloud\s?kitchen|food\s?truck|tiffin|mess|coaching|business|vyapar|vyapaar)\b/i;
 const APP_OBJ = /\b(dashboard|tracker|orders?|menu|bookings?|appointments?|inventory|stock|billing|customers?|crm|khata|udhaar|expenses?|sales|qr|tables?|reservations?|members?|attendance|staff|loyalty)\b/i;
@@ -90,7 +88,7 @@ export function appIntent(t: string): boolean {
 // ---------- Vmaps: "dentists in Hisar ke leads nikalo", "Hisar se Delhi tak" is ONE tool call on the server (vmaps.find), never the computer ----------
 // Leads from a named website or social network (LinkedIn, Justdial, scraping ...) still need the computer.
 const MAP_WEB = /\b(linkedin|instagram|facebook|justdial|indiamart|sulekha|twitter|youtube|reddit|crunchbase|apollo|scrape|scraping|crawl|crawler|login|log in|download)\b/i;
-/** A local places / routes / business-leads request that the Vmaps tools answer directly: plain chat, no computer, no Venus Apps, no team. */
+/** A local places / routes / business-leads request that the Vmaps tools answer directly: plain chat, no computer, no team. */
 export function mapsIntent(t: string): boolean {
   const text = String(t ?? "").trim();
   if (!text || text.length > 600 || text.startsWith("/")) return false;
@@ -150,8 +148,8 @@ export function forcePc(t: string, tools: string[] = []): boolean {
 function heuristic(text: string, hasComputer: boolean): Understanding | null {
   const base = { task: text, reply: "", role: "", why: "keyword fallback (the model step failed)", facts: [] as string[], then: [] as Then[] };
   if (repoFileIntent(text)) return null; // plain chat with tools
-  if (deckIntent(text)) return null; // plain chat: the deck.create tool makes the presentation
-  if (appIntent(text)) return null; // plain chat: the vapp.* tools make the business app
+  if (deckIntent(text)) return null; // plain chat: the agent writes the presentation
+  if (appIntent(text)) return null; // plain chat: the agent writes the business app
   if (mapsIntent(text)) return null; // plain chat: the vmaps.* tools answer it
   if (SET_ROLE.test(text) && !CODE_RE.test(text)) {
     const then: Then[] = [];
@@ -160,7 +158,7 @@ function heuristic(text: string, hasComputer: boolean): Understanding | null {
     return { ...base, intent: "set_role", role: text.slice(0, 300), then };
   }
   if (hasComputer && needsTeam(text)) return { ...base, intent: "team" };
-  if (CODE_RE.test(text)) return { ...base, intent: "code" };
+  if (CODE_RE.test(text)) return { ...base, intent: "chat" };
   if (forcePc(text)) return { ...base, intent: "pc" };
   return null;
 }
@@ -172,8 +170,8 @@ export async function understand(
   // Cracks, licence / paywall / quota bypass and similar are never run: answer right away, no model call, no computer.
   if (reaBlocked(a.text)) return { intent: "clarify", task: "", reply: REA_REFUSAL, role: "", why: "bypass / crack request refused", facts: [], then: [] };
   const forced = forcePc(a.text, a.tools);
-  // A business dashboard / tracker / ordering page is made in this chat by the vapp.* tools (a live app card), never by Venus Apps or the computer.
-  if (!forced && appIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Venus App: made in this chat with the vapp.* tools", facts: [], then: [] };
+  // Anything the agent can write itself (page, app, game, script, slides, video, diagram, document) is an artifact in the chat, never computer work.
+  if (!forced && (appIntent(a.text) || CODE_RE.test(a.text) || SITE_WORD.test(a.text) || deckIntent(a.text) || D_VIDEO.test(a.text)) && !(a.hasComputer && needsTeam(a.text, a.tools))) return { intent: "chat", task: "", reply: "", role: "", why: "made in the chat as an artifact", facts: [], then: [] };
   // Local places, routes and business leads: the vmaps.* tools answer in the chat. Never the computer (that is what made "dentists in Hisar" open the PC).
   if (!forced && mapsIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Vmaps: local leads / places / route answered by the vmaps.* tools", facts: [], then: [] };
   const socialJob = !forced && socialToolIntent(a.text, a.tools, a.recent.map((m) => m.content).join("\n"));
@@ -199,7 +197,7 @@ ${a.text.slice(0, 1500)}`
     const u: Understanding = {
       intent, task: String(p.task ?? "").trim(), reply: String(p.reply ?? "").trim(), role: String(p.role ?? "").trim(), why: String(p.why ?? "").slice(0, 200),
       facts: (Array.isArray(p.facts) ? p.facts : []).map((x) => String(x).trim()).filter((x) => x.length >= 6 && x.length <= 300).slice(0, 3),
-      then: (Array.isArray(p.then) ? p.then : []).map(String).filter((x): x is Then => ["pc", "assemble", "team", "code"].includes(x)).slice(0, 3),
+      then: (Array.isArray(p.then) ? p.then : []).map(String).filter((x): x is Then => ["pc", "assemble", "team"].includes(x)).slice(0, 3),
     };
 
     // Several steps / several areas of work: the agent plans the steps and brings in the specialists by itself.
@@ -213,18 +211,18 @@ ${a.text.slice(0, 1500)}`
     if (socialJob && ["pc", "code", "video", "team", "clarify"].includes(intent)) { u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "social media job: handled by the social.* tools"; }
 
     if (!forced && appIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent)) {
-      u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "Venus App: made in this chat with the vapp.* tools";
+      u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "made in the chat as an artifact";
     }
 
-    // A presentation is made by the deck.create tool (saved in Decks): never Venus Apps, never the computer, never a team of specialists.
+    // A presentation is written by the agent as an artifact: never the computer, never a team of specialists.
     if (deckIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent) && !(intent === "team" && (D_VIDEO.test(a.text) || D_PC.test(a.text)))) {
-      u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "presentation: made with the deck.create tool (Decks window)";
+      u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "presentation: written in the chat as an artifact";
     }
 
     // A work order must never be answered as plain chat (that is how fake "verified leads" appeared).
     if (forced && (intent === "chat" || intent === "clarify")) { u.intent = intent = "pc"; u.why = "work order: forced to the computer"; }
-    // ...and a job a connected tool does in a call must never open the computer or Venus Apps.
-    if (!forced && repoFileIntent(a.text) && (intent === "pc" || intent === "code")) { u.intent = intent = "chat"; u.why = "repo file task: handled by chat tools"; }
+    // ...and a job a connected tool does in a call must never open the computer.
+    if (!forced && repoFileIntent(a.text) && (intent === "pc")) { u.intent = intent = "chat"; u.why = "repo file task: handled by chat tools"; }
     if (["pc", "code", "video", "team"].includes(intent) && !u.task) u.task = a.text;
     if (intent === "set_role" && !u.role) u.role = a.text.slice(0, 300);
     if (intent === "set_role" && !u.then.length) {

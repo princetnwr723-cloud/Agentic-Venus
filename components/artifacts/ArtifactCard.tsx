@@ -1,0 +1,114 @@
+"use client";
+// The card drawn in the chat for an ```artifact block. While the agent is still writing it shows a live "creating" card;
+// when the block is finished it shows a small live preview, and opens the full viewer on click.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Download, Loader2, Maximize2 } from "lucide-react";
+import ArtifactFrame from "@/components/artifacts/ArtifactFrame";
+import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
+import KindIcon from "@/components/artifacts/KindIcon";
+import { KIND_LABEL, deckCount, downloadable, hasPreview, makeArtifact, parseInfo, parseVideoSpec, videoSeconds, type Artifact } from "@/lib/artifacts";
+import { registerArtifact, saveText, useVersions } from "@/lib/artifacts-client";
+import { getActiveChat } from "@/lib/avatar-activity";
+
+const W = "34rem";
+
+function Thumb({ a, ns }: { a: Artifact; ns: string }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.4);
+  const [seen, setSeen] = useState(false);
+  const portrait = a.kind === "video" && (parseVideoSpec(a.content)?.height ?? 0) > (parseVideoSpec(a.content)?.width ?? 1);
+  useEffect(() => {
+    const e = wrap.current; if (!e) return;
+    const ro = new ResizeObserver(() => setScale(e.clientWidth / (portrait ? 720 : 1280)));
+    ro.observe(e);
+    const io = new IntersectionObserver((en) => { if (en.some((x) => x.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
+    io.observe(e);
+    return () => { ro.disconnect(); io.disconnect(); };
+  }, [portrait]);
+  const w = portrait ? 720 : 1280, h = portrait ? 1280 : 720;
+  return (
+    <div ref={wrap} className="relative w-full overflow-hidden bg-white" style={{ height: `${Math.min(h * scale, 340)}px`, maxHeight: 340 }}>
+      {seen && (
+        <div style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+          <ArtifactFrame artifact={a} ns={ns} title={a.title} inert className="block" />
+        </div>
+      )}
+      {!seen && <div className="absolute inset-0 flex items-center justify-center text-xs text-faint">Preview</div>}
+    </div>
+  );
+}
+
+function MarkdownTeaser({ text }: { text: string }) {
+  const lines = text.split("\n").filter((l) => l.trim()).slice(0, 6).map((l) => l.replace(/^#+\s*/, "").replace(/[*_`>]/g, ""));
+  return <div className="space-y-1 px-4 py-3 text-[12.5px] leading-snug text-muted">{lines.map((l, i) => <div key={i} className={i === 0 ? "font-semibold text-ink" : "truncate"}>{l}</div>)}</div>;
+}
+
+/** Called by the chat's Markdown for every ```artifact block. `closed` is false while the model is still writing it. */
+export default function ArtifactCard({ info, body, closed }: { info: string; body: string; closed: boolean }) {
+  const attrs = useMemo(() => parseInfo(info), [info]);
+  const a = useMemo(() => (closed ? makeArtifact(attrs, body) : null), [closed, attrs, body]);
+  const chat = getActiveChat() ?? "chat";
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // register finished artifacts so later blocks with the same id show up as versions
+  useEffect(() => { if (a) registerArtifact(chat, a); }, [a, chat]);
+  const versions = useVersions(chat, a?.id ?? "");
+
+  /* ---------- still being written ---------- */
+  if (!a) {
+    const lines = body.split("\n");
+    const tail = lines.slice(-3).map((l) => l.slice(0, 90));
+    const kindGuess = makeArtifact(attrs, "").kind;
+    const title = attrs.title || "Creating…";
+    return (
+      <div className="my-2 overflow-hidden rounded-xl border border-line bg-panel" style={{ width: W, maxWidth: "100%" }}>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-panel2"><KindIcon kind={kindGuess} size={18} /></div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-semibold text-ink">{title}</div>
+            <div className="text-[11.5px] text-faint">{KIND_LABEL[kindGuess]} · writing… {body.length.toLocaleString()} characters</div>
+          </div>
+          <Loader2 size={16} className="animate-spin text-avatar-teal" />
+        </div>
+        <div className="h-0.5 overflow-hidden bg-line"><div className="h-full w-1/3 animate-pulse rounded bg-avatar-teal" /></div>
+        <pre className="m-0 max-h-[4.6rem] overflow-hidden px-4 py-2 font-mono text-[11px] leading-snug text-faint">{tail.join("\n")}</pre>
+      </div>
+    );
+  }
+
+  /* ---------- finished ---------- */
+  const at = versions.findIndex((v) => v.content === a.content && v.title === a.title && v.kind === a.kind);
+  const vn = at >= 0 ? at + 1 : versions.length || 1;
+  const latest = versions.length <= 1 || at === versions.length - 1;
+  const ns = `${chat}:${a.id}`;
+  const sub = a.kind === "deck" ? `${deckCount(a.content)} slides` : a.kind === "video" ? (() => { const s = parseVideoSpec(a.content); return s ? `${Math.round(videoSeconds(s))} s · ${s.scenes.length} scenes` : "video"; })() : a.kind === "code" ? `${a.files?.length ?? 1} file${(a.files?.length ?? 1) > 1 ? "s" : ""}` : KIND_LABEL[a.kind];
+  const visual = a.kind !== "markdown" && hasPreview(a);
+  const copy = async (e: React.MouseEvent) => { e.stopPropagation(); try { await navigator.clipboard.writeText(a.files && a.files.length === 1 ? a.files[0].content : a.content); setCopied(true); setTimeout(() => setCopied(false), 1300); } catch { /* blocked */ } };
+  const dl = (e: React.MouseEvent) => { e.stopPropagation(); const d = downloadable(a); saveText(d.name, d.mime, d.text); };
+  const btn = "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition hover:bg-panel2 hover:text-ink";
+
+  return (
+    <>
+      <div className="my-2 overflow-hidden rounded-xl border border-line bg-panel" style={{ width: W, maxWidth: "100%" }}>
+        <button type="button" onClick={() => setOpen(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-panel2/50">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-panel2"><KindIcon kind={a.kind} size={18} /></div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[14px] font-semibold text-ink">{a.title}</div>
+            <div className="text-[11.5px] text-faint">{sub}{versions.length > 1 ? ` · v${vn}${latest ? "" : " (earlier)"}` : ""} · tap to open</div>
+          </div>
+          <Maximize2 size={15} className="shrink-0 text-faint" />
+        </button>
+        {latest && visual && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><Thumb a={a} ns={ns} /></div>}
+        {latest && a.kind === "markdown" && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><MarkdownTeaser text={a.content} /></div>}
+        {latest && a.kind === "code" && !visual && <pre className="m-0 max-h-24 cursor-pointer overflow-hidden border-t border-line px-4 py-2 font-mono text-[11px] leading-snug text-faint" onClick={() => setOpen(true)}>{(a.files?.[0]?.content ?? a.content).split("\n").slice(0, 5).join("\n")}</pre>}
+        <div className="flex items-center gap-0.5 border-t border-line px-2 py-1">
+          <button type="button" onClick={() => setOpen(true)} className={btn}>Open</button>
+          <button type="button" onClick={copy} className={btn}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}</button>
+          <button type="button" onClick={dl} className={btn}><Download size={13} />Download</button>
+        </div>
+      </div>
+      {open && <ArtifactViewer versions={versions.length ? versions : [a]} start={at >= 0 ? at : Math.max(0, versions.length - 1)} chatId={getActiveChat()} ns={ns} onClose={() => setOpen(false)} />}
+    </>
+  );
+}

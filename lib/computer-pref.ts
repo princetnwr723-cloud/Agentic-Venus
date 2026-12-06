@@ -1,4 +1,4 @@
-// Server-only. Which computer does a SERVER-side job use (a routine, a scheduled task, a background agent, Venus Pro / Code
+// Server-only. Which computer does a SERVER-side job use (a routine, a scheduled task, a background agent, the video maker / Code
 // started with the app closed)? The user's own computer (phone or PC) first, the cloud (E2B) computer when that one is offline.
 // The choice lives here, in ONE place: lib/vault.ts calls pickComputerKey() whenever the saved "e2b" secret is opened.
 import { getAdminDb } from "@/lib/firebase-admin";

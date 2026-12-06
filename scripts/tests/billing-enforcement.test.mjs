@@ -8,9 +8,6 @@ const src = (p) => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const MUST_CALL = {
   "app/api/chat/route.ts": ["assertTokens", "addTokens"],
   "app/api/chat/stream/route.ts": ["assertTokens", "addTokens"],
-  "app/api/venus/ai/route.ts": ["assertTokens", "addTokens"],
-  "app/api/venus/studio/route.ts": ["consumeFeature", "addTokens"],
-  "app/api/code/ws/route.ts": ["consumeFeature"],
   "app/api/runner/route.ts": ["assertPcAllowed", "openPcJob", "settlePcJob"],
   "lib/pc-start-server.ts": ["assertPcAllowed", "openPcJob"],
   "lib/pc-tick.ts": ["pcExhausted", "settlePcJob"],
@@ -31,7 +28,7 @@ test("the browser can never choose its own uid or plan", () => {
 });
 
 test("plan state is only written by the server", () => {
-  for (const f of ["lib/chats.ts", "lib/keys-context.tsx", "lib/venus.ts", "lib/team.ts"]) {
+  for (const f of ["lib/chats.ts", "lib/keys-context.tsx", "lib/team.ts"]) {
     assert.doesNotMatch(src(f), /"billing"/, `${f} must not touch billing documents`);
   }
 });

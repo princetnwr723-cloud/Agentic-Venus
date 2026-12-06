@@ -11,7 +11,7 @@ export const SECTIONS_B: Group[] = [
       { t: "Smallest team that works", p: "Given a goal, Chief builds the smallest team that can do it, not a crowd." },
       { t: "Up to 7 planned steps", p: "Work is split into up to 7 steps with dependencies." },
       { t: "Parallel and sequential", p: "Independent steps run in parallel. Steps that share one computer run one after another." },
-      { t: "Each member has a tool", p: "Members map to the computer, Venus Apps, Venus Pro, web research, writing or email drafts." },
+      { t: "Each member has a tool", p: "Members map to the computer, builders, web research, writing or email drafts." },
       { t: "Talk to a member", p: "Open any member's thread and talk to them directly." },
       { t: "Live team feed", p: "Watch each member's progress as it happens." },
       { t: "Honest reporting", p: "Failed or skipped steps are never reported as done. A verifier gives pass, partial or fail and fails closed." },

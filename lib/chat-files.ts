@@ -76,7 +76,7 @@ export async function freshLink(uid: string, path: string, download?: string): P
   const key = `${path}|${download ?? ""}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < 40 * 60_000) return hit.url;
-  const res = await fetch("/api/venus/media", {
+  const res = await fetch("/api/media", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "url", uid, path, download }),
   });

@@ -38,8 +38,8 @@ export const KIND_LABEL: Record<ListingKind, string> = { skill: "Skill", agent: 
 export const TOOLS: ToolKind[] = ["pc", "code", "video", "research", "think", "email"];
 export const TOOL_TEXT: Record<ToolKind, string> = {
   pc: "Uses this account's Computer (browser and apps): it can open sites, click and type.",
-  code: "Uses Venus Apps: it can read and write files in a code workspace.",
-  video: "Uses Venus Pro: it can create video and media.",
+  code: "Builds software, pages and apps as artifacts.",
+  video: "Makes videos as artifacts.",
   research: "Searches the web and reads pages.",
   think: "Writing and analysis only. It uses no tools.",
   email: "Prepares email drafts. Sending needs a connected mail account.",

@@ -100,8 +100,7 @@ export const PLANS: PlanDef[] = STEPS.reduce<PlanDef[]>((list, s, i) => {
   const perks = [
     prev ? (prev.id === "free" ? `${rel} usage limits` : `${rel} usage limits (${fmtMult(mult)} Free)`) : `1x usage, refreshes every ${WINDOW_HOURS} hours`,
     alwaysOn ? "Computer agent: always on" : `Computer agent time: ${fmtMult(mult)} Free`,
-    `${plural(videosPerDay, "video")} per day with Venus Pro`,
-    `${plural(sitesPerDay, "website")} per day with Venus Apps`,
+    "Unlimited artifacts: pages, apps, slides, videos",
     prev ? `Everything in ${prev.name}` : "Chat, memory and skills",
     ...(prev ? [] : ["Bring your own AI keys"]),
     ...(s.earlyText ? [s.earlyText] : []),

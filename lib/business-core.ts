@@ -29,7 +29,7 @@ export const emptyProfile = (): BizProfile => ({
 
 export type Lead = { name: string; why: string; website?: string; contact?: string; source?: string };
 
-/** think/research/leads run quickly in the open Hub; "agent" members run as background server agents with ALL tools (Browser, Venus Apps, Venus Pro, mail, routines...). */
+/** think/research/leads run quickly in the open Hub; "agent" members run as background server agents with ALL tools (Browser, the workspace, the video maker, mail, routines...). */
 export type BizTool = "think" | "research" | "leads" | "agent";
 export type BizMember = { id: string; name: string; title: string; color: AvatarColor; tool: BizTool; skill: string; drafts?: boolean; focus?: string };
 
@@ -45,8 +45,8 @@ export const BIZ_TEAM: BizMember[] = [
   { id: "atlas", name: "Atlas", title: "Operations", color: "violet", tool: "think", skill: "Turns work into checklists, SOPs, schedules and follow-up routines the business can repeat." },
   { id: "lingo", name: "Lingo", title: "Translator", color: "sky", tool: "think", drafts: true, skill: "Translates and localises messages and pages naturally, keeping tone and meaning." },
   { id: "hunter", name: "Hunter", title: "Computer operator", color: "teal", tool: "agent", skill: "Works in a real Chrome browser: finds contacts in directories, fills forms, logs in with your saved logins, downloads files and collects data into sheets.", focus: "Use the Browser (computer tools) for this job." },
-  { id: "forge", name: "Forge", title: "Website & app builder", color: "amber", tool: "agent", skill: "Builds and changes websites and apps with the coding tools (Venus Apps) and reports the link or the files.", focus: "Use the coding and repository tools to build or change the site or app, then report the link or the files." },
-  { id: "frame", name: "Frame", title: "Video producer", color: "violet", tool: "agent", skill: "Makes motion-graphics and short videos with Venus Pro and returns the finished video link.", focus: "Use the Venus video tools to make the video, then return the link." },
+  { id: "forge", name: "Forge", title: "Website & app builder", color: "amber", tool: "agent", skill: "Builds and changes websites and apps with the coding tools (the workspace) and reports the link or the files.", focus: "Use the coding and repository tools to build or change the site or app, then report the link or the files." },
+  { id: "frame", name: "Frame", title: "Video producer", color: "violet", tool: "agent", skill: "Makes motion-graphics and short videos with the video maker and returns the finished video link.", focus: "Use the Venus video tools to make the video, then return the link." },
   { id: "clock", name: "Clock", title: "Scheduler (routines)", color: "sage", tool: "agent", skill: "Sets up recurring work with routines (cron): weekly lead hunts, daily reports, follow-up reminders.", focus: "Use the routine tools to create or change the recurring routines for this chat, then list what is now scheduled." },
 ];
 export const memberById = (id: unknown): BizMember | undefined => BIZ_TEAM.find((m) => m.id === id);

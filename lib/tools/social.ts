@@ -1,5 +1,5 @@
 // Server-only. social.* tools: research and posting on YouTube, X, LinkedIn, Facebook, Instagram, Threads, TikTok,
-// Pinterest and Reddit, plus uploading finished Venus Pro videos. Every platform uses the OAuth login the owner made
+// Pinterest and Reddit, plus uploading finished finished videos. Every platform uses the OAuth login the owner made
 // with the Connect button in Connectors (see oauth-catalog.ts). Nothing here ever sees a password.
 import { getAdminDb } from "@/lib/firebase-admin";
 import { createSignedDownload, supabaseConfigured } from "@/lib/supabase-server";
@@ -153,11 +153,11 @@ const ensureHttps = (v: unknown, what: string): string => {
   return u;
 };
 
-// ---------------------------------------------------------------- Venus Pro videos
+// ---------------------------------------------------------------- finished videos
 
 type VenusVideo = { id: string; title: string; path: string; seconds: number; aspect: string; preview: boolean; url: () => Promise<string>; bytes: () => Promise<Buffer> };
 
-/** A video the owner attached in the chat (id "att_…" or its file name) can be posted like a Venus Pro video. */
+/** A video the owner attached in the chat (id "att_…" or its file name) can be posted like a video. */
 async function attachedVideo(ctx: ToolCtx, a: Record<string, unknown>): Promise<VenusVideo | null> {
   const want = s(a.video_id ?? a.attachment_id ?? a.project_id ?? a.id ?? a.video ?? a.video_title, 160);
   if (!/^att_[a-z0-9]{6,20}$/.test(want) && !/\.(mp4|mov|webm|m4v|mkv)$/i.test(want)) return null;
@@ -181,7 +181,7 @@ async function attachedVideo(ctx: ToolCtx, a: Record<string, unknown>): Promise<
 }
 
 type VenusRow = Record<string, any>;
-/** The owner's Venus Pro projects that have a video file (final render, or at least a preview), newest first. */
+/** The owner's the video maker projects that have a video file (final render, or at least a preview), newest first. */
 async function venusRows(ctx: ToolCtx): Promise<VenusRow[]> {
   const snap = await getAdminDb().collection("users").doc(ctx.uid).collection("venusProjects").orderBy("createdAt", "desc").limit(40).get();
   return snap.docs
@@ -214,12 +214,12 @@ async function loadVideo(ctx: ToolCtx | undefined, a: Record<string, unknown>): 
   if (!data) {
     const list = rows.slice(0, 8).map((d) => `id=${d.id} "${s(d.title, 50)}"`).join("; ");
     throw new Error(want
-      ? `No Venus Pro video matches "${want}". Available: ${list || "none yet"}. Pick one id and call social.post_video again. Do not use the computer or a browser.`
-      : "There is no Venus Pro video yet. Ask for a video first (Venus Pro makes it), then post it when it is ready.");
+      ? `No video matches "${want}". Available: ${list || "none yet"}. Pick one id and call social.post_video again. Do not use the computer or a browser.`
+      : "There is no video yet. Ask for a video first (the video maker makes it), then post it when it is ready.");
   }
   const preview = !data.finalPath;
   const path = String(data.finalPath || data.previewPath || "");
-  if (!path) throw new Error(`The Venus Pro video "${s(data.title, 60)}" has no video file yet.`);
+  if (!path) throw new Error(`The video "${s(data.title, 60)}" has no video file yet.`);
   if (!path.startsWith(ctx.uid + "/")) throw new Error("That video does not belong to this account.");
   let signed: Promise<string> | null = null;
   let buf: Promise<Buffer> | null = null;
@@ -763,14 +763,14 @@ export const SOCIAL_TOOLS: Def[] = [
   },
   {
     name: "social.videos", risk: "read", params: "",
-    description: "The Venus Pro videos of this owner (id, title, length, shape, final or preview only), newest first. Use the id (or the exact title) as video_id in social.post_video. If the list is empty, a video has to be made first.",
+    description: "The finished videos of this owner (id, title, length, shape, final or preview only), newest first. Use the id (or the exact title) as video_id in social.post_video. If the list is empty, a video has to be made first.",
     run: async (_a, _c, ctx) => {
       if (!ctx) throw new Error("Only available inside a chat.");
       const rows = (await venusRows(ctx)).slice(0, 20).map((d) =>
         `id=${d.id} · "${s(d.title, 70)}" · ${d.seconds ?? "?"}s · ${d.aspect ?? "?"} · ${d.finalPath ? "final" : "preview only"} · ${new Date(Number(d.createdAt) || 0).toISOString().slice(0, 10)}`);
       const mine = (await listAttachments(ctx.uid, ctx.chatId).catch(() => [])).filter((x) => x.kind === "video").slice(0, 10).map((x) => `id=${x.id} · "${s(x.name, 70)}" · attached by the owner in this chat`);
       const all = [...rows, ...mine];
-      return all.length ? all.join("\n") + "\nUpload with social.post_video {platforms:[...], video_id:\"<id>\"}." : "No Venus Pro video and no attached video yet. Venus Pro makes videos on request, or the owner can attach one with the paperclip.";
+      return all.length ? all.join("\n") + "\nUpload with social.post_video {platforms:[...], video_id:\"<id>\"}." : "No video and no attached video yet. the video maker makes videos on request, or the owner can attach one with the paperclip.";
     },
   },
   {
@@ -869,8 +869,8 @@ export const SOCIAL_TOOLS: Def[] = [
   },
   {
     name: "social.post_video", risk: "write",
-    params: "platforms:[youtube|x|linkedin|facebook|instagram|threads|tiktok|pinterest], video_id?:string (Venus Pro id from social.videos; default: the newest finished video), title?:string, caption?:string (text/description of the post), tags?:string[] (YouTube), visibility?:public|unlisted|private, page?:string (Facebook/Instagram page when several), board_id?:string (Pinterest)",
-    description: "Upload a finished Venus Pro video to one or several platforms at once (YouTube / Shorts, X, LinkedIn, Facebook, Instagram Reels, Threads, TikTok, Pinterest). The owner approves first. Reports ✓ with a link or ✗ with the reason per platform. Instagram, Threads, TikTok and Pinterest may need a minute to process: then the answer says exactly which social.finish call completes it. Videos over about 40 MB or many platforms at once can run out of time: use mission.start for those. TikTok posts are private until the TikTok app is audited. Reddit cannot take videos here.",
+    params: "platforms:[youtube|x|linkedin|facebook|instagram|threads|tiktok|pinterest], video_id?:string (the video maker id from social.videos; default: the newest finished video), title?:string, caption?:string (text/description of the post), tags?:string[] (YouTube), visibility?:public|unlisted|private, page?:string (Facebook/Instagram page when several), board_id?:string (Pinterest)",
+    description: "Upload a finished video to one or several platforms at once (YouTube / Shorts, X, LinkedIn, Facebook, Instagram Reels, Threads, TikTok, Pinterest). The owner approves first. Reports ✓ with a link or ✗ with the reason per platform. Instagram, Threads, TikTok and Pinterest may need a minute to process: then the answer says exactly which social.finish call completes it. Videos over about 40 MB or many platforms at once can run out of time: use mission.start for those. TikTok posts are private until the TikTok app is audited. Reddit cannot take videos here.",
     run: async (a, cred, ctx) => {
       const c = credOf(cred);
       const targets = needTargets(a);

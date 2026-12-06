@@ -8,7 +8,8 @@ import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import VCalendarCard from "@/components/rich/VCalendarCard";
-import VAppCard from "@/components/rich/VAppCard";
+import ArtifactCard from "@/components/artifacts/ArtifactCard";
+import { artifactFenceEnd, artifactFenceStart } from "@/lib/artifacts";
 
 /* ------------------------------------------------------------------ */
 /* Images                                                              */
@@ -438,10 +439,6 @@ function FenceBlock({ lang, code, closed }: { lang: string; code: string; closed
     if (!closed) return <VMapSkeleton kind="leads" />;
     return <VLeadsCard code={code} fallback={<CodeBlock code={code} lang="vleads (could not draw)" />} />;
   }
-  if (lang === "vapp") {
-    if (!closed) return <Drawing what="Opening your app…" />;
-    return <VAppCard code={code} fallback={<CodeBlock code={code} lang="vapp (could not draw)" />} />;
-  }
   if (lang === "vcal") {
     if (!closed) return <Drawing what="Building calendar…" />;
     return <VCalendarCard code={code} fallback={<CodeBlock code={code} lang="vcal (could not draw)" />} />;
@@ -598,6 +595,15 @@ export default function Markdown({ text }: { text: string }) {
       const k = key++;
       out.push(<Collage key={k} items={run.items} credits={run.credits.map((c, n) => (c ? <span key={n}>{renderInline(c, `cr${k}-${n}`)}</span> : null))} />);
       i = run.next;
+    } else if (artifactFenceStart(line)) {
+      // an artifact block: closed only by a fence at least as long as the one that opened it
+      const st = artifactFenceStart(line)!;
+      const body: string[] = [];
+      i++;
+      while (i < lines.length && !artifactFenceEnd(lines[i], st.ticks)) { body.push(lines[i]); i++; }
+      const closed = i < lines.length;
+      i++;
+      out.push(<ArtifactCard key={key++} info={st.info} body={body.join("\n")} closed={closed} />);
     } else if (isFence(line)) {
       const lang = line.trim().slice(3).trim().toLowerCase().split(/\s+/)[0] ?? "";
       const code: string[] = [];

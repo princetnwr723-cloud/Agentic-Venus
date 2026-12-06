@@ -122,7 +122,7 @@ function pickMem(list: Memory[], text: string, max: number): Memory[] {
  * (shared owner profile + this chat's profile facts), ITS memory, and skills.
  * Skills are loaded progressively: a one-line INDEX of every skill stays in the prompt, only the 1-2 best matches come in full,
  * everything else is loaded on demand with skill.read (saves tokens, like Hermes).
- * noSkills = the caller (Venus Pro, Venus Apps, team planning) has no skill loader, so there is no index, only the best matches in full.
+ * noSkills = the caller (the video maker, the workspace, team planning) has no skill loader, so there is no index, only the best matches in full.
  */
 export function brainPrompt(brain: Brain, text: string, opts: { noSkills?: boolean } = {}): string {
   const parts: string[] = [];

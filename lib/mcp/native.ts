@@ -1,8 +1,6 @@
-// The AgenticVenus tools that exist only for Claude (MCP): the chat picker, the chat's computer, Venus Apps, the browser, the team
-// roster and Venus Pro with a storyboard that Claude writes itself. Pure: every server action comes in through `deps`, so it is testable.
+// The AgenticVenus tools that exist only for Claude (MCP): the chat picker, the chat's computer, the browser and the team
+// roster. Pure: every server action comes in through `deps`, so it is testable.
 // Rule: Claude's own model is the brain. Nothing here calls the chat's saved model or API key.
-import { planClaudeVideo } from "./video-core.ts";
-import { checkCode } from "../venus-schema.ts";
 import type { ToolOutcome } from "./rpc.ts";
 import { clip, findMember, looksSecret, oneLine, parseReply, transcript, type GMember, type GMsg } from "../group-core.ts";
 
@@ -11,7 +9,6 @@ export type ChatInfo = {
   pc: "none" | "on" | "paused"; code: boolean; repo: string; connected: string[]; team: string[];
 };
 export type ChatDetail = ChatInfo & { recent: { role: string; content: string }[] };
-export type CodeCall = { name: string; attrs: Record<string, string>; body: string; old?: string; new?: string };
 
 export type NativeDeps = {
   listChats: (uid: string) => Promise<ChatInfo[]>;
@@ -20,9 +17,7 @@ export type NativeDeps = {
   pcAction: (uid: string, chat: string, action: Record<string, unknown>) => Promise<string>;
   shell: (uid: string, chat: string, command: string) => Promise<string>;
   shellOutput: (uid: string, chat: string, job: string) => Promise<string>;
-  code: (uid: string, chat: string, call: CodeCall) => Promise<{ text: string; image?: { mediaType: string; data: string } }>;
   browser: (uid: string, url: string, ops: Record<string, unknown>[]) => Promise<string>;
-  sceneGuide: (aspect: string, seconds: number) => string;
   roster: (uid: string, chat: string) => Promise<string>;
   groupMembers: (uid: string, chat: string) => Promise<GMember[]>;
   groupMsgs: (uid: string, chat: string, n: number) => Promise<GMsg[]>;
@@ -30,9 +25,7 @@ export type NativeDeps = {
   groupPost: (uid: string, chat: string, m: { from: string; text: string; kind: GMsg["kind"]; to?: string[] }) => Promise<void>;
   groupSave: (uid: string, chat: string, member: string, notes: string[], pins: string[]) => Promise<void>;
   groupWorking: (uid: string, chat: string, member: string, text: string | null) => Promise<void>;
-  startVideo: (uid: string, chat: string, plan: NonNullable<ReturnType<typeof okPlan>>) => Promise<string>;
 };
-const okPlan = (p: ReturnType<typeof planClaudeVideo>) => ("error" in p ? null : p);
 
 export type NativeSpec = { name: string; description: string; inputSchema: Record<string, unknown>; write: boolean; needsChat: boolean };
 
@@ -58,15 +51,6 @@ export const NATIVE_SPECS: NativeSpec[] = [
   }, ["type"], true),
   spec("computer.shell", "Run a shell command on the cloud computer (it is visible in a terminal window). Long commands return a job id: read the rest with computer__shell_output.", { command: str("the command") }, ["command"], true),
   spec("computer.shell_output", "Read the output of a running shell job.", { job: str("job id") }, ["job"], false),
-  spec("code.read", "Venus Apps: read a file of the chat's workspace.", { path: str("file path"), offset: num("first line"), limit: num("lines") }, ["path"], false),
-  spec("code.ls", "Venus Apps: list a folder.", { path: str("folder, default .") }, [], false),
-  spec("code.glob", "Venus Apps: find files by pattern, e.g. src/**/*.ts", { pattern: str("glob pattern") }, ["pattern"], false),
-  spec("code.grep", "Venus Apps: search text in the workspace.", { pattern: str("regex"), path: str("folder or file"), glob: str("file filter") }, ["pattern"], false),
-  spec("code.write", "Venus Apps: create or overwrite a file (full content).", { path: str("file path"), content: str("the whole file") }, ["path", "content"], true),
-  spec("code.edit", "Venus Apps: replace exact text in a file.", { path: str("file path"), old: str("exact text to replace"), new: str("new text"), replace_all: { type: "boolean" } }, ["path", "old", "new"], true),
-  spec("code.bash", "Venus Apps: run a command in the workspace (install, build, test, git). Long ones return a job id: read with code__bash_output.", { command: str("the command"), timeout: num("seconds, max 40"), background: { type: "boolean" } }, ["command"], true),
-  spec("code.bash_output", "Venus Apps: read the output of a running job.", { job: str("job id") }, ["job"], false),
-  spec("code.look", "Venus Apps: open an html file on the computer's screen and return a screenshot.", { path: str("html file, default index.html") }, [], false),
   spec("browser.run", "Open a public web page in a headless browser and read it (links and buttons are numbered). Optional ops click/type/press/scroll/wait act on it before the snapshot. No logins here: use computer__* for signed-in sites.", {
     url: str("https://..."),
     ops: { type: "array", description: 'e.g. [{"op":"click_label","label":"Accept"},{"op":"type_label","label":"Search","text":"x"},{"op":"press","key":"Enter"}]', items: { type: "object" } },
@@ -80,21 +64,6 @@ export const NATIVE_SPECS: NativeSpec[] = [
     to: { type: "array", items: { type: "string" } }, note: str("lasting note for this member"), pin: str("fact pinned for the whole group"),
   }, ["member", "text"], true),
   spec("group.working", "Show in the group chat that a member is busy (a small status like 'finding leads') or clear it with an empty text. Clear it when the work is done.", { member: str("member id"), text: str("status, empty to clear") }, ["member"], true),
-  spec("venus.scene_guide", "READ THIS BEFORE writing a video. The exact rules, the helper kit and a code example for writing your OWN animated scene (Remotion/React code). Nothing in a Venus Pro video is fixed: you design every scene's animation and motion graphics yourself.", {
-    aspect: { type: "string", enum: ["16:9", "9:16", "1:1"] }, seconds: num("length of the scene, default 5"),
-  }, [], false, false),
-  spec("venus.scene_check", "Check the code of a custom scene BEFORE sending the video: returns OK or exactly what to fix (forbidden calls, wrong imports, missing export default, too long).", { code: str("the scene's TSX code") }, ["code"], false, false),
-  spec("venus.make_video", "Make a finished video with Venus Pro. YOU are the director, motion designer and editor: write the storyboard AND the animation of every scene yourself (no model runs on the AgenticVenus server for the script or design). " +
-    "BEST RESULT: make the important scenes {type:\"custom\", seconds, brief, headline?, code:\"<your Remotion TSX>\"} with your own animation, motion graphics, shapes, camera moves and timing (call venus__scene_guide first, test the code with venus__scene_check). The scene reads its text and numbers from the other fields of the scene (p). " +
-    "The library types below are only quick shortcuts for simple scenes. It then renders in the background (10-30 min) and the owner gets the link in the chat. " +
-    "Other scene types: title{headline,subhead?} kinetic{text,emphasis?} bullets{headline,items[]} stat{label,value,prefix?,suffix?,caption?} bar-chart{headline,data:[{label,value}]} line-chart{headline,data} quote{text,author?} " +
-    "split{headline?,left:{title,points},right:{title,points}} timeline{headline,steps:[{label,text}]} ranking{headline,items:[{title,note?}]} image{headline?,imageQuery} footage{headline?,footageQuery} outro{headline,subhead?,handle?}. " +
-    "Optional per scene: transition, camera, sounds. Optional storyboard-level: palette{bg1,bg2,accent,accent2,text,muted}, fonts, bg, audio{mood}. Voice-over is off unless voice:true (needs an OpenAI key in the account). A custom scene without code is shown as a plain text scene, so always send code for custom scenes.", {
-    title: str("video title"), aspect: { type: "string", enum: ["16:9", "9:16", "1:1"] }, theme: { type: "string", enum: ["midnight", "sunset", "emerald", "gold", "paper", "neon"] },
-    voice: { type: "boolean" }, captions: { type: "boolean" }, quality: { type: "string", enum: ["720p", "1080p"] },
-    scenes: { type: "array", items: { type: "object" }, description: "the scenes (3-60)" },
-    palette: { type: "object" }, fonts: { type: "object" }, bg: { type: "object" }, audio: { type: "object" },
-  }, ["title", "scenes"], true),
 ];
 
 const NAMES = new Set(NATIVE_SPECS.map((s) => s.name));
@@ -123,15 +92,6 @@ export async function runNative(name: string, args: Record<string, unknown>, ctx
       if (!list.length) return { text: "This account has no chats yet. Ask the person to create a chat in AgenticVenus first.", isError: false };
       return { text: `${list.length} chats. Ask the person which one to use, then pass its id as "chat":\n` + list.map(line).join("\n"), isError: false };
     }
-    if (name === "venus.scene_guide") {
-      const asp = s(args.aspect, 8);
-      return { text: deps.sceneGuide(/^(16:9|9:16|1:1)$/.test(asp) ? asp : "16:9", Math.min(60, Math.max(2, Number(args.seconds) || 5))), isError: false };
-    }
-    if (name === "venus.scene_check") {
-      const code = s(args.code, 60_000);
-      const bad = checkCode(code);
-      return { text: bad ? `NOT OK: ${bad}` : "OK: the code passes the safety and format check. It is rendered for real when the video runs; if a scene fails to render it is shown as a plain text scene.", isError: false };
-    }
     if (name === "browser.run") {
       const url = s(args.url, 2000);
       if (!url) return fail("url is required.");
@@ -147,7 +107,7 @@ export async function runNative(name: string, args: Record<string, unknown>, ctx
         const d = await deps.chatDetail(uid, chat);
         if (!d) return fail("No such chat in this account. Call venus__chats again.");
         const recent = d.recent.map((m) => `${m.role}: ${m.content.replace(/\s+/g, " ").slice(0, 240)}`).join("\n");
-        return { text: `Selected chat:\n${line(d, 0)}\n\nLast messages:\n${recent || "(none)"}\n\nYou can now use computer__*, code__*, team__roster, venus__make_video and every other tool with chat="${d.id}". venus__tools searches connected apps and the 1000+ built-in tools.`, isError: false };
+        return { text: `Selected chat:\n${line(d, 0)}\n\nLast messages:\n${recent || "(none)"}\n\nYou can now use computer__*, team__roster and every other tool with chat="${d.id}". venus__tools searches connected apps and the 1000+ built-in tools.`, isError: false };
       }
       case "computer.status": {
         const pc = (await deps.chatDetail(uid, chat))?.pc;
@@ -201,30 +161,8 @@ export async function runNative(name: string, args: Record<string, unknown>, ctx
         await deps.groupWorking(uid, chat, m.id, t ? t : null);
         return { text: t ? "Status shown." : "Status cleared.", isError: false };
       }
-      case "venus.make_video": {
-        const plan = planClaudeVideo(args);
-        if ("error" in plan) return fail(plan.error);
-        const id = await deps.startVideo(uid, chat, plan);
-        return { text: `Video started in the background (id ${id}, ${plan.scenes} scenes, about ${plan.seconds}s, ${plan.aspect}). The scenes are rendered exactly as you wrote them. It takes about 10-30 minutes; the owner gets the link in the chat. Check with venus__video_status.` + (plan.notes.length ? "\nNotes:\n" + plan.notes.join("\n") : ""), isError: false };
-      }
     }
 
-    if (name.startsWith("code.")) {
-      const k = name.slice(5);
-      const call: CodeCall = { name: k, attrs: {}, body: "" };
-      const at = (key: string, max = 2000) => { if (args[key] !== undefined && args[key] !== null) call.attrs[key] = s(args[key], max); };
-      if (k === "read") { if (!s(args.path)) return fail("path is required."); at("path"); at("offset", 12); at("limit", 12); }
-      else if (k === "ls") at("path");
-      else if (k === "glob") { if (!s(args.pattern)) return fail("pattern is required."); at("pattern"); }
-      else if (k === "grep") { if (!s(args.pattern)) return fail("pattern is required."); at("pattern"); at("path"); at("glob"); }
-      else if (k === "write") { if (!s(args.path)) return fail("path is required."); at("path"); call.body = s(args.content, 800_000); }
-      else if (k === "edit") { if (!s(args.path) || !s(args.old, 200_000)) return fail("path and old are required."); at("path"); call.old = s(args.old, 200_000); call.new = s(args.new, 200_000); if (args.replace_all === true) call.attrs.replace_all = "true"; }
-      else if (k === "bash") { const c = s(args.command, 8000).trim(); if (!c) return fail("command is required."); call.body = c; at("timeout", 6); if (args.background === true) call.attrs.background = "true"; }
-      else if (k === "bash_output") { if (!s(args.job)) return fail("job is required."); at("job", 60); }
-      else if (k === "look") at("path");
-      const r = await deps.code(uid, chat, call);
-      return { text: r.text, isError: /^ERROR:/.test(r.text), ...(r.image ? { image: r.image } : {}) };
-    }
   } catch (e) {
     return fail(e instanceof Error ? e.message.slice(0, 400) : "Tool failed.");
   }
