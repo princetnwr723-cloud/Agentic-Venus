@@ -91,9 +91,8 @@ const ArtifactFrame = forwardRef<FrameHandle, {
       sandbox="allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock"
       referrerPolicy="no-referrer"
       allow="fullscreen; autoplay"
-      loading="lazy"
-      className={className}
-      style={{ border: 0, background: "#fff", colorScheme: "normal", pointerEvents: inert ? "none" : undefined }}
+            className={className}
+      style={{ display: "block", width: "100%", height: "100%", border: 0, background: "#fff", colorScheme: "normal", pointerEvents: inert ? "none" : undefined }}
     />
   );
 });

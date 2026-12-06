@@ -30,7 +30,7 @@ function Thumb({ a, ns }: { a: Artifact; ns: string }) {
     <div ref={wrap} className="relative w-full overflow-hidden bg-white" style={{ height: `${Math.min(h * scale, 340)}px`, maxHeight: 340 }}>
       {seen && (
         <div style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: "top left" }}>
-          <ArtifactFrame artifact={a} ns={ns} title={a.title} inert className="block" />
+          <ArtifactFrame artifact={a} ns={ns} title={a.title} inert className="block h-full w-full" />
         </div>
       )}
       {!seen && <div className="absolute inset-0 flex items-center justify-center text-xs text-faint">Preview</div>}
