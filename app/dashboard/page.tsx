@@ -64,6 +64,7 @@ import ConnectorsModal from "@/components/dashboard/ConnectorsModal";
 import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
+import { mentionNames, normName } from "@/lib/mentions";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
@@ -95,7 +96,6 @@ const INTENT_LABEL: Record<string, string> = {
 type ChatX = Chat & { cooperation?: boolean };
 type AgentInfo = { id: string; name: string; role: string; last: string; code: boolean };
 
-const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, "");
 
 /** What the model sees for a message: a user message that replies to an earlier agent reply carries that reply with it. */
 const histText = (m: ChatMessage) => {
@@ -387,11 +387,9 @@ export default function DashboardPage() {
   function resolveMentions(chat: Chat, text: string): Chat[] {
     const out: Chat[] = [];
     const others = chatsRef.current.filter((c) => c.id !== chat.id);
-    const re = /(^|\s)@([\w\u0900-\u097f-]+)/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) {
-      const tok = "@" + m[2];
-      const n = normName(m[2]);
+    for (const name of mentionNames(text)) {
+      const tok = "@" + name;
+      const n = normName(name);
       let t = pickedRef.current[tok] ? others.find((c) => c.id === pickedRef.current[tok]) : undefined;
       if (!t && n) t = others.find((c) => normName(c.agentName) === n) ?? (n.length >= 2 ? others.find((c) => normName(c.agentName).startsWith(n)) : undefined);
       if (t && !out.some((x) => x.id === t!.id)) out.push(t);
