@@ -637,7 +637,7 @@ export function previewMode(a: Pick<Artifact, "kind" | "content" | "files">): Pr
   return buildSrcDoc(a) !== null ? "frame" : "none";
 }
 /** The cloud-computer plan of a code project (null when it runs in the browser). `force` runs any project in the cloud computer. */
-export function sandboxPlan(a: Pick<Artifact, "kind" | "content" | "files">, force = false): RunPlan | null {
+export function sandboxPlan(a: Pick<Artifact, "kind" | "content" | "files">, force = false): Extract<RunPlan, { mode: "web" | "cli" }> | null {
   if (a.kind !== "code") return null;
   const plan = planRun(a.files ?? parseFiles(a.content), { sandbox: force });
   return plan.mode === "web" || plan.mode === "cli" ? plan : null;
