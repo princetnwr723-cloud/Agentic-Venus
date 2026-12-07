@@ -671,3 +671,59 @@ export function plainFenceArtifact(lang: string, code: string): { type: Artifact
   }
   return null;
 }
+/* ------------------------------------------------------------------ */
+/* A project written as plain code blocks (one per file)               */
+/* ------------------------------------------------------------------ */
+
+const FILE_LIKE = /^[\w@.\-\[\]()]+(?:\/[\w@.\-\[\]()]+)*\.(?:tsx?|jsx?|mjs|cjs|json|css|scss|html?|md|py|go|rs|java|php|rb|vue|svelte|astro|toml|ya?ml|env|txt|mjs)$/i;
+const pathFromText = (s: string): string => {
+  const t = s.trim().replace(/^[#>*\-\s]+/, "").replace(/^(?:file|path|filename|file name|\d+[.)])\s*:?\s*/i, "").replace(/[*_`:\s]+$/g, "").replace(/^[*_`\s]+/g, "");
+  const m = /^\/?\/?\s*([\w@.\-\[\]()\/]+)$/.exec(t.replace(/^(?:\/\/|\/\*|#|<!--)\s*/, "").replace(/\s*(?:\*\/|-->)$/, ""));
+  const p = m ? m[1].replace(/^\.?\/+/, "") : "";
+  return p && FILE_LIKE.test(p) ? p : "";
+};
+
+/**
+ * Smaller models often answer "give me a preview of the Next.js app" with one plain code block per file (a file name above or on the first line of each).
+ * This turns such a set (2+ files that form a runnable project) into ONE code artifact so the chat shows the live Preview. Closed blocks only.
+ */
+export function projectFromFences(text: string): string {
+  if (!/```/.test(text) || text.length < 200) return text;
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  type Blk = { from: number; to: number; path: string; code: string };
+  const blks: Blk[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)(`{3,})\s*([^\n`]*)$/.exec(lines[i]);
+    if (!m || /^artifact\b/i.test(m[3].trim())) { if (m && /^artifact\b/i.test(m[3].trim())) { const t = m[2].length; i++; while (i < lines.length && !new RegExp("^\\s*`{" + t + ",}\\s*$").test(lines[i])) i++; } continue; }
+    const ticks = m[2].length, info = m[3].trim();
+    let j = i + 1;
+    while (j < lines.length && !new RegExp("^\\s*`{" + ticks + ",}\\s*$").test(lines[j])) j++;
+    if (j >= lines.length) break; // still being written
+    let code = lines.slice(i + 1, j);
+    let path = "";
+    const t = /(?:title|file|filename|path)\s*=\s*["']?([^"'\s]+)/i.exec(info) || /^[\w+-]*[:\s]+([\w@.\-\[\]()\/]+\.\w+)$/.exec(info);
+    if (t) path = pathFromText(t[1]);
+    if (!path && code.length) { const p = pathFromText(code[0]); if (p && /^\s*(\/\/|\/\*|#|<!--)/.test(code[0])) { path = p; code = code.slice(1); } }
+    if (!path) for (let b = i - 1; b >= Math.max(0, i - 2); b--) { if (!lines[b].trim()) continue; path = pathFromText(lines[b]); break; }
+    if (path) blks.push({ from: i, to: j, path, code: code.join("\n").replace(/\s+$/, "") });
+    i = j;
+  }
+  const files = new Map<string, Blk>();
+  for (const b of blks) files.set(cleanPath(b.path), b);
+  const paths = [...files.keys()].filter(Boolean);
+  const runnable = paths.length >= 2 && (paths.some((p) => /(^|\/)package\.json$/.test(p)) || paths.some((p) => /(^|\/)(app|pages|src)\//.test(p)) || paths.some((p) => /(^|\/)index\.html$/.test(p)));
+  if (!runnable) return text;
+  const used = blks.filter((b) => cleanPath(b.path));
+  const pkg = files.get("package.json");
+  let title = "Project";
+  try { const n = pkg && JSON.parse(pkg.code).name; if (typeof n === "string" && n) title = n.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 60); } catch { /* not valid yet */ }
+  const body = [...files.entries()].filter(([p]) => p).map(([p, b]) => `<file path="${p}">\n${b.code}\n</file>`).join("\n");
+  let h = 5381; for (let k = 0; k < paths.join("|").length; k++) h = ((h << 5) + h + paths.join("|").charCodeAt(k)) | 0;
+  const fence = "````";
+  const art = `${fence}artifact type="code" id="project-${(h >>> 0).toString(36)}" title="${title.replace(/"/g, "")}"\n${body}\n${fence}`;
+  const drop = new Set<number>();
+  used.forEach((b, n) => { for (let k = b.from; k <= b.to; k++) drop.add(k); if (n === 0) lines[b.from] = art; });
+  // the file name line right above a block belonged to the block: drop it too when it is only the name
+  for (const b of used) { for (let k = b.from - 1; k >= Math.max(0, b.from - 2); k--) { if (!lines[k].trim()) continue; if (pathFromText(lines[k]) && lines[k].trim().length < 120) drop.add(k); break; } }
+  return lines.map((l, k) => (k === used[0].from ? art : drop.has(k) ? null : l)).filter((l) => l !== null).join("\n");
+}

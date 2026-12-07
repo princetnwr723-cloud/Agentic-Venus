@@ -9,7 +9,7 @@ import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import VCalendarCard from "@/components/rich/VCalendarCard";
 import ArtifactCard from "@/components/artifacts/ArtifactCard";
-import { artifactFenceEnd, artifactFenceStart, plainFenceArtifact } from "@/lib/artifacts";
+import { artifactFenceEnd, artifactFenceStart, plainFenceArtifact, projectFromFences } from "@/lib/artifacts";
 
 /* ------------------------------------------------------------------ */
 /* Images                                                              */
@@ -582,7 +582,7 @@ const startsBlock = (lines: string[], i: number) =>
 const HEAD_CLS = ["", "mb-1 mt-3 text-[17px] font-semibold text-ink", "mb-1 mt-3 text-[15.5px] font-semibold text-ink", "mb-1 mt-2.5 text-[14.5px] font-semibold text-ink", "mb-1 mt-2 text-[14px] font-semibold text-muted"];
 
 export default function Markdown({ text }: { text: string }) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const lines = projectFromFences(text).replace(/\r\n/g, "\n").split("\n");
   const out: ReactNode[] = [];
   let i = 0;
   let key = 0;

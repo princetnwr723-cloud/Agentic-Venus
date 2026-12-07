@@ -158,6 +158,9 @@ export const FILE_TOOLS: Def[] = [
       const c = need(ctx);
       const name = cleanName(s(a.name, 90), "txt");
       const ext = (/\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1] ?? "").toLowerCase();
+      // Source code of a website / app / project is never a downloadable file: it is a code artifact, which has a live Preview in the chat.
+      if (/^(tsx?|jsx|vue|svelte|astro|go|rs|java|kt|swift|php|rb|cs|cpp|c|h)$/.test(ext) || /(^|\/)(package\.json|next\.config\.[mc]?js|vite\.config\.[mc]?[jt]s|requirements\.txt)$/i.test(name))
+        throw new Error("Do not save source code of a website, app or project as a file. Write the WHOLE project in your reply as ONE code artifact: a ```artifact type=\"code\" id=\"...\" title=\"...\" block holding <file path=\"...\">...</file> blocks (every file in full, with package.json). The chat then runs it and shows the live Preview. Use file.create only when the owner asked for a plain file to download.");
       if (!TEXT_MIME[ext]) throw new Error(`file.create makes text files only (${Object.keys(TEXT_MIME).join(", ")}). For PDF use file.pdf, for Word file.docx, for Excel file.xlsx, for PowerPoint file.pptx, for several files file.zip, for images use the computer.`);
       const content = String(a.content ?? "");
       if (!content.trim()) throw new Error("content is empty.");
