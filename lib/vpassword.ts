@@ -15,6 +15,8 @@ export type VpMeta = {
   daySpent?: number;
   /** Card: true only when you chose "any site" instead of one site. */
   anySite?: boolean;
+  /** Card: "link" = the Stripe Link wallet (a new one-time card per purchase, nothing stored here). Missing = a saved card. */
+  provider?: "saved" | "link";
   hasTotp?: boolean; allowed: string[] | "all"; createdAt: number; lastUsedAt?: number; uses?: number; cookies?: number;
 };
 

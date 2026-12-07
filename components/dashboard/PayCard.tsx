@@ -119,6 +119,30 @@ export function OrderCard({ p, agent = "Your agent" }: { p: PendingPay; agent?: 
       {p.detected === null && <p className="mt-2 px-1 text-[11px] text-faint">The page total could not be read, so this amount is what the agent says.</p>}
       {err && <p className="mt-2 px-1 text-xs text-red-300">{err}</p>}
 
+      {p.provider === "link" ? (
+        <>
+          {p.linkNote && <p className="mt-2 px-1 text-xs text-amber-300">{p.linkNote}</p>}
+          <a
+            href={p.approvalUrl && p.approvalUrl.startsWith("https://") ? p.approvalUrl : undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={!p.approvalUrl}
+            className={`mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-500 ${p.approvalUrl ? "" : "pointer-events-none opacity-60"}`}
+          >
+            {p.approvalUrl ? null : <Loader2 size={16} className="animate-spin" />} Approve {money(p.amount, cur)} in Link
+          </a>
+          <button
+            type="button"
+            disabled={working}
+            onClick={() => void answerPayment(p.id, false)}
+            className="mt-2 w-full rounded-full bg-panel2 px-4 py-3 text-sm font-semibold text-ink transition-colors hover:bg-line disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <p className="mt-2 px-1 text-center text-[11px] text-faint">Link shows this order and asks you to approve it. Then the agent pays with a one-time card made for this purchase only.</p>
+        </>
+      ) : (
+        <>
       <button
         type="button"
         disabled={working}
@@ -135,6 +159,8 @@ export function OrderCard({ p, agent = "Your agent" }: { p: PendingPay; agent?: 
       >
         Deny
       </button>
+        </>
+      )}
       <p className="mt-2 flex items-center justify-center gap-1 text-[11px] text-faint">
         <Clock size={11} /> Asks again if you do not answer in {left(p.expiresAt - now)}
       </p>

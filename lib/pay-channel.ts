@@ -17,6 +17,8 @@ export type PayRec = {
   id: string; entry: string; label: string; last4: string; chatId: string; host: string; amount: number;
   detected: number | null; mismatch: boolean; note: string; tainted: boolean;
   brand?: string; pitch?: string; product?: PayProduct | null;
+  /** "link" = approved inside Stripe Link only (never from a chat app). */
+  provider?: string;
   status: "pending" | "approved" | "denied" | "expired" | "used"; createdAt: number; expiresAt: number; chNotified?: boolean;
 };
 export type ChannelPay = { salt?: string; hash?: string; enabled?: boolean; maxPerPayment?: number; fails?: number; lockedUntil?: number };
@@ -46,7 +48,7 @@ export async function clearChannelPay(uid: string) {
 export async function pendingPayments(uid: string): Promise<PayRec[]> {
   const snap = await userRef(uid).collection("vpay").where("status", "==", "pending").get();
   const now = Date.now();
-  return snap.docs.map((d) => d.data() as PayRec).filter((p) => p.expiresAt > now).sort((a, b) => a.createdAt - b.createdAt);
+  return snap.docs.map((d) => d.data() as PayRec).filter((p) => p.expiresAt > now && p.provider !== "link").sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export function describePay(p: PayRec): string {
@@ -80,6 +82,7 @@ export async function approvePayment(uid: string, id: string, pin: string): Prom
       const ps = await tx.get(pays.doc(id));
       if (!ps.exists) throw new Error("This payment request no longer exists.");
       const pd = ps.data() as PayRec;
+      if (pd.provider === "link") throw new Error("This payment is approved inside Link (the order card in the app has the button), not from chat.");
       if (pd.status !== "pending") throw new Error(`This payment was already answered (${pd.status}).`);
       if (now > pd.expiresAt) throw new Error("This payment request expired. Ask the agent to try again.");
       if (cfg.maxPerPayment && pd.amount > cfg.maxPerPayment) throw new Error(`Only payments up to ${cfg.maxPerPayment} can be approved from chat. This one is ${pd.amount}: approve it in the app.`);

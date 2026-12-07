@@ -82,7 +82,7 @@ export const USER_RULES: Array<{ test: RegExp; rule: Rule }> = [
   { test: /^\/api\/connectors\/(mcp-oauth|oauth)\/start/, rule: { name: "oauth-start", limit: 20, windowMs: MIN } },
   { test: /^\/api\/connectors\/test/, rule: { name: "connector-test", limit: 40, windowMs: MIN } },
   // secrets and money
-  { test: /^\/api\/(vault|vpassword|creds)/, rule: { name: "secrets", limit: 120, windowMs: MIN } },
+  { test: /^\/api\/(vault|vpassword|creds|link-wallet)/, rule: { name: "secrets", limit: 120, windowMs: MIN } },
   { test: /^\/api\/billing\//, rule: { name: "billing", limit: 30, windowMs: MIN } },
   { test: /^\/api\/native-auth\//, rule: { name: "native-auth", limit: 20, windowMs: MIN } },
   { test: /^\/api\/account/, rule: { name: "account", limit: 10, windowMs: HOUR } },
@@ -106,7 +106,7 @@ export function userRuleFor(pathname: string): Rule {
 export const IP_EXEMPT = /^\/api\/(channels\/|billing\/gumroad|meetings\/bot|voice\/(twiml|status)|routines\/hook|runner\/tick|agent\/tick|watchers\/tick|missions\/tick|proactive\/tick)/;
 export const IP_RULES: Array<{ test: RegExp; rule: Rule }> = [
   { test: /^\/api\/(native-auth|mcp\/oauth|connectors\/(oauth|mcp-oauth)\/(callback|go))/, rule: { name: "ip-auth", limit: 60, windowMs: MIN } },
-  { test: /^\/api\/(billing|vault|vpassword|creds|account)/, rule: { name: "ip-sensitive", limit: 120, windowMs: MIN } },
+  { test: /^\/api\/(billing|vault|vpassword|creds|link-wallet|account)/, rule: { name: "ip-sensitive", limit: 120, windowMs: MIN } },
 ];
 export const DEFAULT_IP_RULE: Rule = { name: "ip-api", limit: 1500, windowMs: MIN };
 

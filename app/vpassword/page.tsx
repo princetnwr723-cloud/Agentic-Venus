@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useKeys } from "@/lib/keys-context";
 import { listChats, type Chat } from "@/lib/chats";
 import type { VpMeta } from "@/lib/vpassword";
+import LinkWalletCard from "@/components/dashboard/LinkWalletCard";
 
 type LogRow = { at: number; label: string; site: string; what: string; chatId: string };
 type Kind = "login" | "card" | "session" | "proxy";
@@ -175,6 +176,8 @@ export default function VPasswordPage() {
         <p className="mt-1 text-sm leading-relaxed text-muted">
           Logins, cards, Google/Gmail sessions and a proxy your agents can <b className="text-ink">use but never see</b>. Everything is encrypted on the server. An agent only gets a name; the system types the values straight into the page, only on the matching site. Cards have a budget and limits, and <b className="text-ink">every payment needs your approval</b> (a banner appears in the dashboard).
         </p>
+
+        <LinkWalletCard onChange={() => void refresh()} />
 
         <div className="mt-5 flex gap-1 text-xs">
           {([["entries", `Saved (${entries.length})`], ["add", "+ Add"], ["activity", "Activity"]] as const).map(([k, l]) => (

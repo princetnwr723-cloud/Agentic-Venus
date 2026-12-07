@@ -28,6 +28,10 @@ export type PendingPay = {
   limit: number | null;
   budgetLeft: number | null;
   dailyLeft: number | null;
+  /** "link" = approved inside Stripe Link: approvalUrl is the button, linkNote is something Link needs from you. */
+  provider?: string;
+  approvalUrl?: string;
+  linkNote?: string;
 };
 export type Resolved = { id: string; chatId: string; ok: boolean; host: string; amount: number; product: PayProduct | null; at: number };
 

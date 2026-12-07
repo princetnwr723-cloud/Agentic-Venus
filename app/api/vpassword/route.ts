@@ -6,6 +6,8 @@ import { cardLimitFor, cardSaveProblem, paymentRequestProblem } from "@/lib/paym
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveDeep, vaultDelete, vaultGet, vaultPut } from "@/lib/vault";
 import { connect, exec } from "@/lib/e2b-server";
+import { disconnectLink, getAccessToken } from "@/lib/link-wallet";
+import { buildLinkContext, cleanMerchantUrl, currencyCode, isLinkUrl, linkCreateArgs, mapLinkStatus, minorUnits } from "@/lib/pay-providers";
 import { writeFiles } from "@/lib/sandbox-core";
 import { cleanProduct, type PayProduct } from "@/lib/pay-product";
 import {
@@ -22,7 +24,8 @@ const ID = /^[A-Za-z0-9_-]{1,60}$/;
 const s = (v: unknown, n = 200) => String(v ?? "").trim().slice(0, n);
 // A running task may only list and use what you allowed. You can never read a secret back through the app.
 // payment_request / payment_status let the task ASK for a payment and wait; only YOU (signed in) can approve it.
-const JOB_ACTIONS = new Set(["catalog", "reveal", "payment_request", "payment_status"]);
+// link_*: the Link wallet flow (one-time card approved inside Link). Same rule: the task can ASK, only the owner can approve.
+const JOB_ACTIONS = new Set(["catalog", "reveal", "payment_request", "payment_status", "link_begin", "link_attach", "link_status", "link_token", "link_done"]);
 const RDIR = "/home/user/runner";
 const PENDING_MS = 30 * 60_000; // how long a payment request waits for your answer
 const APPROVED_MS = 10 * 60_000; // how long an approval can still be used
@@ -36,6 +39,8 @@ type PayDoc = {
   id: string; entry: string; label: string; last4: string; chatId: string; host: string;
   amount: number; detected: number | null; mismatch: boolean; note: string; tainted: boolean;
   brand?: string; pitch?: string; product?: PayProduct | null;
+  /** "link" = approved by the owner inside Stripe Link (approvalUrl), paid with a one-time card from Link. */
+  provider?: "link"; linkId?: string; approvalUrl?: string; linkNote?: string;
   status: "pending" | "approved" | "denied" | "expired" | "used";
   createdAt: number; expiresAt: number; approvedAt?: number; approvedUntil?: number; usedAt?: number;
 };
@@ -175,7 +180,7 @@ export async function POST(req: Request) {
             upd.anySite = !st;
           }
           // beta rules also apply to edits, but only when the edit touches the site or the per-payment limit (a rename always works)
-          if (body.site !== undefined || body.anySite !== undefined || body.limit !== undefined) {
+          if (m.provider !== "link" && (body.site !== undefined || body.anySite !== undefined || body.limit !== undefined)) {
             const nextSite = upd.site !== undefined ? String(upd.site) : (m.site ?? "");
             const asked = body.limit !== undefined ? parseAmount(body.limit) : (m.limit ?? 0);
             const bad = cardSaveProblem({ site: nextSite, anySite: !nextSite, limit: asked });
@@ -193,6 +198,7 @@ export async function POST(req: Request) {
       case "delete": {
         const m = await getMeta(String(body.id || ""));
         if (!m) return fail("Entry not found.", 404);
+        if (m.provider === "link") await disconnectLink(uid).catch(() => {});
         await vaultDelete(uid, "vp." + m.id);
         await entries.doc(m.id).delete();
         await logs.add({ at: Date.now(), entry: m.id, label: m.label, site: m.site, chatId: "", what: "deleted" }).catch(() => {});
@@ -258,6 +264,7 @@ export async function POST(req: Request) {
             note: p.note, pitch: p.pitch ?? "", tainted: p.tainted,
             // the picture is big: it is fetched once with payment_image, never with every poll
             product: p.product ? { ...p.product, image: "" } : null, hasImage: Boolean(p.product?.image), createdAt: p.createdAt, expiresAt: p.expiresAt, limit: m?.limit ?? null, ...left,
+            provider: p.provider ?? "", approvalUrl: p.approvalUrl ?? "", linkNote: p.linkNote ?? "",
           });
         }
         out.sort((a, b) => Number(a.createdAt) - Number(b.createdAt));
@@ -283,6 +290,7 @@ export async function POST(req: Request) {
             if (!ps.exists) throw new Deny("That payment request does not exist any more.", 404);
             const pd = ps.data() as PayDoc;
             const es = await tx.get(entries.doc(pd.entry));
+            if (pd.provider === "link") throw new Deny("This one is approved inside Link: use the Approve in Link button on the order card.", 409);
             if (pd.status !== "pending") throw new Deny("That payment was already answered (" + pd.status + ").", 409);
             if (Date.now() > pd.expiresAt) throw new Deny("That payment request expired. Ask the agent to try again.", 409);
             if (!es.exists) throw new Deny("That card was deleted.", 404);
@@ -318,7 +326,7 @@ export async function POST(req: Request) {
         const snap = await entries.get();
         const list = snap.docs.map((d) => d.data() as VpMeta).filter((m) => allowedFor(m, chatId))
           .map((m) => ({
-            id: m.id, kind: m.kind, label: m.label, site: m.site, hint: m.hint, last4: m.last4, brand: m.brand, limit: m.limit, hasTotp: m.hasTotp,
+            id: m.id, kind: m.kind, label: m.label, site: m.site, hint: m.hint, last4: m.last4, brand: m.brand, limit: m.limit, hasTotp: m.hasTotp, provider: m.provider,
             ...(m.kind === "card" ? spendLeft(m) : {}),
           }));
         return NextResponse.json({ entries: list });
@@ -330,6 +338,7 @@ export async function POST(req: Request) {
         const m = await getMeta(String(body.id || ""));
         if (!m || m.kind !== "card") return fail("That card does not exist.", 404);
         if (!allowedFor(m, chatId)) return fail("You have not allowed this agent to use that card (open vPassword and tick this chat).", 403);
+        if (m.provider === "link") return fail("That is the Link wallet: it is paid with fill_card, which starts the Link approval by itself.", 400);
         const host = s(body.host, 200).toLowerCase().replace(/^www\./, "");
         if (!host) return fail("The page address is unknown, so the payment cannot be checked.", 400);
         const problem = cardSiteProblem(m, host);
@@ -378,6 +387,7 @@ export async function POST(req: Request) {
         if (!allowedFor(m, chatId)) return fail("You have not allowed this agent to use that entry (open vPassword and tick this chat).", 403);
         const host = s(body.host, 200).toLowerCase().replace(/^www\./, "");
         const purpose = String(body.purpose || "");
+        if (m.provider === "link") return fail("The Link wallet stores no card here: Link makes a one-time card after you approve a purchase.", 400);
         const p = await secretOf(m.id);
         if (!p) return fail("The saved secret could not be opened. Please enter it again in vPassword.", 500);
 
@@ -433,6 +443,141 @@ export async function POST(req: Request) {
           });
           await logLine(m, chatId, host, `card ${m.last4 ?? ""} released for the approved payment of ${amount}`);
           return NextResponse.json({ number: p.number, exp: p.exp, cvc: p.cvc, name: p.name, zip: p.zip, amount });
+        } catch (e) {
+          if (e instanceof Deny) return fail(e.message, e.status);
+          throw e;
+        }
+      }
+
+      // ---------------- Link wallet: a NEW one-time card for each purchase, approved by the owner inside Link ----------------
+      // The task gets the Link CLI arguments and a short-lived access token (never the refresh token or the client secret).
+      // The owner's real card never reaches anyone. Our own limits (per payment, budget, daily) still apply on top of Link's.
+      case "link_begin": {
+        const chatId = auth.chatId ?? "";
+        const m = await getMeta(String(body.id || ""));
+        if (!m || m.provider !== "link") return fail("That Link wallet entry does not exist.", 404);
+        if (!allowedFor(m, chatId)) return fail("You have not allowed this agent to use the Link wallet (open vPassword and tick this chat).", 403);
+        const host = s(body.host, 200).toLowerCase().replace(/^www\./, "");
+        if (!host) return fail("The page address is unknown, so the payment cannot be checked.", 400);
+        const amount = parseAmount(body.amount);
+        const modeProblem = paymentRequestProblem(amount);
+        if (modeProblem) return fail(modeProblem, 403);
+        const chk = checkSpend(m, amount);
+        if (!chk.ok) return fail(chk.error + " Nothing was asked of the user.", 403);
+        const product = cleanProduct(body.product);
+        const country = String((await db.collection("users").doc(uid).collection("linkwallet").doc("state").get()).data()?.country ?? "");
+        const currency = currencyCode(body.currency || product?.currency, country === "CA" ? "cad" : "usd");
+        const minor = minorUnits(amount, currency);
+        if (!minor) return fail("The payment amount is missing or is not a positive number.", 400);
+        const now = Date.now();
+        const open = await pays.where("status", "==", "pending").get();
+        if (open.docs.filter((d) => { const x = d.data() as PayDoc; return x.chatId === chatId && x.expiresAt > now; }).length >= 3) {
+          return fail("Too many payment requests are already waiting for the user's answer. Wait for them first.", 429);
+        }
+        const token = await getAccessToken(uid, 40 * 60_000); // lives through the whole approval wait. Fails with a readable text when the wallet is not connected
+        const detected = maxAmount(body.detected);
+        const payId = "pay" + now.toString(36) + Math.random().toString(36).slice(2, 6);
+        const doc: PayDoc = {
+          id: payId, entry: m.id, label: m.label, last4: "", chatId, host, amount, detected,
+          mismatch: totalLooksWrong(amount, detected), note: s(body.note, 140), tainted: body.tainted === true,
+          brand: "Link", pitch: s(body.pitch, 300), product, provider: "link",
+          status: "pending", createdAt: now, expiresAt: now + PENDING_MS,
+        };
+        await pays.doc(payId).set(JSON.parse(JSON.stringify(doc)));
+        await logLine(m, chatId, host, `Link payment of ${amount} ${currency.toUpperCase()} requested, waiting for you in Link`);
+        const args = linkCreateArgs({
+          amountMinor: minor, currency, merchantName: host, merchantUrl: cleanMerchantUrl(body.url, host),
+          context: buildLinkContext({ item: product?.name, host, amountText: `${amount} ${currency.toUpperCase()}`, note: s(body.note, 100) }),
+          itemName: product?.name, qty: product?.qty, idempotencyKey: payId, test: process.env.LINK_TEST_MODE === "1",
+        });
+        return NextResponse.json({ payId, token, args, pkg: process.env.LINK_CLI_PACKAGE || "@stripe/link-cli", currency, expiresInSec: Math.round(PENDING_MS / 1000) });
+      }
+
+      // The task tells us the Link request id and where the owner approves it, so the order card can show "Approve in Link".
+      case "link_attach": {
+        const payId = s(body.payId, 60);
+        if (!ID.test(payId)) return fail("Unknown payment.", 400);
+        const ref = pays.doc(payId);
+        const snap = await ref.get();
+        if (!snap.exists) return fail("That payment request does not exist.", 404);
+        const p = snap.data() as PayDoc;
+        if (p.provider !== "link" || p.chatId !== (auth.chatId ?? "")) return fail("That payment request belongs to another agent.", 403);
+        const linkId = s(body.linkId, 80);
+        const url = s(body.approvalUrl, 500);
+        if (!/^[A-Za-z0-9_-]{3,80}$/.test(linkId)) return fail("Link gave no request id.", 400);
+        if (!isLinkUrl(url)) return fail("The approval address is not a Link address.", 400);
+        await ref.update({ linkId, approvalUrl: url });
+        return NextResponse.json({ ok: true });
+      }
+
+      // The task reports what Link says; we answer with OUR status, so a Deny pressed in the app reaches the task too.
+      case "link_status": {
+        const payId = s(body.payId, 60);
+        if (!ID.test(payId)) return fail("Unknown payment.", 400);
+        const ref = pays.doc(payId);
+        const st = mapLinkStatus(body.status);
+        const status = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) throw new Deny("That payment request does not exist.", 404);
+          const d = snap.data() as PayDoc;
+          if (d.provider !== "link" || d.chatId !== (auth.chatId ?? "")) throw new Deny("That payment request belongs to another agent.", 403);
+          const now = Date.now();
+          if (d.status !== "pending") return d.status;
+          if (now > d.expiresAt) { tx.update(ref, { status: "expired" }); return "expired"; }
+          if (st === "approved") { tx.update(ref, { status: "approved", approvedAt: now, approvedUntil: now + APPROVED_MS }); return "approved"; }
+          if (st === "denied" || st === "expired") { tx.update(ref, { status: st }); return st; }
+          if (st === "action") {
+            const au = String(body.actionUrl ?? "");
+            tx.update(ref, { linkNote: s(body.message, 200), ...(isLinkUrl(au) ? { approvalUrl: au } : {}) });
+          }
+          return "pending";
+        }).catch((e) => { if (e instanceof Deny) return e; throw e; });
+        if (status instanceof Deny) return fail(status.message, status.status);
+        return NextResponse.json({ status });
+      }
+
+      // A fresh access token for this purchase, only while it is approved and the page total has not gone up.
+      case "link_token": {
+        const payId = s(body.payId, 60);
+        if (!ID.test(payId)) return fail("Unknown payment.", 400);
+        const snap = await pays.doc(payId).get();
+        if (!snap.exists) return fail("That payment request does not exist.", 404);
+        const p = snap.data() as PayDoc;
+        if (p.provider !== "link" || p.chatId !== (auth.chatId ?? "")) return fail("That payment request belongs to another agent.", 403);
+        if (p.status !== "pending" && p.status !== "approved") return fail("This payment is not waiting or approved (status: " + p.status + ").", 409);
+        if (p.status === "approved" && Date.now() > (p.approvedUntil ?? 0)) return fail("The approval expired. Ask for a new one.", 409);
+        const nowSeen = maxAmount(body.detected);
+        if (p.status === "approved" && pageTotalChanged(p.amount, p.detected, nowSeen)) {
+          return fail(`The total on the page (${nowSeen}) is higher than what you approved (${p.amount}). Nothing was released. Check the cart and ask again.`, 403);
+        }
+        return NextResponse.json({ token: await getAccessToken(uid) });
+      }
+
+      // The task is done with the one-time card (filled into the page, or given up). Counts the spend once.
+      case "link_done": {
+        const payId = s(body.payId, 60);
+        if (!ID.test(payId)) return fail("Unknown payment.", 400);
+        const good = body.ok !== false;
+        try {
+          const p = await db.runTransaction(async (tx) => {
+            const pref = pays.doc(payId);
+            const ps = await tx.get(pref);
+            if (!ps.exists) throw new Deny("That payment request does not exist.", 404);
+            const pd = ps.data() as PayDoc;
+            if (pd.provider !== "link" || pd.chatId !== (auth.chatId ?? "")) throw new Deny("That payment request belongs to another agent.", 403);
+            if (pd.status !== "approved") return pd; // already used, denied or expired: nothing more to count
+            const eref = entries.doc(pd.entry);
+            const es = await tx.get(eref);
+            if (good && es.exists) {
+              tx.update(pref, { status: "used", usedAt: Date.now() });
+              tx.set(eref, { ...applySpend(es.data() as VpMeta, pd.amount), lastUsedAt: Date.now(), uses: FieldValue.increment(1) }, { merge: true });
+            } else {
+              tx.update(pref, { status: "expired" });
+            }
+            return pd;
+          });
+          await logLine({ id: p.entry, label: p.label, site: p.host }, p.chatId, p.host, good ? `Link one-time card filled for the approved payment of ${p.amount}` : `Link payment of ${p.amount} was not completed`);
+          return NextResponse.json({ ok: true });
         } catch (e) {
           if (e instanceof Deny) return fail(e.message, e.status);
           throw e;
