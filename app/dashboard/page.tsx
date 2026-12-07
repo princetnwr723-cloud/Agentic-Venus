@@ -12,7 +12,6 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce, fetchAccess } from "@/lib/billing-client";
-import { TRIAL } from "@/lib/plans";
 import { listChats, createChat, appendChatMessages, updateChatModel, updateChatPc, type Chat, type ChatMessage } from "@/lib/chats";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
 import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, recordManualRun, type Routine } from "@/lib/routines";
@@ -350,10 +349,10 @@ export default function DashboardPage() {
 
   async function handlePickAgent(agent: { name: string; color: AvatarColor }) {
     if (!user) return;
-    // free trial: 2 chats. The server refuses a third one as well; this only shows the reason before the chat is made.
+    // no paid plan: the server refuses to run it; this only shows the reason before the chat is made.
     const acc = await fetchAccess(user.uid, { fresh: true });
-    if (acc?.access === "trial" && chats.length >= TRIAL.chats) {
-      announce(`Your free trial includes ${TRIAL.chats} chats. Subscribe to Pro to create more chats.`);
+    if (acc?.access === "none") {
+      announce("Choose a plan to use AgenticVenus. Open Settings → Plans.");
       setNewChatOpen(false);
       return;
     }

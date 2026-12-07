@@ -9,7 +9,7 @@ import { makeCtx, resolveConnectorsSafe } from "@/lib/tools/connectors";
 import { safeId } from "@/lib/tools/catalog";
 import { brainContext, readMem } from "@/lib/learning";
 import { hybrid } from "@/lib/bm25";
-import { accessOf, assertCanRun, effectivePlan, trialToolBlock, type PlanDoc } from "@/lib/billing-server";
+import { accessOf, assertCanRun, effectivePlan, type PlanDoc } from "@/lib/billing-server";
 import { isOwner } from "@/lib/owner";
 import { planById } from "@/lib/plans";
 import { signJob } from "@/lib/job-token";
@@ -45,18 +45,18 @@ export const store = (): Store => (cached ??= createStore(getAdminDb() as unknow
 const billing = () =>
   createStrictBilling(getAdminDb() as unknown as DbLike, (doc, now) => {
     const access = accessOf(doc as PlanDoc | undefined, now);
-    // no plan = nothing may run; the trial gets the small starter allowance; a paid plan gets its own
+    // no plan = nothing may run; a paid plan gets its own allowance
     const p = planById(access === "paid" ? effectivePlan(doc as PlanDoc | undefined, now) : "free");
     return access === "none"
-      ? { tokens: 0, windowHours: p.windowHours, name: "Trial" }
-      : { tokens: p.tokens, windowHours: p.windowHours, name: access === "trial" ? "Trial" : p.name };
+      ? { tokens: 0, windowHours: p.windowHours, name: "No plan" }
+      : { tokens: p.tokens, windowHours: p.windowHours, name: p.name };
   }, process.env.AGENT_BILLING_FAIL_OPEN === "true", isOwner); // the owner of the deployment is never metered or refused (lib/owner.ts)
 
 /** The plan the user is on right now (a lapsed or cancelled plan counts as free). */
 async function planIdOf(uid: string): Promise<string> {
   const snap = await getAdminDb().collection("users").doc(uid).collection("billing").doc("plan").get();
   const doc = snap.data() as PlanDoc | undefined;
-  return accessOf(doc, Date.now()) === "paid" ? effectivePlan(doc, Date.now()) : "free"; // the trial gets the small cost cap of the starter plan
+  return accessOf(doc, Date.now()) === "paid" ? effectivePlan(doc, Date.now()) : "free"; // no paid plan = the smallest cost cap
 }
 
 const SLICE_MS = () => Math.max(15, Number(process.env.AGENT_SLICE_SECONDS) || 42) * 1000;
@@ -114,7 +114,7 @@ async function taskWithHistory(uid: string, chatId: string, task: string): Promi
 }
 
 export async function startRun(uid: string, a: StartInput): Promise<string> {
-  await assertCanRun(uid, a.chatId); // no plan: "start your free trial"; trial: only the first 2 chats (the owner is never held)
+  await assertCanRun(uid, a.chatId); // no paid plan: "choose a plan" (the owner is never held)
   const S = store();
   const id = newRunId();
   const now = Date.now();
@@ -281,9 +281,6 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
         const owner = brokenOwner(name, broken);
         if (owner) return { ok: false, text: `The saved login for "${owner}" can't be read any more. Tell the owner to press Reconnect for it in Connectors.` };
         const args = (await resolveDeep(uid, input)) as Record<string, unknown>;
-        // free trial: every tool can be used once (tools.call is counted under the tool it calls)
-        const blocked = await trialToolBlock(uid, name, typeof args.name === "string" ? args.name : undefined);
-        if (blocked) return { ok: false, text: blocked };
         const r = await callTool(connectors, name, args, flags.approved, { force: flags.force, ctx });
         if (r.ok && r.risk === "write") {
           const shown = name.startsWith("connect.") ? JSON.stringify({ name: args.name ?? "" }) : JSON.stringify(input ?? {}).slice(0, 220);

@@ -3,14 +3,12 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
-import { TRIAL, fullName, planById, sellablePlans, type PlanId } from "@/lib/plans";
+import { fullName, planById, sellablePlans, type PlanId } from "@/lib/plans";
 
 type Feat = { used: number; limit: number | null; resetsAt: number | null };
 type Summary = {
   syncNote?: string;
-  access?: "none" | "trial" | "paid";
-  trialUsed?: boolean;
-  trial?: { endsAt: number | null; chatsMax: number; chatsUsed: number; days: number } | null;
+  access?: "none" | "paid";
   plan: PlanId; status: string; cancelled: boolean; renewsAt: number | null; rel: string; mult: number;
   windowHours: number; windowEndsAt: number;
   tokens: { pct: number };
@@ -62,7 +60,6 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
   }
 
   const current = planById(s?.plan ?? "free");
-  const inTrial = s?.access === "trial";
   const noPlan = s?.access === "none";
 
   return (
@@ -74,14 +71,9 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
           <div className="mb-3 flex items-center justify-between">
             <p className="text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
             <span className="text-[11px] text-faint">
-              {noPlan ? "No active plan" : inTrial ? `Free trial${s.trial?.endsAt ? ` · ends ${new Date(s.trial.endsAt).toLocaleDateString()}` : ""}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
+              {noPlan ? "No active plan" : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
             </span>
           </div>
-          {inTrial && (
-            <p className="mb-3 rounded-lg border border-line bg-panel px-3 py-2 text-[11.5px] leading-relaxed text-muted">
-              Free trial: {s.trial?.chatsUsed ?? 0} of {s.trial?.chatsMax ?? TRIAL.chats} chats used and every tool can be used once. Pro starts and is charged automatically when the trial ends{s.trial?.endsAt ? ` (${new Date(s.trial.endsAt).toLocaleDateString()})` : ""}. Cancel before that to avoid the charge.
-            </p>
-          )}
           <div className="space-y-3">
             <Meter label="AI usage" pct={s.tokens.pct} text={`${s.tokens.pct}% used`} />
             <Meter label="Browser agent" pct={s.pc.pct} text={s.pc.alwaysOn ? "Always on" : `${s.pc.pct}% used`} />
@@ -92,9 +84,8 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
 
       <div className="grid gap-3 sm:grid-cols-2">
         {sellablePlans().map((p) => {
-          const isCurrent = p.id === current.id && !inTrial && !noPlan;
-          const higher = p.price > current.price || (inTrial && p.id === current.id) || noPlan;
-          const trialable = noPlan && p.id === TRIAL.plan && !s?.trialUsed;
+          const isCurrent = p.id === current.id && !noPlan;
+          const higher = p.price > current.price || noPlan;
           return (
             <div key={p.id} className={`relative flex flex-col rounded-xl border p-4 ${isCurrent ? "border-gold/70 bg-goldSoft/20" : "border-line bg-panel"}`}>
               {p.badge && <span className="absolute -top-2 right-3 rounded-full bg-gold px-2 py-0.5 text-[10px] font-semibold text-bg">{p.badge}</span>}
@@ -110,8 +101,8 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
               {isCurrent ? (
                 <p className="mt-4 rounded-lg border border-line py-2 text-center text-xs text-muted">Current plan</p>
               ) : higher ? (
-                <button onClick={() => { onNavigate?.(); router.push(trialable ? "/start-trial" : `/checkout?plan=${p.id}`); }} className="mt-4 rounded-lg bg-white py-2 text-xs font-medium text-bg hover:opacity-90">
-                  {trialable ? `Start ${TRIAL.days}-day free trial` : inTrial && p.id === current.id ? "Subscribe now" : noPlan ? `Choose ${p.name}` : `Upgrade to ${p.name}`}
+                <button onClick={() => { onNavigate?.(); router.push(`/checkout?plan=${p.id}`); }} className="mt-4 rounded-lg bg-white py-2 text-xs font-medium text-bg hover:opacity-90">
+                  {noPlan ? `Choose ${p.name}` : `Upgrade to ${p.name}`}
                 </button>
               ) : (
                 <p className="mt-4 text-center text-[11px] text-faint">Lower than your plan</p>

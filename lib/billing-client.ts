@@ -4,12 +4,10 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import type { PlanId } from "@/lib/plans";
 
-export type Access = "none" | "trial" | "paid";
+export type Access = "none" | "paid";
 export type AccessInfo = {
   access: Access;
   plan: PlanId;
-  trialUsed: boolean;
-  trial: { endsAt: number | null; chatsMax: number; chatsUsed: number; days: number; plan: PlanId } | null;
   renewsAt: number | null;
   cancelled: boolean;
 };
@@ -24,8 +22,8 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
     if (!r.ok) return null;
     const d = await r.json();
     const v: AccessInfo = {
-      access: d.access === "trial" || d.access === "paid" ? d.access : "none",
-      plan: d.plan, trialUsed: Boolean(d.trialUsed), trial: d.trial ?? null, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
+      access: d.access === "paid" ? "paid" : "none",
+      plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
     };
     cache = { at: Date.now(), uid, v };
     return v;
@@ -50,5 +48,5 @@ export function useAccess(): AccessInfo | null {
   return v;
 }
 
-/** Tells the page to show the "trial / plan limit" popup (LimitModal listens for this). */
+/** Tells the page to show the "plan limit / choose a plan" popup (LimitModal listens for this). */
 export const announce = (message: string) => window.dispatchEvent(new CustomEvent("venus:limit", { detail: { message } }));

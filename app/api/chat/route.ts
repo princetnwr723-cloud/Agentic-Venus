@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
     // plan limit: blocks with HTTP 402 and a clear message when the window's tokens are used up
     await assertTokens(String(body.uid));
-    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // free trial: only the first 2 chats
+    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // no paid plan: refused with "Choose a plan"
 
     const fallbacks: Fallback[] = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
       .filter((f: Fallback) => f && typeof f.provider === "string" && typeof f.apiKey === "string" && typeof f.model === "string")

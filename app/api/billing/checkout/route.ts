@@ -5,9 +5,8 @@ import { authFromRequest } from "@/lib/job-token";
 import {
   checkoutLink,
   signCheckout,
-  trialAlreadyUsed,
 } from "@/lib/billing-server";
-import { TRIAL, isPaid } from "@/lib/plans";
+import { isPaid } from "@/lib/plans";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -31,10 +30,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // "Start free trial" asks for the trial product; once the trial was used, the same button becomes a normal paid checkout
-    const wantsTrial = b.trial === true && plan === TRIAL.plan;
-    const trial = wantsTrial && !(await trialAlreadyUsed(uid));
-    const link = checkoutLink(plan, wantsTrial ? { trial } : undefined);
+    // There is no free trial: every checkout is a normal paid checkout.
+    const link = checkoutLink(plan);
 
     if (!link) {
       return NextResponse.json(
@@ -64,7 +61,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(
-      { url: checkoutUrl.toString(), trial },
+      { url: checkoutUrl.toString() },
       {
         headers: {
           "Cache-Control": "no-store",

@@ -85,7 +85,7 @@ export default function AppLogin() {
 
         <div className="rise mt-7 w-full rounded-xl2 border border-line bg-panel p-5 shadow-2xl" style={{ animationDelay: "240ms" }}>
           <p className="mb-4 text-center text-[13px] leading-relaxed text-muted">
-            {signup ? "Create your account to start a 2-day free trial." : "Welcome back. Sign in to pick up where your teammates left off."}
+            {signup ? "Create your account, then choose a plan to get started." : "Welcome back. Sign in to pick up where your teammates left off."}
           </p>
           <button
             onClick={google}

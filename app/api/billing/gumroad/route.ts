@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   activatePlan, endPlan, fetchSale, fetchSubscriber, isCurrentPlanKey, logEvent, markCancelled, periodOf,
-  planOfSale, resolveBuyer, safeEq, saveUnclaimed, trialOfSale, uidByKey,
+  isFreeSale, planOfSale, resolveBuyer, safeEq, saveUnclaimed, uidByKey,
 } from "@/lib/billing-server";
 
 export const runtime = "nodejs";
@@ -31,6 +31,8 @@ export async function POST(req: Request) {
       if (!saleId) return ok();
       const sale = await fetchSale(saleId);
       if (sale.refunded || sale.chargebacked || sale.disputed) return ok();
+      // no free trial any more: a sale that costs nothing (Gumroad's free-trial first sale) never gives access, the real charge does
+      if (isFreeSale(sale)) { await logEvent("free_sale_ignored", { saleId }); return ok(); }
 
       const plan = await planOfSale(sale, [get("product_permalink"), get("permalink"), get("short_product_id")]);
       if (!plan) {
@@ -52,16 +54,12 @@ export async function POST(req: Request) {
         return ok();
       }
 
-      // the first sale of a free trial costs 0 and says when the first charge happens: access runs until then
-      const tr = await trialOfSale(sale);
-      if (tr.expiredTrial) { await logEvent("trial_sale_expired", { saleId, uid: who.uid }); return ok(); }
       await activatePlan(who.uid, plan, {
         subscriptionId: sale.subscription_id ? String(sale.subscription_id) : undefined,
         saleId,
         email: String(sale.email ?? ""),
         periodMs: periodOf(sale),
         at: Date.parse(String(sale.created_at ?? "")) || Date.now(),
-        trialEndsAt: tr.trialEndsAt,
       });
       await logEvent("matched_by", { saleId, how: who.how });
       return ok();
