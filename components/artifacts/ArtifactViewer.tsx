@@ -5,7 +5,7 @@
 //  Under every preview a run bar shows what is running and how far it is (components/artifacts/RunBar.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Check, ChevronDown, Code2, Copy, Download, Eye, Film, Link2, Maximize2, Presentation, Printer, Upload, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Code2, Copy, Download, Eye, Film, BarChart3, Link2, Maximize2, Presentation, Printer, Settings, Upload, X } from "lucide-react";
 import ArtifactFrame, { type FrameHandle } from "@/components/artifacts/ArtifactFrame";
 import SandboxPreview from "@/components/artifacts/SandboxPreview";
 import VideoRenderPanel from "@/components/artifacts/VideoRenderPanel";
@@ -15,6 +15,7 @@ import { KIND_LABEL, codePreview, deckCount, downloadable, previewMode, resolveP
 import { saveText, saveBlob, zipFiles } from "@/lib/artifacts-client";
 import { useCloudRun } from "@/lib/artifact-run-client";
 import KindIcon from "@/components/artifacts/KindIcon";
+import SitePanel, { type SiteTab } from "@/components/artifacts/SitePanel";
 
 const Markdown = dynamic(() => import("@/components/Markdown"), { ssr: false });
 
@@ -64,7 +65,7 @@ function SlideList({ titles, at, onPick }: { titles: string[]; at: number; onPic
   );
 }
 
-export default function ArtifactViewer({ versions, start, chatId, ns, onClose, autorun }: { versions: Artifact[]; start: number; chatId: string | null; ns: string; onClose: () => void; autorun?: boolean }) {
+export default function ArtifactViewer({ versions, start, chatId, ns, onClose, autorun, docked }: { versions: Artifact[]; start: number; chatId: string | null; ns: string; onClose: () => void; autorun?: boolean; docked?: boolean }) {
   const [vi, setVi] = useState(Math.min(Math.max(0, start), versions.length - 1));
   const a = versions[Math.min(vi, versions.length - 1)];
   const [tab, setTab] = useState<"preview" | "code">("preview");
@@ -74,6 +75,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
   const [copied, setCopied] = useState(false);
   const [menu, setMenu] = useState(false);
   const [pub, setPub] = useState<{ url: string; busy: boolean; msg: string }>({ url: "", busy: false, msg: "" });
+  const [site, setSite] = useState<SiteTab | null>(null);
   const [slide, setSlide] = useState<{ i: number; n: number } | null>(null);
   const [titles, setTitles] = useState<string[]>([]);
   const [entry, setEntry] = useState<string | undefined>(undefined);
@@ -95,9 +97,9 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) onClose(); };
     window.addEventListener("keydown", h);
-    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    const prev = document.body.style.overflow; if (!docked) document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", h); document.body.style.overflow = prev; };
-  }, [onClose]);
+  }, [onClose, docked]);
 
   const runCloud = useCallback(() => { cloud.start({ id: a.id, files: a.files ?? [], force }); }, [cloud, a.id, a.files, force]);
   const renderVideo = useCallback(() => { videoRun.render({ id: a.id, content: a.content }); }, [videoRun, a.id, a.content]);
@@ -136,8 +138,8 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
   const barSub = a.kind === "code" ? (info?.how === "run" ? "Console run in the browser" : `${info?.entry ?? "index.html"} in the browser`) : a.kind === "react" ? "React app in the browser" : "Page in the browser";
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-stretch justify-center bg-black/70 backdrop-blur-sm md:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} className="flex h-full w-full max-w-[1500px] flex-col overflow-hidden bg-bg md:rounded-2xl md:border md:border-line md:shadow-2xl">
+    <div className={docked ? "mv-art-dock fixed inset-0 z-[90] flex items-stretch bg-bg md:static md:inset-auto md:z-auto md:h-full md:w-[clamp(420px,48vw,860px)] md:shrink-0 md:border-l md:border-line" : "fixed inset-0 z-[90] flex items-stretch justify-center bg-black/70 backdrop-blur-sm md:p-5"} onMouseDown={docked ? undefined : (e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={box} className={docked ? "flex h-full w-full flex-col overflow-hidden bg-bg" : "flex h-full w-full max-w-[1500px] flex-col overflow-hidden bg-bg md:rounded-2xl md:border md:border-line md:shadow-2xl"}>
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-2.5 py-2">
           <button type="button" onClick={onClose} aria-label="Close" className={iconBtn}><X size={17} /></button>
           <KindIcon kind={a.kind} size={16} />
@@ -176,7 +178,9 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
               </div>
             )}
           </div>
-          <button type="button" onClick={publish} disabled={pub.busy} className={`${iconBtn} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`}><Upload size={14} /><span className="hidden sm:inline">{pub.busy ? "Publishing…" : "Publish"}</span></button>
+          <button type="button" onClick={() => setSite("analytics")} className={iconBtn} aria-label="Website analytics" title="Website analytics"><BarChart3 size={15} /></button>
+          <button type="button" onClick={() => setSite("settings")} className={iconBtn} aria-label="Website settings" title="Website settings"><Settings size={15} /></button>
+          <button type="button" onClick={() => setSite("publish")} className={`${iconBtn} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`}><Upload size={14} /><span className="hidden sm:inline">Publish</span></button>
           {(isDeck || isVideo || a.kind === "html" || a.kind === "react" || (a.kind === "code" && mode === "frame")) && <button type="button" onClick={fullscreen} className={iconBtn} aria-label="Fullscreen"><Maximize2 size={15} /></button>}
         </div>
 
@@ -274,6 +278,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
               </div>
             </>
           )}
+          {site && <SitePanel key={a.id} artifact={a} chatId={chatId} tab={site} onClose={() => setSite(null)} />}
           {hd && isVideo && <VideoRenderPanel title={a.title} state={videoRun.state} onRender={renderVideo} onStop={() => void videoRun.stop()} onClose={() => setHd(false)} autorun />}
         </div>
       </div>

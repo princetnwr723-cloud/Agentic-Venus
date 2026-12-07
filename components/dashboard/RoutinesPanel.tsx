@@ -252,7 +252,7 @@ export default function RoutinesPanel({
   const toggle = (r: Routine) => { onToggle(r.id, !r.enabled); setTimeout(refreshDocs, 900); };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4" onClick={close}>
+    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={close}>
       <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-xl2 border border-line bg-panel p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-1 flex items-center justify-between">
           <h2 className="flex items-center gap-1.5 text-sm font-medium text-ink"><Clock size={15} /> Routines · {chatName}</h2>

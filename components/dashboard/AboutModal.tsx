@@ -42,7 +42,7 @@ export default function AboutModal({ open, onClose }: { open: boolean; onClose: 
   const since = user?.metadata?.creationTime ? new Date(user.metadata.creationTime).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "";
 
   return (
-    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/70 px-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[55] dock-root flex justify-end bg-black/40" onClick={onClose}>
       <form onSubmit={submit} className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl2 border border-line bg-panel p-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-center gap-3">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-panel2 text-xl font-semibold text-ink">{shownName(draft, user?.email).charAt(0).toUpperCase()}</div>

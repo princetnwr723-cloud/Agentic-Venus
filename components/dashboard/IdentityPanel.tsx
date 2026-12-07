@@ -108,7 +108,7 @@ export default function IdentityPanel({
   const row = "flex justify-between gap-3 border-b border-line py-2 text-sm";
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose}>
+    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={onClose}>
       <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-line bg-panel" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-line px-5 py-4">
           <BotAvatar color={shown} size={52} />

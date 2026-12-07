@@ -112,7 +112,7 @@ export default function AutopilotPanel() {
   return (
     <>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setOpen(false)}>
+        <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={() => setOpen(false)}>
           <div className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-white/10 bg-zinc-900 p-4 text-sm text-zinc-100 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <div className="flex gap-1">

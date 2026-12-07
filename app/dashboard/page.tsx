@@ -61,6 +61,8 @@ import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import TeamPanel from "@/components/dashboard/TeamPanel";
 import ConnectorsModal from "@/components/dashboard/ConnectorsModal";
+import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
+import { DOCK_EVENT, type DockDetail } from "@/lib/artifact-dock";
 import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
@@ -130,6 +132,13 @@ export default function DashboardPage() {
   const [pcOpen, setPcOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(false);
   const [pcFullscreen, setPcFullscreen] = useState(false);
+  const [artDock, setArtDock] = useState<(DockDetail & { k: number }) | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<DockDetail>).detail; if (d) { setArtDock({ ...d, k: Date.now() }); setPcOpen(false); setTeamOpen(false); setPcFullscreen(false); } };
+    window.addEventListener(DOCK_EVENT, on);
+    return () => window.removeEventListener(DOCK_EVENT, on);
+  }, []);
+  useEffect(() => { setArtDock(null); }, [activeId]);
   const [sessions, setSessions] = useState<Record<string, PcSession>>({});
   const [work, setWork] = useState<Record<string, Work>>({});
   const [, setBrainTick] = useState(0);
@@ -584,9 +593,9 @@ export default function DashboardPage() {
     setPcMessage(null);
     if (pcOpen) { setPcOpen(false); setPcFullscreen(false); return; }
     if (!e2bKey) { setPcMessage("Add an E2B API key first — opening settings."); setSettingsOpen(true); return; }
-    setPcOpen(true); setTeamOpen(false);
+    setPcOpen(true); setTeamOpen(false); setArtDock(null);
   }
-  function handleTeamClick() { setTeamOpen((v) => !v); setPcOpen(false); setPcFullscreen(false); }
+  function handleTeamClick() { setTeamOpen((v) => !v); setPcOpen(false); setPcFullscreen(false); setArtDock(null); }
 
   useEffect(() => {
     if (!pcOpen || !activeChat || !e2bKey) return;
@@ -1587,6 +1596,9 @@ export default function DashboardPage() {
           )}
         </div>
 
+        {artDock && activeChat && !teamOpen && !pcOpen && (
+          <ArtifactViewer key={artDock.k} docked versions={artDock.versions} start={artDock.start} chatId={artDock.chatId} ns={artDock.ns} autorun={artDock.autorun} onClose={() => setArtDock(null)} />
+        )}
         {teamOpen && activeChat && (
           <TeamPanel key={activeChat.id} uid={user.uid} chatId={activeChat.id} chatName={activeChat.agentName} onClose={() => setTeamOpen(false)} onTalk={(m, h, t) => talkMember(activeChat, m, h, t)} />
         )}

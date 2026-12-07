@@ -45,7 +45,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={onClose}>
       <div className={`max-h-[88vh] w-full overflow-y-auto rounded-xl2 border border-line bg-panel p-6 ${tab === "plans" ? "max-w-3xl" : "max-w-lg"}`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <div className="flex rounded-full border border-line bg-panel2 p-1 text-xs">

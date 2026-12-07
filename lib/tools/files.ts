@@ -179,7 +179,7 @@ export const FILE_TOOLS: Def[] = [
   },
   {
     name: "file.zip", risk: "read", params: "name?:string (e.g. bundle.zip), files?:[{name:string, content:string}] (files to create inside the zip, folders allowed: \"src/app.js\"), attachments?:string[] (files attached to this chat: id or exact name)",
-    description: "Make a ZIP archive yourself from files you write and/or files the owner attached to this chat, and give the owner a private download link.",
+    description: "Make a ZIP archive yourself from files you write and/or files the owner attached to this chat, and give the owner a private download link. NOT for a website / Next.js / app project the owner wants to see: write that as a code artifact so it runs in the live sandbox preview. Use this only when the owner explicitly asks for a zip.",
     run: async (a, _c, ctx) => {
       const c = need(ctx);
       const entries: Array<{ name: string; data: Buffer }> = [];

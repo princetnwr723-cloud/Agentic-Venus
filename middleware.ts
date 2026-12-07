@@ -8,7 +8,19 @@ import { clientIp, ipRuleFor, rateLimitOn, retryAfterSeconds, sharedLimiter } fr
 // every page and file, except the build's own static assets
 export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };
 
+// Published websites: https://<name>.<SITES_DOMAIN> shows the page of that name (the same page is also at /site/<name>).
+const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "mystore.agenticvenus.xyz").toLowerCase();
+
 export function middleware(req: NextRequest) {
+  const host = (req.headers.get("host") || "").toLowerCase().split(":")[0];
+  if (host.endsWith("." + SITES_DOMAIN) && !req.nextUrl.pathname.startsWith("/api/") && !req.nextUrl.pathname.startsWith("/_next/")) {
+    const sub = host.slice(0, -(SITES_DOMAIN.length + 1));
+    if (/^[a-z0-9-]{3,40}$/.test(sub) && sub !== "www") {
+      const url = req.nextUrl.clone();
+      url.pathname = `/site/${sub}`;
+      return NextResponse.rewrite(url);
+    }
+  }
   if (!req.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
   if (!rateLimitOn()) return NextResponse.next();
   const rule = ipRuleFor(req.nextUrl.pathname);

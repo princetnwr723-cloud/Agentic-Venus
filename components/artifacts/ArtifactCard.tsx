@@ -4,11 +4,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Cloud, Copy, Download, Loader2, Maximize2, Play } from "lucide-react";
 import ArtifactFrame from "@/components/artifacts/ArtifactFrame";
-import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import KindIcon from "@/components/artifacts/KindIcon";
 import { KIND_LABEL, deckCount, downloadable, makeArtifact, previewMode, sandboxPlan, parseInfo, parseVideoSpec, videoSeconds, type Artifact } from "@/lib/artifacts";
 import { registerArtifact, saveText, useVersions } from "@/lib/artifacts-client";
 import { getActiveChat } from "@/lib/avatar-activity";
+import { openArtifactDock } from "@/lib/artifact-dock";
+import { useCloudRun } from "@/lib/artifact-run-client";
 
 const W = "34rem";
 
@@ -48,9 +49,16 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
   const attrs = useMemo(() => parseInfo(info), [info]);
   const a = useMemo(() => (closed ? makeArtifact(attrs, body) : null), [closed, attrs, body]);
   const chat = getActiveChat() ?? "chat";
-  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [auto, setAuto] = useState(false);
+  // Next.js / Node / Python projects: the real site runs on the cloud computer and shows right here in the chat
+  const cloudRun = useCloudRun();
+  const wasLive = useRef(false);
+  if (!closed) wasLive.current = true;
+  const livePlan = a ? sandboxPlan(a) : null;
+  const liveWeb = livePlan && livePlan.mode === "web";
+  useEffect(() => {
+    if (a && livePlan && wasLive.current && cloudRun.state.status === "idle") cloudRun.start({ id: a.id, files: a.files ?? [], force: false });
+  }, [a?.id, a?.content]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // register finished artifacts so later blocks with the same id show up as versions
   useEffect(() => { if (a) registerArtifact(chat, a); }, [a, chat]);
@@ -89,12 +97,13 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
   const cloud = pm === "sandbox" ? sandboxPlan(a) : null;
   const copy = async (e: React.MouseEvent) => { e.stopPropagation(); try { await navigator.clipboard.writeText(a.files && a.files.length === 1 ? a.files[0].content : a.content); setCopied(true); setTimeout(() => setCopied(false), 1300); } catch { /* blocked */ } };
   const dl = (e: React.MouseEvent) => { e.stopPropagation(); const d = downloadable(a); saveText(d.name, d.mime, d.text); };
+  const openIt = (autorun = false) => openArtifactDock({ versions: versions.length ? versions : [a], start: at >= 0 ? at : Math.max(0, versions.length - 1), chatId: getActiveChat(), ns, autorun });
   const btn = "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition hover:bg-panel2 hover:text-ink";
 
   return (
     <>
       <div className="my-2 overflow-hidden rounded-xl border border-line bg-panel" style={{ width: W, maxWidth: "100%" }}>
-        <button type="button" onClick={() => setOpen(true)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-panel2/50">
+        <button type="button" onClick={() => openIt()} className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-panel2/50">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-panel2"><KindIcon kind={a.kind} size={18} /></div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-[14px] font-semibold text-ink">{a.title}</div>
@@ -102,19 +111,24 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
           </div>
           <Maximize2 size={15} className="shrink-0 text-faint" />
         </button>
-        {latest && visual && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><Thumb a={a} ns={ns} /></div>}
-        {latest && a.kind === "markdown" && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><MarkdownTeaser text={a.content} /></div>}
+        {latest && visual && <div className="cursor-pointer border-t border-line" onClick={() => openIt()}><Thumb a={a} ns={ns} /></div>}
+        {latest && a.kind === "markdown" && <div className="cursor-pointer border-t border-line" onClick={() => openIt()}><MarkdownTeaser text={a.content} /></div>}
         {latest && cloud && (
-          <div className="flex items-center gap-3 border-t border-line bg-panel2/40 px-4 py-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-panel"><Cloud size={18} className="text-avatar-teal" /></div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium text-ink">{cloud.label} · runs on a cloud computer</div>
-              <div className="text-[11.5px] text-faint">The real website appears in the preview.</div>
+          <div className="border-t border-line">
+            {liveWeb && cloudRun.state.status === "ready" && cloudRun.state.url ? (
+              <iframe src={cloudRun.state.url} title={a.title} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" referrerPolicy="no-referrer" className="block h-[340px] w-full border-0 bg-white" />
+            ) : null}
+            <div className="flex items-center gap-3 bg-panel2/40 px-4 py-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-panel">{cloudRun.state.status === "running" ? <Loader2 size={18} className="animate-spin text-avatar-teal" /> : <Cloud size={18} className="text-avatar-teal" />}</div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium text-ink">{cloud.label} · {cloudRun.state.status === "running" ? "starting in the sandbox…" : cloudRun.state.status === "ready" ? "live in the sandbox" : cloudRun.state.status === "failed" ? "could not start" : "runs in the sandbox"}</div>
+                <div className="truncate text-[11.5px] text-faint">{cloudRun.state.status === "failed" ? cloudRun.state.error || "Open it to see the log." : "The real website, not a zip. Open it on the right for the full view."}</div>
+              </div>
+              <button type="button" onClick={(e) => { e.stopPropagation(); openIt(true); }} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-avatar-teal px-3 text-xs font-semibold text-black hover:opacity-90"><Play size={12} /> {cloudRun.state.status === "ready" ? "Open" : "Run &amp; preview"}</button>
             </div>
-            <button type="button" onClick={(e) => { e.stopPropagation(); setAuto(true); setOpen(true); }} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-avatar-teal px-3 text-xs font-semibold text-black hover:opacity-90"><Play size={12} /> Run &amp; preview</button>
           </div>
         )}
-        {latest && a.kind === "code" && !visual && !cloud && <pre className="m-0 max-h-24 cursor-pointer overflow-hidden border-t border-line px-4 py-2 font-mono text-[11px] leading-snug text-faint" onClick={() => setOpen(true)}>{(a.files?.[0]?.content ?? a.content).split("\n").slice(0, 5).join("\n")}</pre>}
+        {latest && a.kind === "code" && !visual && !cloud && <pre className="m-0 max-h-24 cursor-pointer overflow-hidden border-t border-line px-4 py-2 font-mono text-[11px] leading-snug text-faint" onClick={() => openIt()}>{(a.files?.[0]?.content ?? a.content).split("\n").slice(0, 5).join("\n")}</pre>}
         {!visual && !cloud && a.kind !== "markdown" && a.kind !== "code" && (
           <div className="flex items-center gap-2 border-t border-line bg-avatar-coral/10 px-4 py-2 text-[12px] text-ink">
             <span className="min-w-0 flex-1">The preview could not be built from this {KIND_LABEL[a.kind].toLowerCase()}.</span>
@@ -122,12 +136,11 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
           </div>
         )}
         <div className="flex items-center gap-0.5 border-t border-line px-2 py-1">
-          <button type="button" onClick={() => setOpen(true)} className={btn}>Open</button>
+          <button type="button" onClick={() => openIt()} className={btn}>Open</button>
           <button type="button" onClick={copy} className={btn}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}</button>
           <button type="button" onClick={dl} className={btn}><Download size={13} />Download</button>
         </div>
       </div>
-      {open && <ArtifactViewer versions={versions.length ? versions : [a]} start={at >= 0 ? at : Math.max(0, versions.length - 1)} chatId={getActiveChat()} ns={ns} autorun={auto} onClose={() => { setOpen(false); setAuto(false); }} />}
     </>
   );
 }
