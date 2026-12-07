@@ -1,11 +1,19 @@
 "use client";
 // The full artifact window (like Claude's artifact panel): Preview / Code, versions, copy, download, publish, fullscreen, "fix it".
-import { useEffect, useMemo, useRef, useState } from "react";
+//  Preview: pages, apps and multi-file projects run in the sandboxed frame; Next.js / Node / Python / Go ... run on a cloud computer
+//  (SandboxPreview); videos play with scene strip and export MP4 (instant in the browser, or HD with the voice-over on the cloud computer).
+//  Under every preview a run bar shows what is running and how far it is (components/artifacts/RunBar.tsx).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Check, ChevronDown, Code2, Copy, Download, Eye, Link2, Maximize2, Printer, RefreshCw, Terminal, Upload, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Code2, Copy, Download, Eye, Film, Link2, Maximize2, Presentation, Printer, Upload, X } from "lucide-react";
 import ArtifactFrame, { type FrameHandle } from "@/components/artifacts/ArtifactFrame";
-import { KIND_LABEL, buildSrcDoc, codePreview, deckCount, downloadable, type Artifact } from "@/lib/artifacts";
+import SandboxPreview from "@/components/artifacts/SandboxPreview";
+import VideoRenderPanel from "@/components/artifacts/VideoRenderPanel";
+import FileTree from "@/components/artifacts/FileTree";
+import { BrowserBar } from "@/components/artifacts/RunBar";
+import { KIND_LABEL, codePreview, deckCount, downloadable, previewMode, resolvePagePath, sandboxPlan, type Artifact, type PreviewMode } from "@/lib/artifacts";
 import { saveText, saveBlob, zipFiles } from "@/lib/artifacts-client";
+import { useCloudRun } from "@/lib/artifact-run-client";
 import KindIcon from "@/components/artifacts/KindIcon";
 
 const Markdown = dynamic(() => import("@/components/Markdown"), { ssr: false });
@@ -19,26 +27,44 @@ function CodeView({ artifact }: { artifact: Artifact }) {
   const f = files[Math.min(at, files.length - 1)];
   const lines = f.content.split("\n");
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg">
-      {files.length > 1 && (
-        <div className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
-          {files.map((x, i) => (
-            <button key={x.path} type="button" onClick={() => setAt(i)} className={`shrink-0 rounded-md px-2.5 py-1 font-mono text-[11.5px] ${i === at ? "bg-panel2 text-ink" : "text-muted hover:text-ink"}`}>{x.path}</button>
-          ))}
+    <div className="flex h-full min-h-0 bg-bg">
+      {files.length > 1 && <div className="hidden sm:block"><FileTree files={files} active={f.path} onPick={(p) => setAt(Math.max(0, files.findIndex((x) => x.path === p)))} /></div>}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {files.length > 1 && (
+          <div className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5 sm:hidden">
+            {files.map((x, i) => (
+              <button key={x.path} type="button" onClick={() => setAt(i)} className={`shrink-0 rounded-md px-2.5 py-1 font-mono text-[11.5px] ${i === at ? "bg-panel2 text-ink" : "text-muted hover:text-ink"}`}>{x.path}</button>
+            ))}
+          </div>
+        )}
+        {files.length > 1 && <div className="hidden shrink-0 items-center gap-2 border-b border-line px-3 py-1.5 font-mono text-[11.5px] text-muted sm:flex"><span className="text-ink">{f.path}</span><span className="text-faint">{lines.length} lines · {files.length} files</span></div>}
+        <div className="min-h-0 flex-1 overflow-auto">
+          <pre className="m-0 min-w-max p-3 font-mono text-[12.5px] leading-[1.55] text-ink">
+            {lines.map((l, i) => (
+              <div key={i} className="flex"><span className="mr-4 w-9 shrink-0 select-none text-right text-faint">{i + 1}</span><span className="whitespace-pre">{l || " "}</span></div>
+            ))}
+          </pre>
         </div>
-      )}
-      <div className="min-h-0 flex-1 overflow-auto">
-        <pre className="m-0 min-w-max p-3 font-mono text-[12.5px] leading-[1.55] text-ink">
-          {lines.map((l, i) => (
-            <div key={i} className="flex"><span className="mr-4 w-9 shrink-0 select-none text-right text-faint">{i + 1}</span><span className="whitespace-pre">{l || " "}</span></div>
-          ))}
-        </pre>
       </div>
     </div>
   );
 }
 
-export default function ArtifactViewer({ versions, start, chatId, ns, onClose }: { versions: Artifact[]; start: number; chatId: string | null; ns: string; onClose: () => void }) {
+/** The slide list beside a presentation: one row per slide with its title. */
+function SlideList({ titles, at, onPick }: { titles: string[]; at: number; onPick: (i: number) => void }) {
+  return (
+    <div className="hidden h-full w-48 shrink-0 overflow-auto border-r border-line bg-panel/40 p-1.5 lg:block">
+      {titles.map((t, i) => (
+        <button key={i} type="button" onClick={() => onPick(i)} className={`mb-1 flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-[11.5px] leading-snug ${i === at ? "bg-panel2 text-ink" : "text-muted hover:bg-panel2/60 hover:text-ink"}`}>
+          <span className="mt-px w-4 shrink-0 text-right font-mono text-[10.5px] text-faint">{i + 1}</span>
+          <span className="line-clamp-2">{t}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function ArtifactViewer({ versions, start, chatId, ns, onClose, autorun }: { versions: Artifact[]; start: number; chatId: string | null; ns: string; onClose: () => void; autorun?: boolean }) {
   const [vi, setVi] = useState(Math.min(Math.max(0, start), versions.length - 1));
   const a = versions[Math.min(vi, versions.length - 1)];
   const [tab, setTab] = useState<"preview" | "code">("preview");
@@ -49,11 +75,23 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
   const [menu, setMenu] = useState(false);
   const [pub, setPub] = useState<{ url: string; busy: boolean; msg: string }>({ url: "", busy: false, msg: "" });
   const [slide, setSlide] = useState<{ i: number; n: number } | null>(null);
+  const [titles, setTitles] = useState<string[]>([]);
+  const [entry, setEntry] = useState<string | undefined>(undefined);
+  const [force, setForce] = useState(false);
+  const [hd, setHd] = useState(false);
+  const cloud = useCloudRun();
+  const videoRun = useCloudRun();
   const frame = useRef<FrameHandle>(null);
   const box = useRef<HTMLDivElement>(null);
-  const hasView = a.kind === "markdown" || buildSrcDoc(a) !== null;
 
-  useEffect(() => { setErr(""); setLogs([]); setSlide(null); setPub((p) => ({ ...p, url: "", msg: "" })); }, [a.content, a.id]);
+  const m0 = previewMode(a);
+  const plan = useMemo(() => sandboxPlan(a, force), [a, force]);
+  const mode: PreviewMode = plan ? "sandbox" : m0 === "sandbox" ? "none" : m0;
+  const canForce = a.kind === "code" && m0 === "frame" && !force && sandboxPlan(a, true) !== null;
+  const hasView = mode !== "none";
+  const info = useMemo(() => (a.kind === "code" && mode === "frame" ? codePreview(a.files ?? [], { entry }) : null), [a, mode, entry]);
+
+  useEffect(() => { setErr(""); setLogs([]); setSlide(null); setTitles([]); setEntry(undefined); setForce(false); setHd(false); cloud.reset(); videoRun.reset(); setPub((p) => ({ ...p, url: "", msg: "" })); }, [a.content, a.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) onClose(); };
     window.addEventListener("keydown", h);
@@ -61,11 +99,20 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
     return () => { window.removeEventListener("keydown", h); document.body.style.overflow = prev; };
   }, [onClose]);
 
+  const runCloud = useCallback(() => { cloud.start({ id: a.id, files: a.files ?? [], force }); }, [cloud, a.id, a.files, force]);
+  const renderVideo = useCallback(() => { videoRun.render({ id: a.id, content: a.content }); }, [videoRun, a.id, a.content]);
+  const onNavigate = useCallback((path: string) => {
+    const target = resolvePagePath(a.files ?? [], entry ?? info?.entry ?? "", path);
+    if (target) { setErr(""); setLogs([]); setEntry(target); }
+  }, [a.files, entry, info]);
+
   const fullscreen = () => { const e = box.current; if (!e) return; if (document.fullscreenElement) void document.exitFullscreen(); else void e.requestFullscreen?.().catch(() => undefined); };
   const copy = async () => { try { await navigator.clipboard.writeText(a.files && a.files.length === 1 ? a.files[0].content : a.content); setCopied(true); setTimeout(() => setCopied(false), 1400); } catch { /* clipboard blocked */ } };
   const download = () => { const d = downloadable(a); saveText(d.name, d.mime, d.text); setMenu(false); };
   const zip = () => { if (a.files) saveBlob(`${a.id || "project"}.zip`, zipFiles(a.files)); setMenu(false); };
   const print = () => { frame.current?.post({ t: "print" }); setMenu(false); };
+  const quickMp4 = () => { frame.current?.post({ t: "export" }); setMenu(false); };
+  const hdMp4 = () => { setHd(true); setMenu(false); };
   const fix = () => {
     window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId: chatId ?? undefined, text: `The artifact "${a.title}" shows this error: ${err}\nFix it and send the complete updated artifact (same id "${a.id}").` } }));
     onClose();
@@ -83,8 +130,10 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
   }
 
   const isDeck = a.kind === "deck";
-  const canRun = a.kind === "code" && a.files && codePreview(a.files) !== null;
-  const heading = a.kind === "deck" ? `${KIND_LABEL.deck}${slide ? ` · ${slide.i + 1}/${slide.n}` : ` · ${deckCount(a.content)} slides`}` : KIND_LABEL[a.kind];
+  const isVideo = a.kind === "video";
+  const heading = isDeck ? `${KIND_LABEL.deck}${slide ? ` · ${slide.i + 1}/${slide.n}` : ` · ${deckCount(a.content)} slides`}` : mode === "sandbox" && plan ? `${KIND_LABEL[a.kind]} · ${plan.label}` : KIND_LABEL[a.kind];
+  const showBar = mode === "frame" && (a.kind === "html" || a.kind === "react" || a.kind === "code");
+  const barSub = a.kind === "code" ? (info?.how === "run" ? "Console run in the browser" : `${info?.entry ?? "index.html"} in the browser`) : a.kind === "react" ? "React app in the browser" : "Page in the browser";
 
   return (
     <div className="fixed inset-0 z-[90] flex items-stretch justify-center bg-black/70 backdrop-blur-sm md:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -106,23 +155,29 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
           )}
           <div className="hidden rounded-lg bg-panel p-0.5 sm:flex">
             <button type="button" onClick={() => setTab("preview")} className={`${iconBtn} ${tab === "preview" ? "!bg-panel2 !text-ink" : ""}`} disabled={!hasView}><Eye size={14} /> Preview</button>
-            <button type="button" onClick={() => setTab("code")} className={`${iconBtn} ${tab === "code" ? "!bg-panel2 !text-ink" : ""}`}><Code2 size={14} /> Code</button>
+            <button type="button" onClick={() => setTab("code")} className={`${iconBtn} ${tab === "code" ? "!bg-panel2 !text-ink" : ""}`}><Code2 size={14} /> Code{a.files && a.files.length > 1 ? <span className="rounded bg-bg px-1 text-[10px] text-faint">{a.files.length}</span> : null}</button>
           </div>
           <button type="button" onClick={() => setTab(tab === "code" ? "preview" : "code")} className={`${iconBtn} sm:hidden`} aria-label="Toggle code">{tab === "code" ? <Eye size={16} /> : <Code2 size={16} />}</button>
           <button type="button" onClick={copy} className={iconBtn} aria-label="Copy">{copied ? <Check size={15} /> : <Copy size={15} />}<span className="hidden lg:inline">{copied ? "Copied" : "Copy"}</span></button>
           <div className="relative">
             <button type="button" onClick={() => setMenu((m) => !m)} className={iconBtn} aria-label="Download"><Download size={15} /><span className="hidden lg:inline">Download</span></button>
             {menu && (
-              <div className="absolute right-0 top-9 z-10 w-52 overflow-hidden rounded-xl border border-line bg-panel text-[13px] shadow-xl">
-                <button type="button" onClick={download} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">{a.kind === "code" ? "This file" : a.kind === "markdown" ? "Markdown (.md)" : a.kind === "svg" ? "SVG image" : "Standalone .html file"}</button>
+              <div className="absolute right-0 top-9 z-10 w-64 overflow-hidden rounded-xl border border-line bg-panel text-[13px] shadow-xl">
+                {isVideo ? (
+                  <>
+                    <button type="button" onClick={quickMp4} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">MP4 · quick, in the browser<span className="block text-[11px] text-faint">Frame by frame with the music</span></button>
+                    <button type="button" onClick={hdMp4} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">MP4 · HD in the cloud computer<span className="block text-[11px] text-faint">With the narration voice</span></button>
+                  </>
+                ) : (
+                  <button type="button" onClick={download} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">{a.kind === "code" ? "This file" : a.kind === "markdown" ? "Markdown (.md)" : a.kind === "svg" ? "SVG image" : "Standalone .html file"}</button>
+                )}
                 {a.kind === "code" && a.files && a.files.length > 0 && <button type="button" onClick={zip} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">Whole project (.zip)</button>}
                 {(isDeck || a.kind === "html" || a.kind === "react") && <button type="button" onClick={print} className="block w-full px-3 py-2 text-left text-ink hover:bg-panel2">{isDeck ? "PDF (print all slides)" : "Print / save as PDF"}</button>}
-                {a.kind === "video" && <div className="px-3 py-2 text-[11.5px] text-faint">Video: press “Export” under the player to save the MP4.</div>}
               </div>
             )}
           </div>
           <button type="button" onClick={publish} disabled={pub.busy} className={`${iconBtn} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`}><Upload size={14} /><span className="hidden sm:inline">{pub.busy ? "Publishing…" : "Publish"}</span></button>
-          {(isDeck || a.kind === "video" || a.kind === "html" || a.kind === "react") && <button type="button" onClick={fullscreen} className={iconBtn} aria-label="Fullscreen"><Maximize2 size={15} /></button>}
+          {(isDeck || isVideo || a.kind === "html" || a.kind === "react" || (a.kind === "code" && mode === "frame")) && <button type="button" onClick={fullscreen} className={iconBtn} aria-label="Fullscreen"><Maximize2 size={15} /></button>}
         </div>
 
         {(pub.url || pub.msg) && (
@@ -140,53 +195,87 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose }:
             <button type="button" onClick={() => { setErr("the preview could not be built; the content is not valid " + a.kind); window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId: chatId ?? undefined, text: `The ${a.kind} artifact "${a.title}" could not be previewed (its content is not valid). Rewrite it completely, correctly, and send it again as an artifact with the same id "${a.id}".` } })); onClose(); }} className="shrink-0 rounded-md bg-avatar-coral/20 px-2.5 py-1 font-medium text-avatar-coral hover:bg-avatar-coral/30">Fix it</button>
           </div>
         )}
-        {err && tab === "preview" && (
+        {!hasView && a.kind === "code" && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-xs text-muted">
+            <Code2 size={14} className="shrink-0" />
+            <span className="min-w-0 flex-1">There is nothing to run in these files. They are shown as code.</span>
+          </div>
+        )}
+        {err && tab === "preview" && mode === "frame" && (
           <div className="flex shrink-0 items-center gap-2 border-b border-avatar-coral/30 bg-avatar-coral/10 px-3 py-1.5 text-xs text-ink">
             <AlertTriangle size={14} className="shrink-0 text-avatar-coral" />
             <span className="min-w-0 flex-1 truncate">{err}</span>
+            {canForce && <button type="button" onClick={() => { setForce(true); setErr(""); }} className="shrink-0 rounded-md bg-panel2 px-2.5 py-1 font-medium text-ink hover:bg-line">Try in sandbox</button>}
             <button type="button" onClick={fix} className="shrink-0 rounded-md bg-avatar-coral/20 px-2.5 py-1 font-medium text-avatar-coral hover:bg-avatar-coral/30">Fix it</button>
           </div>
         )}
 
-        <div className="relative min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
           {tab === "code" || !hasView ? (
-            <CodeView artifact={a} />
-          ) : a.kind === "markdown" ? (
-            <div className="h-full overflow-auto"><div className="mx-auto max-w-3xl px-5 py-6 text-[15px] leading-relaxed text-ink"><Markdown text={a.content} /></div></div>
+            <div className="min-h-0 min-w-0 flex-1"><CodeView artifact={a} /></div>
+          ) : mode === "markdown" ? (
+            <div className="h-full min-w-0 flex-1 overflow-auto"><div className="mx-auto max-w-3xl px-5 py-6 text-[15px] leading-relaxed text-ink"><Markdown text={a.content} /></div></div>
+          ) : mode === "sandbox" && plan && (plan.mode === "web" || plan.mode === "cli") ? (
+            <div className="min-h-0 min-w-0 flex-1"><SandboxPreview plan={plan} state={cloud.state} onRun={runCloud} onStop={() => void cloud.stop()} autorun={autorun} /></div>
           ) : (
-            <ArtifactFrame
-              key={`${a.id}:${vi}`}
-              ref={frame}
-              artifact={a}
-              ns={ns}
-              title={a.title}
-              className="h-full w-full"
-              events={{
-                onError: (m) => setErr(m),
-                onLog: (l, m) => setLogs((x) => [...x.slice(-80), `${l === "error" ? "✖ " : ""}${m}`]),
-                onFullscreen: fullscreen,
-                onSlide: (i, n) => setSlide({ i, n }),
-              }}
-            />
+            <>
+              {isDeck && titles.length > 1 && <SlideList titles={titles} at={slide?.i ?? 0} onPick={(i) => frame.current?.post({ t: "goto", i })} />}
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="relative min-h-0 flex-1">
+                  <ArtifactFrame
+                    key={`${a.id}:${vi}:${entry ?? ""}`}
+                    ref={frame}
+                    artifact={a}
+                    ns={ns}
+                    entry={entry}
+                    title={a.title}
+                    className="h-full w-full"
+                    events={{
+                      onError: (m) => setErr(m),
+                      onLog: (l, m) => setLogs((x) => [...x.slice(-80), `${l === "error" ? "✖ " : ""}${m}`]),
+                      onFullscreen: fullscreen,
+                      onSlide: (i, n) => setSlide({ i, n }),
+                      onSlides: setTitles,
+                      onNavigate: onNavigate,
+                    }}
+                  />
+                  {showLogs && logs.length > 0 && (
+                    <div className="absolute inset-x-0 bottom-0 max-h-[38%] overflow-auto border-t border-line bg-bg/95 p-2 font-mono text-[11.5px] text-ink backdrop-blur">
+                      {logs.map((l, i) => <div key={i} className={l.startsWith("✖") ? "text-avatar-coral" : ""}>{l}</div>)}
+                    </div>
+                  )}
+                </div>
+                {showBar && (
+                  <BrowserBar
+                    sub={barSub}
+                    files={a.files?.length}
+                    errors={err ? 1 : 0}
+                    logs={logs.length}
+                    onConsole={() => setShowLogs((s) => !s)}
+                    onReload={() => { setErr(""); setLogs([]); frame.current?.reload(); }}
+                    onSandbox={canForce ? () => setForce(true) : undefined}
+                    pages={info?.pages}
+                    page={entry ?? info?.entry}
+                    onPage={(p) => { setErr(""); setLogs([]); setEntry(p); }}
+                  />
+                )}
+                {isDeck && (
+                  <div className="flex shrink-0 items-center justify-between border-t border-line px-3 py-1.5 text-[11px] text-faint">
+                    <span className="inline-flex items-center gap-1.5"><Presentation size={12} /> ← → or swipe to change slides · F for fullscreen</span>
+                    <button type="button" onClick={print} className="inline-flex items-center gap-1 hover:text-ink"><Printer size={12} /> PDF</button>
+                  </div>
+                )}
+                {isVideo && (
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line px-3 py-1.5 text-[11px] text-faint">
+                    <span className="inline-flex items-center gap-1.5"><Film size={12} /> Export MP4 under the player is instant. HD adds the narration voice.</span>
+                    <button type="button" onClick={hdMp4} className="inline-flex items-center gap-1 rounded-md bg-avatar-teal/15 px-2 py-1 font-medium text-avatar-teal hover:bg-avatar-teal/25"><Film size={12} /> HD MP4 in the cloud</button>
+                  </div>
+                )}
+              </div>
+            </>
           )}
-          {tab === "preview" && hasView && (
-            <div className="pointer-events-none absolute bottom-3 right-3 flex gap-2">
-              {canRun && <button type="button" onClick={() => frame.current?.reload()} className="pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-black/60 px-3 text-xs text-white backdrop-blur hover:bg-black/75"><RefreshCw size={13} /> Run again</button>}
-              {logs.length > 0 && <button type="button" onClick={() => setShowLogs((s) => !s)} className="pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-black/60 px-3 text-xs text-white backdrop-blur hover:bg-black/75"><Terminal size={13} /> Console {logs.length}</button>}
-            </div>
-          )}
-          {showLogs && logs.length > 0 && tab === "preview" && (
-            <div className="absolute inset-x-0 bottom-0 max-h-[38%] overflow-auto border-t border-line bg-bg/95 p-2 font-mono text-[11.5px] text-ink backdrop-blur">
-              {logs.map((l, i) => <div key={i} className={l.startsWith("✖") ? "text-avatar-coral" : ""}>{l}</div>)}
-            </div>
-          )}
+          {hd && isVideo && <VideoRenderPanel title={a.title} state={videoRun.state} onRender={renderVideo} onStop={() => void videoRun.stop()} onClose={() => setHd(false)} autorun />}
         </div>
-        {isDeck && tab === "preview" && (
-          <div className="flex shrink-0 items-center justify-between border-t border-line px-3 py-1.5 text-[11px] text-faint">
-            <span>← → or swipe to change slides · F for fullscreen</span>
-            <button type="button" onClick={print} className="inline-flex items-center gap-1 hover:text-ink"><Printer size={12} /> PDF</button>
-          </div>
-        )}
       </div>
     </div>
   );

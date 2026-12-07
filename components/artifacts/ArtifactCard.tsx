@@ -2,11 +2,11 @@
 // The card drawn in the chat for an ```artifact block. While the agent is still writing it shows a live "creating" card;
 // when the block is finished it shows a small live preview, and opens the full viewer on click.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Download, Loader2, Maximize2 } from "lucide-react";
+import { Check, Cloud, Copy, Download, Loader2, Maximize2, Play } from "lucide-react";
 import ArtifactFrame from "@/components/artifacts/ArtifactFrame";
 import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import KindIcon from "@/components/artifacts/KindIcon";
-import { KIND_LABEL, deckCount, downloadable, hasPreview, makeArtifact, parseInfo, parseVideoSpec, videoSeconds, type Artifact } from "@/lib/artifacts";
+import { KIND_LABEL, deckCount, downloadable, makeArtifact, previewMode, sandboxPlan, parseInfo, parseVideoSpec, videoSeconds, type Artifact } from "@/lib/artifacts";
 import { registerArtifact, saveText, useVersions } from "@/lib/artifacts-client";
 import { getActiveChat } from "@/lib/avatar-activity";
 
@@ -50,6 +50,7 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
   const chat = getActiveChat() ?? "chat";
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [auto, setAuto] = useState(false);
 
   // register finished artifacts so later blocks with the same id show up as versions
   useEffect(() => { if (a) registerArtifact(chat, a); }, [a, chat]);
@@ -83,7 +84,9 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
   const latest = versions.length <= 1 || at === versions.length - 1;
   const ns = `${chat}:${a.id}`;
   const sub = a.kind === "deck" ? `${deckCount(a.content)} slides` : a.kind === "video" ? (() => { const s = parseVideoSpec(a.content); return s ? `${Math.round(videoSeconds(s))} s · ${s.scenes.length} scenes` : "video"; })() : a.kind === "code" ? `${a.files?.length ?? 1} file${(a.files?.length ?? 1) > 1 ? "s" : ""}` : KIND_LABEL[a.kind];
-  const visual = a.kind !== "markdown" && hasPreview(a);
+  const pm = previewMode(a);
+  const visual = pm === "frame";
+  const cloud = pm === "sandbox" ? sandboxPlan(a) : null;
   const copy = async (e: React.MouseEvent) => { e.stopPropagation(); try { await navigator.clipboard.writeText(a.files && a.files.length === 1 ? a.files[0].content : a.content); setCopied(true); setTimeout(() => setCopied(false), 1300); } catch { /* blocked */ } };
   const dl = (e: React.MouseEvent) => { e.stopPropagation(); const d = downloadable(a); saveText(d.name, d.mime, d.text); };
   const btn = "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition hover:bg-panel2 hover:text-ink";
@@ -101,8 +104,18 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
         </button>
         {latest && visual && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><Thumb a={a} ns={ns} /></div>}
         {latest && a.kind === "markdown" && <div className="cursor-pointer border-t border-line" onClick={() => setOpen(true)}><MarkdownTeaser text={a.content} /></div>}
-        {latest && a.kind === "code" && !visual && <pre className="m-0 max-h-24 cursor-pointer overflow-hidden border-t border-line px-4 py-2 font-mono text-[11px] leading-snug text-faint" onClick={() => setOpen(true)}>{(a.files?.[0]?.content ?? a.content).split("\n").slice(0, 5).join("\n")}</pre>}
-        {!visual && a.kind !== "markdown" && a.kind !== "code" && (
+        {latest && cloud && (
+          <div className="flex items-center gap-3 border-t border-line bg-panel2/40 px-4 py-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-panel"><Cloud size={18} className="text-avatar-teal" /></div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-medium text-ink">{cloud.label} · runs on a cloud computer</div>
+              <div className="text-[11.5px] text-faint">The real website appears in the preview.</div>
+            </div>
+            <button type="button" onClick={(e) => { e.stopPropagation(); setAuto(true); setOpen(true); }} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-avatar-teal px-3 text-xs font-semibold text-black hover:opacity-90"><Play size={12} /> Run &amp; preview</button>
+          </div>
+        )}
+        {latest && a.kind === "code" && !visual && !cloud && <pre className="m-0 max-h-24 cursor-pointer overflow-hidden border-t border-line px-4 py-2 font-mono text-[11px] leading-snug text-faint" onClick={() => setOpen(true)}>{(a.files?.[0]?.content ?? a.content).split("\n").slice(0, 5).join("\n")}</pre>}
+        {!visual && !cloud && a.kind !== "markdown" && a.kind !== "code" && (
           <div className="flex items-center gap-2 border-t border-line bg-avatar-coral/10 px-4 py-2 text-[12px] text-ink">
             <span className="min-w-0 flex-1">The preview could not be built from this {KIND_LABEL[a.kind].toLowerCase()}.</span>
             <button type="button" onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId: getActiveChat() ?? undefined, text: `The ${a.kind} artifact "${a.title}" could not be previewed (its content is not valid). Rewrite it completely, correctly, and send it again as an artifact with the same id "${a.id}".` } })); }} className="shrink-0 rounded-md bg-avatar-coral/20 px-2.5 py-1 font-medium text-avatar-coral hover:bg-avatar-coral/30">Fix it</button>
@@ -114,7 +127,7 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
           <button type="button" onClick={dl} className={btn}><Download size={13} />Download</button>
         </div>
       </div>
-      {open && <ArtifactViewer versions={versions.length ? versions : [a]} start={at >= 0 ? at : Math.max(0, versions.length - 1)} chatId={getActiveChat()} ns={ns} onClose={() => setOpen(false)} />}
+      {open && <ArtifactViewer versions={versions.length ? versions : [a]} start={at >= 0 ? at : Math.max(0, versions.length - 1)} chatId={getActiveChat()} ns={ns} autorun={auto} onClose={() => { setOpen(false); setAuto(false); }} />}
     </>
   );
 }

@@ -8,6 +8,9 @@
 // The chat finds the block, draws a card, and runs the content in a sandboxed iframe (no same-origin, strict CSP).
 // Nothing is stored on the server until the owner presses Publish. This file is pure (no React, no server code).
 
+import { bundleProject, pickEntry, projectPages, resolvePagePath, normPath, URL_BABEL_STANDALONE, type PFile } from "./artifact-bundle.ts";
+import { planRun, type RunPlan } from "./artifact-run.ts";
+
 export type ArtifactKind = "html" | "react" | "svg" | "mermaid" | "markdown" | "deck" | "video" | "code";
 export const ARTIFACT_KINDS: ArtifactKind[] = ["html", "react", "svg", "mermaid", "markdown", "deck", "video", "code"];
 
@@ -263,11 +266,11 @@ export const videoSeconds = (v: VideoSpec) => v.scenes.reduce((n, s) => n + s.du
 
 const CSP =
   "default-src 'none'; " +
-  "script-src 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.tailwindcss.com https://code.jquery.com; " +
+  "script-src 'unsafe-inline' 'unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.tailwindcss.com https://code.jquery.com; " +
   "style-src 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
   "font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net data:; " +
   "img-src data: blob: https:; media-src data: blob: https:; " +
-  "connect-src https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; worker-src blob:; " +
+  "connect-src https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://pypi.org https://files.pythonhosted.org; worker-src blob:; " +
   "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 /** Runs first in every sandbox: storage that works without same-origin, window.storage, error reporting, print + size messages. */
@@ -370,13 +373,14 @@ body:hover #nav,#nav:focus-within{opacity:1}
 @media print{html,body{height:auto;overflow:visible;background:#fff}#stage{position:static;display:block}#scaler{position:static;transform:none!important;width:1280px;height:auto;box-shadow:none;overflow:visible}.slide{display:block!important;position:relative;page-break-after:always;break-after:page;animation:none}#bar,#nav{display:none}@page{size:1280px 720px;margin:0}}`;
 const DECK_JS = String.raw`(function(){var slides=[].slice.call(document.querySelectorAll(".slide")),n=slides.length,i=0,sc=document.getElementById("scaler"),bar=document.querySelector("#bar i"),lab=document.getElementById("lab");
 function fit(){var s=Math.min(innerWidth/1280,innerHeight/720);sc.style.transform="translate(-50%,-50%) scale("+s+")"}
+var titles=slides.map(function(s,j){var h=s.querySelector("h1,h2,h3");var t=(h?h.textContent:s.textContent)||"";return t.replace(/\s+/g," ").trim().slice(0,70)||("Slide "+(j+1))});
 function go(k){i=Math.max(0,Math.min(n-1,k));slides.forEach(function(s,j){s.classList.toggle("on",j===i)});bar.style.width=((i+1)/n*100)+"%";lab.textContent=(i+1)+" / "+n;try{history.replaceState(null,"","#"+(i+1))}catch(e){}parent.postMessage({__art:1,t:"slide",i:i,n:n},"*")}
 addEventListener("resize",fit);fit();
 addEventListener("keydown",function(e){if(["ArrowRight","PageDown"," ","Enter"].indexOf(e.key)>=0){e.preventDefault();go(i+1)}else if(["ArrowLeft","PageUp","Backspace"].indexOf(e.key)>=0){e.preventDefault();go(i-1)}else if(e.key==="Home")go(0);else if(e.key==="End")go(n-1);else if(e.key==="f"||e.key==="F"){parent.postMessage({__art:1,t:"fullscreen"},"*")}});
 var tx=0;addEventListener("touchstart",function(e){tx=e.touches[0].clientX},{passive:true});addEventListener("touchend",function(e){var d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>40)go(i+(d<0?1:-1))});
 document.getElementById("prev").onclick=function(){go(i-1)};document.getElementById("next").onclick=function(){go(i+1)};
 addEventListener("message",function(e){var d=e.data;if(d&&d.__art&&d.t==="goto")go(d.i)});
-go(0)})();`;
+go(0);parent.postMessage({__art:1,t:"slides",titles:titles},"*")})();`;
 
 /** Splits deck content into slides: <section> blocks. Content with no <section> is cut at <hr> / "---" lines, or becomes one slide. */
 export function deckSlides(content: string): { css: string; slides: string[] } {
@@ -468,12 +472,15 @@ function pickMime(){if(!window.MediaRecorder)return"";for(var i=0;i<MIMES.length
 var MIME=pickMime(),EXT=/mp4/.test(MIME)?"mp4":"webm";
 /* music */
 var AC=null,musicNodes=[],dest=null;
+function buildMusic(ctx,out,t0,dur){var nodes=[];var style={calm:[[0,4,7,12],70,"sine"],upbeat:[[0,4,7,9],120,"triangle"],cinematic:[[0,3,7,10],56,"sawtooth"]}[S.music]||[[0,4,7,12],70,"sine"];var root=(S.music==="cinematic"?110:146.83),notes=style[0],bpm=style[1],step=60/bpm;
+var lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=S.music==="cinematic"?700:1400;lp.connect(out);var n=Math.ceil(dur/step)+2;
+for(var i=0;i<n;i++){var f=root*Math.pow(2,notes[i%notes.length]/12)*(i%8>=4?1.122:1),o=ctx.createOscillator(),ga=ctx.createGain();o.type=style[2];o.frequency.value=f;ga.gain.setValueAtTime(0,t0+i*step);ga.gain.linearRampToValueAtTime(.5,t0+i*step+.04);ga.gain.exponentialRampToValueAtTime(.001,t0+i*step+step*1.8);o.connect(ga);ga.connect(lp);o.start(t0+i*step);o.stop(t0+i*step+step*2);nodes.push(o)}
+if(S.music!=="calm"){for(var j=0;j<n*2;j++){var b=ctx.createOscillator(),bg2=ctx.createGain();b.type="sine";b.frequency.setValueAtTime(120,t0+j*step/2);b.frequency.exponentialRampToValueAtTime(45,t0+j*step/2+.12);bg2.gain.setValueAtTime(j%2?.0:.55,t0+j*step/2);bg2.gain.exponentialRampToValueAtTime(.001,t0+j*step/2+.22);b.connect(bg2);bg2.connect(out);b.start(t0+j*step/2);b.stop(t0+j*step/2+.25);nodes.push(b)}}
+return nodes}
 function startMusic(forRecord){if(S.music==="none")return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();var out=AC.createGain();out.gain.value=0;out.gain.linearRampToValueAtTime(.16,AC.currentTime+1.5);out.connect(AC.destination);if(forRecord){dest=AC.createMediaStreamDestination();out.connect(dest)}
-var style={calm:[[0,4,7,12],70,"sine"],upbeat:[[0,4,7,9],120,"triangle"],cinematic:[[0,3,7,10],56,"sawtooth"]}[S.music]||[[0,4,7,12],70,"sine"];var root=(S.music==="cinematic"?110:146.83),notes=style[0],bpm=style[1],step=60/bpm;
-var lp=AC.createBiquadFilter();lp.type="lowpass";lp.frequency.value=S.music==="cinematic"?700:1400;lp.connect(out);var t0=AC.currentTime+.05,n=Math.ceil((total-T)/step)+2;
-for(var i=0;i<n;i++){var f=root*Math.pow(2,notes[i%notes.length]/12)*(i%8>=4?1.122:1),o=AC.createOscillator(),ga=AC.createGain();o.type=style[2];o.frequency.value=f;ga.gain.setValueAtTime(0,t0+i*step);ga.gain.linearRampToValueAtTime(.5,t0+i*step+.04);ga.gain.exponentialRampToValueAtTime(.001,t0+i*step+step*1.8);o.connect(ga);ga.connect(lp);o.start(t0+i*step);o.stop(t0+i*step+step*2);musicNodes.push(o)}
-if(S.music!=="calm"){for(var j=0;j<n*2;j++){var b=AC.createOscillator(),bg2=AC.createGain();b.type="sine";b.frequency.setValueAtTime(120,t0+j*step/2);b.frequency.exponentialRampToValueAtTime(45,t0+j*step/2+.12);bg2.gain.setValueAtTime(j%2?.0:.55,t0+j*step/2);bg2.gain.exponentialRampToValueAtTime(.001,t0+j*step/2+.22);b.connect(bg2);bg2.connect(out);b.start(t0+j*step/2);b.stop(t0+j*step/2+.25);musicNodes.push(b)}}}catch(e){}}
+musicNodes=buildMusic(AC,out,AC.currentTime+.05,total-T)}catch(e){}}
 function stopMusic(){musicNodes.forEach(function(o){try{o.stop()}catch(e){}});musicNodes=[];try{AC&&AC.close()}catch(e){}AC=null;dest=null}
+function musicBuffer(sr){var oc=new OfflineAudioContext(2,Math.ceil(total*sr),sr),out=oc.createGain();out.gain.value=.16;out.connect(oc.destination);buildMusic(oc,out,.05,total);return oc.startRendering()}
 /* narration (preview only: the browser cannot record the speech voice) */
 var spoken=-1;function speak(k){if(exporting||!S.voice||!window.speechSynthesis||k===spoken)return;spoken=k;try{speechSynthesis.cancel();var tx=S.scenes[k].narration;if(tx){var u=new SpeechSynthesisUtterance(tx);u.rate=1.02;speechSynthesis.speak(u)}}catch(e){}}
 function loop(ts){if(!playing)return;var dt=(ts-last)/1000;last=ts;T+=dt;if(T>=total){T=total-.001;render(T);pause();T=0;render(0);return}var k=render(T);speak(k);requestAnimationFrame(loop)}
@@ -482,18 +489,44 @@ function pause(){playing=false;pb.textContent="▶";stopMusic();try{speechSynthe
 pb.onclick=function(){playing?pause():play()};
 seek.oninput=function(){var was=playing;if(was)pause();T=seek.value/1000*total;render(T);spoken=-1};
 document.addEventListener("keydown",function(e){if(e.key===" "){e.preventDefault();pb.click()}});
-/* export: records the canvas in real time (plus the music) into an MP4 file (WebM where the browser cannot make MP4) */
-var exp=document.getElementById("exp");exp.textContent="Export "+EXT.toUpperCase();if(!MIME)exp.disabled=true;
-exp.onclick=function(){if(exporting||!MIME||!cv.captureStream){msg.textContent="This browser cannot export video. Use Chrome, Edge or Safari.";return}
-exporting=true;sel=-1;pause();T=0;cur=-1;render(0);exp.disabled=true;exp.textContent="Recording 0%";
+/* export. Exact MP4: every frame is drawn and encoded one by one with WebCodecs (H.264 + AAC): the file is exact and does not take the video's length to make.
+   Fallback: records the canvas in real time into an MP4 (WebM where the browser cannot make MP4). */
+var exp=document.getElementById("exp"),EXACT=!!(window.VideoEncoder&&window.VideoFrame);
+exp.textContent=EXACT?"Export MP4":"Export "+EXT.toUpperCase();if(!MIME&&!EXACT)exp.disabled=true;
+function tick0(){return new Promise(function(r){setTimeout(r,0)})}
+function loadMuxer(){return new Promise(function(res,rej){if(window.Mp4Muxer)return res();var s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js";s.onload=function(){window.Mp4Muxer?res():rej(new Error("MP4 writer missing"))};s.onerror=function(){rej(new Error("could not load the MP4 writer"))};document.head.appendChild(s)})}
+function fileName(e2){return (S.title||"video").replace(/[^\w-]+/g,"-").slice(0,40)+"."+e2}
+async function exportExact(){if(exporting)return;exporting=true;sel=-1;pause();var label=exp.textContent;exp.disabled=true;
+try{await loadMuxer();var sr=44100,wantAudio=S.music!=="none"&&window.AudioEncoder&&window.AudioData&&window.OfflineAudioContext,acfg={codec:"mp4a.40.2",sampleRate:sr,numberOfChannels:2,bitrate:128000};
+if(wantAudio){try{var sp=await AudioEncoder.isConfigSupported(acfg);if(!sp.supported)wantAudio=false}catch(e){wantAudio=false}}
+var target=new Mp4Muxer.ArrayBufferTarget(),muxer=new Mp4Muxer.Muxer({target:target,video:{codec:"avc",width:W,height:H},audio:wantAudio?{codec:"aac",numberOfChannels:2,sampleRate:sr}:undefined,fastStart:"in-memory"});
+var fail=null,venc=new VideoEncoder({output:function(c,m){muxer.addVideoChunk(c,m)},error:function(e){fail=e}}),cfg=null,tries=["avc1.640034","avc1.64002A","avc1.4D4028","avc1.42E01F"];
+for(var q=0;q<tries.length&&!cfg;q++){var c={codec:tries[q],width:W,height:H,bitrate:Math.min(14e6,Math.max(4e6,Math.round(W*H*FPS*.12))),framerate:FPS};try{var sup=await VideoEncoder.isConfigSupported(c);if(sup.supported)cfg=c}catch(e){}}
+if(!cfg)throw new Error("this browser has no H.264 encoder");venc.configure(cfg);
+var N=Math.ceil(total*FPS);
+for(var i=0;i<N;i++){if(fail)throw fail;render(i/FPS);var fr=new VideoFrame(cv,{timestamp:Math.round(i*1e6/FPS),duration:Math.round(1e6/FPS)});venc.encode(fr,{keyFrame:i%(FPS*2)===0});fr.close();
+if(venc.encodeQueueSize>8)await tick0();if(i%6===0){exp.textContent="MP4 "+Math.round(i/N*(wantAudio?85:97))+"%";await tick0()}}
+await venc.flush();if(fail)throw fail;
+if(wantAudio){exp.textContent="MP4 86%";var buf=await musicBuffer(sr),aenc=new AudioEncoder({output:function(c2,m2){muxer.addAudioChunk(c2,m2)},error:function(e){fail=e}});aenc.configure(acfg);
+var c0=buf.getChannelData(0),c1=buf.numberOfChannels>1?buf.getChannelData(1):c0,len=buf.length,st=4096;
+for(var o=0;o<len;o+=st){var n=Math.min(st,len-o),data=new Float32Array(n*2);data.set(c0.subarray(o,o+n),0);data.set(c1.subarray(o,o+n),n);var ad=new AudioData({format:"f32-planar",sampleRate:sr,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(o/sr*1e6),data:data});aenc.encode(ad);ad.close();if((o/st)%24===0)await tick0()}
+await aenc.flush();if(fail)throw fail}
+muxer.finalize();exporting=false;exp.disabled=false;exp.textContent=label;T=0;cur=-1;render(0);
+parent.postMessage({__art:1,t:"download",name:fileName("mp4"),mime:"video/mp4",blob:new Blob([target.buffer],{type:"video/mp4"})},"*");
+msg.textContent="MP4 saved"+(S.voice&&S.scenes.some(function(s){return s.narration})?" (music only. Use HD render in the sandbox to put the narration voice into the file)":"")+". If no download started, press Download in the top bar."}
+catch(e){exporting=false;exp.disabled=false;exp.textContent=label;msg.textContent="Exact MP4 failed ("+(e&&e.message||e)+"). Recording in real time instead...";exportLive()}}
+function exportLive(){if(exporting||!MIME||!cv.captureStream){msg.textContent="This browser cannot export video. Use Chrome, Edge or Safari.";return}
+exporting=true;sel=-1;pause();T=0;cur=-1;render(0);exp.disabled=true;var label=exp.textContent;exp.textContent="Recording 0%";
 startMusic(true);var tracks=cv.captureStream(FPS).getTracks();if(dest)dest.stream.getAudioTracks().forEach(function(t){tracks.push(t)});
 var rec;try{rec=new MediaRecorder(new MediaStream(tracks),{mimeType:MIME,videoBitsPerSecond:W>1280?9e6:6e6})}catch(e){rec=new MediaRecorder(new MediaStream(tracks))}
 var chunks=[];rec.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data)};
-rec.onstop=function(){stopMusic();exporting=false;exp.disabled=false;exp.textContent="Export "+EXT.toUpperCase();var type=(MIME.split(";")[0])||"video/"+EXT;var blob=new Blob(chunks,{type:type});
-parent.postMessage({__art:1,t:"download",name:(S.title||"video").replace(/[^\w-]+/g,"-").slice(0,40)+"."+EXT,mime:type,blob:blob},"*");
+rec.onstop=function(){stopMusic();exporting=false;exp.disabled=false;exp.textContent=EXACT?"Export MP4":"Export "+EXT.toUpperCase();var type=(MIME.split(";")[0])||"video/"+EXT;var blob=new Blob(chunks,{type:type});
+parent.postMessage({__art:1,t:"download",name:fileName(EXT),mime:type,blob:blob},"*");
 msg.textContent=EXT==="mp4"?"MP4 saved. If no download started, press Download in the top bar.":"Saved as WebM (this browser cannot make MP4). Open this chat in Chrome, Edge or Safari for MP4.";T=0;cur=-1;render(0)};
-rec.start(250);var t0=performance.now();(function tick(){var el=(performance.now()-t0)/1000;T=Math.min(total-.001,el);render(T);exp.textContent="Recording "+Math.round(Math.min(1,el/total)*100)+"%";if(el>=total){setTimeout(function(){rec.stop()},300);return}requestAnimationFrame(tick)})()};
-buildStrip();render(0);thumbs();if(!MIME)msg.textContent="Preview only: this browser cannot export video.";
+rec.start(250);var t0=performance.now();(function tick(){var el=(performance.now()-t0)/1000;T=Math.min(total-.001,el);render(T);exp.textContent="Recording "+Math.round(Math.min(1,el/total)*100)+"%";if(el>=total){setTimeout(function(){rec.stop()},300);return}requestAnimationFrame(tick)})()}
+exp.onclick=function(){EXACT?exportExact():exportLive()};
+addEventListener("message",function(e){var d=e.data;if(d&&d.__art&&d.t==="export"){exp.onclick()}});
+buildStrip();render(0);thumbs();if(!MIME&&!EXACT)msg.textContent="Preview only: this browser cannot export video.";
 parent.postMessage({__art:1,t:"video",seconds:total,scenes:S.scenes.length},"*");
 })();`;
 
@@ -503,55 +536,63 @@ function videoDoc(spec: VideoSpec): string {
 
 /* ---------------- code projects ---------------- */
 
-/** Inlines local css / js files into the project's index.html so the preview needs no server. */
-function bundleHtml(files: ArtifactFile[]): string | null {
-  const find = (p: string) => files.find((f) => f.path === p || f.path.endsWith("/" + p.replace(/^\.?\//, "")));
-  const idx = files.find((f) => /(^|\/)index\.html?$/i.test(f.path)) ?? files.find((f) => /\.html?$/i.test(f.path));
-  if (!idx) return null;
-  const dir = idx.path.includes("/") ? idx.path.slice(0, idx.path.lastIndexOf("/") + 1) : "";
-  const get = (href: string) => find(cleanPath(dir + href.replace(/^\.?\//, ""))) ?? find(cleanPath(href));
-  let html = idx.content;
-  html = html.replace(/<link\b[^>]*href=["']([^"']+)["'][^>]*>/gi, (m, href: string) => {
-    if (/^(https?:)?\/\//i.test(href) || !/stylesheet|\.css/i.test(m)) return m;
-    const f = get(href); return f ? `<style>${f.content}</style>` : m;
-  });
-  html = html.replace(/<script\b([^>]*)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (m, a: string, src: string, b: string) => {
-    if (/^(https?:)?\/\//i.test(src)) return m;
-    const f = get(src); return f ? `<script${a}${b}>${f.content.replace(/<\/script/gi, "<\\/script")}</script>` : m;
-  });
-  return html;
-}
-
 const RUN_CSS = `body{margin:0;background:#0d0d10;color:#e6e6ea;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}#out{padding:14px;white-space:pre-wrap;word-break:break-word}.err{color:#ff8a80}.dim{color:#8b8a90}`;
-/** Console runner for a single .js or .py file. */
-function runnerDoc(file: ArtifactFile): string | null {
-  const ext = extOf(file.path);
-  const out = `<div id="out"></div>`;
-  const log = `var o=document.getElementById("out");function w(t,c){var d=document.createElement("div");if(c)d.className=c;d.textContent=t;o.appendChild(d)}`;
-  if (ext === "js" || ext === "mjs") {
-    return `<!doctype html><html><head>${head()}<style>${RUN_CSS}</style></head><body>${out}<script>${log}var _l=console.log;console.log=function(){w([].slice.call(arguments).map(function(x){try{return typeof x==="object"?JSON.stringify(x,null,2):String(x)}catch(e){return String(x)}}).join(" "))};console.error=function(){w([].slice.call(arguments).join(" "),"err")};window.addEventListener("error",function(e){w("Error: "+e.message,"err")});w("▶ ${esc(file.path)}","dim");</script><script>try{${file.content.replace(/<\/script/gi, "<\\/script")}\n}catch(e){w("Error: "+e.message,"err")}</script></body></html>`;
-  }
-  if (ext === "py") {
-    return `<!doctype html><html><head>${head(`<script src="${URL_PYODIDE}"></script>`)}<style>${RUN_CSS}</style></head><body>${out}<script>${log}w("Loading Python…","dim");(async function(){try{var py=await loadPyodide();py.setStdout({batched:function(s){w(s)}});py.setStderr({batched:function(s){w(s,"err")}});o.innerHTML="";w("▶ ${esc(file.path)}","dim");await py.runPythonAsync(${jsonForScript(file.content)})}catch(e){w(String(e.message||e),"err")}})();</script></body></html>`;
-  }
-  return null;
-}
+const CONSOLE_JS = String.raw`var o=document.getElementById("out");function w(t,c){var d=document.createElement("div");if(c)d.className=c;d.textContent=t;o.appendChild(d)}
+function fmt(x){try{return typeof x==="object"?JSON.stringify(x,null,2):String(x)}catch(e){return String(x)}}
+console.log=function(){w([].slice.call(arguments).map(fmt).join(" "))};console.info=console.log;console.warn=function(){w([].slice.call(arguments).map(fmt).join(" "),"dim")};console.error=function(){w([].slice.call(arguments).map(fmt).join(" "),"err")};
+window.addEventListener("error",function(e){w("Error: "+e.message,"err")});window.addEventListener("unhandledrejection",function(e){w("Error: "+String(e.reason&&e.reason.message||e.reason),"err")});`;
 
-/** What a code project can show in its Preview tab: a bundled page, a console run, or nothing. */
-export function codePreview(files: ArtifactFile[]): { doc: string; how: "page" | "run" } | null {
-  const page = bundleHtml(files);
-  if (page) return { doc: inject(page), how: "page" };
-  const one = files.find((f) => ["js", "mjs", "py"].includes(extOf(f.path)));
-  const run = one ? runnerDoc(one) : null;
+const PY_ENTRY = ["main.py", "app.py", "run.py", "__main__.py", "index.py"];
+/** Console runner: a single .js / .ts file, a project of modules without a page (shown as a console), or Python (Pyodide, all .py files are in its file system). */
+function runnerDoc(files: ArtifactFile[]): string | null {
+  const out = `<div id="out"></div>`;
+  const py = files.filter((f) => extOf(f.path) === "py");
+  if (py.length) {
+    const entry = PY_ENTRY.map((n) => py.find((f) => f.path === n || f.path.endsWith("/" + n))).find(Boolean) ?? py.find((f) => /if\s+__name__\s*==/.test(f.content)) ?? py[0];
+    const fsFiles = files.filter((f) => /\.(py|txt|json|csv|md|html|cfg|ini|toml|yaml|yml)$/i.test(f.path)).map((f) => [f.path, f.content]);
+    return `<!doctype html><html><head>${head(`<script src="${URL_PYODIDE}"></script>`)}<style>${RUN_CSS}</style></head><body>${out}<script>${CONSOLE_JS}w("Loading Python…","dim");(async function(){try{var py=await loadPyodide();py.setStdout({batched:function(s){w(s)}});py.setStderr({batched:function(s){w(s,"err")}});
+var F=${jsonForScript(fsFiles)};F.forEach(function(f){var d=f[0].split("/").slice(0,-1).join("/");if(d)py.FS.mkdirTree(d);py.FS.writeFile(f[0],f[1])});
+var all=F.filter(function(f){return /\\.py$/.test(f[0])}).map(function(f){return f[1]}).join("\\n");try{await py.loadPackagesFromImports(all)}catch(e){}
+o.innerHTML="";w("▶ ${esc(entry.path)}","dim");
+await py.runPythonAsync("import runpy,sys\\nsys.path.insert(0,'.')\\nrunpy.run_path("+${jsonForScript(JSON.stringify(entry.path))}+",run_name='__main__')")}catch(e){var m=String(e.message||e);w(m,"err");if(/ModuleNotFoundError|No module named/.test(m))w("This needs a package the browser cannot load. Use Run in sandbox.","dim")}})();</script></body></html>`;
+  }
+  const code = files.filter((f) => ["js", "mjs", "ts"].includes(extOf(f.path)));
+  if (!code.length) return null;
+  const entry = ["main", "index", "app", "script"].map((n) => code.find((f) => new RegExp(`(^|/)${n}\\.(js|mjs|ts)$`).test(f.path))).find(Boolean) ?? code[0];
+  const multi = code.length > 1 || looksModule(entry.content);
+  if (multi) {
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>${RUN_CSS}</style></head><body>${out}<script>${CONSOLE_JS}w("▶ ${esc(entry.path)}","dim");</script><script type="module" src="/${esc(entry.path)}"></script></body></html>`;
+    const b = bundleProject([...files, { path: "__run.html", content: html }], { entry: "__run.html" });
+    return b ? inject(b.html) : null;
+  }
+  const isTs = extOf(entry.path) === "ts";
+  const body = entry.content.replace(/<\/script/gi, "<\\/script");
+  if (isTs) return `<!doctype html><html><head>${head(`<script src="${URL_BABEL_STANDALONE}"></script>`)}<style>${RUN_CSS}</style></head><body>${out}<script>${CONSOLE_JS}w("▶ ${esc(entry.path)}","dim");</script><script type="text/plain" id="__ts">${esc(entry.content)}</script><script>try{var c=Babel.transform(document.getElementById("__ts").textContent,{presets:[["typescript",{allExtensions:true}]],filename:"main.ts"}).code;(0,eval)(c)}catch(e){w("Error: "+e.message,"err")}</script></body></html>`;
+  return `<!doctype html><html><head>${head()}<style>${RUN_CSS}</style></head><body>${out}<script>${CONSOLE_JS}w("▶ ${esc(entry.path)}","dim");</script><script>try{${body}\n}catch(e){w("Error: "+e.message,"err")}</script></body></html>`;
+}
+const looksModule = (code: string) => /(^|\n)\s*(import\s+[\w{*"']|export\s+)/.test(code);
+
+/** What a code project can show in its Preview tab without a server: a bundled page (several pages when it has them), a console run, or nothing. */
+export function codePreview(files: ArtifactFile[], opts: { entry?: string } = {}): { doc: string; how: "page" | "run"; entry?: string; pages?: string[] } | null {
+  const pf: PFile[] = files;
+  const hasHtml = pf.some((f) => /\.html?$/i.test(f.path));
+  const hasReactEntry = pf.some((f) => /(^|\/)(main|index)\.(jsx|tsx)$/.test(f.path) || /(^|\/)App\.(jsx|tsx)$/.test(f.path));
+  if (hasHtml || hasReactEntry) {
+    const b = bundleProject(pf, { entry: opts.entry });
+    if (b) return { doc: inject(b.html), how: "page", entry: b.entry, pages: b.pages };
+  }
+  const run = runnerDoc(files);
   return run ? { doc: run, how: "run" } : null;
 }
+
+export { pickEntry, projectPages, resolvePagePath, normPath };
 
 /* ------------------------------------------------------------------ */
 /* Public: the document for an artifact                                */
 /* ------------------------------------------------------------------ */
 
 /** The full HTML page the sandbox iframe shows, or null when the artifact is shown natively (markdown) or cannot be shown yet. */
-export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">): string | null {
+export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">, opts: { entry?: string } = {}): string | null {
   switch (a.kind) {
     case "html": return inject(a.content);
     case "react": return reactDoc(a.content);
@@ -559,7 +600,7 @@ export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">): st
     case "mermaid": return mermaidDoc(a.content);
     case "deck": return deckDoc(a.content);
     case "video": { const s = parseVideoSpec(a.content); return s ? videoDoc(s) : null; }
-    case "code": return codePreview(a.files ?? parseFiles(a.content))?.doc ?? null;
+    case "code": return codePreview(a.files ?? parseFiles(a.content), opts)?.doc ?? null;
     default: return null;
   }
 }
@@ -578,8 +619,32 @@ export function downloadable(a: Artifact): { name: string; mime: string; text: s
   return { name: f ? f.path.split("/").pop() || `${base}.txt` : `${base}.txt`, mime: "text/plain", text: f ? f.content : a.content };
 }
 
-/** Does this finished artifact have something visual to show? */
-export const hasPreview = (a: Artifact): boolean => a.kind === "markdown" ? true : buildSrcDoc(a) !== null;
+/**
+ * How an artifact is shown in the Preview tab:
+ *  frame   - runs in the sandboxed page right in the browser (pages, apps, decks, videos, diagrams, small scripts, Python)
+ *  sandbox - needs the cloud computer: Next.js / Vite-with-plugins / Node and Python servers, Go, Rust, Java, C ... (see lib/artifact-run.ts)
+ *  markdown / none
+ */
+export type PreviewMode = "frame" | "sandbox" | "markdown" | "none";
+export function previewMode(a: Pick<Artifact, "kind" | "content" | "files">): PreviewMode {
+  if (a.kind === "markdown") return "markdown";
+  if (a.kind === "code") {
+    const files = a.files ?? parseFiles(a.content);
+    const plan = planRun(files);
+    if (plan.mode === "web" || plan.mode === "cli") return "sandbox";
+    return codePreview(files) ? "frame" : "none";
+  }
+  return buildSrcDoc(a) !== null ? "frame" : "none";
+}
+/** The cloud-computer plan of a code project (null when it runs in the browser). `force` runs any project in the cloud computer. */
+export function sandboxPlan(a: Pick<Artifact, "kind" | "content" | "files">, force = false): RunPlan | null {
+  if (a.kind !== "code") return null;
+  const plan = planRun(a.files ?? parseFiles(a.content), { sandbox: force });
+  return plan.mode === "web" || plan.mode === "cli" ? plan : null;
+}
+
+/** Does this finished artifact have something to show (a page, a sandbox run, a document)? */
+export const hasPreview = (a: Artifact): boolean => previewMode(a) !== "none";
 
 /* ------------------------------------------------------------------ */
 /* Plain code blocks that are really artifacts                         */

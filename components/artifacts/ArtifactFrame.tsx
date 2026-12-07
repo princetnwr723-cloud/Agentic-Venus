@@ -15,6 +15,10 @@ export type FrameEvents = {
   onLog?: (level: string, msg: string) => void;
   onFullscreen?: () => void;
   onSlide?: (i: number, n: number) => void;
+  /** the titles of a deck's slides (for the slide list) */
+  onSlides?: (titles: string[]) => void;
+  /** a click on a link to another page of a multi-page project */
+  onNavigate?: (path: string, root: string) => void;
   onReady?: () => void;
 };
 
@@ -27,9 +31,11 @@ const ArtifactFrame = forwardRef<FrameHandle, {
   inert?: boolean;
   /** an already built page (public pages and previews) */
   doc?: string | null;
+  /** code projects with several pages: which html file is shown */
+  entry?: string;
   className?: string;
   events?: FrameEvents;
-}>(function ArtifactFrame({ artifact, ns, title, inert, doc, className, events }, ref) {
+}>(function ArtifactFrame({ artifact, ns, title, inert, doc, entry, className, events }, ref) {
   const el = useRef<HTMLIFrameElement>(null);
   const evRef = useRef(events); evRef.current = events;
   const { apiKeys } = useKeys();
@@ -37,7 +43,7 @@ const ArtifactFrame = forwardRef<FrameHandle, {
   const keysRef = useRef(apiKeys); keysRef.current = apiKeys;
   const uidRef = useRef(user?.uid); uidRef.current = user?.uid;
 
-  const srcDoc = useMemo(() => (doc !== undefined ? doc : buildSrcDoc(artifact)), [doc, artifact.kind, artifact.content, artifact.files]); // eslint-disable-line react-hooks/exhaustive-deps
+  const srcDoc = useMemo(() => (doc !== undefined ? doc : buildSrcDoc(artifact, { entry })), [doc, entry, artifact.kind, artifact.content, artifact.files]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = useCallback((m: Record<string, unknown>) => { try { el.current?.contentWindow?.postMessage({ __art: 1, ...m }, "*"); } catch { /* the frame is gone */ } }, []);
   useImperativeHandle(ref, () => ({ post, reload: () => { const f = el.current; if (f) { const d = f.srcdoc; f.srcdoc = ""; requestAnimationFrame(() => { if (el.current) el.current.srcdoc = d; }); } } }), [post]);
@@ -74,6 +80,8 @@ const ArtifactFrame = forwardRef<FrameHandle, {
         case "ready": ev?.onReady?.(); break;
         case "fullscreen": ev?.onFullscreen?.(); break;
         case "slide": ev?.onSlide?.(Number(d.i) || 0, Number(d.n) || 0); break;
+        case "slides": if (Array.isArray(d.titles)) ev?.onSlides?.(d.titles.map((x: unknown) => String(x)).slice(0, 80)); break;
+        case "nav": if (typeof d.path === "string") ev?.onNavigate?.(String(d.path).slice(0, 200), String(d.root ?? "").slice(0, 200)); break;
         case "open": { const u = String(d.url ?? ""); if (/^https:\/\/[^\s]+$/.test(u) && window.confirm(`This artifact wants to open:\n${u}\n\nOpen it in a new tab?`)) window.open(u, "_blank", "noopener,noreferrer"); break; }
         case "download": {
           const name = String(d.name || "download").replace(/[^\w.-]+/g, "-").slice(0, 80);

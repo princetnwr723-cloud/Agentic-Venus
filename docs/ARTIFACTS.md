@@ -33,6 +33,21 @@ Types: `html`, `react`, `deck`, `video`, `code`, `svg`, `mermaid`, `markdown`. S
 * `localStorage` is replaced by an in-memory shim when the sandbox blocks it; `window.storage` is the persistent one.
 * Published pages run in the same sandbox; visitors have no keys, so there is no AI bridge there.
 
+## Code projects: how every language gets a preview
+
+`lib/artifacts.ts` `previewMode()` decides, for a `code` artifact, where it runs (`lib/artifact-run.ts` `planRun()` is the pure decision):
+
+| Project | Runs | Preview shows |
+|---|---|---|
+| index.html + css + js, ES modules, several pages | browser (sandboxed frame) | the page, a page picker for multi-page sites |
+| Vite / React sources (`src/main.jsx`, `.tsx`, css, `package.json`, `public/`) | browser: `lib/artifact-bundle.ts` compiles JSX / TS with Babel in the page, imports become blob modules through an import map, `react`, `recharts`, `lucide-react` ... load from jsDelivr at the version in `package.json`, Tailwind CDN is switched on when used | the app |
+| plain Python (all `.py` files, Pyodide), JS / TS | browser console | printed output |
+| Next.js, Nuxt, Astro, Angular, SvelteKit, Vue, Express, Flask, FastAPI, Streamlit, Django, Go / Rust servers, PHP | cloud computer (E2B): `POST /api/artifacts-run` `start`, `lib/artifact-run-server.ts` | the real website at the computer's public address, device switcher (desktop / tablet / phone) |
+| Go, Rust, C, C++, Java, Ruby, PHP, Bash, Lua, R, Kotlin ... programs | cloud computer | the program's output |
+
+The **run bar** under every preview (`components/artifacts/RunBar.tsx`) shows what is running: `BrowserBar` (live / errors / console / reload / page picker / **Run in sandbox**) for browser previews and `CloudBar` (Starting the cloud computer, Getting the tools ready, Installing packages, Starting the server, Waiting for the app, Running; elapsed time, log, Stop / Restart) for the cloud computer. The preview computer belongs to the owner (an owner tag file is checked on every call) and is remembered in the browser (`venus:preview-box`).
+Safety: only relative, bounded file paths reach the computer (`safeProjectFiles`), the commands are built from the plan and never from request text.
+
 ## Video
 
 A new video is **directed**, not written in one go (`lib/video-director.ts`, started from `runVideoDirector` in the dashboard):
@@ -50,3 +65,8 @@ A change to an existing video ("scene 3 shorter") goes through the normal chat a
 
 `app/venus`, `app/code`, `app/api/{venus,code,decks,vapp,vapp-public,sites,deploy}`, `app/a`, `app/s`, the Decks / Apps / Venus Pro windows and header buttons, the `/deck /app /code /video /deploy /clone` commands and chips, the `vapp.*`, `site.*`, `deck.*` and `venus.*` agent tools, the code agent and its runner script, hosted sites, and the Claude-connect code / video tools.
 The computer (E2B) agent, the GitHub repo tools, the team and the business hub are unchanged. Their shared sandbox helpers now live in `lib/sandbox-core.ts`; the computer setup route moved to `/api/computer-setup`, the repo route to `/api/repo` and the private file-link route to `/api/media`.
+
+### MP4 and HD render
+
+- **Export MP4** (in the player): with WebCodecs every frame is drawn and encoded one by one (H.264 + AAC through mp4-muxer), so it is exact and faster than the video's length; the music is rendered offline. Browsers without WebCodecs fall back to the real-time recording.
+- **HD MP4 in the cloud computer** (`lib/artifact-render.ts`, `renderScript`): the storyboard is rendered **frame by frame with Pillow**, piped into ffmpeg (H.264 + AAC), with generated music and the **narration voice** (espeak-ng, Hindi too). The player's progress is shown in the run bar ("frame 37 of 120"); the finished file plays in the panel and can be saved.
