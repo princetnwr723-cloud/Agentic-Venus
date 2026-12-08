@@ -8,7 +8,7 @@ import { stepIndex, type RunStep } from "@/lib/artifact-run";
 import { parseProgress, type CloudState } from "@/lib/artifact-run-client";
 
 export type Device = "desktop" | "tablet" | "phone";
-const pill = "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-muted transition hover:bg-panel2 hover:text-ink disabled:opacity-40";
+const pill = "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-muted transition hover:bg-panel2 hover:text-ink disabled:opacity-40";
 
 function useElapsed(since: number, on: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -17,8 +17,8 @@ function useElapsed(since: number, on: boolean): number {
 }
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, onRestart, logOpen, onLog, runLabel }: {
-  state: CloudState; steps: RunStep[]; device?: Device; onDevice?: (d: Device) => void; url?: string;
+export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, onRestart, logOpen, onLog, runLabel, wide }: {
+  wide?: boolean; state: CloudState; steps: RunStep[]; device?: Device; onDevice?: (d: Device) => void; url?: string;
   onRun?: () => void; onStop: () => void; onRestart: () => void; logOpen: boolean; onLog: () => void; runLabel?: string;
 }) {
   const busy = state.status === "running";
@@ -30,11 +30,11 @@ export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, o
   const doneAll = state.status === "ready" || state.status === "done";
   return (
     <div className="shrink-0 border-t border-line bg-panel text-[11.5px]">
-      <div className="flex items-center gap-2 px-2.5 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-panel2">
           {busy ? <Loader2 size={13} className="animate-spin text-avatar-teal" /> : failed ? <AlertTriangle size={13} className="text-avatar-coral" /> : doneAll ? <Check size={13} className="text-avatar-teal" /> : <Cloud size={13} className="text-faint" />}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[8rem] flex-1">
           <div className="truncate font-medium text-ink">
             {idle ? (state.status === "stopped" ? "Stopped" : "Runs in the cloud computer") : failed ? "Stopped with an error" : doneAll ? (state.mode === "cli" ? `Finished${state.exit && state.exit !== "0" ? ` (exit ${state.exit})` : ""}` : state.mode === "video" ? "Video ready" : `Running${state.label ? " · " + state.label : ""}`) : steps[at]?.label}
             {busy && prog && state.phase === "render" ? ` · frame ${prog.n} of ${prog.of}` : ""}
@@ -42,7 +42,7 @@ export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, o
           </div>
           <div className="hidden truncate font-mono text-[10.5px] text-faint sm:block">{state.command ? `$ ${state.command}` : idle ? "Next.js, Vite, Node, Python, Go, Rust, Java ... any project" : ""}</div>
         </div>
-        <div className="hidden items-center gap-1 md:flex" aria-label="Steps">
+        <div className={`${wide ? "flex" : "hidden"} shrink-0 items-center gap-1`} aria-label="Steps">
           {steps.map((s, i) => {
             const done = doneAll || (busy && i < at);
             const now = busy && i === at;
@@ -55,14 +55,14 @@ export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, o
           })}
         </div>
         {state.mode === "web" && onDevice && (
-          <div className="hidden items-center rounded-md bg-panel2 p-0.5 sm:flex">
+          <div className="flex shrink-0 items-center rounded-md bg-panel2 p-0.5">
             {([["desktop", Monitor], ["tablet", Tablet], ["phone", Smartphone]] as const).map(([d, Icon]) => (
               <button key={d} type="button" onClick={() => onDevice(d)} aria-label={d} className={`flex h-6 w-6 items-center justify-center rounded ${device === d ? "bg-bg text-ink" : "text-faint hover:text-ink"}`}><Icon size={13} /></button>
             ))}
           </div>
         )}
-        {url && <a href={url} target="_blank" rel="noreferrer" className={pill}><ExternalLink size={12} /><span className="hidden sm:inline">Open</span></a>}
-        <button type="button" onClick={onLog} className={pill} aria-pressed={logOpen}><Terminal size={12} /><span className="hidden sm:inline">Log</span><ChevronDown size={11} className={logOpen ? "rotate-180" : ""} /></button>
+        {url && <a href={url} target="_blank" rel="noreferrer" className={pill}><ExternalLink size={12} /><span className={wide ? "inline" : "hidden"}>Open</span></a>}
+        <button type="button" onClick={onLog} className={pill} aria-pressed={logOpen}><Terminal size={12} /><span className={wide ? "inline" : "hidden"}>Log</span><ChevronDown size={11} className={logOpen ? "rotate-180" : ""} /></button>
         {busy ? <button type="button" onClick={onStop} className={pill}><Square size={11} /> Stop</button>
           : idle && onRun ? <button type="button" onClick={onRun} className={`${pill} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`}><Play size={11} /> {runLabel ?? "Run"}</button>
           : <button type="button" onClick={onRestart} className={pill}><RefreshCw size={11} /> {failed ? "Try again" : "Restart"}</button>}
@@ -77,19 +77,19 @@ export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, o
   );
 }
 
-export function BrowserBar({ sub, files, errors, logs, onConsole, onReload, onSandbox, pages, page, onPage, device, onDevice }: {
-  sub: string; files?: number; errors: number; logs: number; onConsole: () => void; onReload?: () => void; onSandbox?: () => void; device?: Device; onDevice?: (d: Device) => void;
+export function BrowserBar({ sub, files, errors, logs, onConsole, onReload, onSandbox, pages, page, onPage, device, onDevice, wide }: {
+  wide?: boolean; sub: string; files?: number; errors: number; logs: number; onConsole: () => void; onReload?: () => void; onSandbox?: () => void; device?: Device; onDevice?: (d: Device) => void;
   pages?: string[]; page?: string; onPage?: (p: string) => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-t border-line bg-panel px-2.5 py-1.5 text-[11.5px]">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-line bg-panel px-2.5 py-1.5 text-[11.5px]">
       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-panel2">{errors ? <AlertTriangle size={13} className="text-avatar-coral" /> : <span className="h-2 w-2 rounded-full bg-avatar-teal" />}</span>
-      <div className="min-w-0 flex-1 truncate">
+      <div className="min-w-[6rem] flex-1 truncate">
         <span className="font-medium text-ink">{errors ? `${errors} error${errors > 1 ? "s" : ""}` : "Live"}</span>
         <span className="ml-2 text-faint">{sub}{files && files > 1 ? ` · ${files} files` : ""}</span>
       </div>
       {pages && pages.length > 1 && onPage && (
-        <div className="relative">
+        <div className="relative shrink-0">
           <select value={page} onChange={(e) => onPage(e.target.value)} aria-label="Page" className="h-7 max-w-[11rem] appearance-none truncate rounded-md border border-line bg-bg pl-2 pr-6 font-mono text-[11px] text-ink outline-none">
             {pages.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
@@ -97,15 +97,15 @@ export function BrowserBar({ sub, files, errors, logs, onConsole, onReload, onSa
         </div>
       )}
       {onDevice && (
-        <div className="hidden items-center rounded-md bg-panel2 p-0.5 sm:flex">
+        <div className="flex shrink-0 items-center rounded-md bg-panel2 p-0.5">
           {([["desktop", Monitor], ["tablet", Tablet], ["phone", Smartphone]] as const).map(([d, Icon]) => (
             <button key={d} type="button" onClick={() => onDevice(d)} aria-label={d} className={`flex h-6 w-6 items-center justify-center rounded ${device === d ? "bg-bg text-ink" : "text-faint hover:text-ink"}`}><Icon size={13} /></button>
           ))}
         </div>
       )}
-      {onReload && <button type="button" onClick={onReload} className={pill}><RefreshCw size={12} /><span className="hidden sm:inline">Reload</span></button>}
-      <button type="button" onClick={onConsole} className={pill}><Terminal size={12} /><span className="hidden sm:inline">Console</span>{logs ? <span className="rounded bg-panel2 px-1 text-[10px]">{logs}</span> : null}</button>
-      {onSandbox && <button type="button" onClick={onSandbox} className={`${pill} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`} title="Run it on a real computer in the cloud (npm, a server, any language)"><Cloud size={12} /><span className="hidden sm:inline">Run in sandbox</span></button>}
+      {onReload && <button type="button" onClick={onReload} className={pill}><RefreshCw size={12} /><span className={wide ? "inline" : "hidden"}>Reload</span></button>}
+      <button type="button" onClick={onConsole} className={pill}><Terminal size={12} /><span className={wide ? "inline" : "hidden"}>Console</span>{logs ? <span className="rounded bg-panel2 px-1 text-[10px]">{logs}</span> : null}</button>
+      {onSandbox && <button type="button" onClick={onSandbox} className={`${pill} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`} title="Run it on a real computer in the cloud (npm, a server, any language)"><Cloud size={12} /><span className={wide ? "inline" : "hidden"}>Run in sandbox</span></button>}
     </div>
   );
 }

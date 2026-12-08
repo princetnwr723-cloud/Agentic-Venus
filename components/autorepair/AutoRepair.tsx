@@ -127,7 +127,7 @@ export default function AutoRepair() {
   const resend = (f: Failure) => (text: string) => window.dispatchEvent(new CustomEvent("av:resend", { detail: { chatId: f.chatId, text } }));
 
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[min(92vw,360px)] flex-col gap-2" role="region" aria-label="Problems the app can fix">
+    <div className="pointer-events-none fixed bottom-4 right-[calc(var(--art-w,0px)+1rem)] z-[60] flex w-[min(92vw,360px)] flex-col gap-2" role="region" aria-label="Problems the app can fix">
       {failures.slice(0, 3).map((f) => (
         <div key={f.id} className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-line bg-panel p-3 shadow-panel">
           <AlertTriangle size={16} className={`mt-0.5 shrink-0 ${f.state === "fixed" ? "text-avatar-teal" : "text-avatar-amber"}`} />

@@ -9,7 +9,7 @@ import { CloudBar, type Device } from "@/components/artifacts/RunBar";
 
 const WIDTH: Record<Device, string> = { desktop: "100%", tablet: "820px", phone: "390px" };
 
-export default function SandboxPreview({ plan, state, onRun, onStop, autorun }: { plan: Extract<RunPlan, { mode: "web" | "cli" }>; state: CloudState; onRun: () => void; onStop: () => void; autorun?: boolean }) {
+export default function SandboxPreview({ plan, state, onRun, onStop, autorun, wide }: { wide?: boolean; plan: Extract<RunPlan, { mode: "web" | "cli" }>; state: CloudState; onRun: () => void; onStop: () => void; autorun?: boolean }) {
   const [device, setDevice] = useState<Device>("desktop");
   const [logOpen, setLogOpen] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -55,7 +55,7 @@ export default function SandboxPreview({ plan, state, onRun, onStop, autorun }: 
           </div>
         )}
       </div>
-      <CloudBar state={state} steps={steps} device={device} onDevice={setDevice} url={showSite ? state.url : undefined} onRun={onRun} onStop={onStop} onRestart={restart} logOpen={logOpen} onLog={() => setLogOpen((v) => !v)} />
+      <CloudBar wide={wide} state={state} steps={steps} device={device} onDevice={setDevice} url={showSite ? state.url : undefined} onRun={onRun} onStop={onStop} onRestart={restart} logOpen={logOpen} onLog={() => setLogOpen((v) => !v)} />
     </div>
   );
 }

@@ -388,19 +388,18 @@ function mermaidDoc(src: string): string {
 /* ---------------- slide deck ---------------- */
 
 const DECK_CSS = `html,body{margin:0;height:100%;background:#0a0a0d;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,system-ui,sans-serif;color:#fff}
-#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{position:fixed;left:0;right:0;top:0;bottom:44px;display:flex;align-items:center;justify-content:center}
 #scaler{width:1280px;height:720px;position:absolute;left:50%;top:50%;transform-origin:center center;overflow:hidden;background:#111;box-shadow:0 20px 80px rgba(0,0,0,.5)}
 .slide{position:absolute;inset:0;width:1280px;height:720px;box-sizing:border-box;padding:64px 80px;display:none;overflow:hidden}
 .slide.on{display:block;animation:sIn .45s ease}
 :where(.slide) h1{font-size:68px;line-height:1.08;margin:0 0 24px}:where(.slide) h2{font-size:46px;line-height:1.12;margin:0 0 20px}:where(.slide) p,:where(.slide) li{font-size:28px;line-height:1.45}:where(.slide) ul{padding-left:1.1em}
 @keyframes sIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 #bar{position:fixed;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12);z-index:5}#bar i{display:block;height:100%;background:#3FC9AE;width:0;transition:width .3s}
-#nav{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;z-index:6;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);padding:6px 10px;border-radius:999px;font-size:12px;opacity:0;transition:opacity .2s}
-body:hover #nav,#nav:focus-within{opacity:1}
+#nav{position:fixed;bottom:5px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;z-index:6;background:rgba(255,255,255,.08);padding:4px 10px;border-radius:999px;font-size:12px;height:30px;box-sizing:border-box;white-space:nowrap}
 #nav button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;color:#fff;font-size:15px}#nav button:hover{background:rgba(255,255,255,.18)}
-@media print{html,body{height:auto;overflow:visible;background:#fff}#stage{position:static;display:block}#scaler{position:static;transform:none!important;width:1280px;height:auto;box-shadow:none;overflow:visible}.slide{display:block!important;position:relative;page-break-after:always;break-after:page;animation:none}#bar,#nav{display:none}@page{size:1280px 720px;margin:0}}`;
+@media print{html,body{height:auto;overflow:visible;background:#fff}#stage{position:static;display:block}#scaler{position:static;transform:none!important;width:1280px;height:auto;box-shadow:none;overflow:visible}.slide{display:block!important;position:relative;page-break-after:always;break-after:page;animation:none}#bar,#nav{display:none}#stage{bottom:0}@page{size:1280px 720px;margin:0}}`;
 const DECK_JS = String.raw`(function(){var slides=[].slice.call(document.querySelectorAll(".slide")),n=slides.length,i=0,sc=document.getElementById("scaler"),bar=document.querySelector("#bar i"),lab=document.getElementById("lab");
-function fit(){var s=Math.min(innerWidth/1280,innerHeight/720);sc.style.transform="translate(-50%,-50%) scale("+s+")"}
+function fit(){var s=Math.min(innerWidth/1280,Math.max(120,innerHeight-44)/720);sc.style.transform="translate(-50%,-50%) scale("+s+")"}
 var titles=slides.map(function(s,j){var h=s.querySelector("h1,h2,h3");var t=(h?h.textContent:s.textContent)||"";return t.replace(/\s+/g," ").trim().slice(0,70)||("Slide "+(j+1))});
 function go(k){i=Math.max(0,Math.min(n-1,k));slides.forEach(function(s,j){s.classList.toggle("on",j===i)});bar.style.width=((i+1)/n*100)+"%";lab.textContent=(i+1)+" / "+n;try{history.replaceState(null,"","#"+(i+1))}catch(e){}parent.postMessage({__art:1,t:"slide",i:i,n:n},"*")}
 addEventListener("resize",fit);fit();

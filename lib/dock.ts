@@ -3,8 +3,8 @@
 // sits in ONE capped area instead of three separate things covering the chat.
 import { useSyncExternalStore } from "react";
 
-type State = { el: HTMLElement | null; teamShown: boolean };
-let state: State = { el: null, teamShown: false };
+type State = { el: HTMLElement | null; teamShown: boolean; agentShown: boolean };
+let state: State = { el: null, teamShown: false, agentShown: false };
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
@@ -22,7 +22,15 @@ export const dock = {
     state = { ...state, teamShown: v };
     emit();
   },
+  /** The background agent's run bar is on screen in the chat, so the plain "Working" bar does not repeat it. */
+  setAgentShown(v: boolean) {
+    if (state.agentShown === v) return;
+    state = { ...state, agentShown: v };
+    emit();
+  },
 };
 
 export const useDockEl = () => useSyncExternalStore(subscribe, () => state.el, () => null);
 export const useTeamShown = () => useSyncExternalStore(subscribe, () => state.teamShown, () => false);
+
+export const useAgentShown = () => useSyncExternalStore(subscribe, () => state.agentShown, () => false);

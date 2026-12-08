@@ -1,5 +1,7 @@
-// Turns whatever the agent is really doing (long internal step texts, tool names, product names) into ONE short,
-// generic phrase for the chat's run bar: "Running a command", "Working", "Thinking" ... No internal step is ever shown.
+// Turns whatever the agent is really doing (internal step texts, tool names, product names) into ONE short, plain
+// sentence for the chat's run bar: "Searching the web", "Writing the answer", "Working with email" ...
+// Raw tool ids, urls, json and error traces are never shown: they are replaced by a readable phrase.
+import { toolLabel } from "@/lib/agent/friendly";
 
 export type RunKind = "command" | "write" | "read" | "search" | "think" | "team" | "work";
 
@@ -38,4 +40,37 @@ export function kindOf(owner: string | undefined, text: string | undefined): Run
   if (/search|dhund|browse|google|\bweb\b/.test(t)) return "search";
   if (/think|plan|samajh|understand|intent|dekh/.test(t)) return "think";
   return "work";
+}
+
+const TECHNICAL = /request_id|<\/?[a-z][^>]*>|\{.*\}|https?:\/\/|\bat\s+\S+\.(ts|js):\d+|\b[45]\d\d\b\s*[:(]|stack|undefined|\[object|NaN/i;
+const strip = (s: string) => s.replace(/\p{Extended_Pictographic}|[\uFE0F\u200D▶▸✓]/gu, "").replace(/\s+/g, " ").trim();
+
+/** The kind (for the icon) of a readable tool phrase such as "Searching the web". */
+function kindOfLine(line: string): RunKind {
+  const t = line.toLowerCase();
+  if (/search/.test(t)) return "search";
+  if (/writ|making your file|preparing a post/.test(t)) return "write";
+  if (/reading|checking the website/.test(t)) return "read";
+  if (/command|terminal|browser|github/.test(t)) return "command";
+  if (/thinking|planning|understand/.test(t)) return "think";
+  return "work";
+}
+
+/**
+ * ONE plain sentence for what is happening right now, plus its kind.
+ * `text` is the step text the app or the server agent wrote (it may be a tool id, a long note or Hinglish).
+ */
+export function describeStep(owner: string | undefined, text: string | undefined): { kind: RunKind; line: string } {
+  const raw = strip(text ?? "");
+  const o = owner ?? "";
+  if (!raw) return { kind: kindOf(o, ""), line: NOW[kindOf(o, "")] };
+  // "Running web.search..." -> "Searching the web"
+  const run = /^running\s+(.+?)\s*(?:…|\.\.\.)?$/i.exec(raw);
+  if (run) { const line = toolLabel(run[1]); return { kind: kindOfLine(line), line }; }
+  // a bare tool id from the server agent ("web.search", "gmail_send") -> readable phrase
+  if (/^[a-z][\w-]*([._:/][\w-]+)+$/i.test(raw) || /^[a-z]+_[a-z_]+$/.test(raw)) { const line = toolLabel(raw); return { kind: kindOfLine(line), line }; }
+  const kind = kindOf(o, raw);
+  if (TECHNICAL.test(raw)) return { kind, line: NOW[kind] };
+  const line = raw.replace(/\s*\((?:from a keyword|keyword)[^)]*\)/i, "").replace(/^\d+\.\s*/, "").slice(0, 110);
+  return { kind, line: line || NOW[kind] };
 }

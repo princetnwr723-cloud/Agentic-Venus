@@ -48,7 +48,6 @@ import ChatHeader from "@/components/dashboard/ChatHeader";
 import ChatComposer, { type Mentionable } from "@/components/dashboard/ChatComposer";
 import NewChatScreen from "@/components/dashboard/NewChatScreen";
 import RunBar from "@/components/dashboard/RunBar";
-import RunBars from "@/components/dashboard/RunBars";
 import IdentityPanel from "@/components/dashboard/IdentityPanel";
 import ModelPicker from "@/components/dashboard/ModelPicker";
 import { fountBegin } from "@/lib/fount/client";
@@ -1521,7 +1520,6 @@ export default function DashboardPage() {
                     role={roleOf(activeChat.id) || PRESET_AGENTS.find((a) => a.name === activeChat.agentName)?.role}
                     onIdentity={() => setIdentityOpen(true)} onFill={(t) => setDraft(t)}
                   >
-                    <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
                     <ChatComposer
                       variant="hero"
                       draft={draft} setDraft={setDraft} onSubmit={handleSend} sending={sending} agentName={activeChat.agentName}
@@ -1551,12 +1549,10 @@ export default function DashboardPage() {
                       />
                       {/* the one run bar: a short generic line + timer, right under the last message (video / code / team runs and normal work all use it) */}
                       {(activeWork || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={null} codeRun={null} teamRun={teamRun} />}
+                      {/* background agent: its run bar (plain words, timer, steps, Stop) and the cards (approve / question / secret / take over) also live HERE in the chat, never above the message box */}
+                      <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
                     </div>
                   </div>
-                  {/* only the dock slot of the Progress panel stays above the message box (no run cards there any more) */}
-                  <RunBars venusRun={null} codeRun={null} teamRun={null} />
-                  {/* background agent: live answer, steps and the cards (approve / question / secret / take over) of this chat's server runs */}
-                  <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
                   <ChatComposer
                     draft={draft} setDraft={setDraft} onSubmit={handleSend} sending={sending} agentName={activeChat.agentName}
                     hasComputerKey={Boolean(e2bKey)} computerMode={computerMode} onToggleComputer={() => setComputerMode((v) => !v)}

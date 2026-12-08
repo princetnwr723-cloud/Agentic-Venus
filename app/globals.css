@@ -699,3 +699,10 @@ body {
   from { transform: translateX(32px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
+
+
+/* The docked artifact panel (right side of the chat) tells the page how wide it is, so toasts and floating things move
+   left of it instead of sitting on top of the artifact. Same width as the panel in ArtifactViewer. */
+@media (min-width: 768px) {
+  body[data-art-dock] { --art-w: clamp(420px, 48vw, 860px); }
+}
