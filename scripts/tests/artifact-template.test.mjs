@@ -38,3 +38,15 @@ test("a Vite project from the agent previews in the browser (no cloud computer) 
 test("imports are read", () => {
   assert.deepEqual(importedPackages([{ path: "src/a.tsx", content: `import a from "react-router-dom";import "@scope/pkg/x";import b from "./b";` }]), ["@scope/pkg", "react-router-dom"]);
 });
+
+test("single-file react: duplicate hook imports no longer clash, and router / icon imports go through the bundler", async () => {
+  const { reactNeedsBundler } = await import("../../lib/artifacts.ts");
+  const dup = `import React, {useState,useEffect} from "react";\nimport {useState, useMemo} from "react";\nexport default function App(){return <div/>}`;
+  const doc = buildSrcDoc({ kind: "react", content: dup });
+  assert.ok(/var \{useState, useMemo\} = React/.test(doc.replace(/&amp;/g, "&")) && !/const \{useState, useMemo\}/.test(doc));
+  assert.equal(reactNeedsBundler(dup), false);
+  const rich = `import { HashRouter } from "react-router-dom";\nimport { Heart } from "lucide-react";\nexport default function App(){return <HashRouter><Heart/></HashRouter>}`;
+  assert.equal(reactNeedsBundler(rich), true);
+  const d2 = buildSrcDoc({ kind: "react", content: rich });
+  assert.ok(/lucide-react/.test(d2) && !/is not available in the sandbox/.test(d2) && /tailwindcss/.test(d2));
+});

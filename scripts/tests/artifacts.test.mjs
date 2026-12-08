@@ -39,7 +39,7 @@ test("svg: scripts and event handlers are stripped", () => {
 
 test("react: imports of react and recharts become globals, the default export is mounted", () => {
   const d = buildSrcDoc(makeArtifact({ type: "react" }, `import { useState } from "react";\nimport { LineChart } from "recharts";\nexport default function Counter(){ const [n]=useState(0); return <b>{n}</b> }`));
-  assert.match(d, /const \{useState\} = React;/);
+  assert.match(d, /var \{useState\} = React;/);
   assert.match(d, /window\.Recharts/);
   assert.match(d, /typeof Counter!==/);
   assert.doesNotMatch(d, /export default/);

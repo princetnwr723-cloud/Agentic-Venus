@@ -327,8 +327,8 @@ function reactDoc(src: string): string {
   let code = src.replace(/^[ \t]*import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?[ \t]*$/gm, (_all, what: string, mod: string) => {
     const m = /\{([^}]*)\}/.exec(what);
     const list = m ? m[1].split(",").map((x) => x.trim().replace(/\s+as\s+/, ": ")).filter(Boolean) : [];
-    if (mod === "react" && list.length) globals.push(`const {${list.join(", ")}} = React;`);
-    else if (mod === "recharts" && list.length) globals.push(`const {${list.join(", ")}} = window.Recharts;`);
+    if (mod === "react" && list.length) globals.push(`var {${list.join(", ")}} = React;`);
+    else if (mod === "recharts" && list.length) globals.push(`var {${list.join(", ")}} = window.Recharts;`);
     else if (mod !== "react") globals.push(`/* "${mod}" is not available in the sandbox */`);
     return "";
   });
@@ -342,7 +342,7 @@ function reactDoc(src: string): string {
   const scripts = `<script src="${URL_REACT}"></script><script src="${URL_REACT_DOM}"></script>` +
     (uses("recharts") ? `<script src="${URL_PROPTYPES}"></script><script src="${URL_REACT_IS}"></script><script src="${URL_RECHARTS}"></script>` : "") +
     `<script src="${URL_TAILWIND}"></script><script src="${URL_BABEL}"></script>`;
-  const full = `const {useState,useEffect,useRef,useMemo,useCallback,useReducer,useContext,createContext,Fragment,useLayoutEffect}=React;\n${globals.join("\n")}\n${code}\n;window.__Mount=typeof ${mount}!=="undefined"?${mount}:null;`;
+  const full = `var {useState,useEffect,useRef,useMemo,useCallback,useReducer,useContext,createContext,Fragment,useLayoutEffect}=React;\n${globals.join("\n")}\n${code}\n;window.__Mount=typeof ${mount}!=="undefined"?${mount}:null;`;
   const body =
     `<div id="root"></div><script type="text/plain" id="__src">${esc(full)}</script>` +
     `<script>(function(){function fail(e){var m=String((e&&e.message)||e);document.getElementById("root").innerHTML='<pre style="color:#b91c1c;padding:16px;white-space:pre-wrap;font:13px monospace"></pre>';document.querySelector("#root pre").textContent=m;window.dispatchEvent(new ErrorEvent("error",{message:m}))}try{var s=document.getElementById("__src").textContent;var out=Babel.transform(s,{presets:["react"],filename:"app.jsx"}).code;(0,eval)(out);var C=window.__Mount;if(!C)throw new Error("Export a default React component.");ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(C))}catch(e){fail(e)}})();</script>`;
@@ -592,11 +592,17 @@ export { pickEntry, projectPages, resolvePagePath, normPath };
 /* Public: the document for an artifact                                */
 /* ------------------------------------------------------------------ */
 
+/** A single-file React artifact that imports something other than react / react-dom / recharts (react-router-dom, lucide-react, framer-motion ...) cannot use the small built-in runner: it goes through the project bundler. */
+export function reactNeedsBundler(src: string): boolean {
+  for (const m of src.matchAll(/(?:from\s+|import\s+|import\(\s*)["']([^"'./][^"']*)["']/g)) { const n = m[1]; if (!/^(react|react-dom|react-dom\/client|recharts)$/.test(n)) return true; }
+  return false;
+}
+
 /** The full HTML page the sandbox iframe shows, or null when the artifact is shown natively (markdown) or cannot be shown yet. */
 export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">, opts: { entry?: string } = {}): string | null {
   switch (a.kind) {
     case "html": return inject(a.content);
-    case "react": return reactDoc(a.content);
+    case "react": return reactNeedsBundler(a.content) ? (codePreview(completeViteProject([{ path: "src/App.jsx", content: a.content }]), opts)?.doc ?? reactDoc(a.content)) : reactDoc(a.content);
     case "svg": return svgDoc(a.content);
     case "mermaid": return mermaidDoc(a.content);
     case "deck": return deckDoc(a.content);
