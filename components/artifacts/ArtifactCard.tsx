@@ -133,6 +133,7 @@ function ArtifactCardInner({ info, body, closed }: { info: string; body: string;
           <Maximize2 size={15} className="shrink-0 text-faint" />
         </button>
         {latest && visual && <div className="cursor-pointer border-t border-line" onClick={() => openIt()}><Thumb a={a} ns={ns} /></div>}
+        {latest && a.env && a.env.length > 0 && <div className="border-t border-line bg-avatar-amber/10 px-4 py-2 text-[12px] text-ink">Add in Preview &gt; Env: <span className="font-mono">{a.env.join(", ")}</span> <span className="text-faint">(only the values, the names are ready)</span></div>}
         {latest && a.kind === "markdown" && <div className="cursor-pointer border-t border-line" onClick={() => openIt()}><MarkdownTeaser text={a.content} /></div>}
         {latest && cloud && (
           <div className="border-t border-line">

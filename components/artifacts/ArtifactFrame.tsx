@@ -3,7 +3,7 @@
 // Firebase session, and a strict CSP (set inside the page) limits what it can load. The only way out is postMessage,
 // and only these messages are understood: storage, ai, error, log, open, download, fullscreen, slide, ready.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
-import { buildSrcDoc, type Artifact } from "@/lib/artifacts";
+import { buildSrcDoc, type Artifact, type EnvValues } from "@/lib/artifacts";
 import { saveBlob, saveDataUrl, storageCall } from "@/lib/artifacts-client";
 import { useKeys } from "@/lib/keys-context";
 import { useAuth } from "@/lib/auth-context";
@@ -33,9 +33,11 @@ const ArtifactFrame = forwardRef<FrameHandle, {
   doc?: string | null;
   /** code projects with several pages: which html file is shown */
   entry?: string;
+  /** Preview > Env: the owner's keys, given to the page as window.ENV */
+  env?: EnvValues;
   className?: string;
   events?: FrameEvents;
-}>(function ArtifactFrame({ artifact, ns, title, inert, doc, entry, className, events }, ref) {
+}>(function ArtifactFrame({ artifact, ns, title, inert, doc, entry, env, className, events }, ref) {
   const el = useRef<HTMLIFrameElement>(null);
   const evRef = useRef(events); evRef.current = events;
   const { apiKeys } = useKeys();
@@ -43,7 +45,7 @@ const ArtifactFrame = forwardRef<FrameHandle, {
   const keysRef = useRef(apiKeys); keysRef.current = apiKeys;
   const uidRef = useRef(user?.uid); uidRef.current = user?.uid;
 
-  const srcDoc = useMemo(() => (doc !== undefined ? doc : buildSrcDoc(artifact, { entry })), [doc, entry, artifact.kind, artifact.content, artifact.files]); // eslint-disable-line react-hooks/exhaustive-deps
+  const srcDoc = useMemo(() => (doc !== undefined ? doc : buildSrcDoc(artifact, { entry, env })), [doc, entry, env, artifact.kind, artifact.content, artifact.files]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const post = useCallback((m: Record<string, unknown>) => { try { el.current?.contentWindow?.postMessage({ __art: 1, ...m }, "*"); } catch { /* the frame is gone */ } }, []);
   useImperativeHandle(ref, () => ({ post, reload: () => { const f = el.current; if (f) { const d = f.srcdoc; f.srcdoc = ""; requestAnimationFrame(() => { if (el.current) el.current.srcdoc = d; }); } } }), [post]);

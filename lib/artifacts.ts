@@ -25,7 +25,30 @@ export type Artifact = {
   files?: ArtifactFile[];
   /** code projects: language of a single file */
   lang?: string;
+  /** names of the env keys the page reads from window.ENV (declared by the agent and found in the code); the owner types the values in Preview > Env */
+  env?: string[];
 };
+
+/* ------------------------------------------------------------------ */
+/* Env keys                                                            */
+/* ------------------------------------------------------------------ */
+
+export const ENV_NAME_RE = /^[A-Z][A-Z0-9_]{1,59}$/;
+export type EnvValues = Record<string, string>;
+/** Normalises a typed name: `openweather key` -> OPENWEATHER_KEY. Returns "" when it cannot be a valid name. */
+export function cleanEnvName(n: string): string {
+  const t = String(n ?? "").trim().toUpperCase().replace(/[^A-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+  return ENV_NAME_RE.test(t) ? t : "";
+}
+/** The env names a page needs: the ones the agent declared in `env="A,B"` plus every window.ENV.NAME / ENV["NAME"] the code reads. */
+export function envNames(content: string, declared: string[] = []): string[] {
+  const out: string[] = [];
+  const add = (n: string) => { const c = cleanEnvName(n); if (c && !out.includes(c)) out.push(c); };
+  declared.forEach(add);
+  for (const m of String(content ?? "").matchAll(/\b(?:window\.)?ENV\s*(?:\.\s*([A-Z][A-Z0-9_]{1,59})\b|\[\s*["']([A-Z][A-Z0-9_]{1,59})["']\s*\])/g)) add(m[1] ?? m[2]);
+  return out.slice(0, 24);
+}
+export const parseEnvAttr = (v: string | undefined): string[] => String(v ?? "").split(/[\s,;]+/).filter(Boolean);
 
 export const MAX_ARTIFACT_CHARS = 600_000;
 
@@ -94,6 +117,7 @@ export function makeArtifact(attrs: Record<string, string>, body: string): Artif
   const title = (attrs.title || attrs.name || "").trim().slice(0, 100) || defaultTitle(kind, content);
   const id = slug(attrs.id || "") || slug(title) || "artifact";
   const a: Artifact = { id, kind, title, content };
+  if (kind === "html" || kind === "react") { const env = envNames(content, parseEnvAttr(attrs.env)); if (env.length) a.env = env; }
   if (kind === "code") {
     const files = parseFiles(content);
     if (files.length) a.files = completeViteProject(files, title); // Vite + React + TS + Tailwind: the platform adds package.json, index.html, main.tsx ...
@@ -114,7 +138,7 @@ function guessKind(body: string): ArtifactKind {
   if (t.startsWith("<svg")) return "svg";
   if (t.startsWith("<!doctype") || t.startsWith("<html")) return "html";
   if (/^(graph|flowchart|sequencediagram|classdiagram|statediagram|erdiagram|gantt|pie|mindmap|journey)\b/.test(t)) return "mermaid";
-  if (t.startsWith("{") && /"scenes"/.test(body.slice(0, 2000))) return "video";
+  if (t.startsWith("{") && /"scenes"/.test(body.slice(0, 2000))) return "code"; // videos are not made as artifacts any more: show the JSON as code, never a player
   if (t.startsWith("<file")) return "code";
   return "html";
 }
@@ -602,7 +626,28 @@ export function reactNeedsBundler(src: string): boolean {
 }
 
 /** The full HTML page the sandbox iframe shows, or null when the artifact is shown natively (markdown) or cannot be shown yet. */
-export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">, opts: { entry?: string } = {}): string | null {
+export function buildSrcDoc(a: Pick<Artifact, "kind" | "content" | "files">, opts: { entry?: string; env?: EnvValues } = {}): string | null {
+  const doc = buildBaseDoc(a, opts);
+  return doc && opts.env ? withEnv(doc, opts.env) : doc;
+}
+
+/**
+ * Preview > Env: gives the page its keys as window.ENV (frozen) and lets it call https APIs with them (connect-src https:).
+ * Only the owner's own preview gets this: published sites and downloads never carry the values.
+ */
+function withEnv(doc: string, env: EnvValues): string {
+  const clean: EnvValues = {};
+  for (const [k, v] of Object.entries(env)) { const n = cleanEnvName(k); if (n && typeof v === "string" && v !== "") clean[n] = v.slice(0, 4000); }
+  if (!Object.keys(clean).length) return doc;
+  const script = `<script>(function(){var E=${jsonForScript(clean)};try{Object.defineProperty(window,"ENV",{value:Object.freeze(E),configurable:true});window.env=window.ENV}catch(e){window.ENV=E;window.env=E}})();</script>`;
+  const open = CSP.replace("connect-src ", "connect-src https: ");
+  let out = doc.split(CSP).join(open); // the CSP <meta> of the sandbox page(s): the same text is used by every builder above
+  const at = out.indexOf("<script>" + SHIM);
+  out = at >= 0 ? out.slice(0, at) + script + out.slice(at) : script + out;
+  return out;
+}
+
+function buildBaseDoc(a: Pick<Artifact, "kind" | "content" | "files">, opts: { entry?: string } = {}): string | null {
   switch (a.kind) {
     case "html": return inject(a.content);
     case "react": return reactNeedsBundler(a.content) ? (codePreview(completeViteProject([{ path: "src/App.jsx", content: a.content }]), opts)?.doc ?? reactDoc(a.content)) : reactDoc(a.content);

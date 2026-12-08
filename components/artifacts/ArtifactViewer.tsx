@@ -5,13 +5,15 @@
 //  Under every preview a run bar shows what is running and how far it is (components/artifacts/RunBar.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Check, ChevronDown, Code2, Copy, Download, Eye, Film, BarChart3, Link2, Maximize2, Presentation, Printer, Settings, Upload, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Code2, Copy, Download, Eye, Film, BarChart3, KeyRound, Link2, Maximize2, Presentation, Printer, Settings, Upload, X } from "lucide-react";
 import ArtifactFrame, { type FrameHandle } from "@/components/artifacts/ArtifactFrame";
 import SandboxPreview from "@/components/artifacts/SandboxPreview";
 import VideoRenderPanel from "@/components/artifacts/VideoRenderPanel";
 import FileTree from "@/components/artifacts/FileTree";
 import { BrowserBar } from "@/components/artifacts/RunBar";
-import { KIND_LABEL, codePreview, deckCount, downloadable, previewMode, resolvePagePath, sandboxPlan, type Artifact, type PreviewMode } from "@/lib/artifacts";
+import { KIND_LABEL, codePreview, deckCount, downloadable, envNames, previewMode, resolvePagePath, sandboxPlan, type Artifact, type EnvValues, type PreviewMode } from "@/lib/artifacts";
+import { loadEnv, saveEnv } from "@/lib/artifact-env-client";
+import EnvPanel from "@/components/artifacts/EnvPanel";
 import { saveText, saveBlob, zipFiles } from "@/lib/artifacts-client";
 import { useCloudRun } from "@/lib/artifact-run-client";
 import KindIcon from "@/components/artifacts/KindIcon";
@@ -77,6 +79,13 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
   const [menu, setMenu] = useState(false);
   const [pub, setPub] = useState<{ url: string; busy: boolean; msg: string }>({ url: "", busy: false, msg: "" });
   const [site, setSite] = useState<SiteTab | null>(null);
+  const [envOpen, setEnvOpen] = useState(false);
+  const [env, setEnv] = useState<EnvValues>(() => loadEnv(ns));
+  useEffect(() => { setEnv(loadEnv(ns)); }, [ns]);
+  const needed = useMemo(() => envNames(a.content, a.env ?? []), [a.content, a.env]);
+  const missingEnv = needed.filter((n) => !(env[n] ?? "").trim()).length;
+  const hasEnv = Object.keys(env).length > 0;
+  const saveKeys = useCallback((v: EnvValues) => { setEnv(saveEnv(ns, v)); setErr(""); setLogs([]); }, [ns]);
   const [device, setDevice] = useState<Device>("desktop");
   const [slide, setSlide] = useState<{ i: number; n: number } | null>(null);
   const [titles, setTitles] = useState<string[]>([]);
@@ -180,9 +189,10 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
               </div>
             )}
           </div>
-          <button type="button" onClick={() => setSite("analytics")} className={iconBtn} aria-label="Website analytics" title="Website analytics"><BarChart3 size={15} /></button>
-          <button type="button" onClick={() => setSite("settings")} className={iconBtn} aria-label="Website settings" title="Website settings"><Settings size={15} /></button>
-          <button type="button" onClick={() => setSite("publish")} className={`${iconBtn} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`}><Upload size={14} /><span className="hidden sm:inline">Publish</span></button>
+          {(a.kind === "html" || a.kind === "react") && <button type="button" onClick={() => { setSite(null); setEnvOpen((o) => !o); }} className={`${iconBtn} relative`} aria-label="Env keys" title="Env: keys for this website"><KeyRound size={15} /><span className="hidden lg:inline">Env</span>{missingEnv > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-avatar-coral px-1 text-[10px] font-bold text-black">{missingEnv}</span>}</button>}
+          <button type="button" onClick={() => { setEnvOpen(false); setSite("analytics"); }} className={iconBtn} aria-label="Website analytics" title="Website analytics"><BarChart3 size={15} /></button>
+          <button type="button" onClick={() => { setEnvOpen(false); setSite("settings"); }} className={iconBtn} aria-label="Website settings" title="Website settings"><Settings size={15} /></button>
+          <button type="button" onClick={() => { setEnvOpen(false); setSite("publish"); }} className={`${iconBtn} !bg-avatar-teal/15 !text-avatar-teal hover:!bg-avatar-teal/25`}><Upload size={14} /><span className="hidden sm:inline">Publish</span></button>
           {(isDeck || isVideo || a.kind === "html" || a.kind === "react" || (a.kind === "code" && mode === "frame")) && <button type="button" onClick={fullscreen} className={iconBtn} aria-label="Fullscreen"><Maximize2 size={15} /></button>}
         </div>
 
@@ -192,6 +202,13 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
             {pub.url ? <a href={pub.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-avatar-teal underline">{pub.url}</a> : <span className="min-w-0 flex-1 truncate text-avatar-coral">{pub.msg}</span>}
             {pub.url && pub.msg && <span className="text-faint">{pub.msg}</span>}
             <button type="button" onClick={() => setPub({ url: "", busy: false, msg: "" })} className="text-faint hover:text-ink" aria-label="Dismiss"><X size={13} /></button>
+          </div>
+        )}
+        {missingEnv > 0 && tab === "preview" && !envOpen && (
+          <div className="flex shrink-0 items-center gap-2 border-b border-avatar-amber/30 bg-avatar-amber/10 px-3 py-1.5 text-xs text-ink">
+            <KeyRound size={14} className="shrink-0 text-avatar-amber" />
+            <span className="min-w-0 flex-1 truncate">This website needs {missingEnv === 1 ? "a key" : `${missingEnv} keys`}: <span className="font-mono">{needed.filter((n) => !(env[n] ?? "").trim()).join(", ")}</span></span>
+            <button type="button" onClick={() => { setSite(null); setEnvOpen(true); }} className="shrink-0 rounded-md bg-panel2 px-2.5 py-1 font-medium text-ink hover:bg-line">Add in Env</button>
           </div>
         )}
         {!hasView && a.kind !== "code" && (
@@ -233,6 +250,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
                     key={`${a.id}:${vi}:${entry ?? ""}`}
                     ref={frame}
                     artifact={a}
+                    env={hasEnv ? env : undefined}
                     ns={ns}
                     entry={entry}
                     title={a.title}
@@ -284,6 +302,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
               </div>
             </>
           )}
+          {envOpen && !site && <EnvPanel names={needed} values={env} onSave={saveKeys} onClose={() => setEnvOpen(false)} />}
           {site && <SitePanel key={a.id} artifact={a} chatId={chatId} tab={site} onClose={() => setSite(null)} />}
           {hd && isVideo && <VideoRenderPanel title={a.title} state={videoRun.state} onRender={renderVideo} onStop={() => void videoRun.stop()} onClose={() => setHd(false)} autorun />}
         </div>

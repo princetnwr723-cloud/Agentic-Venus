@@ -45,7 +45,7 @@ function fit(id: RouteId, p: Profile, a: Avail): { fit: number; why: string } {
     case "repo": return n.repo && !n.code && !n.list ? z(0.8, "repo files are changed by repo/github tools") : z(0, "");
     case "web": return n.live && !n.ui && !n.list ? z(0.7, "needs fresh facts: search, read the page, verify the claim") : z(0, "");
     case "code": return n.code ? z(0.9, "software must be written (as an artifact)") : z(0, "");
-    case "video": return n.video ? z(0.9, "a new video is written as an artifact") : z(0, "");
+    case "video": return z(0, ""); // videos are not made as artifacts any more (Venus Pro makes them)
     case "pc": return a.hasComputer && (n.ui || (n.list && p.quota >= 3) || (n.live && n.list)) ? z(n.ui ? 0.9 : 0.6, n.ui ? "needs a real screen (login/forms/download/terminal)" : "bulk collection from live pages") : z(0, "");
     case "team": return p.steps >= 2 && [n.code, n.video, n.list || n.ui].filter(Boolean).length >= 2 ? z(0.9, "several areas of work: plan and parallelise") : z(0, "");
     case "chat": return z(0.15, "no tool is needed: answer directly");
