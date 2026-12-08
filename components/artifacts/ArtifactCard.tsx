@@ -1,7 +1,7 @@
 "use client";
 // The card drawn in the chat for an ```artifact block. While the agent is still writing it shows a live "creating" card;
 // when the block is finished it shows a small live preview, and opens the full viewer on click.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Cloud, Copy, Download, Loader2, Maximize2, Play } from "lucide-react";
 import ArtifactFrame from "@/components/artifacts/ArtifactFrame";
 import KindIcon from "@/components/artifacts/KindIcon";
@@ -45,7 +45,7 @@ function MarkdownTeaser({ text }: { text: string }) {
 }
 
 /** Called by the chat's Markdown for every ```artifact block. `closed` is false while the model is still writing it. */
-export default function ArtifactCard({ info, body, closed }: { info: string; body: string; closed: boolean }) {
+function ArtifactCardInner({ info, body, closed }: { info: string; body: string; closed: boolean }) {
   const attrs = useMemo(() => parseInfo(info), [info]);
   const a = useMemo(() => (closed ? makeArtifact(attrs, body) : null), [closed, attrs, body]);
   const chat = getActiveChat() ?? "chat";
@@ -143,4 +143,20 @@ export default function ArtifactCard({ info, body, closed }: { info: string; bod
       </div>
     </>
   );
+}
+
+/** One broken card must never take the whole chat down: show the raw text instead and let the rest of the chat keep working. */
+class CardBoundary extends Component<{ children: ReactNode; body: string }, { bad: boolean }> {
+  state = { bad: false };
+  static getDerivedStateFromError() { return { bad: true }; }
+  componentDidCatch(e: unknown) { console.error("artifact card failed", e); }
+  componentDidUpdate(prev: { body: string }) { if (this.state.bad && prev.body !== this.props.body) this.setState({ bad: false }); }
+  render() {
+    if (!this.state.bad) return this.props.children;
+    return <details className="my-2 rounded-xl border border-line bg-panel px-4 py-3 text-[12.5px] text-muted"><summary className="cursor-pointer text-ink">This artifact could not be drawn. Show the code</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-faint">{this.props.body.slice(0, 20000)}</pre></details>;
+  }
+}
+
+export default function ArtifactCard(props: { info: string; body: string; closed: boolean }) {
+  return <CardBoundary body={props.body}><ArtifactCardInner {...props} /></CardBoundary>;
 }

@@ -25,9 +25,11 @@ export function registerArtifact(chat: string, a: Artifact): number {
   rev++; subs.forEach((f) => f());
   return e.versions.length;
 }
-export function versionsOf(chat: string, id: string): Artifact[] { return reg.get(key(chat, id))?.versions ?? []; }
+const NO_VERSIONS: Artifact[] = [];
+// must return the SAME array while nothing changed: a fresh [] each call makes useSyncExternalStore re-render forever (React error #185)
+export function versionsOf(chat: string, id: string): Artifact[] { return reg.get(key(chat, id))?.versions ?? NO_VERSIONS; }
 export function useVersions(chat: string, id: string): Artifact[] {
-  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => { void rev; return versionsOf(chat, id); }, () => []);
+  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => { void rev; return versionsOf(chat, id); }, () => NO_VERSIONS);
 }
 
 /* ---------------- download ---------------- */

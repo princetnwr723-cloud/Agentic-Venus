@@ -718,7 +718,7 @@ export function projectFromFences(text: string): string {
   let title = "Project";
   try { const n = pkg && JSON.parse(pkg.code).name; if (typeof n === "string" && n) title = n.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 60); } catch { /* not valid yet */ }
   const body = [...files.entries()].filter(([p]) => p).map(([p, b]) => `<file path="${p}">\n${b.code}\n</file>`).join("\n");
-  let h = 5381; for (let k = 0; k < paths.join("|").length; k++) h = ((h << 5) + h + paths.join("|").charCodeAt(k)) | 0;
+  let h = 5381; const seed = "project:" + (pkg ? "pkg" : "") + title; for (let k = 0; k < seed.length; k++) h = ((h << 5) + h + seed.charCodeAt(k)) | 0; // stable while the answer is still streaming file by file
   const fence = "````";
   const art = `${fence}artifact type="code" id="project-${(h >>> 0).toString(36)}" title="${title.replace(/"/g, "")}"\n${body}\n${fence}`;
   const drop = new Set<number>();
