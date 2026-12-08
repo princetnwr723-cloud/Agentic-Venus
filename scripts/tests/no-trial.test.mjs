@@ -43,10 +43,10 @@ test("buying a plan lifts the old limit hold at once", () => {
   assert.match(billing, /await releaseAfterUpgrade\(uid,/);
 });
 
-test("a Gumroad sale that costs nothing never gives access", () => {
-  assert.match(billing, /export function isFreeSale/);
-  assert.match(read("app/api/billing/gumroad/route.ts"), /free_sale_ignored/);
-  assert.match(billing, /if \(isFreeSale\(sale\)\) continue;/);
+test("a Paddle transaction that costs nothing never gives access", () => {
+  assert.match(billing, /export function isFreeTransaction/);
+  assert.match(read("app/api/billing/paddle/route.ts"), /if \(isFreeTransaction\(d\)\)/);
+  assert.match(read("app/api/billing/paddle/route.ts"), /free_sale_ignored/);
 });
 
 test("checkout is always a normal paid checkout", () => {

@@ -63,7 +63,7 @@ test("route rules: costly ones are tight, polling ones are generous", () => {
 });
 
 test("IP rules: webhooks and cron ticks are exempt, auth routes are tight", () => {
-  for (const p of ["/api/channels/telegram", "/api/channels/slack", "/api/channels/twilio", "/api/billing/gumroad", "/api/meetings/bot", "/api/voice/twiml", "/api/routines/hook", "/api/agent/tick"]) assert.equal(ipRuleFor(p), null, p);
+  for (const p of ["/api/channels/telegram", "/api/channels/slack", "/api/channels/twilio", "/api/billing/paddle", "/api/meetings/bot", "/api/voice/twiml", "/api/routines/hook", "/api/agent/tick"]) assert.equal(ipRuleFor(p), null, p);
   assert.equal(ipRuleFor("/api/native-auth/start").name, "ip-auth");
   assert.equal(ipRuleFor("/api/mcp/oauth/token").name, "ip-auth");
   assert.equal(ipRuleFor("/api/billing/checkout").name, "ip-sensitive");

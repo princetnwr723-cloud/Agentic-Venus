@@ -7,7 +7,7 @@ const patterns = loadPatterns(readFileSync(new URL("../../.github/protected-path
 
 test("billing, plans, auth and rules are protected", () => {
   const hits = protectedHits([
-    "lib/billing-server.ts", "lib/plans.ts", "app/api/billing/gumroad/route.ts",
+    "lib/billing-server.ts", "lib/plans.ts", "app/api/billing/paddle/route.ts",
     "firestore.rules", ".github/workflows/quality.yml", "lib/job-token.ts",
   ], patterns);
   assert.equal(hits.length, 6);

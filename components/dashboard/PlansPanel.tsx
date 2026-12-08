@@ -40,6 +40,7 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
   const [err, setErr] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [note, setNote] = useState("");
+  const [portal, setPortal] = useState(false);
 
   function load(sync = false) {
     return fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sync ? { sync: true } : {}) })
@@ -57,6 +58,19 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
     setSyncing(true);
     await load(true);
     setSyncing(false);
+  }
+
+  async function openPortal() {
+    setPortal(true);
+    try {
+      const r = await fetch("/api/billing/portal", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) throw new Error(d?.error || "Could not open the billing portal.");
+      window.open(d.url, "_blank", "noopener");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not open the billing portal.");
+    }
+    setPortal(false);
   }
 
   const current = planById(s?.plan ?? "free");
@@ -112,11 +126,16 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
         })}
       </div>
       <div className="mt-4 rounded-lg border border-line bg-bg p-3">
-        <p className="text-[11px] leading-relaxed text-muted">Paid on Gumroad but your plan does not show? We look up your purchase by your sign-in email.</p>
+        <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? We look up your purchase by your sign-in email.</p>
         {note && <p className="mt-2 text-[11px] leading-relaxed text-gold">{note}</p>}
         <button onClick={syncNow} disabled={syncing} className="mt-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{syncing ? "Checking…" : "Sync my purchase"}</button>
       </div>
-      <p className="mt-4 text-[11px] leading-relaxed text-faint">To cancel or change your card, use the &ldquo;Manage membership&rdquo; link in your Gumroad receipt email. If you move to a bigger plan, cancel the older one there so you are not billed twice.</p>
+      {!noPlan && (
+        <div className="mt-4">
+          <button onClick={openPortal} disabled={portal} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{portal ? "Opening…" : "Manage subscription"}</button>
+          <p className="mt-2 text-[11px] leading-relaxed text-faint">Cancel, change your card or download receipts. If you move to a bigger plan, your older plan is cancelled for you so you are not billed twice.</p>
+        </div>
+      )}
     </div>
   );
 }

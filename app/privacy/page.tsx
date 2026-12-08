@@ -17,7 +17,7 @@ export default function Privacy() {
         "Your work: chats and messages, agent runs and their steps, memories and skills the agent saved, routines, projects, team settings, files the agent made.",
         "Connections: tokens for services you connect (Gmail, Slack, MCP servers…) and your own AI provider keys. These are encrypted before they are saved (AES-256-GCM).",
         "vPassword: logins, cards, 2FA seeds and proxies you add. The secret part is encrypted; the list shows only a label, a site and a hint such as the last four digits. A card number is released only for one payment that you approved in the app, for that amount and that site, and the AI model never sees it.",
-        "Billing and usage: your plan, usage counters (tokens, computer time) and payment events from Gumroad. We do not store your card details for plan payments; Gumroad does.",
+        "Billing and usage: your plan, usage counters (tokens, computer time) and payment events from Paddle. We do not store your card details for plan payments; Paddle does.",
         "Security log: a short trail of sensitive actions (a write action, a vault change, a payment request) so you can see what the agent did.",
         "Technical data: error reports and server logs with secrets removed, and your network address for rate limiting.",
       ]} />
@@ -31,7 +31,7 @@ export default function Privacy() {
         "AI providers you choose (OpenAI, Anthropic, Google and others): they receive the prompts, files and tool results the agent sends, under their own terms.",
         "E2B: runs the cloud computer (included, no key needed from you).",
         "Services you connect (Gmail, Slack, GitHub, MCP servers, Telegram, Twilio…): they receive what the agent sends them when you ask it to act.",
-        "Gumroad: payments for plans.",
+        "Paddle: payments for plans.",
         "Error monitoring (for example Sentry), if the operator turned it on: receives error messages with secrets removed.",
       ]} />
 

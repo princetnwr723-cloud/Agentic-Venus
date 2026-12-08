@@ -3,10 +3,10 @@ import { NextResponse } from "next/server";
 import { readBody, requestStatus } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import {
-  checkoutLink,
-  signCheckout,
+  createPaddleCheckout,
+  paddleClientConfig,
 } from "@/lib/billing-server";
-import { isPaid } from "@/lib/plans";
+import { isPaid, type PlanId } from "@/lib/plans";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -31,37 +31,20 @@ export async function POST(req: Request) {
     }
 
     // There is no free trial: every checkout is a normal paid checkout.
-    const link = checkoutLink(plan);
+    // The payment is built on the fly from lib/plans.ts: no products or prices have to exist in Paddle.
+    const { token, env } = paddleClientConfig();
 
-    if (!link) {
+    if (!token) {
       return NextResponse.json(
-        {
-          error: `The Gumroad link for "${plan}" is not set up yet (GUMROAD_LINKS).`,
-        },
+        { error: "Paddle is not set up yet (NEXT_PUBLIC_PADDLE_CLIENT_TOKEN)." },
         { status: 503 }
       );
     }
 
-    const checkoutUrl = new URL(link);
-
-    checkoutUrl.searchParams.set("wanted", "true");
-    checkoutUrl.searchParams.set("uid", uid);
-    checkoutUrl.searchParams.set("plan", plan);
-    checkoutUrl.searchParams.set(
-      "sig",
-      signCheckout(uid, plan)
-    );
-
-    const email = String(b.email || "").trim();
-
-    if (
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    ) {
-      checkoutUrl.searchParams.set("email", email);
-    }
+    const transactionId = await createPaddleCheckout(uid, plan as PlanId);
 
     return NextResponse.json(
-      { url: checkoutUrl.toString() },
+      { transactionId, token, env },
       {
         headers: {
           "Cache-Control": "no-store",

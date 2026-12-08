@@ -14,7 +14,7 @@ export type AccessInfo = {
 
 let cache: { at: number; uid: string; v: AccessInfo } | null = null;
 
-/** Reads the plan state. `fresh` skips the 15-second cache; `sync` also asks Gumroad directly (use it right after a payment). */
+/** Reads the plan state. `fresh` skips the 15-second cache; `sync` also asks Paddle directly (use it right after a payment). */
 export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: boolean } = {}): Promise<AccessInfo | null> {
   if (!o.fresh && !o.sync && cache && cache.uid === uid && Date.now() - cache.at < 15_000) return cache.v;
   try {

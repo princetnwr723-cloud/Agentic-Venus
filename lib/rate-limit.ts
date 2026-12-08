@@ -100,10 +100,10 @@ export function userRuleFor(pathname: string): Rule {
 }
 
 /**
- * Per IP (Edge middleware). Webhooks are NOT limited here: Telegram, Slack, Twilio, Gumroad and the meeting bot come from a few
+ * Per IP (Edge middleware). Webhooks are NOT limited here: Telegram, Slack, Twilio, Paddle and the meeting bot come from a few
  * shared addresses and prove who they are with their own signatures.
  */
-export const IP_EXEMPT = /^\/api\/(channels\/|billing\/gumroad|meetings\/bot|voice\/(twiml|status)|routines\/hook|runner\/tick|agent\/tick|watchers\/tick|missions\/tick|proactive\/tick)/;
+export const IP_EXEMPT = /^\/api\/(channels\/|billing\/paddle|meetings\/bot|voice\/(twiml|status)|routines\/hook|runner\/tick|agent\/tick|watchers\/tick|missions\/tick|proactive\/tick)/;
 export const IP_RULES: Array<{ test: RegExp; rule: Rule }> = [
   { test: /^\/api\/(native-auth|mcp\/oauth|connectors\/(oauth|mcp-oauth)\/(callback|go))/, rule: { name: "ip-auth", limit: 60, windowMs: MIN } },
   { test: /^\/api\/(billing|vault|vpassword|creds|link-wallet|account)/, rule: { name: "ip-sensitive", limit: 120, windowMs: MIN } },

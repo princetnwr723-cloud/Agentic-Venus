@@ -49,7 +49,7 @@ function openMain(url) {
       width: 1280, height: 860, title: "AgenticVenus", backgroundColor: "#0f1115",
       webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
-    // Only the AgenticVenus website may load here. Everything else (Gumroad checkout, Google, links) opens in the real browser.
+    // Only the AgenticVenus website may load here. Everything else (Google, links) opens in the real browser.
     win.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:\/\//i.test(u) && !isApp(u)) void shell.openExternal(u); else if (isApp(u)) return { action: "allow" }; return { action: "deny" }; });
     win.webContents.on("will-navigate", (e, u) => { if (!isApp(u)) { e.preventDefault(); if (/^https:\/\//i.test(u)) void shell.openExternal(u); } });
   }

@@ -1,6 +1,6 @@
 // Edge middleware: a per-IP flood guard for every /api/* request. It runs before any route code.
 // It is deliberately generous (normal use never gets near it) and skips webhooks that prove themselves with signatures
-// (Telegram, Slack, Twilio, Gumroad, the meeting bot, cron ticks). The per-user limits live in lib/request.ts.
+// (Telegram, Slack, Twilio, Paddle, the meeting bot, cron ticks). The per-user limits live in lib/request.ts.
 // Switch it off in an emergency with RATE_LIMIT=off.
 import { NextResponse, type NextRequest } from "next/server";
 import { clientIp, ipRuleFor, rateLimitOn, retryAfterSeconds, sharedLimiter } from "@/lib/rate-limit";

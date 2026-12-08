@@ -1,19 +1,20 @@
-// Server-only. Plan state, usage metering and Gumroad helpers.
+// Server-only. Plan state, usage metering and Paddle helpers.
 // Firestore layout (written ONLY by the server, never by the browser):
 //   users/{uid}/billing/plan   -> which plan the user paid for
 //   users/{uid}/billing/usage  -> tokens + computer time inside the current window
-//   billingIndex/{subscriptionId | saleId} -> uid (so later Gumroad events find the user)
-//   billingUnclaimed/{saleId}  -> paid sales we could not tie to a user (check by hand)
+//   billingIndex/{subscriptionId | transactionId} -> uid (so later Paddle events find the user)
+//   billingUnclaimed/{transactionId}  -> paid transactions we could not tie to a user (check by hand)
 //   billingEvents/*            -> small audit log
 // There is no free plan and no trial: access is "none" (must buy a plan) or "paid".
 import { createHmac, timingSafeEqual } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
-import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import { getAdminDb } from "@/lib/firebase-admin";
 import { RequestError } from "@/lib/request";
-import { PLANS, fmtDuration, nextPlan, planById, type PlanDef, type PlanId } from "@/lib/plans";
+import { fmtDuration, fullName, isPaid, nextPlan, planById, type PlanDef, type PlanId } from "@/lib/plans";
 import { createStore, type DbLike } from "@/lib/agent/store";
 import { envFailOpen, guarded, type Lost, type Mode } from "@/lib/billing-policy";
 import { isOwner } from "@/lib/owner";
+import { verifyPaddleSignature as verifyBySecret } from "@/lib/paddle-signature";
 
 const db = () => getAdminDb();
 const base = (uid: string) => db().collection("users").doc(uid).collection("billing");
@@ -49,7 +50,7 @@ type FeatDoc = { since?: number; count?: number; recent?: string[]; reuse?: Reco
 type UsageDoc = { windowStart?: number; tokens?: number; pcSeconds?: number; pcOpen?: Record<string, Open>; feat?: Record<string, FeatDoc> };
 type Norm = { windowStart: number; tokens: number; pcSeconds: number; pcOpen: Record<string, Open> };
 type Ctx = { plan: PlanDef; access: Access; n: Norm; now: number; patch: Record<string, unknown>; doc: PlanDoc | undefined; dirty: boolean; feat: Record<string, FeatDoc> | undefined };
-type Sale = Record<string, any>;
+type Obj = Record<string, any>;
 
 export const estTokens = (chars: number) => Math.ceil(Math.max(0, chars) / 4);
 
@@ -369,85 +370,67 @@ export function safeEq(a: string, b: string): boolean {
 export const verifyCheckout = (uid: string, plan: string, sig: string) =>
   Boolean(uid && plan && sig) && safeEq(sig, signCheckout(uid, plan));
 
-// ---------------- Gumroad ----------------
-/** GUMROAD_LINKS = {"pro":"https://you.gumroad.com/l/agv-pro","plus":"...","max":"...","max2x":"...","ultra":"..."} */
-function links(): Record<string, string> {
-  try {
-    return JSON.parse(process.env.GUMROAD_LINKS || "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-/** The Gumroad link for a plan (GUMROAD_LINKS[plan]). Make sure these Gumroad products have NO free trial set. */
-export const checkoutLink = (plan: string): string => links()[plan] ?? "";
+// ---------------- Paddle ----------------
+/** NEXT_PUBLIC_PADDLE_ENV=production uses the live Paddle. Anything else is the Sandbox (safe default: no real money moves). */
+const paddleLive = () => (process.env.NEXT_PUBLIC_PADDLE_ENV || "").trim().toLowerCase() === "production";
+const paddleApi = () => (paddleLive() ? "https://api.paddle.com" : "https://sandbox-api.paddle.com");
 
-/** "https://x.gumroad.com/l/agv-pro?wanted=true" or "agv-pro" -> "agv-pro" (lowercase). */
-const slugOf = (u: string): string => {
-  const s = String(u ?? "").trim();
-  if (!s) return "";
-  try {
-    return (new URL(s).pathname.split("/").filter(Boolean).pop() ?? "").toLowerCase();
-  } catch {
-    return s.split("?")[0].split("/").filter(Boolean).pop()?.toLowerCase() ?? "";
-  }
-};
+/** What the browser needs to open Paddle.js (the client-side token is public by design). */
+export const paddleClientConfig = () => ({
+  token: (process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN || "").trim(),
+  env: (paddleLive() ? "production" : "sandbox") as "production" | "sandbox",
+});
 
-/**
- * Optional, the most reliable way to connect products to plans.
- * GUMROAD_PRODUCT_MAP = {"bozaxq":"pro","abc123":"plus"}
- * Key = any name Gumroad uses for the product (the code after /l/ in its link, its custom permalink, or its short id).
- */
-function productMap(): Record<string, PlanId> {
-  try {
-    const raw = JSON.parse(process.env.GUMROAD_PRODUCT_MAP || "{}") as Record<string, string>;
-    const out: Record<string, PlanId> = {};
-    for (const [k, v] of Object.entries(raw)) {
-      const slug = slugOf(k);
-      if (slug && PLANS.some((p) => p.id === v && p.price > 0)) out[slug] = v as PlanId;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-/** Gumroad names a product in several ways (URL, short slug, custom slug). Any of them may match. */
-export const planOfSlugs = (candidates: Array<string | undefined | null>): PlanId | null => {
-  const wanted = new Set(candidates.map((c) => slugOf(String(c ?? ""))).filter(Boolean));
-  if (!wanted.size) return null;
-  const map = productMap();
-  for (const w of wanted) if (map[w]) return map[w];
-  for (const [key, url] of Object.entries(links())) {
-    if (wanted.has(slugOf(url))) return key.replace(/_(trial|paid)$/, "") as PlanId; // old keys like pro_paid still map to their plan
-  }
-  return null;
-};
-
-/** Last resort: the product title says which plan it is, for example "AgenticVenus Pro" or "Venus Max 2x". */
-export function planOfName(name: unknown): PlanId | null {
-  const n = String(name ?? "").toLowerCase();
-  if (!n) return null;
-  if (/\bultra\b/.test(n)) return "ultra";
-  if (/\bmax\s*-?\s*2x\b|\bmax2x\b/.test(n)) return "max2x";
-  if (/\bmax\b/.test(n)) return "max";
-  if (/\bplus\b/.test(n)) return "plus";
-  if (/\bpro\b/.test(n)) return "pro";
-  return null;
-}
-
-async function gr(path: string): Promise<any> {
-  const tok = process.env.GUMROAD_ACCESS_TOKEN;
-  if (!tok) throw new Error("GUMROAD_ACCESS_TOKEN is not set on the server.");
-  const sep = path.includes("?") ? "&" : "?";
-  const r = await fetch(`https://api.gumroad.com/v2${path}${sep}access_token=${encodeURIComponent(tok)}`, { signal: AbortSignal.timeout(15_000) });
+async function pd(path: string, init: { method?: string; body?: unknown } = {}): Promise<any> {
+  const key = (process.env.PADDLE_API_KEY || "").trim();
+  if (!key) throw new Error("PADDLE_API_KEY is not set on the server.");
+  const r = await fetch(`${paddleApi()}${path}`, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: AbortSignal.timeout(15_000),
+  });
   const j = await r.json().catch(() => null);
-  if (!r.ok || !j?.success) throw new Error(`Gumroad API: ${String(j?.message ?? r.status).slice(0, 160)}`);
+  if (!r.ok || !j) throw new Error(`Paddle API: ${String(j?.error?.detail ?? r.status).slice(0, 160)}`);
   return j;
 }
-/** A ping is not signed, so every sale is confirmed again with Gumroad's own API before anyone gets a plan. */
-export const fetchSale = async (id: string) => (await gr(`/sales/${encodeURIComponent(id)}`)).sale as Sale;
-export const fetchSubscriber = async (id: string) => (await gr(`/subscribers/${encodeURIComponent(id)}`)).subscriber as Record<string, any>;
-export const fetchProduct = async (id: string) => (await gr(`/products/${encodeURIComponent(id)}`)).product as Record<string, any>;
+
+/**
+ * Builds the payment for a plan ON THE FLY: nothing has to exist in the Paddle catalog. The price comes from lib/plans.ts
+ * (one monthly price, quantity fixed to 1, NO trial). Paddle gets a non-catalog price + product, and returns a transaction id
+ * that Paddle.js opens as a checkout inside our own page. The transaction is remembered here, so a later webhook knows who bought what.
+ * Needs: Paddle -> Checkout -> Checkout settings -> Default payment link (any page on your domain, for example /checkout).
+ */
+export async function createPaddleCheckout(uid: string, plan: PlanId): Promise<string> {
+  const p = planById(plan);
+  if (!isPaid(plan)) throw new RequestError("Pick a paid plan.", 400);
+  const j = await pd("/transactions", {
+    method: "POST",
+    body: {
+      items: [{
+        quantity: 1,
+        price: {
+          name: "Monthly",
+          description: `${fullName(p)} (monthly)`,
+          billing_cycle: { interval: "month", frequency: 1 },
+          unit_price: { amount: String(Math.round(p.price * 100)), currency_code: "USD" },
+          quantity: { minimum: 1, maximum: 1 },
+          product: { name: fullName(p), description: p.tagline, tax_category: "standard" },
+        },
+      }],
+      collection_mode: "automatic",
+      custom_data: { uid, plan, sig: signCheckout(uid, plan) },
+    },
+  });
+  const id = String(j.data?.id ?? "");
+  if (!id) throw new Error("Paddle did not return a transaction.");
+  await db().collection("billingIndex").doc(id).set({ uid, plan, at: Date.now() });
+  return id;
+}
+
+/** A webhook proves itself with the Paddle-Signature header (see lib/paddle-signature.ts). The RAW body must be used. */
+export const verifyPaddleSignature = (raw: string, header: string): boolean =>
+  verifyBySecret(raw, header, (process.env.PADDLE_WEBHOOK_SECRET || "").trim());
 
 export async function logEvent(kind: string, data: Record<string, unknown>) {
   try {
@@ -457,71 +440,37 @@ export async function logEvent(kind: string, data: Record<string, unknown>) {
   }
 }
 
-/** Monthly sale -> 31 days, yearly sale -> 366 days. */
-export const periodOf = (sale: Sale): number => (/year/i.test(String(sale.recurrence ?? "")) ? 366 : 31) * DAY;
-
-/** Which plan did this sale buy? Tries every name Gumroad uses, then the product itself, then the product title. */
-export async function planOfSale(
-  sale: Sale,
-  extraNames: Array<string | undefined | null> = [],
-  productCache?: Map<string, Record<string, any> | null>
-): Promise<PlanId | null> {
-  const names = [sale.product_permalink, sale.permalink, sale.short_product_id, ...extraNames];
-  const direct = planOfSlugs(names);
-  if (direct) return direct;
-
-  let product: Record<string, any> | null = null;
-  if (sale.product_id) {
-    const pid = String(sale.product_id);
-    const cached = productCache?.get(pid);
-    if (cached !== undefined) product = cached;
-    else {
-      product = await fetchProduct(pid).catch(() => null);
-      productCache?.set(pid, product);
-    }
-  }
-  const viaProduct = product ? planOfSlugs([product.custom_permalink, product.short_url, product.url, product.id]) : null;
-  return viaProduct ?? planOfName(sale.product_name) ?? planOfName(product?.name);
-}
-
-/** Email of a signed-up user, only when Firebase says the email is verified (so nobody can claim a stranger's purchase). */
-async function verifiedUidByEmail(email: unknown): Promise<string | null> {
-  const e = String(email ?? "").trim().toLowerCase();
-  if (!e) return null;
-  try {
-    const u = await getAdminAuth().getUserByEmail(e);
-    return u.emailVerified ? u.uid : null;
-  } catch {
-    return null;
-  }
+/** Start and length of the period a transaction paid for (Paddle sends billing_period; else one month from now). */
+export function periodOfTransaction(tx: Obj, now = Date.now()): { at: number; periodMs: number } {
+  const starts = Date.parse(String(tx.billing_period?.starts_at ?? ""));
+  const ends = Date.parse(String(tx.billing_period?.ends_at ?? ""));
+  if (starts && ends && ends > starts && ends - starts <= 400 * DAY) return { at: starts, periodMs: ends - starts };
+  return { at: Date.parse(String(tx.billed_at ?? tx.created_at ?? "")) || now, periodMs: 31 * DAY };
 }
 
 /**
- * Who paid? Three ways, strongest first:
- *  1. our signed checkout link (uid + plan + signature came back in the ping)
- *  2. the subscription / sale is already known (renewals, restarts)
- *  3. the buyer's email matches a verified signed-in user (when Gumroad did not send our link parameters)
+ * Who paid, and for which plan? Our own records decide, never the webhook alone:
+ *  1. the transaction was created by createPaddleCheckout (billingIndex has its id)
+ *  2. a renewal of a subscription we already know
+ *  3. the signed custom_data of the checkout (uid + plan + signature)
  */
-export async function resolveBuyer(
-  sale: Sale,
-  plan: PlanId,
-  p: { uid?: string; plan?: string; sig?: string }
-): Promise<{ uid: string; how: "signed" | "subscription" | "email" } | null> {
-  if (p.uid && p.plan === plan && p.sig && verifyCheckout(p.uid, plan, p.sig)) return { uid: p.uid, how: "signed" };
-  const known = (await uidByKey(String(sale.subscription_id ?? ""))) ?? (await uidByKey(String(sale.id ?? "")));
-  if (known) return { uid: known.uid, how: "subscription" };
-  const byEmail = await verifiedUidByEmail(sale.email);
-  if (byEmail) return { uid: byEmail, how: "email" };
+export async function whoPaid(tx: Obj): Promise<{ uid: string; plan: PlanId; how: "checkout" | "subscription" | "signed" } | null> {
+  const byTx = await uidByKey(String(tx.id ?? ""));
+  if (byTx && isPaid(byTx.plan)) return { ...byTx, how: "checkout" };
+  const bySub = await uidByKey(String(tx.subscription_id ?? ""));
+  if (bySub && isPaid(bySub.plan)) return { ...bySub, how: "subscription" };
+  const c = (tx.custom_data && typeof tx.custom_data === "object" ? tx.custom_data : {}) as Record<string, any>;
+  const uid = String(c.uid ?? ""), plan = String(c.plan ?? "");
+  if (isPaid(plan) && verifyCheckout(uid, plan, String(c.sig ?? ""))) return { uid, plan: plan as PlanId, how: "signed" };
   return null;
 }
 
 /**
- * There is no free trial any more. A sale that costs 0 (Gumroad's "free trial" first sale, or anything free) must NEVER give access.
- * The real charge comes as a separate sale with a price, and that one activates the plan.
+ * There is no free trial any more. A transaction that costs 0 (a trial, a 100% discount, anything free) must NEVER give access.
+ * Paddle sends amounts in the smallest currency unit as text, e.g. "1900".
  */
-export function isFreeSale(sale: Sale): boolean {
-  const price = Number(sale.price ?? NaN), cents = Number(sale.amount_cents ?? NaN);
-  return price === 0 || cents === 0 || sale.free_trial === true || Boolean(sale.free_trial_ends_on ?? sale.free_trial_ends_at ?? sale.free_trial_ends);
+export function isFreeTransaction(tx: Obj): boolean {
+  return Number(tx.details?.totals?.total ?? NaN) === 0;
 }
 
 export async function activatePlan(
@@ -586,67 +535,113 @@ export async function saveUnclaimed(saleId: string, data: Record<string, unknown
   await db().collection("billingUnclaimed").doc(saleId || String(Date.now())).set({ at: Date.now(), ...JSON.parse(JSON.stringify(data)) }, { merge: true });
 }
 
-// ---------------- "I paid but my plan does not show": ask Gumroad directly ----------------
+// ---------------- plan changes that come from Paddle ----------------
+/** The customer took back a scheduled cancellation: the plan simply keeps renewing. */
+export async function markResumed(uid: string) {
+  const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
+  if (!cur?.cancelled) return;
+  await planRef(uid).set({ cancelled: false, accessUntil: Number(cur.renewsAt || 0) + GRACE_MS, updatedAt: Date.now() }, { merge: true });
+  await logEvent("resumed", { uid });
+}
+
+/**
+ * Activates a plan from a Paddle payment. Paddle makes a NEW subscription when someone buys a bigger plan, so the older
+ * Paddle subscription is cancelled right away (otherwise the person would be billed twice).
+ */
+export async function activateFromPaddle(
+  uid: string,
+  plan: PlanId,
+  o: { subscriptionId?: string; transactionId?: string; email?: string; periodMs: number; at: number }
+): Promise<boolean> {
+  const prev = (await planRef(uid).get()).data() as PlanDoc | undefined;
+  const done = await activatePlan(uid, plan, { subscriptionId: o.subscriptionId, saleId: o.transactionId, email: o.email, periodMs: o.periodMs, at: o.at });
+  const old = String(prev?.subscriptionId ?? "");
+  if (done && o.subscriptionId && old && old !== o.subscriptionId && /^sub_/.test(old) && prev?.status === "active" && !prev?.cancelled) {
+    try {
+      await pd(`/subscriptions/${encodeURIComponent(old)}/cancel`, { method: "POST", body: { effective_from: "immediately" } });
+      await logEvent("old_subscription_cancelled", { uid, old, now: o.subscriptionId });
+    } catch (e) {
+      await logEvent("old_subscription_cancel_failed", { uid, old, message: e instanceof Error ? e.message.slice(0, 200) : "failed" });
+    }
+  }
+  return done;
+}
+
+/** A full refund or chargeback of the LATEST payment ends the plan (older payments never touch the plan you have now). */
+export async function endIfRefunded(subscriptionId: string, transactionId: string, why: string) {
+  const hit = (await uidByKey(subscriptionId)) ?? (await uidByKey(transactionId));
+  if (!hit) return;
+  const cur = (await planRef(hit.uid).get()).data() as PlanDoc | undefined;
+  if (cur?.saleId === transactionId) await endPlan(hit.uid, why);
+  else await logEvent("ignored_old_refund", { uid: hit.uid, transactionId, why });
+}
+
+// ---------------- "I paid but my plan does not show": ask Paddle directly ----------------
 const lastSync = new Map<string, number>();
 
 /**
- * Looks up the signed-in user's purchases on Gumroad (by their verified email) and activates the best live one.
- * This rescues payments whose ping never arrived, was rejected, or could not be tied to a user.
+ * Looks at this user's own checkouts (the transactions and subscriptions recorded in billingIndex) on Paddle and activates the best live one.
+ * This rescues payments whose webhook never arrived or was rejected. No email matching: only ids WE created are asked about.
  */
-export async function syncFromGumroad(uid: string): Promise<{ plan: PlanId | null; note: string }> {
+export async function syncFromPaddle(uid: string): Promise<{ plan: PlanId | null; note: string }> {
   const now = Date.now();
   if (now - (lastSync.get(uid) ?? 0) < 10_000) return { plan: null, note: "Checked a moment ago. Try again in a few seconds." };
   if (lastSync.size > 500) lastSync.clear();
   lastSync.set(uid, now);
 
-  const user = await getAdminAuth().getUser(uid);
-  const email = String(user.email ?? "").trim();
-  if (!email) return { plan: null, note: "Your account has no email, so a purchase cannot be matched." };
-  if (!user.emailVerified) return { plan: null, note: "Verify your sign-in email first, then check again." };
+  const none = { plan: null, note: "No active purchase found yet. If you just paid, wait a minute and check again." };
+  const mine = (await db().collection("billingIndex").where("uid", "==", uid).limit(50).get()).docs
+    .map((d) => ({ id: d.id, plan: String(d.get("plan") ?? ""), at: Number(d.get("at") || 0) }))
+    .filter((x) => isPaid(x.plan))
+    .sort((x, y) => y.at - x.at)
+    .slice(0, 20);
+  if (!mine.length) return none;
 
-  const j = await gr(`/sales?email=${encodeURIComponent(email)}`);
-  const sales: Sale[] = Array.isArray(j.sales) ? j.sales.slice(0, 20) : [];
-  const cache = new Map<string, Record<string, any> | null>();
-
-  let best: { plan: PlanId; sale: Sale; at: number; periodMs: number; cancelled: boolean; subId: string } | null = null;
-  for (const sale of sales) {
-    if (sale.refunded || sale.chargebacked || sale.disputed) continue;
-    const plan = await planOfSale(sale, [], cache);
-    if (!plan) continue;
-    const at = Date.parse(String(sale.created_at ?? "")) || 0;
-    const periodMs = periodOf(sale);
-    if (isFreeSale(sale)) continue; // free / trial sales never give access: the real charge is a different sale
-    if (!at || at + periodMs + GRACE_MS <= now) continue; // too old to still give access
-
-    const subId = sale.subscription_id ? String(sale.subscription_id) : "";
-    let cancelled = false;
-    if (subId) {
-      const s = await fetchSubscriber(subId).catch(() => null);
-      if (s && (s.ended_at || ["ended", "failed_payment", "fully_refunded"].includes(String(s.status)))) continue;
-      cancelled = Boolean(s?.cancelled_at);
+  // subscription id -> plan: the ones we already know, plus the ones that finished checkouts created
+  const planOfSub = new Map<string, PlanId>();
+  for (const x of mine) if (x.id.startsWith("sub_")) planOfSub.set(x.id, x.plan as PlanId);
+  const txnIds = mine.filter((x) => x.id.startsWith("txn_")).map((x) => x.id);
+  if (txnIds.length) {
+    const txs: Obj[] = (await pd(`/transactions?id=${txnIds.join(",")}&status=completed&per_page=50`)).data ?? [];
+    for (const t of txs) {
+      const plan = mine.find((x) => x.id === t.id)?.plan;
+      if (t.subscription_id && plan && !isFreeTransaction(t)) planOfSub.set(String(t.subscription_id), plan as PlanId);
     }
-
-    const better =
-      !best ||
-      planById(plan).price > planById(best.plan).price ||
-      (plan === best.plan && at > best.at);
-    if (better) best = { plan, sale, at, periodMs, cancelled, subId };
   }
+  if (!planOfSub.size) return none;
 
-  if (!best) return { plan: null, note: `No active purchase found for ${email}. If you paid with a different email, tell support the email you used.` };
+  const subs: Obj[] = (await pd(`/subscriptions?id=${Array.from(planOfSub.keys()).join(",")}&status=active,past_due&per_page=50`)).data ?? [];
+  let best: { plan: PlanId; at: number; periodMs: number; cancelled: boolean; subId: string } | null = null;
+  for (const sub of subs) {
+    const plan = planOfSub.get(String(sub.id));
+    const at = Date.parse(String(sub.current_billing_period?.starts_at ?? ""));
+    const end = Date.parse(String(sub.current_billing_period?.ends_at ?? ""));
+    if (!plan || !at || !end || end <= at) continue;
+    if (end + GRACE_MS <= now) continue; // too old to still give access
+    const better = !best || planById(plan).price > planById(best.plan).price || (plan === best.plan && at > best.at);
+    if (better) best = { plan, at, periodMs: end - at, cancelled: sub.scheduled_change?.action === "cancel", subId: String(sub.id) };
+  }
+  if (!best) return none;
 
   const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
   const alreadyOk = effectivePlan(cur) === best.plan && Number(cur?.renewsAt || 0) >= best.at + best.periodMs;
   if (!alreadyOk) {
-    await activatePlan(uid, best.plan, {
-      subscriptionId: best.subId || undefined,
-      saleId: String(best.sale.id ?? ""),
-      email,
-      periodMs: best.periodMs,
-      at: best.at,
-    });
+    await activateFromPaddle(uid, best.plan, { subscriptionId: best.subId, periodMs: best.periodMs, at: best.at });
     if (best.cancelled) await markCancelled(uid);
-    await logEvent("synced", { uid, plan: best.plan, saleId: best.sale.id });
+    await logEvent("synced", { uid, plan: best.plan, subscriptionId: best.subId });
   }
   return { plan: best.plan, note: "Purchase found." };
+}
+
+/** A link to Paddle's customer portal, where the person cancels, updates the card or downloads receipts. */
+export async function portalUrl(uid: string): Promise<string> {
+  const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
+  const subId = String(cur?.subscriptionId ?? "");
+  if (!/^sub_/.test(subId)) throw new RequestError("No active Paddle subscription was found for this account.", 404);
+  const customerId = String((await pd(`/subscriptions/${encodeURIComponent(subId)}`)).data?.customer_id ?? "");
+  if (!customerId) throw new RequestError("Could not find your billing profile.", 404);
+  const s = await pd(`/customers/${encodeURIComponent(customerId)}/portal-sessions`, { method: "POST", body: { subscription_ids: [subId] } });
+  const url = String(s.data?.urls?.general?.overview ?? "");
+  if (!url) throw new RequestError("Could not open the billing portal.", 502);
+  return url;
 }

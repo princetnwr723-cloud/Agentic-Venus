@@ -32,3 +32,4 @@ app/api/local/**
 app/desktop-login/**
 install.sh
 install.ps1
+lib/paddle-signature.ts

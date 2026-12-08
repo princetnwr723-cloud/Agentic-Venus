@@ -38,7 +38,7 @@ export function getAdminDb(): Firestore {
   return cachedDb;
 }
 
-/** Firebase Auth (server). Used to match a Gumroad buyer's email to a signed-up user. */
+/** Firebase Auth (server). Used to match a Paddle buyer's email to a signed-up user. */
 export function getAdminAuth(): Auth {
   return getAuth(adminApp());
 }

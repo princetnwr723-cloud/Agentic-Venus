@@ -23,7 +23,7 @@ export default function ChoosePlan() {
 
   const home = () => router.replace(isNativeApp() ? "/m" : "/dashboard");
 
-  /** "I already paid": ask the server to look at Gumroad itself, then open the app when a plan is active. */
+  /** "I already paid": ask the server to look at Paddle itself, then open the app when a plan is active. */
   async function checkPurchase() {
     setChecking(true); setNote("");
     forgetAccess();
@@ -52,7 +52,7 @@ export default function ChoosePlan() {
         <section className="mb-8 max-w-xl">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gold">Plans</p>
           <h1 className="mt-2 text-[34px] font-semibold leading-[1.1] tracking-tight md:text-[44px]">Choose your plan.</h1>
-          <p className="mt-4 text-[15px] leading-relaxed text-muted">Pick a plan, pay securely on Gumroad, and your teammates start working right away. Cancel any time from your Gumroad receipt email.</p>
+          <p className="mt-4 text-[15px] leading-relaxed text-muted">Pick a plan, pay securely with Paddle, and your teammates start working right away. Cancel any time from Settings → Plans.</p>
         </section>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -76,13 +76,13 @@ export default function ChoosePlan() {
         </div>
 
         <div className="mt-6 max-w-md rounded-lg border border-line bg-panel p-3">
-          <p className="text-[11px] leading-relaxed text-muted">Already paid on Gumroad? We look up your purchase by your sign-in email.</p>
+          <p className="text-[11px] leading-relaxed text-muted">Already paid? We look up your purchase by your sign-in email.</p>
           {note && <p className="mt-2 text-[11px] leading-relaxed text-gold">{note}</p>}
           <button onClick={checkPurchase} disabled={checking} className="mt-2 flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">
             {checking && <Loader2 size={12} className="animate-spin" />} I already paid, check again
           </button>
         </div>
-        <p className="mt-4 text-[11px] leading-relaxed text-faint">Payments are processed securely by Gumroad. Your card details never touch our servers.</p>
+        <p className="mt-4 text-[11px] leading-relaxed text-faint">Payments are processed securely by Paddle, our merchant of record. Your card details never touch our servers.</p>
       </div>
     </main>
   );

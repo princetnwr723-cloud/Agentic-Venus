@@ -56,7 +56,7 @@ export type PlanLike = { plan?: string; status?: string; cancelled?: boolean; ac
 export function deleteBlockedByPlan(p: PlanLike, now = Date.now()): string {
   if (!p || !p.plan || p.plan === "free") return "";
   const live = p.status === "active" && Number(p.accessUntil || 0) > now;
-  if (live && !p.cancelled) return "You still have a paid plan that renews. Cancel the subscription first (Settings → Plans, or from your Gumroad receipt email), then delete the account.";
+  if (live && !p.cancelled) return "You still have a paid plan that renews. Cancel the subscription first (Settings → Plans → Manage subscription), then delete the account.";
   return "";
 }
 

@@ -2,7 +2,7 @@
 //
 // Prices are chosen so every step up costs LESS per 1x of usage than the plan below it:
 //   Pro $1.90 per 1x, Plus $1.63, Max $0.33, Max 2x $0.30, Ultra $0.04.
-// If you change a price here, change the Gumroad product price too, they must match.
+// If you change a price here, change the Paddle price too, they must match.
 //
 // Limits are written as multipliers ("x") of the Free plan, not as fixed numbers:
 //   Free 1x -> Pro 10x Free -> Plus 3x Pro -> Max 10x Plus -> Max 2x is 2x Max -> Ultra is 20x Max 2x.

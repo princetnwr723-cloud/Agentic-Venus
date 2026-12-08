@@ -6,7 +6,7 @@ import { ArrowLeft, Check, Loader2, Lock } from "lucide-react";
 import Logo from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
 import { fullName, isPaid, planById, type PlanId } from "@/lib/plans";
-import { openGumroad } from "@/lib/gumroad-client";
+import { FRAME_CLASS, openPaddle } from "@/lib/paddle-client";
 
 type Phase = "idle" | "opening" | "waiting" | "done" | "error";
 
@@ -15,7 +15,6 @@ export default function CheckoutPage() {
   const router = useRouter();
   const [planId, setPlanId] = useState<PlanId | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
-  const [url, setUrl] = useState("");
   const [err, setErr] = useState("");
   const [timedOut, setTimedOut] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -32,8 +31,9 @@ export default function CheckoutPage() {
 
   if (!user || !planId) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
   const plan = planById(planId);
+  const paying = phase === "opening" || phase === "waiting";
 
-  /** Asks the server once whether the plan is active. sync = also ask Gumroad directly. Returns true when active. */
+  /** Asks the server once whether the plan is active. sync = also ask Paddle directly. Returns true when active. */
   async function check(sync = false): Promise<boolean> {
     try {
       const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sync ? { sync: true } : {}) });
@@ -55,7 +55,7 @@ export default function CheckoutPage() {
     let tick = 0;
     timer.current = setInterval(async () => {
       tick += 1;
-      // every 4th check (about 20 s) also asks Gumroad directly, in case the payment ping never arrived
+      // every 4th check (about 20 s) also asks Paddle directly, in case the payment webhook never arrived
       if (await check(tick % 4 === 0)) return;
       if (Date.now() > until) {
         if (timer.current) clearInterval(timer.current);
@@ -74,11 +74,12 @@ export default function CheckoutPage() {
   async function pay() {
     setErr(""); setPhase("opening");
     try {
-      const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: planId, email: user!.email }) });
+      const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: planId }) });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok || !d.url) throw new Error(d?.error || "Could not start the checkout.");
-      setUrl(d.url);
-      openGumroad(d.url);
+      if (!res.ok || !d.transactionId) throw new Error(d?.error || "Could not start the checkout.");
+      await openPaddle(d, (name) => {
+        if (name === "checkout.completed") void check(true);
+      });
       setPhase("waiting");
       watch();
     } catch (e) {
@@ -108,12 +109,14 @@ export default function CheckoutPage() {
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gold">Checkout</p>
               <h1 className="mt-1 text-2xl font-semibold text-ink">{fullName(plan)}</h1>
               <p className="mt-1 text-sm text-muted">{plan.tagline}</p>
-              <ul className="mt-5 space-y-2.5">
+              {/* the payment form (Paddle) appears here, inside our own page */}
+              <div className={`${FRAME_CLASS} ${paying ? "mt-5" : ""}`} />
+              <ul className={`mt-5 space-y-2.5 ${paying ? "hidden" : ""}`}>
                 {plan.perks.map((p) => (
                   <li key={p} className="flex gap-2.5 text-sm text-ink"><Check size={16} className="mt-0.5 shrink-0 text-avatar-teal" />{p}</li>
                 ))}
               </ul>
-              <div className="mt-6 grid grid-cols-2 gap-3 text-xs">
+              <div className={`mt-6 grid grid-cols-2 gap-3 text-xs ${paying ? "hidden" : ""}`}>
                 <div className="rounded-lg border border-line bg-bg p-3"><p className="text-faint">Usage limits</p><p className="mt-0.5 text-sm font-medium text-ink">{plan.rel}</p></div>
                 <div className="rounded-lg border border-line bg-bg p-3"><p className="text-faint">Videos &amp; websites</p><p className="mt-0.5 text-sm font-medium text-ink">{plan.videosPerDay.toLocaleString("en-US")} / day each</p></div>
               </div>
@@ -122,20 +125,21 @@ export default function CheckoutPage() {
             <aside className="h-fit rounded-xl2 border border-line bg-panel p-6">
               <p className="text-sm font-medium text-ink">Order summary</p>
               <div className="mt-4 flex items-center justify-between text-sm"><span className="text-muted">{fullName(plan)} · monthly</span><span className="text-ink">${plan.price}</span></div>
-              <div className="mt-2 flex items-center justify-between text-xs text-faint"><span>Taxes</span><span>calculated by Gumroad</span></div>
+              <div className="mt-2 flex items-center justify-between text-xs text-faint"><span>Taxes</span><span>calculated at checkout</span></div>
               <div className="my-4 h-px bg-line" />
               <div className="flex items-center justify-between"><span className="text-sm font-medium text-ink">Total today</span><span className="text-xl font-semibold text-ink">${plan.price}</span></div>
               <p className="mt-1 text-[11px] text-faint">Renews every month until you cancel.</p>
 
-              <button onClick={pay} disabled={phase === "opening" || (phase === "waiting" && !timedOut)} className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-white py-3 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-60">
-                {phase === "opening" || (phase === "waiting" && !timedOut) ? <Loader2 size={15} className="animate-spin" /> : <Lock size={14} />}
-                {phase === "waiting" && !timedOut ? "Waiting for payment…" : phase === "opening" ? "Opening…" : `Pay $${plan.price} securely`}
-              </button>
+              {phase !== "waiting" && (
+                <button onClick={pay} disabled={phase === "opening"} className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-white py-3 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-60">
+                  {phase === "opening" ? <Loader2 size={15} className="animate-spin" /> : <Lock size={14} />}
+                  {phase === "opening" ? "Opening…" : `Continue to payment · $${plan.price}`}
+                </button>
+              )}
 
               {phase === "waiting" && !timedOut && (
-                <p className="mt-3 text-[11px] leading-relaxed text-muted">
-                  Finish the payment in the window that opened. This page updates by itself once it is confirmed.{" "}
-                  <a href={url} target="_blank" rel="noreferrer" className="text-gold underline">Window did not open? Click here.</a>
+                <p className="mt-5 text-[11px] leading-relaxed text-muted">
+                  Fill in the payment form on this page. It updates by itself once the payment is confirmed.
                 </p>
               )}
               {phase === "waiting" && (
@@ -152,7 +156,7 @@ export default function CheckoutPage() {
                 </div>
               )}
               {err && <p className="mt-3 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">{err}</p>}
-              <p className="mt-4 text-[11px] leading-relaxed text-faint">Payment is processed securely by Gumroad. Your card details never touch our servers. Cancel any time from the link in your Gumroad receipt email.</p>
+              <p className="mt-4 text-[11px] leading-relaxed text-faint">Payment is processed securely by Paddle, our merchant of record. Your card details never touch our servers. Cancel any time from Settings → Plans.</p>
             </aside>
           </div>
         )}
