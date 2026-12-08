@@ -2,7 +2,7 @@
 // The card drawn in the chat for an ```artifact block. While the agent is still writing it shows a live "creating" card;
 // when the block is finished it shows a small live preview, and opens the full viewer on click.
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Cloud, Copy, Download, Loader2, Maximize2, Play } from "lucide-react";
+import { AlertTriangle, Check, Cloud, Copy, Download, Loader2, Maximize2, Play } from "lucide-react";
 import ArtifactFrame from "@/components/artifacts/ArtifactFrame";
 import KindIcon from "@/components/artifacts/KindIcon";
 import { KIND_LABEL, deckCount, downloadable, makeArtifact, previewMode, sandboxPlan, parseInfo, parseVideoSpec, videoSeconds, type Artifact } from "@/lib/artifacts";
@@ -47,7 +47,18 @@ function MarkdownTeaser({ text }: { text: string }) {
 /** Called by the chat's Markdown for every ```artifact block. `closed` is false while the model is still writing it. */
 function ArtifactCardInner({ info, body, closed }: { info: string; body: string; closed: boolean }) {
   const attrs = useMemo(() => parseInfo(info), [info]);
-  const a = useMemo(() => (closed ? makeArtifact(attrs, body) : null), [closed, attrs, body]);
+  const [salvage, setSalvage] = useState(false);
+  const a = useMemo(() => (closed || salvage ? makeArtifact(attrs, body) : null), [closed, salvage, attrs, body]);
+  // The fence never closed and nothing new arrives: the model's answer was cut off (it ran out of space). Say so instead of spinning forever.
+  const lastLen = useRef(body.length);
+  const lastAt = useRef(Date.now());
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    if (closed) return;
+    if (body.length !== lastLen.current) { lastLen.current = body.length; lastAt.current = Date.now(); setStalled(false); }
+    const t = setInterval(() => { if (Date.now() - lastAt.current > 12000) setStalled(true); }, 2000);
+    return () => clearInterval(t);
+  }, [closed, body.length]);
   const chat = getActiveChat() ?? "chat";
   const [copied, setCopied] = useState(false);
   // Next.js / Node / Python projects: the real site runs on the cloud computer and shows right here in the chat
@@ -78,9 +89,19 @@ function ArtifactCardInner({ info, body, closed }: { info: string; body: string;
             <div className="truncate text-[14px] font-semibold text-ink">{title}</div>
             <div className="text-[11.5px] text-faint">{KIND_LABEL[kindGuess]} · writing… {body.length.toLocaleString()} characters</div>
           </div>
-          <Loader2 size={16} className="animate-spin text-avatar-teal" />
+          {stalled ? <AlertTriangle size={16} className="text-avatar-coral" /> : <Loader2 size={16} className="animate-spin text-avatar-teal" />}
         </div>
+        {stalled ? (
+          <div className="border-t border-line bg-avatar-coral/10 px-4 py-3 text-[12.5px] text-ink">
+            <div className="mb-2">The answer was cut off after {body.length.toLocaleString()} characters (the model ran out of space), so this is not finished.</div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("venus:send-chat", { detail: { chatId: getActiveChat() ?? undefined, text: `Your last artifact "${title}" was cut off at ${body.length} characters because the answer was too long. Write it again COMPLETE with the same id "${attrs.id || ""}", but compact: under 28,000 characters in total (short code, no long comments, fewer sample items, short copy). Build the core pages first.` } }))} className="rounded-md bg-avatar-teal px-3 py-1.5 text-xs font-semibold text-black hover:opacity-90">Finish it (shorter)</button>
+              <button type="button" onClick={() => setSalvage(true)} className="rounded-md bg-panel2 px-3 py-1.5 text-xs font-medium text-ink hover:bg-line">Show what is there</button>
+            </div>
+          </div>
+        ) : (
         <div className="h-0.5 overflow-hidden bg-line"><div className="h-full w-1/3 animate-pulse rounded bg-avatar-teal" /></div>
+        )}
         <pre className="m-0 max-h-[4.6rem] overflow-hidden px-4 py-2 font-mono text-[11px] leading-snug text-faint">{tail.join("\n")}</pre>
       </div>
     );
