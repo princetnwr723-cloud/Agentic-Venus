@@ -9,6 +9,7 @@
 // Nothing is stored on the server until the owner presses Publish. This file is pure (no React, no server code).
 
 import { bundleProject, pickEntry, projectPages, resolvePagePath, normPath, URL_BABEL_STANDALONE, type PFile } from "./artifact-bundle.ts";
+import { completeViteProject } from "./artifact-template.ts";
 import { planRun, type RunPlan } from "./artifact-run.ts";
 
 export type ArtifactKind = "html" | "react" | "svg" | "mermaid" | "markdown" | "deck" | "video" | "code";
@@ -95,7 +96,7 @@ export function makeArtifact(attrs: Record<string, string>, body: string): Artif
   const a: Artifact = { id, kind, title, content };
   if (kind === "code") {
     const files = parseFiles(content);
-    if (files.length) a.files = files;
+    if (files.length) a.files = completeViteProject(files, title); // Vite + React + TS + Tailwind: the platform adds package.json, index.html, main.tsx ...
     else {
       const lang = (attrs.language || attrs.lang || "").toLowerCase();
       const ext = LANG_EXT[lang] ?? (lang || "txt");

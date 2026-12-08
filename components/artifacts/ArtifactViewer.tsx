@@ -15,6 +15,7 @@ import { KIND_LABEL, codePreview, deckCount, downloadable, previewMode, resolveP
 import { saveText, saveBlob, zipFiles } from "@/lib/artifacts-client";
 import { useCloudRun } from "@/lib/artifact-run-client";
 import KindIcon from "@/components/artifacts/KindIcon";
+import { type Device } from "@/components/artifacts/RunBar";
 import SitePanel, { type SiteTab } from "@/components/artifacts/SitePanel";
 
 const Markdown = dynamic(() => import("@/components/Markdown"), { ssr: false });
@@ -76,6 +77,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
   const [menu, setMenu] = useState(false);
   const [pub, setPub] = useState<{ url: string; busy: boolean; msg: string }>({ url: "", busy: false, msg: "" });
   const [site, setSite] = useState<SiteTab | null>(null);
+  const [device, setDevice] = useState<Device>("desktop");
   const [slide, setSlide] = useState<{ i: number; n: number } | null>(null);
   const [titles, setTitles] = useState<string[]>([]);
   const [entry, setEntry] = useState<string | undefined>(undefined);
@@ -225,7 +227,8 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
             <>
               {isDeck && titles.length > 1 && <SlideList titles={titles} at={slide?.i ?? 0} onPick={(i) => frame.current?.post({ t: "goto", i })} />}
               <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                <div className="relative min-h-0 flex-1">
+                <div className={`relative min-h-0 flex-1 ${device !== "desktop" ? "flex items-stretch justify-center overflow-auto bg-panel2/40 py-3" : ""}`}>
+                  <div className="relative h-full" style={{ width: device === "phone" ? "390px" : device === "tablet" ? "820px" : "100%", maxWidth: "100%", boxShadow: device === "desktop" ? undefined : "0 0 0 1px rgba(255,255,255,.08), 0 20px 60px rgba(0,0,0,.45)", borderRadius: device === "desktop" ? 0 : 14, overflow: "hidden" }}>
                   <ArtifactFrame
                     key={`${a.id}:${vi}:${entry ?? ""}`}
                     ref={frame}
@@ -243,6 +246,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
                       onNavigate: onNavigate,
                     }}
                   />
+                  </div>
                   {showLogs && logs.length > 0 && (
                     <div className="absolute inset-x-0 bottom-0 max-h-[38%] overflow-auto border-t border-line bg-bg/95 p-2 font-mono text-[11.5px] text-ink backdrop-blur">
                       {logs.map((l, i) => <div key={i} className={l.startsWith("✖") ? "text-avatar-coral" : ""}>{l}</div>)}
@@ -258,6 +262,8 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
                     onConsole={() => setShowLogs((s) => !s)}
                     onReload={() => { setErr(""); setLogs([]); frame.current?.reload(); }}
                     onSandbox={canForce ? () => setForce(true) : undefined}
+                    device={device}
+                    onDevice={isDeck || isVideo || mode !== "frame" ? undefined : setDevice}
                     pages={info?.pages}
                     page={entry ?? info?.entry}
                     onPage={(p) => { setErr(""); setLogs([]); setEntry(p); }}

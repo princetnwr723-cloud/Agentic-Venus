@@ -77,8 +77,8 @@ export function CloudBar({ state, steps, device, onDevice, url, onRun, onStop, o
   );
 }
 
-export function BrowserBar({ sub, files, errors, logs, onConsole, onReload, onSandbox, pages, page, onPage }: {
-  sub: string; files?: number; errors: number; logs: number; onConsole: () => void; onReload?: () => void; onSandbox?: () => void;
+export function BrowserBar({ sub, files, errors, logs, onConsole, onReload, onSandbox, pages, page, onPage, device, onDevice }: {
+  sub: string; files?: number; errors: number; logs: number; onConsole: () => void; onReload?: () => void; onSandbox?: () => void; device?: Device; onDevice?: (d: Device) => void;
   pages?: string[]; page?: string; onPage?: (p: string) => void;
 }) {
   return (
@@ -94,6 +94,13 @@ export function BrowserBar({ sub, files, errors, logs, onConsole, onReload, onSa
             {pages.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
           <ChevronDown size={11} className="pointer-events-none absolute right-1.5 top-2 text-faint" />
+        </div>
+      )}
+      {onDevice && (
+        <div className="hidden items-center rounded-md bg-panel2 p-0.5 sm:flex">
+          {([["desktop", Monitor], ["tablet", Tablet], ["phone", Smartphone]] as const).map(([d, Icon]) => (
+            <button key={d} type="button" onClick={() => onDevice(d)} aria-label={d} className={`flex h-6 w-6 items-center justify-center rounded ${device === d ? "bg-bg text-ink" : "text-faint hover:text-ink"}`}><Icon size={13} /></button>
+          ))}
         </div>
       )}
       {onReload && <button type="button" onClick={onReload} className={pill}><RefreshCw size={12} /><span className="hidden sm:inline">Reload</span></button>}
