@@ -267,11 +267,11 @@ export const videoSeconds = (v: VideoSpec) => v.scenes.reduce((n, s) => n + s.du
 
 const CSP =
   "default-src 'none'; " +
-  "script-src 'unsafe-inline' 'unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.tailwindcss.com https://code.jquery.com; " +
+  "script-src 'unsafe-inline' 'unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.tailwindcss.com https://code.jquery.com https://unpkg.com https://esm.sh; " +
   "style-src 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; " +
   "font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net data:; " +
   "img-src data: blob: https:; media-src data: blob: https:; " +
-  "connect-src https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://pypi.org https://files.pythonhosted.org; worker-src blob:; " +
+  "connect-src https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://esm.sh https://pypi.org https://files.pythonhosted.org; worker-src blob:; " +
   "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 /** Runs first in every sandbox: storage that works without same-origin, window.storage, error reporting, print + size messages. */
@@ -291,6 +291,9 @@ window.addEventListener("error",function(e){P({t:"error",msg:String(e.message||"
 window.addEventListener("unhandledrejection",function(e){P({t:"error",msg:"Unhandled promise: "+String((e.reason&&e.reason.message)||e.reason)})});
 var _ce=console.error;console.error=function(){try{P({t:"log",level:"error",msg:[].slice.call(arguments).map(String).join(" ").slice(0,400)})}catch(_){}_ce.apply(console,arguments)};
 var _cl=console.log;console.log=function(){try{P({t:"log",level:"log",msg:[].slice.call(arguments).map(function(x){try{return typeof x==="object"?JSON.stringify(x):String(x)}catch(_){return String(x)}}).join(" ").slice(0,400)})}catch(_){}_cl.apply(console,arguments)};
+window.addEventListener("securitypolicyviolation",function(e){P({t:"error",msg:"Blocked by the sandbox: "+(e.blockedURI||"inline code")+" ("+e.violatedDirective+"). Only cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, esm.sh, cdn.tailwindcss.com and code.jquery.com can be loaded."})});
+window.addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&(t.tagName==="SCRIPT"||t.tagName==="LINK")){P({t:"error",msg:"Could not load "+(t.src||t.href)})}},true);
+window.addEventListener("load",function(){setTimeout(function(){try{var b=document.body;if(!b)return;var txt=(b.innerText||"").trim();if(!txt&&!b.querySelector("img,canvas,svg,video,iframe,input,button,textarea,select,audio")){P({t:"error",msg:"The page is blank: nothing is visible after loading. A script probably failed to start, or a library did not load (open Console)."})}}catch(_){}},2500)});
 window.addEventListener("load",function(){P({t:"ready"})});
 document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a){var h=a.getAttribute("href")||"";if(/^https?:/i.test(h)){e.preventDefault();P({t:"open",url:h})}}},true);
 })();`;

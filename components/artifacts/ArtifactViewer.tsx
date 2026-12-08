@@ -228,7 +228,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
               {isDeck && titles.length > 1 && <SlideList titles={titles} at={slide?.i ?? 0} onPick={(i) => frame.current?.post({ t: "goto", i })} />}
               <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                 <div className={`relative min-h-0 flex-1 ${device !== "desktop" ? "flex items-stretch justify-center overflow-auto bg-panel2/40 py-3" : ""}`}>
-                  <div className="relative h-full" style={{ width: device === "phone" ? "390px" : device === "tablet" ? "820px" : "100%", maxWidth: "100%", boxShadow: device === "desktop" ? undefined : "0 0 0 1px rgba(255,255,255,.08), 0 20px 60px rgba(0,0,0,.45)", borderRadius: device === "desktop" ? 0 : 14, overflow: "hidden" }}>
+                  <div className={device === "desktop" ? "absolute inset-0" : "relative h-full"} style={{ width: device === "phone" ? "390px" : device === "tablet" ? "820px" : "100%", maxWidth: "100%", boxShadow: device === "desktop" ? undefined : "0 0 0 1px rgba(255,255,255,.08), 0 20px 60px rgba(0,0,0,.45)", borderRadius: device === "desktop" ? 0 : 14, overflow: "hidden" }}>
                   <ArtifactFrame
                     key={`${a.id}:${vi}:${entry ?? ""}`}
                     ref={frame}
