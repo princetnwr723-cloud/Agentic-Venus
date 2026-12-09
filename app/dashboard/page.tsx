@@ -24,7 +24,7 @@ import { personaOf, type Member } from "@/lib/team-catalog";
 import { assembleTeam, runTeamGoal, type TeamHost, type TMsg } from "@/lib/team";
 import { pickModel, fallbackChain, type Role } from "@/lib/router";
 import { beginTrace, addUsage, traceOf } from "@/lib/trace";
-import { verifyResult } from "@/lib/critic";
+import { needsVerification, verifyResult } from "@/lib/critic";
 import { strategize, preferLighter, strategyPrompt } from "@/lib/strategy";
 import { understand, forcePc, type Understanding } from "@/lib/intent";
 import { attachmentBlock, attachmentIdsIn, MAX_ATTACH_FILES, type Attachment } from "@/lib/attachments";
@@ -808,10 +808,17 @@ export default function DashboardPage() {
     if (out.proof) { const url = await proofUrl(env, out.proof).catch(() => ""); if (url) replay = `\n\n🎥 [Watch the replay](${url}) (link works for 6 hours)`; }
     if (opts?.quiet && !opts?.verify) return summary + replay;
 
-    pushStep(chatId, "🔎 Verifier is checking the result…");
-    const v = await verifyResult((s, p) => callLLM(chat, s, p, [], "verify"), { task, summary, evidence: [steps.slice(-25).join("\n")] });
-    traceOf(chatId)?.add("verify", `${v.verdict}: ${v.reason}`);
-    pushStep(chatId, `${v.verdict === "pass" ? "✅" : "⚠️"} Verifier: ${v.verdict} — ${v.reason}`);
+    // The verifier runs only where the task needs it (lists, facts, numbers, messages / payments ...). Plain build / test / open tasks are not failed by it.
+    const mustVerify = Boolean(opts?.verify) || needsVerification(task);
+    let v: { verdict: "pass" | "partial" | "fail"; reason: string } = { verdict: "pass", reason: "Verification not needed for this task." };
+    if (mustVerify) {
+      pushStep(chatId, "🔎 Verifier is checking the result…");
+      v = await verifyResult((s, p) => callLLM(chat, s, p, [], "verify"), { task, summary, evidence: [steps.slice(-25).join("\n")] });
+      traceOf(chatId)?.add("verify", `${v.verdict}: ${v.reason}`);
+      pushStep(chatId, `${v.verdict === "pass" ? "✅" : "⚠️"} Verifier: ${v.verdict} — ${v.reason}`);
+    } else {
+      traceOf(chatId)?.add("verify", "skipped: not needed for this task");
+    }
 
     pushStep(chatId, "✍️ Writing the final report…");
     let text = (await composeReport(chat, { task, summary, steps })) ?? summary;
@@ -1545,6 +1552,7 @@ export default function DashboardPage() {
                         onSuggest={(t) => void submitText(t)}
                         onReply={(preview, at) => setReplyTo({ at, preview })}
                         onRetry={(t) => void submitText(t)}
+                        onEdit={(t) => setDraft(t)}
                         replyingAt={replyTo?.at ?? null}
                         agentColor={activeChat.agentColor}
                       />

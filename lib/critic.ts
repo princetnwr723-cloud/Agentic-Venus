@@ -1,4 +1,5 @@
 import { gradeResult } from "./strategy/accuracy.ts";
+import { analyze } from "./strategy/profile.ts";
 export type Verdict = { verdict: "pass" | "partial" | "fail"; reason: string };
 
 /**
@@ -49,4 +50,15 @@ ${a.evidence.length ? a.evidence.join("\n---\n").slice(0, 3500) : "(none)"}`
   } catch {
     return { verdict: "partial", reason: "Verifier unavailable; the result was not marked as fully verified." };
   }
+}
+
+/**
+ * Not every task needs a verifier. Building / testing / opening something is judged by the work itself (the replay and the result),
+ * and a strict reviewer with little text evidence only makes it fail. Verify only where being wrong costs something:
+ * lists and leads, facts and fresh numbers, calculations, validated values, messages / posts / payments / deletes (anything that changes the outside world),
+ * or when the owner explicitly asks for accuracy ("verify", "sahi", "confirm" ...).
+ */
+export function needsVerification(task: string): boolean {
+  const p = analyze(task);
+  return p.accuracy !== "standard" || p.writes || p.quota >= 3 || p.needs.list || p.needs.validate || p.needs.compute || p.needs.message || p.needs.live;
 }

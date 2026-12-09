@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, Repeat, Reply, RotateCcw, Wrench, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, Pencil, Repeat, Reply, RotateCcw, Wrench, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ChatMessage } from "@/lib/chats";
 import Markdown from "@/components/Markdown";
@@ -83,6 +83,7 @@ export default function ChatThread({
   onSuggest,
   onReply,
   onRetry,
+  onEdit,
   replyingAt,
   agentName,
   agentColor,
@@ -95,6 +96,8 @@ export default function ChatThread({
   onSuggest?: (text: string) => void;
   onReply?: (preview: string, at: number) => void;
   onRetry?: (text: string) => void;
+  /** puts the owner's earlier message back in the message box to change and send again */
+  onEdit?: (text: string) => void;
   replyingAt?: number | null;
   agentName?: string;
   /** the agent's avatar, shown beside its replies */
@@ -212,6 +215,30 @@ export default function ChatThread({
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
             {m.role === "user" ? (
+              <div className="flex max-w-full items-end justify-end gap-1.5">
+              {(() => {
+                const mine = splitAttachmentBlock(m.content).text;
+                return (
+                  <div className="flex shrink-0 flex-col items-center gap-0.5 pb-1">
+                    {onRetry && (
+                      <Tool label="Try again" onClick={() => onRetry(m.content)}>
+                        <RotateCcw size={14} />
+                      </Tool>
+                    )}
+                    <Tool
+                      label="Copy"
+                      onClick={() => { navigator.clipboard?.writeText(mine || m.content); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1200); }}
+                    >
+                      {copied === i ? <Check size={14} className="text-avatar-teal" /> : <Copy size={14} />}
+                    </Tool>
+                    {onEdit && (
+                      <Tool label="Edit and send again" onClick={() => onEdit(mine || m.content)}>
+                        <Pencil size={14} />
+                      </Tool>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[80%]">
                 {m.replyTo && (
                   <div className="flex max-w-full items-start gap-1.5 rounded-lg border-l-2 border-gold/70 bg-panel px-2.5 py-1.5 text-[11px] text-muted">
@@ -233,6 +260,7 @@ export default function ChatThread({
                   );
                 })()}
               </div>
+              </div>
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
                 <div className="mt-0.5 w-8 shrink-0">
@@ -240,8 +268,9 @@ export default function ChatThread({
                 </div>
                 <div className="min-w-0 flex-1">
                 {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{agentName}</p>}
+                <div className="flex items-end gap-1.5">
                 {showBubble && (
-                  <div className={`rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                  <div className={`min-w-0 rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                     {st.s && (
                       <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                         <st.s.Icon size={13} /> {st.s.label}
@@ -251,26 +280,7 @@ export default function ChatThread({
                   </div>
                 )}
 
-                {work && cardCount > 0 && (
-                  <div className={`${showBubble ? "mt-2.5" : ""} space-y-2.5`}>
-                    {work.replay && <ReplayCard path={work.replay.path} />}
-                    {work.files.map((f) => <FileCard key={f.path} file={f} />)}
-                  </div>
-                )}
-
-                {/* A reply that says it could not finish (or a warning) gets the self-repair button: the agent diagnoses and fixes it by itself */}
-                {chatId && onRetry && st.s && st.s.label !== "Done" && i >= messages.length - 3 && (
-                  <FixItButton
-                    chatId={chatId}
-                    text={shownText}
-                    onResend={(followUp) => {
-                      if (followUp) { onRetry(followUp); return; }
-                      for (let k = i - 1; k >= 0; k--) if (messages[k].role === "user") { onRetry(messages[k].content); return; }
-                    }}
-                  />
-                )}
-
-                <div className="mt-1 flex items-center gap-0.5">
+                <div className="flex shrink-0 flex-col items-center gap-0.5 pb-1">
                   {onReply && (
                     <Tool label="Reply to this message (select text first to reply to a part)" active={active} onClick={(e) => onReply(quoteOf(e, body), m.at)}>
                       <Reply size={14} />
@@ -298,6 +308,27 @@ export default function ChatThread({
                   )}
                   {isLast && chatId && !empty && <FountFeedback chatId={chatId} />}
                 </div>
+                </div>
+
+                {work && cardCount > 0 && (
+                  <div className={`${showBubble ? "mt-2.5" : ""} space-y-2.5`}>
+                    {work.replay && <ReplayCard path={work.replay.path} />}
+                    {work.files.map((f) => <FileCard key={f.path} file={f} />)}
+                  </div>
+                )}
+
+                {/* A reply that says it could not finish (or a warning) gets the self-repair button: the agent diagnoses and fixes it by itself */}
+                {chatId && onRetry && st.s && st.s.label !== "Done" && i >= messages.length - 3 && (
+                  <FixItButton
+                    chatId={chatId}
+                    text={shownText}
+                    onResend={(followUp) => {
+                      if (followUp) { onRetry(followUp); return; }
+                      for (let k = i - 1; k >= 0; k--) if (messages[k].role === "user") { onRetry(messages[k].content); return; }
+                    }}
+                  />
+                )}
+
                 </div>
               </div>
             )}
