@@ -1,22 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
+  ChevronDown,
   ExternalLink,
   Eye,
+  Folder,
+  GitBranch,
   Globe,
   Hand,
   Loader2,
   Maximize2,
+  MessageSquare,
   Minimize2,
   Play,
+  Plus,
   Power,
   RefreshCw,
   Square,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
+import BrowserBar from "@/components/dashboard/pc/BrowserBar";
+import ChangesTab from "@/components/dashboard/pc/ChangesTab";
+import FilesTab from "@/components/dashboard/pc/FilesTab";
+import NotReady from "@/components/dashboard/pc/NotReady";
+import TerminalTab from "@/components/dashboard/pc/TerminalTab";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import BotAvatar from "@/components/BotAvatar";
 import BrowserTools from "@/components/dashboard/BrowserTools";
@@ -183,6 +194,75 @@ function RequestCard({
   );
 }
 
+type TabKind = "browser" | "changes" | "chat" | "terminal" | "files";
+const TABS: Record<TabKind, { label: string; Icon: typeof Globe }> = {
+  browser: { label: "Cloud browser", Icon: Globe },
+  changes: { label: "Changes", Icon: GitBranch },
+  chat: { label: "Side chat", Icon: MessageSquare },
+  terminal: { label: "Terminal", Icon: Terminal },
+  files: { label: "Files", Icon: Folder },
+};
+const ORDER: TabKind[] = ["browser", "changes", "chat", "terminal", "files"];
+// Which tabs are open in each computer's panel (kept while the page stays open).
+const OPEN = new Map<string, TabKind[]>();
+
+// The browser's own bars (tab strip + address bar of Chrome) are hidden in the live view: the Cloud browser has its own.
+const CHROME_BARS = 86;
+
+/** What the agent is doing, the questions it asks, and a box to give it a task. Used under the browser and in the Side chat tab. */
+function TaskConsole({
+  steps, request, running, big, onReply, onRunTask, onStop,
+}: {
+  steps: string[]; request: AgentRequest | null; running: boolean; big: boolean;
+  onReply: (r: RequestReply) => void; onRunTask: (t: string) => void; onStop: () => void;
+}) {
+  const [task, setTask] = useState("");
+  const logEnd = useRef<HTMLDivElement>(null);
+  useEffect(() => { logEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [steps.length, request]);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const t = task.trim();
+    if (!t || running) return;
+    setTask("");
+    onRunTask(t);
+  }
+
+  return (
+    <div className={big ? "flex h-full min-h-0 flex-col" : "border-t border-line"}>
+      <div className={`${big ? "min-h-0 flex-1" : "max-h-32"} space-y-1 overflow-y-auto px-4 py-2 text-[11px] leading-relaxed text-muted`}>
+        {big && steps.length === 0 && !running && (
+          <p className="py-6 text-center text-xs text-muted">Give the agent a task in the browser. Everything it does shows up here, step by step.</p>
+        )}
+        {steps.map((s, i) => (<p key={i}>{s}</p>))}
+        <div ref={logEnd} />
+      </div>
+      {request && (
+        <div className="pt-2">
+          <RequestCard key={JSON.stringify(request)} request={request} onReply={onReply} />
+        </div>
+      )}
+      <form onSubmit={submit} className="flex items-center gap-2 px-3 py-3">
+        <input
+          value={task}
+          onChange={(e) => setTask(e.target.value)}
+          disabled={running}
+          placeholder="Give it a task in the browser…"
+          className="flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none disabled:opacity-60"
+        />
+        {running ? (
+          <button type="button" onClick={onStop} title="Stop" className="rounded-full bg-red-500 p-2.5 text-white hover:opacity-90"><Square size={14} /></button>
+        ) : (
+          <button type="submit" title="Run task" disabled={!task.trim()} className="rounded-full bg-white p-2.5 text-bg hover:opacity-90 disabled:opacity-40"><ArrowUp size={16} /></button>
+        )}
+      </form>
+      <p className="px-4 pb-3 text-[10px] leading-relaxed text-faint">
+        Tasks need a vision-capable model (Claude, GPT-4o, Gemini…) — pick one in the chat&rsquo;s model picker.
+      </p>
+    </div>
+  );
+}
+
 export default function PcPanel({
   hasComputer,
   agentName,
@@ -233,19 +313,39 @@ export default function PcPanel({
   onToggleFullscreen: () => void;
 }) {
   const [takeControl, setTakeControl] = useState(false);
-  const [task, setTask] = useState("");
-  const logEnd = useRef<HTMLDivElement>(null);
   const clock = useClock();
 
-  useEffect(() => {
-    logEnd.current?.scrollIntoView({ behavior: "smooth" });
-  }, [steps.length, request]);
+  // ---- the workspace tabs (Cloud browser, Changes, Side chat, Terminal, Files) ----
+  const boxKey = sandboxId ?? "none";
+  const [open, setOpen] = useState<TabKind[]>(() => OPEN.get(boxKey) ?? ORDER);
+  const [active, setActive] = useState<TabKind>("browser");
+  const [menu, setMenu] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [visited, setVisited] = useState<Set<TabKind>>(() => new Set<TabKind>(["browser"]));
+  useEffect(() => { OPEN.set(boxKey, open); }, [boxKey, open]);
+  useEffect(() => { setVisited((v) => (v.has(active) ? v : new Set(v).add(active))); }, [active]);
 
-  // When the user chose "Do it myself", hand them the mouse automatically.
+  const closeTab = (k: TabKind) => {
+    const rest = open.filter((x) => x !== k);
+    setOpen(rest);
+    if (active === k) setActive(rest[0] ?? "browser");
+  };
+  const openTab = (k: TabKind) => {
+    setOpen((o) => (o.includes(k) ? o : ORDER.filter((x) => x === k || o.includes(x))));
+    setActive(k);
+    setMenu(false);
+    setAdding(false);
+  };
+  const show = (k: TabKind) => active === k && open.includes(k);
+  const ActiveIcon = TABS[active].Icon;
+
+  // A login or question from the agent needs the person: jump to where it can be answered.
   useEffect(() => {
-    if (request?.kind === "handoff" || (request?.kind === "login")) {
-      // login card keeps watch mode; only handoff needs control
-    }
+    if (request && !open.includes("browser") && !open.includes("chat")) openTab("browser");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
+  useEffect(() => {
     if (request?.kind === "handoff") setTakeControl(true);
   }, [request]);
 
@@ -267,15 +367,29 @@ export default function PcPanel({
     return u.toString();
   }, [screenUrl, takeControl]);
 
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const t = task.trim();
-    if (!t || running) return;
-    setTask("");
-    onRunTask(t);
-  }
+  // ---- the live view, without Chrome's own bars ----
+  const [cleanView, setCleanView] = useState(true);
+  const [screen, setScreen] = useState({ w: 1920, h: 1080 });
+  const onScreen = useCallback((w: number, h: number) => setScreen((s) => (s.w === w && s.h === h ? s : { w, h })), []);
+  const [boxEl, setBoxEl] = useState<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    if (!boxEl) return;
+    // while the browser tab is hidden its size reads 0: keep the last real size so the live view is never rebuilt
+    const read = () => {
+      const w = boxEl.clientWidth, h = boxEl.clientHeight;
+      if (w > 0 && h > 0) setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(boxEl);
+    return () => ro.disconnect();
+  }, [boxEl]);
+  const crop = cleanView && box.w > 0 && box.h > 0 && screen.h > CHROME_BARS + 200;
+  const scale = crop ? Math.min(box.w / screen.w, box.h / (screen.h - CHROME_BARS)) : 1;
 
   const busy = status === "creating" || status === "loading";
+  const ready = hasComputer && status === "ready" && Boolean(apiKey && sandboxId);
 
   // Wide screens (laptop, iPad Pro landscape): the panel sits beside the chat, and the chat always keeps at least
   // 460px, so the message box can never be squeezed out. Smaller screens (iPad, phone): the panel slides over the chat
@@ -286,6 +400,8 @@ export default function PcPanel({
     : "flex shrink-0 flex-col border-l border-line bg-panel " +
       "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-[55] max-lg:w-[min(100vw,540px)] max-lg:shadow-2xl max-lg:pb-[env(safe-area-inset-bottom)] " +
       "lg:h-full lg:w-[var(--pc-w)] lg:min-w-[340px]";
+
+  const consoleProps = { steps, request, running, onReply, onRunTask, onStop };
 
   return (
     <>
@@ -300,7 +416,7 @@ export default function PcPanel({
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
           <Globe size={15} className="shrink-0" />
-          <span className="truncate">{agentName ? `${agentName}'s browser` : "Browser"}</span>
+          <span className="truncate">{agentName ? `${agentName}'s computer` : "Computer"}</span>
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               status === "ready" ? "bg-avatar-teal" : busy ? "bg-gold" : "bg-faint"
@@ -318,38 +434,24 @@ export default function PcPanel({
             <>
               <button
                 onClick={() => setTakeControl((v) => !v)}
-                title={
-                  takeControl
-                    ? "Back to watch-only"
-                    : "Take control with your own mouse/keyboard"
-                }
+                title={takeControl ? "Back to watch-only" : "Take control with your own mouse/keyboard"}
                 className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:bg-panel2 hover:text-ink"
               >
                 {takeControl ? <Eye size={13} /> : <Hand size={13} />}
                 {takeControl ? "Watch" : "Take control"}
               </button>
-              <button
-                onClick={onReload}
-                title="Reload the view"
-                className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink"
-              >
+              <button onClick={onReload} title="Reload the view" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
                 <RefreshCw size={14} />
               </button>
               {src && (
-                <a
-                  href={src}
-                  target="_blank"
-                  rel="noreferrer"
-                  title="Open the browser in its own tab"
-                  className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink"
-                >
+                <a href={src} target="_blank" rel="noreferrer" title="Open the browser in its own tab" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
                   <ExternalLink size={14} />
                 </a>
               )}
               <button
                 onClick={onPause}
                 disabled={running}
-                title="Put the browser to sleep (logins and tabs are saved)"
+                title="Put the computer to sleep (logins, tabs and files are saved)"
                 className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink disabled:opacity-40"
               >
                 <Power size={14} />
@@ -357,11 +459,7 @@ export default function PcPanel({
             </>
           )}
           {hasComputer && (
-            <button
-              onClick={onToggleFullscreen}
-              title={fullscreen ? "Exit full screen (Esc)" : "Full screen"}
-              className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink"
-            >
+            <button onClick={onToggleFullscreen} title={fullscreen ? "Exit full screen (Esc)" : "Full screen"} className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
               {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           )}
@@ -369,194 +467,210 @@ export default function PcPanel({
             <button
               onClick={onDelete}
               disabled={busy || running}
-              title="Delete this browser for good"
+              title="Delete this computer for good"
               className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-red-400 disabled:opacity-40"
             >
               <Trash2 size={14} />
             </button>
           )}
-          <button
-            onClick={onClose}
-            title="Close panel"
-            className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink"
-          >
+          <button onClick={onClose} title="Close panel" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
             <X size={16} />
           </button>
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 bg-bg">
-        {busy && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center text-xs text-muted">
-            <Loader2 size={20} className="animate-spin" />
-            {status === "creating"
-              ? "Opening your browser…"
-              : "Waking the browser…"}
-          </div>
-        )}
-
-        {!busy && !hasComputer && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-            <Globe size={26} className="text-faint" />
-            <p className="text-sm text-ink">Open your browser</p>
-            <p className="max-w-xs text-xs leading-relaxed text-muted">
-              A real Chrome browser your agent works in. Watch it live right here,
-              and use it yourself like any normal browser: sign in, add extensions, take over any time.
-            </p>
-            <button
-              onClick={onStart}
-              className="rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"
-            >
-              Open browser
-            </button>
-            {status === "error" && error && (
-              <p className="max-w-sm break-words text-xs leading-relaxed text-red-300">
-                {error}
-              </p>
-            )}
-          </div>
-        )}
-
-        {!busy && hasComputer && status === "paused" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-            <Power size={26} className="text-faint" />
-            <p className="text-sm text-ink">The browser is asleep</p>
-            <p className="max-w-xs text-xs leading-relaxed text-muted">
-              Your tabs, logins and extensions are saved. Wake it up
-              and it continues exactly where it stopped.
-            </p>
-            <button
-              onClick={onReload}
-              className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"
-            >
-              <Play size={14} /> Wake up
-            </button>
-          </div>
-        )}
-
-        {!busy && hasComputer && status === "error" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-            <p className="text-sm text-ink">Something went wrong</p>
-            <p className="max-w-sm break-words text-xs leading-relaxed text-muted">
-              {error}
-            </p>
-            <button
-              onClick={onReload}
-              className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel2"
-            >
-              Try again
-            </button>
-          </div>
-        )}
-
-        {status === "ready" && localView && viewKey && (
-          <LocalScreen key={screenUrl} apiKey={viewKey} url={screenUrl as string} control={takeControl} />
-        )}
-
-        {status === "ready" && src && (
-          <div className="absolute inset-0 flex flex-col p-3">
-            <div
-              className={`relative min-h-0 flex-1 overflow-hidden rounded-2xl border-[3px] bg-white shadow-lg transition-colors ${
-                running ? "border-[#ff6b4a]" : takeControl ? "border-avatar-teal" : "border-line"
-              }`}
-            >
-              <iframe
-                key={src}
-                src={src}
-                title="Browser"
-                allow="clipboard-read; clipboard-write"
-                className="h-full w-full border-0"
-              />
-              {running && !takeControl && (
-                <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
-                  {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
-                  {agentName ? `${agentName} is working` : "Working"}
+      {/* the tab menu: Cloud browser, Changes, Side chat, Terminal, Files, New tab */}
+      <div className="relative border-b border-line px-3 py-2">
+        <button
+          onClick={() => { setMenu((v) => !v); setAdding(false); }}
+          className="flex items-center gap-2 rounded-lg bg-panel2 px-3 py-1.5 text-sm text-ink hover:opacity-90"
+        >
+          <ActiveIcon size={15} />
+          {open.length ? TABS[active].label : "No tab open"}
+          {running && active !== "chat" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#ff6b4a]" />}
+          <ChevronDown size={14} className="text-muted" />
+        </button>
+        {menu && (
+          <>
+            <div className="fixed inset-0 z-30" onClick={() => { setMenu(false); setAdding(false); }} />
+            <div className="absolute left-3 top-full z-40 mt-1 w-64 rounded-xl border border-line bg-panel p-1.5 shadow-2xl">
+              {open.map((k) => {
+                const { Icon, label } = TABS[k];
+                return (
+                  <div key={k} className={`flex items-center rounded-lg ${active === k ? "bg-panel2" : "hover:bg-panel2/60"}`}>
+                    <button onClick={() => { setActive(k); setMenu(false); }} className="flex flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-sm text-ink">
+                      <Icon size={15} className="shrink-0 text-muted" /> {label}
+                      {k === "chat" && running && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#ff6b4a]" />}
+                    </button>
+                    <button onClick={() => closeTab(k)} title="Close tab" className="mr-1 rounded p-1.5 text-muted hover:text-ink"><X size={14} /></button>
+                  </div>
+                );
+              })}
+              <div className="my-1 border-t border-line" />
+              <button onClick={() => setAdding((v) => !v)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink hover:bg-panel2/60">
+                <Plus size={15} className="shrink-0 text-muted" /> New tab
+              </button>
+              {adding && (
+                <div className="pb-1 pl-3">
+                  {ORDER.filter((k) => !open.includes(k)).map((k) => {
+                    const { Icon, label } = TABS[k];
+                    return (
+                      <button key={k} onClick={() => openTab(k)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink hover:bg-panel2/60">
+                        <Icon size={15} className="shrink-0 text-muted" /> {label}
+                      </button>
+                    );
+                  })}
+                  {ORDER.every((k) => open.includes(k)) && <p className="px-2.5 py-2 text-xs text-muted">All tabs are open.</p>}
                 </div>
               )}
             </div>
-            <div className="mt-2 flex justify-center">
-              <div
-                className={`flex items-center gap-3 rounded-full px-4 py-1.5 text-xs ${
-                  takeControl ? "bg-[#ff6b4a] text-white" : "bg-panel2 text-muted"
-                }`}
-              >
-                <span>
-                  {takeControl ? "You have control" : running ? "Watching the agent work" : "Watch only"}
-                </span>
-                <button
-                  onClick={() => setTakeControl((v) => !v)}
-                  className={`rounded-full px-2.5 py-0.5 font-medium ${
-                    takeControl ? "bg-white/90 text-[#c2410c] hover:bg-white" : "bg-ink text-bg hover:opacity-90"
-                  }`}
-                >
-                  {takeControl ? "Return control" : "Take control"}
-                </button>
-              </div>
-            </div>
-            {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
-          </div>
+          </>
         )}
       </div>
 
-      {hasComputer && status === "ready" && (
-        <div className="border-t border-line">
-          {steps.length > 0 && (
-            <div
-              className={`${
-                fullscreen ? "max-h-48" : "max-h-32"
-              } space-y-1 overflow-y-auto px-4 py-2 text-[11px] leading-relaxed text-muted`}
-            >
-              {steps.map((s, i) => (
-                <p key={i}>{s}</p>
-              ))}
-              <div ref={logEnd} />
-            </div>
-          )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {open.length === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
+            <p className="text-sm text-ink">No tab open</p>
+            <button onClick={() => openTab("browser")} className="rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90">Open Cloud browser</button>
+          </div>
+        )}
 
-          {request && (
-            <div className="pt-2">
-              <RequestCard
-                key={JSON.stringify(request)}
-                request={request}
-                onReply={onReply}
-              />
-            </div>
-          )}
-
-          <form onSubmit={submit} className="flex items-center gap-2 px-3 py-3">
-            <input
-              value={task}
-              onChange={(e) => setTask(e.target.value)}
-              disabled={running}
-              placeholder="Give it a task in the browser…"
-              className="flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none disabled:opacity-60"
-            />
-            {running ? (
-              <button
-                type="button"
-                onClick={onStop}
-                title="Stop"
-                className="rounded-full bg-red-500 p-2.5 text-white hover:opacity-90"
-              >
-                <Square size={14} />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                title="Run task"
-                disabled={!task.trim()}
-                className="rounded-full bg-white p-2.5 text-bg hover:opacity-90 disabled:opacity-40"
-              >
-                <ArrowUp size={16} />
-              </button>
+        {/* ---------- Cloud browser (always kept alive, so the live view never reconnects when you switch tabs) ---------- */}
+        <div className={show("browser") ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+          <div className="relative min-h-0 flex-1 bg-bg">
+            {busy && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center text-xs text-muted">
+                <Loader2 size={20} className="animate-spin" />
+                {status === "creating" ? "Opening your computer…" : "Waking the computer…"}
+              </div>
             )}
-          </form>
-          <p className="px-4 pb-3 text-[10px] leading-relaxed text-faint">
-            Tasks need a vision-capable model (Claude, GPT-4o, Gemini…) — pick
-            one in the chat&rsquo;s model picker.
-          </p>
+
+            {!busy && !hasComputer && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+                <Globe size={26} className="text-faint" />
+                <p className="text-sm text-ink">Open your computer</p>
+                <p className="max-w-xs text-xs leading-relaxed text-muted">
+                  Its own Cloud browser, terminal and files. Watch the agent work live, and use it yourself like any normal browser: sign in, open tabs, take over any time.
+                </p>
+                <button onClick={onStart} className="rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90">
+                  Open computer
+                </button>
+                {status === "error" && error && <p className="max-w-sm break-words text-xs leading-relaxed text-red-300">{error}</p>}
+              </div>
+            )}
+
+            {!busy && hasComputer && status === "paused" && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+                <Power size={26} className="text-faint" />
+                <p className="text-sm text-ink">The computer is asleep</p>
+                <p className="max-w-xs text-xs leading-relaxed text-muted">
+                  Your tabs, logins and files are saved. Wake it up and it continues exactly where it stopped.
+                </p>
+                <button onClick={onReload} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90">
+                  <Play size={14} /> Wake up
+                </button>
+              </div>
+            )}
+
+            {!busy && hasComputer && status === "error" && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+                <p className="text-sm text-ink">Something went wrong</p>
+                <p className="max-w-sm break-words text-xs leading-relaxed text-muted">{error}</p>
+                <button onClick={onReload} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel2">Try again</button>
+              </div>
+            )}
+
+            {status === "ready" && localView && viewKey && (
+              <LocalScreen key={screenUrl} apiKey={viewKey} url={screenUrl as string} control={takeControl} />
+            )}
+
+            {status === "ready" && src && (
+              <div className="absolute inset-0 flex flex-col p-3">
+                {apiKey && sandboxId && (
+                  <BrowserBar
+                    key={sandboxId}
+                    apiKey={apiKey}
+                    sandboxId={sandboxId}
+                    agentName={agentName}
+                    cleanView={cleanView}
+                    onCleanView={setCleanView}
+                    onScreen={onScreen}
+                  />
+                )}
+                <div
+                  ref={setBoxEl}
+                  className={`relative mt-2 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border-[3px] bg-white shadow-lg transition-colors ${
+                    running ? "border-[#ff6b4a]" : takeControl ? "border-avatar-teal" : "border-line"
+                  }`}
+                >
+                  {crop ? (
+                    <div className="relative shrink-0 overflow-hidden" style={{ width: screen.w * scale, height: (screen.h - CHROME_BARS) * scale }}>
+                      <iframe
+                        key={src}
+                        src={src}
+                        title="Browser"
+                        allow="clipboard-read; clipboard-write"
+                        className="absolute left-0 border-0"
+                        style={{ top: -CHROME_BARS * scale, width: screen.w * scale, height: screen.h * scale }}
+                      />
+                    </div>
+                  ) : (
+                    <iframe key={src} src={src} title="Browser" allow="clipboard-read; clipboard-write" className="h-full w-full border-0" />
+                  )}
+                  {running && !takeControl && (
+                    <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
+                      {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
+                      {agentName ? `${agentName} is working` : "Working"}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-2 flex justify-center">
+                  <div className={`flex items-center gap-3 rounded-full px-4 py-1.5 text-xs ${takeControl ? "bg-[#ff6b4a] text-white" : "bg-panel2 text-muted"}`}>
+                    <span>{takeControl ? "You have control" : running ? "Watching the agent work" : "Watch only"}</span>
+                    <button
+                      onClick={() => setTakeControl((v) => !v)}
+                      className={`rounded-full px-2.5 py-0.5 font-medium ${takeControl ? "bg-white/90 text-[#c2410c] hover:bg-white" : "bg-ink text-bg hover:opacity-90"}`}
+                    >
+                      {takeControl ? "Return control" : "Take control"}
+                    </button>
+                  </div>
+                </div>
+                {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
+              </div>
+            )}
+          </div>
+          {hasComputer && status === "ready" && <TaskConsole {...consoleProps} big={false} />}
         </div>
-      )}
+
+        {/* ---------- Side chat: the agent's work log and a box to give it a task ---------- */}
+        {visited.has("chat") && (
+          <div className={show("chat") ? "min-h-0 flex-1" : "hidden"}>
+            {hasComputer && status === "ready" ? <TaskConsole {...consoleProps} big /> : <NotReady busy={busy} onStart={onStart} what="The side chat" />}
+          </div>
+        )}
+
+        {/* ---------- Terminal: the person and the agent can run commands; not connected to the browser ---------- */}
+        {visited.has("terminal") && (
+          <div className={show("terminal") ? "min-h-0 flex-1" : "hidden"}>
+            {ready ? <TerminalTab key={sandboxId} apiKey={apiKey as string} sandboxId={sandboxId as string} /> : <NotReady busy={busy} onStart={onStart} what="The terminal" />}
+          </div>
+        )}
+
+        {/* ---------- Files ---------- */}
+        {visited.has("files") && (
+          <div className={show("files") ? "min-h-0 flex-1" : "hidden"}>
+            {ready ? <FilesTab key={sandboxId} apiKey={apiKey as string} sandboxId={sandboxId as string} /> : <NotReady busy={busy} onStart={onStart} what="Files" />}
+          </div>
+        )}
+
+        {/* ---------- Changes ---------- */}
+        {visited.has("changes") && (
+          <div className={show("changes") ? "min-h-0 flex-1" : "hidden"}>
+            {ready ? <ChangesTab key={sandboxId} apiKey={apiKey as string} sandboxId={sandboxId as string} /> : <NotReady busy={busy} onStart={onStart} what="Changes" />}
+          </div>
+        )}
+      </div>
     </aside>
     </>
   );

@@ -1,5 +1,6 @@
 // Server-only. One E2B Desktop sandbox per chat.
 import { NEWTAB_SERVER_CMD, NEWTAB_URL, newtabSetupScript } from "@/lib/browser-newtab";
+import { browserControlViolation } from "@/lib/pc-guard";
 import type { Sandbox as SandboxClass } from "@e2b/desktop";
 import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server";
 import { assertDeviceOnline, localSandbox } from "@/lib/local-relay";
@@ -451,7 +452,10 @@ async function pollJob(sandbox: DesktopSandbox, jobId: string, maxMs: number): P
   }
 }
 
-export async function shellStart(apiKey: string, sandboxId: string, command: string): Promise<ShellResult> {
+export async function shellStart(apiKey: string, sandboxId: string, command: string, waitMs = 28_000): Promise<ShellResult> {
+  // The terminal and the browser are separate: a command can never be used to drive the browser.
+  const blocked = browserControlViolation(command);
+  if (blocked) return { jobId: "blocked", done: true, exitCode: 126, output: blocked };
   const sandbox = await connect(apiKey, sandboxId);
   const jobId = "j" + Date.now().toString(36);
   const b64 = Buffer.from(command, "utf8").toString("base64");
@@ -465,13 +469,13 @@ echo $? > /tmp/jobs/${jobId}.exit
 `;
   const rb64 = Buffer.from(runner, "utf8").toString("base64");
   await exec(sandbox, `mkdir -p /tmp/jobs && echo ${b64} | base64 -d > /tmp/jobs/${jobId}.sh && echo ${rb64} | base64 -d > /tmp/jobs/${jobId}.run.sh && (setsid nohup bash /tmp/jobs/${jobId}.run.sh >/dev/null 2>&1 < /dev/null &) ; echo ok`, 15_000);
-  return pollJob(sandbox, jobId, 28_000);
+  return pollJob(sandbox, jobId, Math.min(28_000, Math.max(500, waitMs)));
 }
 
-export async function shellCheck(apiKey: string, sandboxId: string, jobId: string): Promise<ShellResult> {
+export async function shellCheck(apiKey: string, sandboxId: string, jobId: string, waitMs = 30_000): Promise<ShellResult> {
   if (!/^j[a-z0-9]+$/.test(jobId)) throw new Error("Invalid job id.");
   const sandbox = await connect(apiKey, sandboxId);
-  return pollJob(sandbox, jobId, 30_000);
+  return pollJob(sandbox, jobId, Math.min(30_000, Math.max(500, waitMs)));
 }
 
 // ---- Screen actions ----
