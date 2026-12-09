@@ -215,30 +215,6 @@ export default function ChatThread({
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
             {m.role === "user" ? (
-              <div className="flex max-w-full items-end justify-end gap-1.5">
-              {(() => {
-                const mine = splitAttachmentBlock(m.content).text;
-                return (
-                  <div className="flex shrink-0 flex-col items-center gap-0.5 pb-1">
-                    {onRetry && (
-                      <Tool label="Try again" onClick={() => onRetry(m.content)}>
-                        <RotateCcw size={14} />
-                      </Tool>
-                    )}
-                    <Tool
-                      label="Copy"
-                      onClick={() => { navigator.clipboard?.writeText(mine || m.content); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1200); }}
-                    >
-                      {copied === i ? <Check size={14} className="text-avatar-teal" /> : <Copy size={14} />}
-                    </Tool>
-                    {onEdit && (
-                      <Tool label="Edit and send again" onClick={() => onEdit(mine || m.content)}>
-                        <Pencil size={14} />
-                      </Tool>
-                    )}
-                  </div>
-                );
-              })()}
               <div className="flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[80%]">
                 {m.replyTo && (
                   <div className="flex max-w-full items-start gap-1.5 rounded-lg border-l-2 border-gold/70 bg-panel px-2.5 py-1.5 text-[11px] text-muted">
@@ -259,7 +235,29 @@ export default function ChatThread({
                     </>
                   );
                 })()}
-              </div>
+                <div className="flex items-center gap-0.5">
+                  {onRetry && (
+                    <Tool label="Try again" onClick={() => onRetry(m.content)}>
+                      <RotateCcw size={14} />
+                    </Tool>
+                  )}
+                  <Tool
+                    label="Copy"
+                    onClick={() => { navigator.clipboard?.writeText(splitAttachmentBlock(m.content).text || m.content); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1200); }}
+                  >
+                    {copied === i ? <Check size={14} className="text-avatar-teal" /> : <Copy size={14} />}
+                  </Tool>
+                  {onEdit && (
+                    <Tool label="Edit and send again" onClick={() => onEdit(splitAttachmentBlock(m.content).text || m.content)}>
+                      <Pencil size={14} />
+                    </Tool>
+                  )}
+                  {onSaveAsRoutine && (
+                    <Tool label="Repeat this on a schedule" onClick={() => onSaveAsRoutine(m.content)}>
+                      <Repeat size={14} />
+                    </Tool>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
@@ -268,9 +266,9 @@ export default function ChatThread({
                 </div>
                 <div className="min-w-0 flex-1">
                 {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{agentName}</p>}
-                <div className="flex items-end gap-1.5">
+                <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">
                 {showBubble && (
-                  <div className={`min-w-0 rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                  <div className={`min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                     {st.s && (
                       <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                         <st.s.Icon size={13} /> {st.s.label}
@@ -280,7 +278,7 @@ export default function ChatThread({
                   </div>
                 )}
 
-                <div className="flex shrink-0 flex-col items-center gap-0.5 pb-1">
+                <div className="flex shrink-0 flex-row items-center gap-0.5 pb-0.5">
                   {onReply && (
                     <Tool label="Reply to this message (select text first to reply to a part)" active={active} onClick={(e) => onReply(quoteOf(e, body), m.at)}>
                       <Reply size={14} />
@@ -331,14 +329,6 @@ export default function ChatThread({
 
                 </div>
               </div>
-            )}
-            {m.role === "user" && onSaveAsRoutine && (
-              <button
-                onClick={() => onSaveAsRoutine(m.content)}
-                className="mt-1 flex items-center gap-1 text-[11px] text-faint hover:text-muted"
-              >
-                <Repeat size={11} /> Repeat this on a schedule
-              </button>
             )}
             {isAssistant && isLast && next.length > 0 && onSuggest && (
               <div className="mt-2 flex max-w-full flex-wrap gap-2">
