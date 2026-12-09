@@ -131,7 +131,7 @@ export default function FeatureCards() {
               </span>
             ))}
             <span className="absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-line bg-panel p-1.5">
-              <BotAvatar color={"bd.robot:#5fa6f0" as AvatarColor} size={46} />
+              <BotAvatar color={"bd.cb-cube-antenna:#5fa6f0" as AvatarColor} size={46} />
             </span>
             <span className="absolute bottom-2 left-3 text-xs text-faint">OAuth · MCP</span>
           </div>

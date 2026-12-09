@@ -405,3 +405,24 @@ test("huge tool output is cut before it enters the history", async () => {
   await runLoop(newState("t"), h.deps, h.opts);
   assert.ok(h.log.calls[1].messages.at(-1).content[0].content.length < 13_000);
 });
+
+test("independent read-only calls in one step run together and results keep their order", async () => {
+  let running = 0, peak = 0;
+  const slow = (ms) => async () => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, ms)); running--; return { ok: true, text: "r" + ms }; };
+  const h = harness({
+    script: [use(["web.search", { query: "a" }, "a"], ["web.search", { query: "b" }, "b"], ["web.search", { query: "c" }, "c"]), say("ok")],
+    tools: { "web.search": (input) => slow(input.query === "a" ? 40 : 5)() },
+  });
+  const r = await runLoop(newState("t"), h.deps, h.opts);
+  assert.equal(r.status, "done");
+  assert.ok(peak >= 2, "calls overlapped");
+  assert.deepEqual(h.log.calls[1].messages.at(-1).content.map((x) => x.toolUseId), ["a", "b", "c"]);
+});
+
+test("write calls and the computer tools never run in parallel", async () => {
+  let running = 0, peak = 0;
+  const slow = async () => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 10)); running--; return { ok: true, text: "x" }; };
+  const h = harness({ script: [use(["mail.send", { to: "a", body: "b" }, "m1"], ["mail.send", { to: "c", body: "d" }, "m2"]), say("ok")], tools: { "mail.send": slow } });
+  await runLoop(newState("t"), h.deps, h.opts);
+  assert.equal(peak, 1);
+});

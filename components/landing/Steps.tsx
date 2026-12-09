@@ -52,7 +52,7 @@ export default function Steps() {
           <Frame>
             <div className="w-full max-w-[200px] rounded-xl border border-line bg-bg p-3 text-xs">
               <div className="flex items-center gap-2">
-                <BotAvatar color={"bd.bunny:#ff7eb6" as AvatarColor} size={30} />
+                <BotAvatar color={"bd.cb-egg-bunny:#ff7eb6" as AvatarColor} size={30} />
                 <span className="text-ink">Account created</span>
                 <Check size={14} className="ml-auto text-[#3fe08f]" />
               </div>

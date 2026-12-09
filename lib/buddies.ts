@@ -1,5 +1,5 @@
 // Buddies engine: catalog, value parsing and the SVG builder.
-// (Shapes live in buddy-animals / buddy-creatures / buddy-things / buddy-nature / buddy-food.)
+// (All buddies are 3D cube-style characters, see lib/buddy-cubes.ts.)
 
 import { lum, mix, normHex } from "@/lib/avatar-theme";
 import {
@@ -9,18 +9,8 @@ import {
   type BuddyGroup,
   type BuddyValue,
 } from "@/lib/buddy-kit";
-import { COWORKERS } from "@/lib/buddy-cubes";
-import { ANIMALS } from "@/lib/buddy-animals";
-import { CREATURES } from "@/lib/buddy-creatures";
-import { THINGS } from "@/lib/buddy-things";
-import { NATURE } from "@/lib/buddy-nature";
-import { FOOD } from "@/lib/buddy-food";
-import {
-  FLUFFY_CREATURES,
-  FLUFFY_NATURE,
-  FLUFFY_THINGS,
-  stateOverlays,
-} from "@/lib/buddy-fluffy";
+import { COWORKERS, CUBES } from "@/lib/buddy-cubes";
+import { stateOverlays } from "@/lib/buddy-fluffy";
 
 export type { BuddyFace, BuddyGroup, BuddyValue, BuddyDef } from "@/lib/buddy-kit";
 export {
@@ -35,34 +25,37 @@ export type BuddyEntry = BuddyDef & { group: BuddyGroup };
 const tag = (list: BuddyDef[], group: BuddyGroup): BuddyEntry[] =>
   list.map((d) => ({ ...d, group }));
 
-export const BUDDIES: BuddyEntry[] = [
-  ...tag(COWORKERS, "coworkers"),
-  ...tag(ANIMALS, "animals"),
-  ...tag([...CREATURES, ...FLUFFY_CREATURES], "creatures"),
-  ...tag([...THINGS, ...FLUFFY_THINGS], "things"),
-  ...tag([...NATURE, ...FLUFFY_NATURE], "nature"),
-  ...tag(FOOD, "food"),
-];
+export const BUDDIES: BuddyEntry[] = [...tag(COWORKERS, "classic"), ...CUBES];
 
 export const BUDDY_MAP: Record<string, BuddyEntry> = Object.fromEntries(
   BUDDIES.map((d) => [d.id, d])
 );
 
-export const DEFAULT_BUDDY = "ghost";
+export const DEFAULT_BUDDY = "cw-visor";
 
 const RE = /^bd\.([a-z0-9-]+)(?:\.([a-z]+))?:(#[0-9a-fA-F]{6})$/;
 
+/**
+ * Avatars saved before the 3D cube update used other shapes (cat, fox, pizza...). Those ids no longer exist, so each one
+ * is mapped to the same cube every time (keeping the colour the person chose) and no avatar ever goes blank.
+ */
+function resolveId(id: string): string {
+  if (Object.prototype.hasOwnProperty.call(BUDDY_MAP, id)) return id;
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return CUBES[Math.abs(h) % CUBES.length].id;
+}
+
 export function isBuddy(value: string | null | undefined): boolean {
-  const m = RE.exec(String(value ?? "").trim());
-  return !!m && Object.prototype.hasOwnProperty.call(BUDDY_MAP, m[1]);
+  return RE.test(String(value ?? "").trim());
 }
 
 export type ParsedBuddy = { def: BuddyEntry; face: BuddyFace; hex: string };
 
 export function parseBuddy(value: string | null | undefined): ParsedBuddy | null {
   const m = RE.exec(String(value ?? "").trim());
-  if (!m || !Object.prototype.hasOwnProperty.call(BUDDY_MAP, m[1])) return null;
-  const def = BUDDY_MAP[m[1]];
+  if (!m) return null;
+  const def = BUDDY_MAP[resolveId(m[1])];
   const face = m[2] && (BUDDY_FACES as string[]).includes(m[2]) ? (m[2] as BuddyFace) : def.face;
   return { def, face, hex: m[3].toLowerCase() };
 }
@@ -219,13 +212,17 @@ function faceSvg(def: BuddyDef, face: BuddyFace, hex: string): string {
   const joyEyes =
     eye("joy", x1, ey, s, joyInk, hl, 0) + (single ? "" : eye("joy", x2, ey, s, joyInk, hl, 1));
 
-  return (
-    `<g class="bd-face">` +
+  const inner =
     cheeks +
     `<g class="bd-eyes-main"><g class="bd-look">${eyesFor(face, def, ink, hl)}</g>${mouth(face, ex, ey, s, ink)}</g>` +
-    `<g class="bd-eyes-joy">${joyEyes}${mouth("joy", ex, ey, s, joyInk)}</g>` +
-    `</g>`
-  );
+    `<g class="bd-eyes-joy">${joyEyes}${mouth("joy", ex, ey, s, joyInk)}</g>`;
+
+  // 3D bodies: lay the face flat on the sloped side of the cube
+  if (def.skew) {
+    const deg = n2((Math.atan(def.skew) * 180) / Math.PI);
+    return `<g class="bd-face"><g transform="translate(${n2(ex)} ${n2(ey)}) skewY(${deg}) translate(${n2(-ex)} ${n2(-ey)})">${inner}</g></g>`;
+  }
+  return `<g class="bd-face">${inner}</g>`;
 }
 
 const LAPTOP =
@@ -247,7 +244,7 @@ export function buddyInner(def: BuddyDef, hexIn: string, face: BuddyFace): strin
   const hex = normHex(hexIn) ?? def.hex;
   const pal = palette(hex);
   return (
-    `<ellipse class="bd-shadow" cx="50" cy="93" rx="27" ry="3.6" fill="#000" opacity=".18"/>` +
+    `<ellipse class="bd-shadow" cx="50" cy="94" rx="34" ry="4" fill="#000" opacity=".18"/>` +
     `<g class="bd-body">${paint(def.svg, pal)}${paint(faceSvg(def, face, hex), pal)}</g>` +
     LAPTOP +
     DOTS +

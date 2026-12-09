@@ -1,8 +1,8 @@
 import type { BuddyValue } from "@/lib/buddy-kit";
 
 // Mascot avatars: 15 expressions x ANY colour.
-// Buddy avatars (150+ shapes, see lib/buddies.ts) are also valid values:
-//   "bd.cat:#ffa94d" or "bd.cat.joy:#ffa94d"
+// Buddy avatars (300+ 3D cube shapes, see lib/buddies.ts) are also valid values:
+//   "bd.cb-cube-crown:#ffa94d" or "bd.cb-cube-crown.joy:#ffa94d"
 // An avatar value is one of:
 //   - a preset id            "red-calm"
 //   - a custom value         "love:#ff3ea5"   (expression:#hex)

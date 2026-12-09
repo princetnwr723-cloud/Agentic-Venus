@@ -63,6 +63,22 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.floor(
 const resultBlock = (id: string, content: string, isError = false): ToolResultBlock => ({ type: "tool_result", toolUseId: id, content: content || "(empty)", ...(isError ? { isError } : {}) });
 const names = (tools: ToolDef[]) => tools.map((t) => t.name);
 
+/** Read-only tools that touch no shared state, so several can run at the same moment. */
+const PARALLEL_SAFE = /^(web\.|weather\.|wiki\.|currency\.|rss\.|verify\.|recall\.|github\.(search|list|get)|attachments\.(list|read|link)|repo\.status|plan\.status|mission\.status|mail\.status|voice\.calls)/;
+const PARALLEL_MAX = 6;
+
+/** The calls at the front of the queue that may run together (empty or one call = nothing to parallelise). */
+function parallelGroup(queue: ModelCall[], byName: Map<string, ToolDef>, inflight: string | null | undefined): ModelCall[] {
+  const out: ModelCall[] = [];
+  for (const c of queue) {
+    const def = byName.get(c.name);
+    if (!def || def.risk !== "read" || !PARALLEL_SAFE.test(c.name) || c.raw !== undefined || inflight === c.id) break;
+    out.push(c);
+    if (out.length >= PARALLEL_MAX) break;
+  }
+  return out;
+}
+
 /** The owner answered a card: the call that was waiting gets its result and the run can go on. */
 export async function resolvePending(s: RunState, deps: LoopDeps, reply: Reply): Promise<void> {
   const p = s.pending;
@@ -211,6 +227,22 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     while (s.queue.length) {
       if (await deps.shouldStop()) { await deps.save(s); return { status: "stopped" }; }
       if (deps.now() > o.deadline) { await deps.save(s); return { status: "deadline" }; }
+      // FAST PATH: independent read-only calls at the front of the queue (web search, page reads, verifiers ...) run together
+      // instead of one after the other. Browser / computer / write tools are never in this group, they keep their strict order.
+      const group = parallelGroup(s.queue, toolByName, s.inflight);
+      if (group.length > 1) {
+        const order = new Map(s.queue.map((c, i) => [c.id, i]));
+        const pends = await Promise.all(group.map((c) => execCall(c)));
+        s.turnResults.sort((a, b) => (order.get(a.toolUseId) ?? 0) - (order.get(b.toolUseId) ?? 0));
+        const first = pends.find((x): x is Pending => !!x);
+        if (first) {
+          s.pending = first;
+          await deps.emit({ kind: "pause", text: first.summary, data: { pendingId: first.id, kind: first.kind } });
+          await deps.save(s);
+          return { status: "paused", pending: first };
+        }
+        continue;
+      }
       const pend = await execCall(s.queue[0]);
       if (pend) {
         s.pending = pend;

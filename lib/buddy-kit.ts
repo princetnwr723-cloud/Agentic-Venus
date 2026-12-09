@@ -1,4 +1,4 @@
-// Buddies: 100+ cute animated characters (shapes) x ANY colour x 9 faces.
+// Buddies: 300+ animated 3D cube-style characters (shapes) x ANY colour x 9 faces.
 // This file holds the shared types + tiny helpers used by the catalog files.
 //
 // A buddy value looks like:   "bd.cat:#ffa94d"        (shape + colour)
@@ -60,15 +60,14 @@ export type BuddyMotion =
   | "waddle"
   | "roll";
 
-export type BuddyGroup = "coworkers" | "animals" | "creatures" | "things" | "nature" | "food";
+export type BuddyGroup = "classic" | "cubes" | "gems" | "rounds" | "cans";
 
 export const BUDDY_GROUP_LABELS: Record<BuddyGroup, string> = {
-  coworkers: "Coworkers",
-  animals: "Animals",
-  creatures: "Creatures",
-  things: "Things",
-  nature: "Nature",
-  food: "Food",
+  classic: "Classic",
+  cubes: "Cubes",
+  gems: "Gems & hex",
+  rounds: "Rounds",
+  cans: "Cans",
 };
 
 export type BuddyValue = `bd.${string}:#${string}`;
@@ -88,6 +87,8 @@ export type BuddyDef = {
   blush: boolean;
   /** extra search words */
   tags: string;
+  /** slope (y per x) of the face the eyes sit on; the eyes are skewed to lie flat on a 3D side */
+  skew?: number;
 };
 
 type Extra = {
@@ -96,6 +97,7 @@ type Extra = {
   ink?: string;
   blush?: boolean;
   tags?: string;
+  skew?: number;
 };
 
 export function b(
@@ -117,6 +119,7 @@ export function b(
     ink: extra.ink,
     blush: extra.blush ?? true,
     tags: extra.tags ?? "",
+    skew: extra.skew,
   };
 }
 

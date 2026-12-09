@@ -1,10 +1,5 @@
-// Fluffy buddies: a real "fur" look for every buddy + the missing shapes + the 6 states.
-//
-//  - the fur itself is drawn by lib/fur-render.ts (real hair strokes) via lib/use-fur.ts
-//  - stateOverlays()  little badges / brows shown for Waiting, Blocked, Done
-//  - FLUFFY_*         new shapes (plant pot, watering can, dumbbell, palette, brain, devil, egg ghost)
-
-import { b, both, shine, type BuddyDef } from "@/lib/buddy-kit";
+// Buddy states (idle / thinking / working / waiting / blocked / done) and the little badges + brows shown for them.
+//  - stateOverlays()  badges / brows shown for Waiting, Blocked, Done
 
 // ---------------------------------------------------------------- states
 
@@ -89,72 +84,3 @@ export function stateOverlays(eyes: [number, number, number, number?]): string {
 
   return brows + wait + block + done;
 }
-
-// ---------------------------------------------------------------- new shapes
-// 100 x 100 box. Keep parts chunky (thin lines get blurred away by the fur).
-
-export const FLUFFY_NATURE: BuddyDef[] = [
-  b("plant-pot", "Plant pot", "#22b35a", [50, 74, 24, 1.1],
-    `<rect x="46" y="28" width="9" height="22" rx="4.5" fill="@d"/>
-     <g class="a-swing obr"><path d="M49 40 C30 42 10 32 8 10 C32 8 48 20 49 40Z" fill="@c"/></g>
-     <g class="a-swing obl"><path d="M52 34 C58 12 76 4 94 10 C94 32 74 44 52 34Z" fill="@l"/></g>
-     <path d="M20 56 H80 L74 88 Q73 93 68 93 H32 Q27 93 26 88 Z" fill="@c"/>
-     <rect x="12" y="44" width="76" height="19" rx="9.5" fill="@c"/>
-     <rect x="20" y="61" width="60" height="5" rx="2.5" fill="@d" opacity=".28"/>`,
-    { motion: "sway", tags: "plant pot sprout garden grow green" }),
-];
-
-export const FLUFFY_THINGS: BuddyDef[] = [
-  b("watering-can", "Watering can", "#14b8b0", [44, 62, 22],
-    `<path d="M66 66 L88 40 L96 47 L74 82Z" fill="@c"/>
-     <rect x="83" y="28" width="16" height="11" rx="4" fill="@d" transform="rotate(42 91 33)"/>
-     <path d="M28 40 C32 12 60 12 64 40" fill="none" stroke="@d" stroke-width="9" stroke-linecap="round"/>
-     <path d="M24 50 C2 46 -2 82 20 84" fill="none" stroke="@d" stroke-width="9" stroke-linecap="round"/>
-     <rect x="14" y="36" width="58" height="52" rx="14" fill="@c"/>
-     <g class="a-fall"><circle cx="97" cy="60" r="2.8" fill="@s"/></g>
-     <g class="a-fall" style="animation-delay:.45s"><circle cx="92" cy="66" r="2.4" fill="@s"/></g>`,
-    { motion: "wiggle", tags: "water garden plant can teal" }),
-
-  b("dumbbell", "Dumbbell", "#ef2b3a", [50, 52, 22, 0.95],
-    `<rect x="24" y="38" width="52" height="28" rx="12" fill="@d"/>
-     <rect x="3" y="14" width="22" height="72" rx="11" fill="@c"/>
-     <rect x="75" y="14" width="22" height="72" rx="11" fill="@c"/>
-     <rect x="20" y="26" width="14" height="48" rx="7" fill="@c"/>
-     <rect x="66" y="26" width="14" height="48" rx="7" fill="@c"/>`,
-    { motion: "pulse", tags: "gym fitness weight workout strong" }),
-
-  b("palette", "Palette", "#b5733a", [48, 58, 22],
-    `<path d="M50 8 C22 8 5 28 7 52 C9 76 30 92 52 92 C64 92 66 82 59 76 C53 70 57 62 68 62 H79 C92 62 95 50 93 42 C89 22 73 8 50 8Z" fill="@c"/>
-     <circle cx="27" cy="38" r="7" fill="@r"/>
-     <circle cx="43" cy="22" r="7" fill="@y"/>
-     <circle cx="65" cy="23" r="7" fill="@g"/>
-     <circle cx="81" cy="40" r="6.5" fill="@b"/>`,
-    { motion: "sway", tags: "paint art colour design create" }),
-
-  b("brain", "Brain", "#ec4899", [50, 60, 24],
-    `<circle cx="30" cy="40" r="21" fill="@c"/>
-     <circle cx="52" cy="30" r="23" fill="@c"/>
-     <circle cx="72" cy="42" r="21" fill="@c"/>
-     <circle cx="22" cy="62" r="17" fill="@c"/>
-     <circle cx="78" cy="63" r="17" fill="@c"/>
-     <circle cx="38" cy="72" r="20" fill="@c"/>
-     <circle cx="62" cy="72" r="20" fill="@c"/>
-     <rect x="20" y="40" width="60" height="38" rx="16" fill="@c"/>
-     <path d="M50 14 C45 30 55 40 50 54" fill="none" stroke="@d" stroke-width="4.5" stroke-linecap="round" opacity=".35"/>
-     <path d="M24 50 C30 44 36 46 40 40 M76 52 C70 46 64 48 60 42" fill="none" stroke="@d" stroke-width="4" stroke-linecap="round" opacity=".28"/>`,
-    { motion: "pulse", tags: "mind think smart idea ai memory" }),
-
-  b("egg-ghost", "Egg ghost", "#f4f4f4", [50, 58, 22, 1.05],
-    `<path d="M50 6 C76 6 90 38 90 64 C90 84 73 94 50 94 C27 94 10 84 10 64 C10 38 24 6 50 6Z" fill="@c"/>` +
-    shine(32, 30, 6, 10, 25),
-    { motion: "float", tags: "egg ghost blob white soft" }),
-];
-
-export const FLUFFY_CREATURES: BuddyDef[] = [
-  b("devil", "Little devil", "#ef2b3a", [50, 58, 26],
-    both(`<path d="M28 36 C22 28 20 20 22 10 C32 14 40 24 42 36Z" fill="@d"/>`) +
-    both(`<circle cx="12" cy="64" r="9" fill="@c"/>`) +
-    `<path class="a-wag ol" d="M84 84 C98 86 99 72 94 68" fill="none" stroke="@d" stroke-width="6.5" stroke-linecap="round"/>
-     <ellipse cx="50" cy="62" rx="39" ry="32" fill="@c"/>`,
-    { motion: "wiggle", tags: "devil imp horns evil red cow" }),
-];

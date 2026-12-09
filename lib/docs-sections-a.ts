@@ -58,7 +58,7 @@ export const SECTIONS_A: Group[] = [
     blurb: "How a teammate thinks, remembers, acts and stays safe.",
     items: [
       { t: "Identity", p: "Name, colour, avatar, role and an optional own email inbox for sign-ups and verification codes." },
-      { t: "Avatars", p: "Mascots in 15 expressions and any colour, plus 150+ buddy shapes, so every teammate looks different." },
+      { t: "Avatars", p: "Mascots in 15 expressions and any colour, plus 300+ 3D cube buddies, so every teammate looks different." },
       { t: "Role", p: "Say what the agent is to you: head of sales, CEO, assistant. The role is pinned for that chat." },
       { t: "Brain", p: "Per-chat memory of facts, preferences, lessons and your owner profile, plus skills with a win and fail record." },
       { t: "Hands", p: "Tools from connectors, MCP servers and APIs, plus the computer, artifacts, maps and calling." },
