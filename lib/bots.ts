@@ -137,41 +137,19 @@ export type PresetAgent = {
 };
 
 export const PRESET_AGENTS: PresetAgent[] = [
-  { id: "chief", name: "Chief", role: "Chief of staff", color: "purple-star" },
-  {
-    id: "sales-outbound",
-    name: "Sales Outbound",
-    role: "Pipeline generation",
-    color: "red-fierce",
-  },
-  {
-    id: "inbox-manager",
-    name: "Inbox Manager",
-    role: "Email triage",
-    color: "blue-wow",
-  },
-  {
-    id: "account-manager",
-    name: "Account Manager",
-    role: "Customer success",
-    color: "green-joy",
-  },
-  {
-    id: "talent-scout",
-    name: "Talent Scout",
-    role: "Recruiting outreach",
-    color: "orange-wink",
-  },
-  {
-    id: "expense-manager",
-    name: "Expense Manager",
-    role: "Finance ops",
-    color: "red-sleepy",
-  },
-  {
-    id: "offsite-crew",
-    name: "Offsite crew",
-    role: "Group thread",
-    color: "orange-calm",
-  },
+  { id: "chief", name: "Chief", role: "Chief of staff", color: "bd.cw-orb:#7c6cff" },
+  { id: "sales-outbound", name: "Sales Outbound", role: "Pipeline generation", color: "bd.cw-orange:#f5a524" },
+  { id: "inbox-manager", name: "Inbox Manager", role: "Email triage", color: "bd.cw-blue:#2f6df6" },
+  { id: "account-manager", name: "Account Manager", role: "Customer success", color: "bd.cw-mint:#1fb99a" },
+  { id: "talent-scout", name: "Talent Scout", role: "Recruiting outreach", color: "bd.cw-pink:#e6338f" },
+  { id: "expense-manager", name: "Expense Manager", role: "Finance ops", color: "bd.cw-slab-teal:#14b8a6" },
+  { id: "offsite-crew", name: "Offsite crew", role: "Group thread", color: "bd.cw-slab-orange:#fb923c" },
+  // more coworkers, one job each
+  { id: "market-analyst", name: "Market Analyst", role: "Watch competitors", color: "bd.cw-violet:#7c4dff" },
+  { id: "content-marketer", name: "Content Marketer", role: "Create content", color: "bd.cw-sky:#38bdf8" },
+  { id: "community-manager", name: "Community Manager", role: "Post on social", color: "bd.cw-slab-violet:#8b5cf6" },
+  { id: "b2b-sales-rep", name: "B2B Sales Rep", role: "Find leads", color: "bd.cw-orange:#f5a524" },
+  { id: "revenue-analyst", name: "Revenue Analyst", role: "Track sales", color: "bd.cw-indigo:#4f46e5" },
+  { id: "customer-support", name: "Customer Support", role: "Answer customers", color: "bd.cw-pink:#e6338f" },
+  { id: "site-builder", name: "Site Builder", role: "Build websites", color: "bd.cw-tower:#6366f1" },
 ];

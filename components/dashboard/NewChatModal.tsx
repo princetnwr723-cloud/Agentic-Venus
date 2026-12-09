@@ -71,14 +71,14 @@ export default function NewChatModal({
             <p className="mb-3 text-xs text-muted">
               Pick a teammate to start with.
             </p>
-            <div className="max-h-72 space-y-1 overflow-y-auto">
+            <div className="max-h-[22rem] space-y-0.5 overflow-y-auto">
               {PRESET_AGENTS.map((a) => (
                 <button
                   key={a.id}
                   onClick={() => onPick(a)}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-panel2"
+                  className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-panel2"
                 >
-                  <BotAvatar color={a.color} size={38} />
+                  <BotAvatar color={a.color} size={44} animate="hover" />
                   <div className="min-w-0">
                     <div className="text-sm text-ink">{a.name}</div>
                     <div className="text-xs text-faint">{a.role}</div>
@@ -89,16 +89,16 @@ export default function NewChatModal({
                 <button
                   key={a.id}
                   onClick={() => onPick(a)}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-panel2"
+                  className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-panel2"
                 >
-                  <BotAvatar color={a.color} size={38} />
+                  <BotAvatar color={a.color} size={44} animate="hover" />
                   <span className="text-sm text-ink">{a.name}</span>
                 </button>
               ))}
             </div>
             <button
               onClick={() => setCreating(true)}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line px-3 py-2.5 text-sm text-muted hover:border-faint hover:text-ink"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-3 py-3 text-sm text-muted hover:border-gold/60 hover:text-ink"
             >
               <Plus size={16} /> Create a new agent
             </button>

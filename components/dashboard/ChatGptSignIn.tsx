@@ -5,6 +5,15 @@ import { ExternalLink, Loader2, LogOut } from "lucide-react";
 import { useKeys } from "@/lib/keys-context";
 
 type Status = { enabled: boolean; connected: boolean; email: string | null; redirectUri?: string };
+type DesktopResult = { ok: boolean; callback?: string; error?: string; fallback?: boolean };
+type DesktopBridge = { chatgptSignIn?: (url: string) => Promise<DesktopResult>; chatgptCancel?: () => Promise<void> };
+
+/** Inside the AgenticVenus PC app the app itself catches OpenAI's redirect, so nothing has to be copied. */
+const desktopBridge = (): DesktopBridge | null => {
+  if (typeof window === "undefined") return null;
+  const d = (window as unknown as { venusDesktop?: DesktopBridge }).venusDesktop;
+  return d && typeof d.chatgptSignIn === "function" ? d : null;
+};
 
 async function api(body: Record<string, unknown>) {
   const res = await fetch("/api/chatgpt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -15,13 +24,14 @@ async function api(body: Record<string, unknown>) {
 
 /**
  * "Sign in with ChatGPT": use the person's own ChatGPT plan for AgenticVenus (billed to that plan, no API key).
- * OpenAI only redirects to a loopback address, so on the website the last step is: copy the address of the page that
+ * PC app: one click. The app opens the sign-in in the browser, catches the redirect itself and finishes.
+ * Website: OpenAI only redirects to a loopback address, so the last step is: copy the address of the page that
  * does not open, and paste it here.
  */
 export default function ChatGptSignIn() {
   const { setProviderRef } = useKeys();
   const [status, setStatus] = useState<Status | null>(null);
-  const [step, setStep] = useState<"idle" | "paste">("idle");
+  const [step, setStep] = useState<"idle" | "waiting" | "paste">("idle");
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,10 +45,26 @@ export default function ChatGptSignIn() {
     setBusy(true); setError(null);
     try {
       const { url } = await api({ action: "start" });
+      const desk = desktopBridge();
+      if (desk) {
+        // PC app: the app catches the redirect, then the same server step as the paste flow finishes it
+        setStep("waiting"); setBusy(false);
+        const r = await desk.chatgptSignIn!(url);
+        if (r.ok && r.callback) { await finish(r.callback); return; }
+        if (r.fallback) { window.open(url, "_blank", "noopener,noreferrer"); setError(r.error || null); setStep("paste"); return; }
+        setStep("idle");
+        if (r.error && !/cancel|replaced|closed/i.test(r.error)) setError(r.error);
+        return;
+      }
       window.open(url, "_blank", "noopener,noreferrer");
       setStep("paste");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not start the sign-in."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not start the sign-in."); setStep("idle"); }
     setBusy(false);
+  }
+
+  function cancelWaiting() {
+    void desktopBridge()?.chatgptCancel?.();
+    setStep("idle"); setError(null);
   }
 
   async function finish(value?: string) {
@@ -88,6 +114,13 @@ export default function ChatGptSignIn() {
         <button disabled className="w-full cursor-not-allowed rounded-md border border-line px-3 py-2 text-xs text-faint">
           Sign in with ChatGPT is not enabled on this server yet
         </button>
+      ) : step === "waiting" ? (
+        <div className="space-y-2">
+          <p className="flex items-center gap-2 text-xs leading-relaxed text-muted">
+            <Loader2 size={13} className="animate-spin" /> Approve in the browser tab that just opened. This app finishes the sign-in by itself.
+          </p>
+          <button onClick={cancelWaiting} className="rounded-md border border-line px-3 py-1.5 text-xs text-muted hover:text-ink">Cancel</button>
+        </div>
       ) : step === "idle" ? (
         <button onClick={start} disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-md bg-white px-3 py-2 text-xs font-medium text-bg hover:opacity-90 disabled:opacity-50">
           {busy ? <Loader2 size={13} className="animate-spin" /> : <ExternalLink size={13} />} Sign in with ChatGPT

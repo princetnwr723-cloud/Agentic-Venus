@@ -1,6 +1,7 @@
 "use strict";
-// Runs in the website window. It only hands the page two harmless things: this PC's local-computer key
-// (not a secret on its own: it only works together with the signed-in account) and the one-time login token.
+// Runs in the website window. It only hands the page a few harmless things: this PC's local-computer key
+// (not a secret on its own: it only works together with the signed-in account), the one-time login token, and the ChatGPT
+// sign-in helper (it can only open OpenAI's sign-in address and returns the redirect address; no token passes through here).
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("venusDesktop", {
@@ -8,4 +9,9 @@ contextBridge.exposeInMainWorld("venusDesktop", {
   platform: process.platform,
   localKey: ipcRenderer.sendSync("venus:localKey"),
   takeLoginToken: () => ipcRenderer.invoke("venus:takeLoginToken"),
+  // Sign in with ChatGPT without copy-paste: the app catches OpenAI's redirect on this PC. Resolves { ok, callback } or { ok:false, error, fallback }.
+  chatgptSignIn: (url) => ipcRenderer.invoke("venus:chatgptSignIn", String(url)),
+  chatgptCancel: () => ipcRenderer.invoke("venus:chatgptCancel"),
+  // Opens the app's own local "Coding agents" window. It takes no input: the page cannot start any tool itself.
+  openAgents: () => ipcRenderer.invoke("venus:openAgents"),
 });

@@ -9,6 +9,7 @@ import {
   type BuddyGroup,
   type BuddyValue,
 } from "@/lib/buddy-kit";
+import { COWORKERS } from "@/lib/buddy-cubes";
 import { ANIMALS } from "@/lib/buddy-animals";
 import { CREATURES } from "@/lib/buddy-creatures";
 import { THINGS } from "@/lib/buddy-things";
@@ -35,6 +36,7 @@ const tag = (list: BuddyDef[], group: BuddyGroup): BuddyEntry[] =>
   list.map((d) => ({ ...d, group }));
 
 export const BUDDIES: BuddyEntry[] = [
+  ...tag(COWORKERS, "coworkers"),
   ...tag(ANIMALS, "animals"),
   ...tag([...CREATURES, ...FLUFFY_CREATURES], "creatures"),
   ...tag([...THINGS, ...FLUFFY_THINGS], "things"),

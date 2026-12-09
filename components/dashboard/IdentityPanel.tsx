@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Mail, RefreshCw, Users, X } from "lucide-react";
+import { Activity, Copy, Image as ImageIcon, Mail, RefreshCw, User, Users, X } from "lucide-react";
 import { doc, updateDoc } from "firebase/firestore";
 import BotAvatar from "@/components/BotAvatar";
 import AvatarEditor from "@/components/AvatarEditor";
@@ -105,23 +105,26 @@ export default function IdentityPanel({
     }
     setBusy(false);
   }
-  const row = "flex justify-between gap-3 border-b border-line py-2 text-sm";
+  const row = "flex justify-between gap-3 border-b border-line/70 px-1 py-2.5 text-sm";
 
   return (
-    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={onClose}>
-      <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-line bg-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-line px-5 py-4">
-          <BotAvatar color={shown} size={52} />
-          <div className="min-w-0 flex-1"><p className="truncate text-base font-semibold text-ink">{name}</p><p className="truncate text-xs text-muted">{role || presetRole || "No role yet — tell it in chat, e.g. “you are my CEO”"}</p></div>
-          <button onClick={onClose} className="rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><X size={18} /></button>
+    <div className="fixed inset-0 z-50 dock-root flex items-stretch justify-end bg-black/50 p-0 sm:p-3" onClick={onClose}>
+      <aside className="cc-in flex h-full w-full flex-col overflow-hidden border border-line bg-panel shadow-2xl sm:max-w-[460px] sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
+        <div className="relative shrink-0 px-5 pb-3 pt-5 text-center" style={{ background: "radial-gradient(70% 90% at 50% 0%, rgb(var(--c-gold) / 0.16), transparent 75%)" }}>
+          <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><X size={18} /></button>
+          <button onClick={load} title="Refresh" aria-label="Refresh" className="absolute left-4 top-4 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><RefreshCw size={16} className={busy ? "animate-spin" : ""} /></button>
+          <div className="float-y mx-auto flex h-[112px] w-[112px] items-center justify-center drop-shadow-[0_10px_26px_rgba(91,76,245,0.3)]">
+            <BotAvatar color={shown} size={112} />
+          </div>
+          <p className="mt-2 truncate text-[20px] font-semibold text-ink">{name}</p>
+          <p className="mx-auto max-w-[340px] truncate text-sm text-muted">{role || presetRole || "No role yet — tell it in chat, e.g. “you are my CEO”"}</p>
         </div>
-        <div className="flex gap-1 border-b border-line px-4 py-2 text-xs">
-          {([["profile", "Profile"], ["avatar", "Avatar"], ["email", "Email"], ["activity", "Activity"]] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 ${tab === k ? "bg-panel2 text-ink" : "text-muted hover:text-ink"}`}>{l}</button>
+        <div className="grid shrink-0 grid-cols-4 gap-2 px-4 pb-3">
+          {([["profile", "Profile", <User key="p" size={19} />], ["avatar", "Avatar", <ImageIcon key="a" size={19} />], ["email", "Email", <Mail key="e" size={19} />], ["activity", "Activity", <Activity key="x" size={19} />]] as const).map(([k, l, icon]) => (
+            <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`press flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-[13px] font-medium transition-colors ${tab === k ? "border-gold/60 bg-goldSoft text-ink" : "border-line bg-panel2/60 text-muted hover:text-ink"}`}>{icon}{l}</button>
           ))}
-          <button onClick={load} title="Refresh" className="ml-auto rounded-md p-1.5 text-muted hover:text-ink"><RefreshCw size={14} className={busy ? "animate-spin" : ""} /></button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1">
           {err && <p className="mb-3 whitespace-pre-wrap break-words rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">{err}</p>}
           {data?.mailError && <p className="mb-3 whitespace-pre-wrap break-words rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">The mailbox service could not be reached from the server: {data.mailError}</p>}
 
@@ -136,7 +139,7 @@ export default function IdentityPanel({
               <div className={row}><span className="text-muted">Connected tools</span><span className="max-w-[260px] text-right text-ink">{plugins.length ? plugins.join(", ") : "free pack only"}</span></div>
               <div className={row}><span className="text-muted">Agent cooperation</span><span className="text-ink">{cooperation ? "On" : "Off"}</span></div>
 
-              <div className="mt-4 rounded-lg border border-line p-3">
+              <div className="mt-4 rounded-2xl border border-line bg-bg/60 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-ink"><Users size={14} className="text-gold" /> Agent cooperation</p>
@@ -168,7 +171,7 @@ export default function IdentityPanel({
                 type="button"
                 onClick={saveAvatar}
                 disabled={savingAv}
-                className="mt-4 w-full rounded-lg bg-white py-2.5 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50"
+                className="mt-4 w-full rounded-2xl bg-accent py-3 text-sm font-medium text-white shadow-[0_6px_20px_rgba(91,76,245,0.35)] hover:opacity-90 disabled:opacity-50"
               >
                 {savingAv ? "Saving…" : savedAv ? "Saved ✓" : "Save avatar"}
               </button>

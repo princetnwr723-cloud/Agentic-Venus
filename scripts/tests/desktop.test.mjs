@@ -116,3 +116,72 @@ test("guest agent: needs the key, runs commands, times out, survives bad input",
     assert.equal((await call("POST", "/input", { type: "bogus" })).json.exitCode, 2);
   } finally { p.kill(); }
 });
+
+// ---- Sign in with ChatGPT: the app catches OpenAI's redirect itself ----
+const L = require("../../desktop/lib/loopback.js");
+const STATE = "s".repeat(24);
+const authUrl = (over = {}) => {
+  const u = new URL("https://auth.openai.com/api/accounts/authorize");
+  const q = { client_id: "c", response_type: "code", redirect_uri: L.REDIRECT_URI, state: STATE, ...over };
+  for (const [k, v] of Object.entries(q)) if (v !== null) u.searchParams.set(k, v);
+  return u.toString();
+};
+const hit = (port, path, headers = {}) => fetch(`http://127.0.0.1:${port}${path}`, { headers }).then(async (r) => ({ status: r.status, body: await r.text() }));
+// fetch() will not let a test change the Host header, so the rebinding case uses a raw request
+const rawHit = (port, path, host) => new Promise((resolve, reject) => {
+  import("node:http").then(({ request }) => {
+    const r = request({ host: "127.0.0.1", port, path, headers: { Host: host } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+    r.on("error", reject); r.end();
+  });
+});
+const freePort = () => 45000 + Math.floor(Math.random() * 4000);
+
+test("only OpenAI's real sign-in address with our loopback return address may be opened", () => {
+  assert.equal(L.checkAuthUrl(authUrl()).state, STATE);
+  assert.throws(() => L.checkAuthUrl("not a url"));
+  assert.throws(() => L.checkAuthUrl(authUrl().replace("auth.openai.com", "evil.example")), /not a ChatGPT/);
+  assert.throws(() => L.checkAuthUrl(authUrl().replace("https:", "http:")), /not a ChatGPT/);
+  assert.throws(() => L.checkAuthUrl(authUrl({ redirect_uri: "http://127.0.0.1:9999/x" })), /return address/);
+  assert.throws(() => L.checkAuthUrl(authUrl({ state: "short" })), /state/);
+  assert.throws(() => L.checkAuthUrl(authUrl({ state: null })), /state/);
+});
+
+test("loopback: catches the matching redirect, ignores everything else, then closes", async () => {
+  const port = freePort();
+  const wait = L.waitForCallback({ state: STATE, port, timeoutMs: 5000 });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await hit(port, "/other")).status, 404, "wrong path");
+  assert.equal((await hit(port, `/auth/callback?code=x&state=WRONG`)).status, 400, "wrong state does not end the wait");
+  assert.equal((await hit(port, `/auth/callback?state=${STATE}`)).status, 400, "no code or error");
+  assert.equal(await rawHit(port, `/auth/callback?code=x&state=${STATE}`, `evil.example:${port}`), 403, "rebinding host");
+  const ok = await hit(port, `/auth/callback?code=abc%20d&state=${STATE}&client_id=cid`);
+  assert.equal(ok.status, 200);
+  assert.doesNotMatch(ok.body, /abc|cid/, "the page never echoes the request");
+  const cb = await wait;
+  assert.equal(cb, `http://127.0.0.1:${port}/auth/callback?code=abc%20d&state=${STATE}&client_id=cid`);
+  await assert.rejects(hit(port, "/auth/callback"), "listener is closed after success");
+});
+
+test("loopback: a refusal from OpenAI is passed on, a busy port and a cancel fail cleanly", async () => {
+  const p1 = freePort();
+  const w1 = L.waitForCallback({ state: STATE, port: p1, timeoutMs: 5000 });
+  await new Promise((r) => setTimeout(r, 100));
+  const denied = await hit(p1, `/auth/callback?error=access_denied&state=${STATE}`);
+  assert.equal(denied.status, 200);
+  assert.match(await w1, /error=access_denied/);
+
+  const p2 = freePort();
+  const w2 = L.waitForCallback({ state: STATE, port: p2, timeoutMs: 5000 });
+  await new Promise((r) => setTimeout(r, 100));
+  L.cancel();
+  await assert.rejects(w2, /cancelled/);
+
+  const p3 = freePort();
+  const w3 = L.waitForCallback({ state: STATE, port: p3, timeoutMs: 200 });
+  await assert.rejects(w3, /took too long/);
+
+  const blocker = (await import("node:http")).createServer().listen(p3 + 1, "127.0.0.1");
+  await new Promise((r) => blocker.once("listening", r));
+  try { await assert.rejects(L.waitForCallback({ state: STATE, port: p3 + 1 }), (e) => e.code === "PORT_IN_USE"); }
+  finally { blocker.close(); }
+});

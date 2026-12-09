@@ -1,0 +1,122 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Coding agents on this PC</title>
+<style>
+  *{box-sizing:border-box}
+  body{font:14px system-ui,sans-serif;margin:0;padding:20px;background:#0f1115;color:#e8e8ea}
+  h1{font-size:16px;margin:0 0 4px} h2{font-size:13px;margin:0 0 8px;color:#e8e8ea}
+  p{color:#a0a3ad;margin:6px 0;line-height:1.5} small{color:#7d818c}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .box{background:#171a21;border:1px solid #262a33;border-radius:10px;padding:14px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button{background:#fff;color:#111;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:600;font-size:13px}
+  button.s{background:#262a33;color:#e8e8ea} button:disabled{opacity:.4;cursor:default}
+  select,textarea{width:100%;background:#0f1115;color:#e8e8ea;border:1px solid #262a33;border-radius:8px;padding:8px;font:13px system-ui,sans-serif}
+  textarea{min-height:110px;resize:vertical}
+  .ok{color:#7be3b0} .bad{color:#ff9b9b} .dim{color:#a0a3ad}
+  #out{white-space:pre-wrap;word-break:break-word;background:#0b0d11;border:1px solid #262a33;border-radius:8px;padding:10px;min-height:160px;max-height:300px;overflow:auto;font:12.5px ui-monospace,Menlo,Consolas,monospace;margin-top:10px}
+  .t{color:#8aa4ff} .e{color:#ff9b9b} .d{color:#7be3b0} .n{color:#a0a3ad}
+  label{display:block;margin:10px 0 4px;color:#a0a3ad;font-size:12px}
+  #folder{font:12px ui-monospace,Menlo,Consolas,monospace;color:#a0a3ad;word-break:break-all}
+</style></head>
+<body>
+<h1>Coding agents on this PC</h1>
+<p>Use the Claude Code and Codex that are installed on <b>this PC</b>, with <b>your own</b> Claude or ChatGPT plan. You sign in inside the tool itself; AgenticVenus never sees or stores that login, and usage counts against your own plan or key.</p>
+
+<div class="grid" id="cards"></div>
+
+<div class="box" style="margin-top:12px">
+  <h2>Give it a task</h2>
+  <label for="agent">Tool</label>
+  <select id="agent"></select>
+  <label>Folder it may work in</label>
+  <div class="row"><button class="s" id="pick">Choose folder…</button><span id="folder" class="dim">No folder chosen</span></div>
+  <label for="mode">What it may do</label>
+  <select id="mode">
+    <option value="read">Look only: read and explain, change nothing</option>
+    <option value="edit">Edit: may change files inside that folder</option>
+  </select>
+  <label for="prompt">Task</label>
+  <textarea id="prompt" maxlength="20000" placeholder="For example: find why the login test fails and explain the fix"></textarea>
+  <div class="row" style="margin-top:10px"><button id="run">Run</button><button class="s" id="stop" disabled>Stop</button><small id="hint"></small></div>
+  <div id="out" aria-live="polite"></div>
+</div>
+
+<p><small>These tools run with your PC's permissions inside the folder you chose. Only use "Edit" on folders you have backed up or under version control. Check what they changed before you rely on it.</small></p>
+
+<script>
+const $ = (i) => document.getElementById(i);
+const A = window.venusAgents;
+let st = null, folder = null, running = false;
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+function btn(label, fn, cls) { const b = el("button", label, cls); b.onclick = fn; return b; }
+
+function card(a) {
+  const c = el("div", null, "box");
+  c.append(el("h2", a.label));
+  const line = el("p");
+  if (!a.installed) { line.append(el("span", "Not installed on this PC", "bad")); }
+  else if (a.working === false) { line.append(el("span", a.detail || "Installed, but it does not start", "bad")); }
+  else if (a.loggedIn) { line.append(el("span", "● Signed in", "ok"), el("span", (a.detail ? " · " + a.detail : "") + (a.version ? "  (" + a.version + ")" : ""), "dim")); }
+  else { line.append(el("span", "Installed, not signed in", "dim"), el("span", a.version ? "  (" + a.version + ")" : "", "dim")); }
+  c.append(line);
+  const row = el("div", null, "row");
+  if (!a.installed || a.working === false) row.append(btn("How to install", () => A.help(a.id), "s"));
+  else if (!a.loggedIn) row.append(btn("Sign in", () => signIn(a.id, row)));
+  else row.append(btn("Sign out", async () => { await A.signOut(a.id); refresh(); }, "s"));
+  c.append(row);
+  c.append(el("p", a.id === "claude" ? "Opens Anthropic's own sign-in in your browser. Works with the plan you already have." : "Opens OpenAI's own sign-in in your browser. Works with the ChatGPT plan you already have.", "dim"));
+  return c;
+}
+
+async function signIn(id, row) {
+  row.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  row.append(el("span", "Finish the sign-in in your browser…", "dim"));
+  const r = await A.signIn(id);
+  if (!r.ok) { $("hint").textContent = r.error || "Sign-in did not finish."; $("hint").className = "bad"; }
+  refresh();
+}
+
+function draw() {
+  const c = $("cards"); c.textContent = "";
+  c.append(card(st.claude), card(st.codex));
+  const sel = $("agent"); const prev = sel.value; sel.textContent = "";
+  for (const a of [st.claude, st.codex]) {
+    const o = el("option", a.label + (a.loggedIn ? "" : a.installed ? " (sign in first)" : " (not installed)")); o.value = a.id; o.disabled = !a.loggedIn; sel.append(o);
+  }
+  if ([st.claude, st.codex].some((a) => a.id === prev && a.loggedIn)) sel.value = prev; else { const ok = [st.claude, st.codex].find((a) => a.loggedIn); if (ok) sel.value = ok.id; }
+  if (!folder && st.folder) folder = st.folder;
+  $("folder").textContent = folder || "No folder chosen";
+  sync();
+}
+function sync() {
+  const can = [st && st.claude, st && st.codex].some((a) => a && a.loggedIn) && folder && !running;
+  $("run").disabled = !can || !$("prompt").value.trim();
+  $("stop").disabled = !running;
+}
+async function refresh() { st = await A.status(); if (st) { running = running || st.busy; draw(); } }
+
+function add(cls, text) {
+  const o = $("out"), line = el("div", text, cls); o.append(line);
+  while (o.childElementCount > 400) o.firstChild.remove();
+  o.scrollTop = o.scrollHeight;
+}
+A.onEvent((ev) => {
+  if (ev.type === "end") { running = false; $("hint").textContent = ""; sync(); refresh(); return; }
+  add(ev.type === "tool" ? "t" : ev.type === "error" ? "e" : ev.type === "done" ? "d" : ev.type === "note" ? "n" : "", (ev.type === "tool" ? "› " : "") + (ev.text || ""));
+});
+
+$("pick").onclick = async () => { const f = await A.pickFolder(); if (f) { folder = f; $("folder").textContent = f; sync(); } };
+$("prompt").oninput = sync;
+$("run").onclick = async () => {
+  $("out").textContent = ""; $("hint").textContent = ""; $("hint").className = "";
+  if ($("mode").value === "edit" && !confirm("Let it change files inside this folder?\n\n" + folder)) return;
+  running = true; sync();
+  const r = await A.run({ agent: $("agent").value, cwd: folder, prompt: $("prompt").value, mode: $("mode").value });
+  if (!r.ok) { running = false; add("e", r.error || "Could not start."); sync(); }
+};
+$("stop").onclick = () => A.cancel();
+refresh();
+</script></body></html>

@@ -9,6 +9,8 @@ import VaultHealth from "@/components/dashboard/VaultHealth";
 import PlansPanel from "@/components/dashboard/PlansPanel";
 import FountSettings from "@/components/fount/FountSettings";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
+import ClaudeConnect from "@/components/dashboard/ClaudeConnect";
+import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
 
 function mask(key?: string | null) {
   if (!key) return null;
@@ -45,7 +47,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   }
 
   return (
-    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={onClose}>
+    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/50 sm:p-3" onClick={onClose}>
       <div className={`max-h-[88vh] w-full overflow-y-auto rounded-xl2 border border-line bg-panel p-6 ${tab === "plans" ? "max-w-3xl" : "max-w-lg"}`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <div className="flex rounded-full border border-line bg-panel2 p-1 text-xs">
@@ -82,9 +84,11 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
             {error && <p className="mb-3 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">{error}</p>}
 
             <ChatGptSignIn />
+            <ClaudeConnect />
+            <LocalAgentsLink />
 
             <div className="space-y-3">
-              {PROVIDERS.filter((p) => p.id !== "chatgpt").map((p) => (
+              {PROVIDERS.filter((p) => p.id !== "chatgpt" && p.id !== "anthropic").map((p) => (
                 <div key={p.id} className="rounded-lg border border-line p-3">
                   <div className="mb-1.5 flex items-center justify-between">
                     <span className="text-sm text-ink">{p.id === "openai" ? "OpenAI API key (ChatGPT / GPT models)" : p.label}</span>

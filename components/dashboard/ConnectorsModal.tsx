@@ -194,7 +194,7 @@ export default function ConnectorsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/40" onClick={close}>
+    <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/50 sm:p-3" onClick={close}>
       <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-xl2 border border-line bg-panel p-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-medium text-ink">Connectors · {chatName}</h2>

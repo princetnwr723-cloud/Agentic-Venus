@@ -2,16 +2,35 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Key, LogOut, MapPin, Menu, Moon, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Brain, ChevronDown, ChevronsUpDown, Key, LogOut, MapPin, Menu, Moon, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
-import Logo from "@/components/Logo";
-import { byRecent, type Chat } from "@/lib/chats";
+import { byRecent, lastActivity, type Chat } from "@/lib/chats";
+import { PRESET_AGENTS } from "@/lib/bots";
 import { splitSuggestions } from "@/lib/suggest";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import { closeDrawer, openDrawer, useDashFlag, useDrawer } from "@/lib/mobile-ui";
 import AboutModal from "@/components/dashboard/AboutModal";
 import { shownName, useProfile } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
+
+/** "now", "42m", "3h", "2d": how long ago a chat was last active (like the coworker list of a modern AI workspace) */
+function ago(at: number): string {
+  if (!at) return "";
+  const m = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}h`;
+  if (m < 60 * 24 * 14) return `${Math.floor(m / (60 * 24))}d`;
+  return `${Math.floor(m / (60 * 24 * 7))}w`;
+}
+
+/** The list is grouped by how recently each coworker was used, like "Marketing 3 / Sales 2" in the reference. */
+function bucket(at: number): "Today" | "This week" | "Earlier" {
+  const age = Date.now() - at;
+  if (age < 24 * 3600_000) return "Today";
+  if (age < 7 * 24 * 3600_000) return "This week";
+  return "Earlier";
+}
 
 export default function Sidebar({
   chats,
@@ -32,6 +51,7 @@ export default function Sidebar({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
   const { profile } = useProfile();
   const [theme, setTheme] = useTheme();
   // the sidebar shows the owner's NAME (never the email)
@@ -57,6 +77,15 @@ export default function Sidebar({
   const shown = needle
     ? ordered.filter((c) => c.agentName.toLowerCase().includes(needle) || c.messages.some((m) => m.content.toLowerCase().includes(needle)))
     : ordered;
+  const groups = useMemo(() => {
+    const out: Array<{ title: string; items: Chat[] }> = [];
+    for (const c of shown) {
+      const t = bucket(lastActivity(c));
+      const g = out.find((x) => x.title === t) ?? (out.push({ title: t, items: [] }), out[out.length - 1]);
+      g.items.push(c);
+    }
+    return out;
+  }, [shown]);
 
   return (
     <>
@@ -89,16 +118,21 @@ export default function Sidebar({
           drawer ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between px-4 pb-4 pt-[calc(var(--sat)+1rem)] md:pt-4">
-          <Logo size={18} />
+        {/* workspace pill + new chat */}
+        <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-[calc(var(--sat)+0.875rem)] md:pt-3.5">
+          <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-bg/70 py-1.5 pl-1.5 pr-3 shadow-panel">
+            <BotAvatar color="bd.cw-visor:#5b4cf5" size={30} animate={false} />
+            <span className="truncate text-[15px] font-medium text-ink">AgenticVenus</span>
+            <ChevronsUpDown size={13} className="shrink-0 text-faint" />
+          </div>
           <div className="flex items-center gap-1">
             <button
               aria-label="New chat"
               title="New chat"
               onClick={onNewChat}
-              className="press rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"
+              className="press flex h-9 w-9 items-center justify-center rounded-full text-muted transition-colors hover:bg-panel2 hover:text-ink"
             >
-              <Plus size={18} />
+              <Plus size={19} />
             </button>
             <button
               aria-label="Close"
@@ -110,30 +144,45 @@ export default function Sidebar({
           </div>
         </div>
 
-        <div className="px-4 pb-3">
-          <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 md:rounded-lg md:border-line md:bg-bg md:py-2">
-            <Search size={15} className="text-faint" />
+        {/* search + quick links */}
+        <div className="space-y-0.5 px-3 pb-2">
+          <label className="flex items-center gap-3 rounded-xl px-3 py-2 text-muted transition-colors focus-within:bg-panel2 hover:bg-panel2/70">
+            <Search size={17} className="shrink-0" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search chats and messages"
-              className="w-full bg-transparent text-[15px] text-ink placeholder:text-faint focus:outline-none md:text-sm"
+              placeholder="Search"
+              aria-label="Search chats and messages"
+              className="w-full bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
             />
-          </div>
+          </label>
+          {([
+            { key: "vmaps", label: "Vmaps", hint: "maps & leads", icon: <MapPin size={17} />, go: () => router.push("/vmaps") },
+            { key: "runs", label: "Runs", hint: "background", icon: <Activity size={17} />, go: () => router.push("/runs") },
+            { key: "skills", label: "Memory & Skills", hint: "", icon: <Brain size={17} />, go: () => router.push(activeId ? `/skills?chat=${activeId}` : "/skills") },
+          ] as const).map((l) => (
+            <button
+              key={l.key}
+              type="button"
+              onClick={() => { closeDrawer(); l.go(); }}
+              className="press flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[15px] text-muted transition-colors hover:bg-panel2/70 hover:text-ink"
+            >
+              <span className="shrink-0">{l.icon}</span>
+              {l.label}
+              {l.hint && <span className="ml-auto text-[11px] text-faint">{l.hint}</span>}
+            </button>
+          ))}
         </div>
 
-        <div className="px-4 pb-2">
-          <button
-            type="button"
-            onClick={() => { closeDrawer(); router.push("/vmaps"); }}
-            className="press flex w-full items-center gap-2.5 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 text-left text-sm text-ink md:rounded-lg md:border-line md:bg-bg md:py-2"
-          >
-            <MapPin size={15} className="text-avatar-teal" /> Vmaps
-            <span className="ml-auto text-[11px] text-faint">maps &amp; leads</span>
+        {/* coworkers */}
+        <div className="flex items-center justify-between px-5 pb-1 pt-3">
+          <span className="text-[13px] font-medium text-muted">Coworkers</span>
+          <button type="button" aria-label="Add a coworker" title="Add a coworker" onClick={onNewChat} className="press rounded-full p-1 text-muted hover:bg-panel2 hover:text-ink">
+            <Plus size={17} />
           </button>
         </div>
 
-        <nav key={drawer ? "open" : "closed"} className="flex-1 overflow-y-auto px-2 md:px-0">
+        <nav key={drawer ? "open" : "closed"} className="flex-1 overflow-y-auto px-2 pb-2">
           {chats.length === 0 && (
             <p className="px-4 py-6 text-center text-xs text-faint">
               No chats yet — hit + to bring on your first teammate.
@@ -142,25 +191,48 @@ export default function Sidebar({
           {chats.length > 0 && shown.length === 0 && (
             <p className="px-4 py-6 text-center text-xs text-faint">Nothing matches “{q}”.</p>
           )}
-          {shown.map((chat, i) => {
-            const active = chat.id === activeId;
-            const last = chat.messages[chat.messages.length - 1];
-            const preview = last ? splitSuggestions(last.content).body : "";
+          {groups.map((g) => {
+            const isFolded = Boolean(folded[g.title]) && !needle;
             return (
-              <button
-                key={chat.id}
-                onClick={() => { onSelect(chat.id); closeDrawer(); }}
-                style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}
-                className={`list-in press flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition-colors md:rounded-none md:px-4 md:[animation:none] ${
-                  active ? "bg-white/10 md:bg-panel2" : "md:hover:bg-panel2/60"
-                }`}
-              >
-                <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={38} working={busy && active} />
-                <div className="min-w-0 flex-1">
-                  <span className="truncate text-sm font-medium text-ink">{chat.agentName}</span>
-                  <p className="truncate text-xs text-muted">{last ? preview : "New chat"}</p>
-                </div>
-              </button>
+              <section key={g.title} className="mb-1">
+                <button
+                  type="button"
+                  onClick={() => setFolded((f) => ({ ...f, [g.title]: !f[g.title] }))}
+                  aria-expanded={!isFolded}
+                  className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-[13px] text-muted hover:text-ink"
+                >
+                  <ChevronDown size={14} className={`transition-transform ${isFolded ? "-rotate-90" : ""}`} />
+                  <span className="font-medium">{g.title}</span>
+                  <span className="text-faint">{g.items.length}</span>
+                </button>
+                {!isFolded && g.items.map((chat, i) => {
+                  const active = chat.id === activeId;
+                  const last = chat.messages[chat.messages.length - 1];
+                  const preview = last ? splitSuggestions(last.content).body : "";
+                  const role = PRESET_AGENTS.find((a) => a.name === chat.agentName)?.role;
+                  const live = busy && active;
+                  return (
+                    <button
+                      key={chat.id}
+                      onClick={() => { onSelect(chat.id); closeDrawer(); }}
+                      style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}
+                      className={`list-in press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors md:[animation:none] ${
+                        active ? "bg-white/10 md:bg-panel2" : "md:hover:bg-panel2/60"
+                      }`}
+                    >
+                      <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={44} working={live} animate={active ? true : "hover"} />
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px] font-medium leading-tight text-ink">{chat.agentName}</span>
+                        <p className="mt-0.5 truncate text-[13px] leading-tight text-muted">{role ?? (last ? preview : "New chat")}</p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1.5 self-start pt-0.5">
+                        <span className="text-[12px] text-muted">{ago(lastActivity(chat))}</span>
+                        {live && <span className="h-2 w-2 rounded-full bg-avatar-teal shadow-[0_0_8px_rgba(63,201,174,0.8)]" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </section>
             );
           })}
         </nav>
@@ -169,7 +241,7 @@ export default function Sidebar({
           {menuOpen && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-              <div className="absolute bottom-[calc(100%+4px)] left-4 right-4 z-20 overflow-hidden rounded-lg border border-line bg-panel2 shadow-xl">
+              <div className="cc-in absolute bottom-[calc(100%+6px)] left-3 right-3 z-20 overflow-hidden rounded-2xl border border-line bg-panel2 shadow-2xl">
                 <button
                   onClick={() => { setMenuOpen(false); setAboutOpen(true); }}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-ink hover:bg-line"
@@ -209,7 +281,7 @@ export default function Sidebar({
           )}
 
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-panel2 text-xs font-medium text-ink">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">
               {initial}
             </div>
             <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>

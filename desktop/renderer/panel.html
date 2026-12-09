@@ -24,6 +24,7 @@ function draw(s){
   $('status').innerHTML=(s.vm.state==='running'?'<span class="ok">● Running</span>':'● '+s.vm.state)+' '+(s.vm.detail||'');
   $('problems').innerHTML=[...s.host.problems,...s.host.missing].map(p=>'<div>• '+p.replace(/</g,'&lt;')+'</div>').join('');
   const b=$('buttons');b.innerHTML='';
+  b.append(B('Coding agents (Claude Code, Codex)','agents','s'));
   if(!s.signedIn){b.append(B('Sign in with Google','login'));return}
   if(s.host.ready&&!s.setUp)b.append(B('Set up my computer','start'));
   if(s.setUp&&s.vm.state==='stopped')b.append(B('Start computer','start'));

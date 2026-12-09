@@ -60,9 +60,10 @@ export type BuddyMotion =
   | "waddle"
   | "roll";
 
-export type BuddyGroup = "animals" | "creatures" | "things" | "nature" | "food";
+export type BuddyGroup = "coworkers" | "animals" | "creatures" | "things" | "nature" | "food";
 
 export const BUDDY_GROUP_LABELS: Record<BuddyGroup, string> = {
+  coworkers: "Coworkers",
   animals: "Animals",
   creatures: "Creatures",
   things: "Things",

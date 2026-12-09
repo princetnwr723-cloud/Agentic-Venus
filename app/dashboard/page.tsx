@@ -1546,6 +1546,7 @@ export default function DashboardPage() {
                         onReply={(preview, at) => setReplyTo({ at, preview })}
                         onRetry={(t) => void submitText(t)}
                         replyingAt={replyTo?.at ?? null}
+                        agentColor={activeChat.agentColor}
                       />
                       {/* the one run bar: a short generic line + timer, right under the last message (video / code / team runs and normal work all use it) */}
                       {(activeWork || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={null} codeRun={null} teamRun={teamRun} />}

@@ -114,14 +114,14 @@ function SendButton({ canSend, uploading, overall, sending }: { canSend: boolean
       title={label}
       disabled={!canSend}
       className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all duration-200 sm:h-9 sm:w-9 ${
-        canSend ? "bg-white text-bg shadow-[0_2px_12px_rgba(231,178,77,.28)] hover:scale-105 active:scale-95" : "bg-panel2 text-faint"
+        canSend ? "bg-accent text-white shadow-[0_4px_16px_rgba(91,76,245,.45)] hover:scale-105 active:scale-95" : "bg-panel2 text-faint"
       }`}
     >
       {uploading ? (
         <>
           <svg viewBox="0 0 36 36" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
             <circle cx="18" cy="18" r={R} fill="none" stroke="rgba(255,255,255,.1)" strokeWidth="2.5" />
-            <circle cx="18" cy="18" r={R} fill="none" stroke="#E7B24D" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - overall / 100)} style={{ transition: "stroke-dashoffset .3s ease-out" }} />
+            <circle cx="18" cy="18" r={R} fill="none" stroke="#8B7CFF" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - overall / 100)} style={{ transition: "stroke-dashoffset .3s ease-out" }} />
           </svg>
           <span className="text-[9.5px] font-semibold tabular-nums text-ink">{overall}</span>
         </>
@@ -420,8 +420,8 @@ export default function ChatComposer({
 
         {/* the message box: files + their progress, the text, and a bottom row with + / model / mic / send */}
         <div
-          className={`glass-m relative overflow-hidden rounded-[30px] border bg-panel transition-[border-color,box-shadow] duration-200 ${
-            dragging ? "border-gold shadow-[0_0_0_3px_rgba(231,178,77,.18)]" : "border-line focus-within:border-gold/50 focus-within:shadow-[0_0_0_3px_rgba(231,178,77,.07)]"
+          className={`glass-m relative overflow-hidden rounded-[26px] border bg-panel shadow-[0_10px_40px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow] duration-200 ${
+            dragging ? "border-gold shadow-[0_0_0_3px_rgba(139,124,255,.18)]" : "border-line focus-within:border-gold/50 focus-within:shadow-[0_0_0_3px_rgba(139,124,255,.07)]"
           }`}
         >
           {uploading && (

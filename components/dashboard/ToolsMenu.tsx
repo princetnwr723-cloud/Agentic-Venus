@@ -97,7 +97,7 @@ export default function ToolsMenu({
                   >
                     {it.icon}
                     {it.dot && (
-                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-gold shadow-[0_0_8px_rgba(231,178,77,0.9)] ring-2 ring-panel" />
+                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-gold shadow-[0_0_8px_rgba(139,124,255,0.9)] ring-2 ring-panel" />
                     )}
                   </span>
                   <span className="min-w-0 flex-1">

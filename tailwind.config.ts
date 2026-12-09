@@ -21,6 +21,7 @@ const config: Config = {
         faint: v("faint"),
         gold: v("gold"),
         goldSoft: v("goldSoft"),
+        accent: v("accent2"),
         avatar: {
           teal: "#3FC9AE",
           amber: "#EFA83B",
@@ -39,10 +40,10 @@ const config: Config = {
         ],
       },
       borderRadius: {
-        xl2: "1.1rem",
+        xl2: "1.75rem",
       },
       boxShadow: {
-        panel: "0 1px 0 0 rgba(255,255,255,0.03) inset",
+        panel: "0 1px 0 0 rgba(255,255,255,0.04) inset, 0 10px 28px -14px rgba(0,0,0,0.35)",
       },
     },
   },

@@ -41,7 +41,7 @@ type Mood = BuddyState;
 type Tab = "buddies" | "mascots";
 type GroupFilter = BuddyGroup | "all";
 
-const GROUPS: GroupFilter[] = ["all", "animals", "creatures", "things", "nature", "food"];
+const GROUPS: GroupFilter[] = ["all", "coworkers", "animals", "creatures", "things", "nature", "food"];
 
 function Colours({ hex, onPick }: { hex: string; onPick: (h: string) => void }) {
   const [text, setText] = useState(hex);

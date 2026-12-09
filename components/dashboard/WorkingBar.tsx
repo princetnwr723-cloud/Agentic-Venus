@@ -54,7 +54,7 @@ const CSS = `
 @keyframes wb-dot { 0%, 80%, 100% { transform: translateY(0); opacity: .35; } 40% { transform: translateY(-3px); opacity: 1; } }
 @keyframes wb-slide { 0% { transform: translateX(-120%); } 100% { transform: translateX(380%); } }
 @keyframes wb-spin { to { transform: rotate(360deg); } }
-@keyframes wb-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(231,178,77,0); } 50% { box-shadow: 0 0 0 3px rgba(231,178,77,.10); } }
+@keyframes wb-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(139,124,255,0); } 50% { box-shadow: 0 0 0 3px rgba(139,124,255,.10); } }
 .wb-card { animation: wb-in .28s cubic-bezier(.2,.8,.2,1) both, wb-glow 3.2s ease-in-out infinite; }
 .wb-step { animation: wb-step-in .22s ease-out both; }
 .wb-shimmer {

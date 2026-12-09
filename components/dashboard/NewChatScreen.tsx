@@ -73,7 +73,7 @@ export default function NewChatScreen({
   return (
     <div ref={wrap} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain md:justify-center">
       <div className="flex flex-1 flex-col items-center justify-center px-6 pb-4 pt-6 text-center md:flex-none md:pb-6">
-        <div className="rise float-y mb-5 drop-shadow-[0_8px_24px_rgba(231,178,77,0.28)]">
+        <div className="rise float-y mb-5 drop-shadow-[0_8px_24px_rgba(139,124,255,0.28)]">
           <BotAvatar color={shown} size={76} working={busy} />
         </div>
 

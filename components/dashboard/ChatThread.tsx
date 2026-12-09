@@ -17,6 +17,9 @@ import FountFeedback from "@/components/fount/FountFeedback";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
 import { FixItButton } from "@/components/autorepair/AutoRepair";
+import BotAvatar from "@/components/BotAvatar";
+import { avatarFor, useAvatarStore } from "@/lib/avatar-activity";
+import type { AvatarColor } from "@/lib/bots";
 
 // runs before the screen is painted (so a chat never flashes at its top), and falls back to useEffect where there is no screen
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -82,6 +85,7 @@ export default function ChatThread({
   onRetry,
   replyingAt,
   agentName,
+  agentColor,
 }: {
   chatId?: string;
   messages: ChatMessage[];
@@ -93,7 +97,10 @@ export default function ChatThread({
   onRetry?: (text: string) => void;
   replyingAt?: number | null;
   agentName?: string;
+  /** the agent's avatar, shown beside its replies */
+  agentColor?: AvatarColor;
 }) {
+  useAvatarStore();
   const [copied, setCopied] = useState<number | null>(null);
   const [showDown, setShowDown] = useState(false); // true = the reader scrolled up, so the "scroll to latest" button is shown
 
@@ -184,7 +191,7 @@ export default function ChatThread({
         if (isAssistant && toolName) {
           return (
             <div key={i} data-msg={i} className="flex flex-col items-start">
-              <div className="flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-muted">
+              <div className="ml-11 flex items-center gap-2 rounded-2xl border border-line bg-panel px-3.5 py-2 text-xs text-muted">
                 <Wrench size={13} className="text-gold" aria-hidden="true" />
                 <span>Using <span className="font-mono text-ink">{toolName}</span>…</span>
               </div>
@@ -221,16 +228,20 @@ export default function ChatThread({
                           {sent.files.map((f, k) => <AttachCard key={k} name={f.name} kind={f.kind as AttachKind} preview={f.id ? previewFor(f.id) : undefined} />)}
                         </div>
                       )}
-                      {(sent.text.trim() || sent.files.length === 0) && <div className="whitespace-pre-wrap break-words rounded-[22px] bg-panel2 px-4 py-2.5 text-[15px] leading-relaxed text-ink">{sent.text}</div>}
+                      {(sent.text.trim() || sent.files.length === 0) && <div className="whitespace-pre-wrap break-words rounded-[22px] bg-accent px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-[0_6px_18px_rgba(91,76,245,0.28)]">{sent.text}</div>}
                     </>
                   );
                 })()}
               </div>
             ) : (
-              <div className="w-full max-w-full">
-                {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[11px] font-medium tracking-wide text-faint">{agentName}</p>}
+              <div className="flex w-full max-w-full items-start gap-3">
+                <div className="mt-0.5 w-8 shrink-0">
+                  {!sameSpeaker && agentColor && <BotAvatar color={avatarFor(chatId ?? null, agentColor)} size={32} animate="hover" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{agentName}</p>}
                 {showBubble && (
-                  <div className={`rounded-2xl text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-3 py-2 ring-1 ring-gold/50" : "px-0.5 py-1"}`}>
+                  <div className={`rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                     {st.s && (
                       <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                         <st.s.Icon size={13} /> {st.s.label}
@@ -286,6 +297,7 @@ export default function ChatThread({
                     </Tool>
                   )}
                   {isLast && chatId && !empty && <FountFeedback chatId={chatId} />}
+                </div>
                 </div>
               </div>
             )}

@@ -114,7 +114,7 @@
 
 /* login-screen glow blobs */
 .blob { position: absolute; border-radius: 9999px; filter: blur(60px); opacity: 0.5; will-change: transform; pointer-events: none; }
-.blob-a { width: 340px; height: 340px; left: -90px; top: -60px; background: #e7b24d; animation: blob-a 18s ease-in-out infinite alternate; }
+.blob-a { width: 340px; height: 340px; left: -90px; top: -60px; background: #6d5bff; animation: blob-a 18s ease-in-out infinite alternate; }
 .blob-b { width: 300px; height: 300px; right: -100px; top: 30%; background: #a98bf0; animation: blob-b 22s ease-in-out infinite alternate; }
 .blob-c { width: 340px; height: 340px; left: 10%; bottom: -120px; background: #3fc9ae; animation: blob-c 20s ease-in-out infinite alternate; }
 
@@ -157,7 +157,7 @@
     inset: -25%;
     z-index: -1;
     pointer-events: none;
-    background: radial-gradient(40% 35% at 20% 25%, rgba(231, 178, 77, 0.22), transparent 70%),
+    background: radial-gradient(40% 35% at 20% 25%, rgba(139, 124, 255, 0.22), transparent 70%),
       radial-gradient(38% 34% at 80% 20%, rgba(169, 139, 240, 0.2), transparent 70%),
       radial-gradient(45% 40% at 70% 85%, rgba(63, 201, 174, 0.16), transparent 70%);
     will-change: transform;

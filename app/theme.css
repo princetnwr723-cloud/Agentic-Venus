@@ -3,27 +3,29 @@
 
 :root,
 html[data-theme="dark"] {
-  --c-bg: 10 10 11;
-  --c-panel: 21 21 23;
-  --c-panel2: 27 27 31;
-  --c-line: 40 40 45;
-  --c-ink: 241 240 236;
-  --c-muted: 139 138 144;
-  --c-faint: 91 90 96;
-  --c-gold: 231 178 77;
-  --c-goldSoft: 58 46 23;
+  --c-bg: 8 8 11;
+  --c-panel: 17 17 21;
+  --c-panel2: 27 27 33;
+  --c-line: 38 38 46;
+  --c-ink: 244 244 248;
+  --c-muted: 146 146 160;
+  --c-faint: 96 96 110;
+  --c-gold: 139 124 255;      /* accent (violet). The token keeps its old name so every panel picks it up */
+  --c-goldSoft: 34 30 76;
+  --c-accent2: 91 76 245;     /* solid accent for buttons / user bubbles */
 }
 
 html[data-theme="light"] {
-  --c-bg: 246 246 249;
+  --c-bg: 245 245 249;
   --c-panel: 255 255 255;
-  --c-panel2: 240 240 245;
-  --c-line: 224 224 232;
-  --c-ink: 20 20 26;
-  --c-muted: 99 99 112;
-  --c-faint: 142 142 156;
-  --c-gold: 168 104 8;
-  --c-goldSoft: 253 240 211;
+  --c-panel2: 238 238 245;
+  --c-line: 223 223 233;
+  --c-ink: 18 18 26;
+  --c-muted: 98 98 114;
+  --c-faint: 140 140 156;
+  --c-gold: 79 70 229;
+  --c-goldSoft: 232 230 253;
+  --c-accent2: 91 76 245;
   color-scheme: light;
 }
 html[data-theme="dark"] { color-scheme: dark; }
@@ -36,7 +38,7 @@ body {
 
 html[data-theme="light"] * { scrollbar-color: #c9c9d3 transparent; }
 html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #c9c9d3; }
-html[data-theme="light"] :focus-visible { outline-color: #a86808; }
+html[data-theme="light"] :focus-visible { outline-color: #4f46e5; }
 
 /* ---------- Light mode: things that were written for a dark page ---------- */
 
@@ -107,8 +109,8 @@ html[data-theme="light"] :is(
   [class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [class*="bg-[#101012]"], [class*="bg-[#1a1a1f]"],
   [class*="bg-[#07100c]"], [class*="bg-[#082a21]"], [class*="bg-[#0d4a36]"], [class*="bg-[#0b3a2c]"]
 ) {
-  --c-bg: 10 10 11; --c-panel: 21 21 23; --c-panel2: 27 27 31; --c-line: 40 40 45;
-  --c-ink: 241 240 236; --c-muted: 139 138 144; --c-faint: 91 90 96; --c-gold: 231 178 77; --c-goldSoft: 58 46 23;
+  --c-bg: 8 8 11; --c-panel: 17 17 21; --c-panel2: 27 27 33; --c-line: 38 38 46;
+  --c-ink: 244 244 248; --c-muted: 146 146 160; --c-faint: 96 96 110; --c-gold: 139 124 255; --c-goldSoft: 34 30 76;
   color: rgb(var(--c-ink));
 }
 html[data-theme="light"] :is([class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [class*="bg-[#101012]"], [class*="bg-[#1a1a1f]"]) .bg-white\/5 { background-color: rgba(255, 255, 255, 0.05); }

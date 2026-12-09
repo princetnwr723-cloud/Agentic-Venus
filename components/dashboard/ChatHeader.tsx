@@ -6,6 +6,7 @@ import {
   Activity,
   Bell,
   Brain,
+  ChevronDown,
   Clock,
   KeyRound,
   LayoutDashboard,
@@ -58,8 +59,8 @@ function IconBtn({ d }: { d: Def }) {
       title={d.label}
       aria-label={d.label}
       aria-pressed={d.active}
-      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
-        d.active ? "bg-panel2 text-ink" : "text-muted"
+      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
+        d.active ? "bg-goldSoft text-gold" : "text-muted"
       }`}
     >
       {d.icon(16)}
@@ -229,7 +230,7 @@ export default function ChatHeader({
   );
 
   const shellCls =
-    "glass-m relative z-30 flex items-center justify-between gap-2 border-b border-line bg-panel/80 px-3 pb-2.5 pt-[calc(var(--sat)+0.625rem)] backdrop-blur sm:px-5 sm:pb-3 sm:pt-[calc(var(--sat)+0.75rem)]";
+    "glass-m relative z-30 flex items-center justify-between gap-2 border-b border-line bg-panel/80 px-3 pb-2 pt-[calc(var(--sat)+0.5rem)] backdrop-blur sm:px-4 sm:pb-2.5 sm:pt-[calc(var(--sat)+0.625rem)]";
 
   return (
     <>
@@ -266,19 +267,21 @@ export default function ChatHeader({
               type="button"
               onClick={onIdentity}
               title="Open profile · change avatar"
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-0.5 pl-1 pr-2 text-left hover:bg-panel2/60"
+              className="group flex min-w-0 items-center gap-2.5 rounded-full py-1 pl-1.5 pr-3 text-left transition-colors hover:bg-panel2"
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center">
-                <BotAvatar color={shown} size={40} working={working} />
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+                <BotAvatar color={shown} size={36} working={working} />
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-[15px] font-medium text-ink md:text-sm">{name}</span>
-                <span className="flex items-center gap-1.5 text-[11px] text-muted">
+                <span className="block truncate text-[15px] font-medium leading-tight text-ink">{name}</span>
+                <span className="flex items-center gap-1.5 text-[11px] leading-tight text-muted">
                   <span className={`h-1.5 w-1.5 rounded-full ${working ? "animate-pulse bg-gold" : "bg-avatar-teal"}`} />
                   {working ? "Working…" : "Online"}
                 </span>
               </span>
+              <ChevronDown size={14} className="shrink-0 text-faint transition-colors group-hover:text-ink" />
             </button>
+            <span className="min-w-0 flex-1" />
 
             {mobile ? (
               /* phone: the computer button and the three dots, nothing else */
@@ -294,7 +297,7 @@ export default function ChatHeader({
                 >
                   <Globe size={20} />
                   {pcDef.dot && (
-                    <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(231,178,77,0.9)]" />
+                    <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(139,124,255,0.9)]" />
                   )}
                 </button>
                 <button
