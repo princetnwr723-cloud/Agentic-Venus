@@ -1,5 +1,4 @@
 /** One small POST helper for the PC panel's routes (the secure fetch adds the sign-in token). */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function pcPost<T = any>(url: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));

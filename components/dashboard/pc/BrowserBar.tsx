@@ -39,7 +39,6 @@ export default function BrowserBar({
   const input = useRef<HTMLInputElement>(null);
 
   const call = useCallback(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (action: string, extra: Record<string, unknown> = {}) => pcPost<any>("/api/e2b/tabs", { action, apiKey, sandboxId, ...extra }),
     [apiKey, sandboxId],
   );

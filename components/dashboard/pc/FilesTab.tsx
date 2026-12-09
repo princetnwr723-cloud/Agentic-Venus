@@ -17,7 +17,6 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
   const [folder, setFolder] = useState<string | null>(null);
   const pick = useRef<HTMLInputElement>(null);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const call = useCallback((action: string, extra: Record<string, unknown> = {}) => pcPost<any>("/api/e2b/fs", { action, apiKey, sandboxId, ...extra }), [apiKey, sandboxId]);
 
   const load = useCallback(async (p: string) => {
