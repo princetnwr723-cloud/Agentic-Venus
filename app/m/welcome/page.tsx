@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Caveat } from "next/font/google";
 import BotAvatar from "@/components/BotAvatar";
 
-const hand = Caveat({ subsets: ["latin"], weight: ["600", "700"], display: "swap" });
+// A handwriting look from the fonts the phone already has. (A downloaded Google font made the Vercel build fail: "An error occurred in next/font".)
+const HAND = { fontFamily: '"Segoe Print", "Bradley Hand", "Marker Felt", "Noteworthy", "Comic Sans MS", cursive' } as const;
 
 const TEAM = [
   { name: "Appu", color: "orange-calm", line: "Here's your week: Mon 10:00 Dentist…" },
@@ -99,7 +99,7 @@ export default function Welcome() {
     >
       <div className="flex justify-end"><button onClick={done} className="press px-2 py-1 text-[16px] font-medium text-[#3b82f6]">Done</button></div>
 
-      <h1 key={i} className={`${hand.className} rise mx-auto mt-6 max-w-[16ch] text-center text-[40px] font-bold leading-[1.05]`}>{SLIDES[i].title}</h1>
+      <h1 key={i} style={HAND} className="rise mx-auto mt-6 max-w-[16ch] text-center text-[40px] font-bold leading-[1.05]">{SLIDES[i].title}</h1>
       <div className="mx-auto mt-2 h-0.5 w-40 rounded-full bg-line" />
 
       <div key={`c${i}`} className="rise mt-8 flex-1" style={{ animationDelay: "80ms" }}>
