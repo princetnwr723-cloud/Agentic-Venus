@@ -22,7 +22,7 @@ Things marked **YOU** cannot be done by code alone.
 | Hinglish / Hindi / multi-language injection shield | `lib/shield.ts`, `lib/agent/risk.ts` |
 | Monitoring + status page | `lib/monitor.ts`, `app/api/status/route.ts`, `app/status/page.tsx` |
 | Legal + data rights | `app/terms`, `app/privacy`, `app/account`, `app/api/account/route.ts`, `lib/account-core.ts` |
-| MCP connector catalog (logos, search, one-click) | `lib/mcp/catalog.ts`, `lib/mcp/catalog-server.ts`, `app/api/connectors/catalog/*`, `components/dashboard/McpCatalogBrowser.tsx`, `components/dashboard/ConnectorsModal.tsx` |
+| Connectors (Composio: apps, tools, sign-in, per-chat and universal) | `lib/composio.ts`, `lib/composio-store.ts`, `lib/tools/composio-tools.ts`, `app/api/composio/route.ts`, `components/connectors/*`, `docs/COMPOSIO.md` |
 | 221 eval tasks + nightly run | `evals/suite.json`, `scripts/build-eval-suite.py`, `scripts/eval-suite.mjs`, `.github/workflows/quality-evals.yml` |
 | Cloud computer: human-like input, captcha hand-off, proxy presets | `lib/pc-runner-script.ts`, `lib/proxy-presets.ts`, `app/vpassword/page.tsx` |
 | Semantic memory engine (not connected yet) | `lib/embed.ts` |

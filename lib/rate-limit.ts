@@ -77,6 +77,7 @@ export const USER_RULES: Array<{ test: RegExp; rule: Rule }> = [
   { test: /^\/api\/e2b\/create/, rule: { name: "pc-create", limit: 6, windowMs: HOUR } },
   { test: /^\/api\/e2b\/(shell|screen)/, rule: { name: "pc-io", limit: 300, windowMs: MIN } },
   // each search can fire outbound probes to other servers
+  { test: /^\/api\/composio/, rule: { name: "composio", limit: 240, windowMs: MIN } },
   { test: /^\/api\/connectors\/mcp-search/, rule: { name: "mcp-search", limit: 40, windowMs: MIN } },
   { test: /^\/api\/connectors\/catalog/, rule: { name: "mcp-catalog", limit: 120, windowMs: MIN } },
   { test: /^\/api\/connectors\/(mcp-oauth|oauth)\/start/, rule: { name: "oauth-start", limit: 20, windowMs: MIN } },

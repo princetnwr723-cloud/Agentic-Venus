@@ -57,7 +57,7 @@ import SettingsModal from "@/components/dashboard/SettingsModal";
 import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import TeamPanel from "@/components/dashboard/TeamPanel";
-import ConnectorsModal from "@/components/dashboard/ConnectorsModal";
+import ConnectorsModal from "@/components/connectors/ConnectorsModal";
 import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import { DOCK_EVENT, type DockDetail } from "@/lib/artifact-dock";
 import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
@@ -966,32 +966,33 @@ export default function DashboardPage() {
 
 
   /**
-   * "connect canva" / "firecrawl mcp <url>" / "disconnect canva": done by code, so it works in the middle of other work
-   * and is never mixed into the task the agent was busy with. If it cannot finish, the agent gets the reason and takes over.
+   * "connect gmail" / "disconnect notion": done by code, so it works in the middle of other work
+   * and is never mixed into the task the agent was busy with. Every app comes from Composio. If it cannot finish, the agent gets the reason and takes over.
    */
   async function runConnectCommand(chat: Chat, cmd: ConnectIntent): Promise<{ handled: boolean; hint: string }> {
     if (!user) return { handled: false, hint: "" };
-    const label = cmd.name || "the service";
-    workStart(chat.id, cmd.kind === "remove" ? `Disconnecting ${label}…` : `Connecting ${label}…`, "connect");
+    const verb = cmd.kind === "remove" ? "disconnect" : "connect";
+    if (!cmd.name) return { handled: false, hint: `\n\nThe owner asked to ${verb} an app but did not say which one. Ask which app (Gmail, Notion, Slack, GitHub ...).` };
+    workStart(chat.id, cmd.kind === "remove" ? `Disconnecting ${cmd.name}…` : `Connecting ${cmd.name}…`, "connect");
     try {
-      const r = cmd.kind === "remove"
-        ? await execTool(chat, "connect.remove", { name: cmd.name }, false)
-        : await execTool(chat, "connect.service", { name: cmd.name, ...(cmd.url ? { url: cmd.url } : {}), ...(cmd.key ? { key: cmd.key } : {}) }, false);
-      const text = r.text;
-      if (/^The user declined/i.test(text)) { say(chat.id, "Okay, nothing was changed."); return { handled: true, hint: "" }; }
-      if (/^ERROR:/.test(text)) {
-        return { handled: false, hint: `\n\nThe owner just asked to ${cmd.kind === "remove" ? "disconnect" : "connect"} "${label}". The tool answered: ${text.slice(0, 600)}\nFollow the instruction in that answer (for example web.search the official MCP address, then call connect.service again with url) and tell the owner what happened.` };
+      const api = async (body: Record<string, unknown>) => readJson(await fetch("/api/composio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+      if (cmd.kind === "remove") {
+        const found = await api({ action: "toolkits", q: cmd.name, size: 6 });
+        const hit = Array.isArray(found.items) ? (found.items[0] as { slug: string; name: string } | undefined) : undefined;
+        if (!hit) { say(chat.id, `I could not find an app called “${cmd.name}”.`); return { handled: true, hint: "" }; }
+        await api({ action: "disconnect", app: hit.slug, chatId: chat.id });
+        delete toolCache.current[chat.id];
+        say(chat.id, `✅ Disconnected ${hit.name}.`);
+        return { handled: true, hint: "" };
       }
-      const picked = /Matched "[^"]*" to ([^(]+)\(([^,)]+)/.exec(text);
-      const pickedNote = picked ? ` I picked **${picked[1].trim()}** (${picked[2].trim()}). If that is the wrong service, send me its MCP address.` : "";
+      const r = await execTool(chat, "composio.connect", { app: cmd.name }, false);
       delete toolCache.current[chat.id]; // the next message sees the new tool list
-      if (/SIGN-IN CARD SHOWN/.test(text)) say(chat.id, `👆 Press **Connect** on the card above and sign in.${pickedNote} The tools appear on their own when you are done.`);
-      else if (/^Disconnected/i.test(text)) say(chat.id, `✅ ${text}`);
-      else if (/already connected/i.test(text)) say(chat.id, "✅ Already connected. The agent can use it.");
-      else say(chat.id, `✅ Connected.${pickedNote} The agent can use its tools from now on.`);
+      if (/^ERROR:/.test(r.text)) return { handled: false, hint: `\n\nThe owner just asked to connect "${cmd.name}". composio.connect answered: ${r.text.slice(0, 500)}\nTell the owner what happened and what to do next.` };
+      if (/already signed in/i.test(r.text)) say(chat.id, "✅ Already connected. The agent can use it now.");
+      else say(chat.id, "👆 Press **Connect** on the card above and sign in. The tools appear on their own when you are done.");
       return { handled: true, hint: "" };
     } catch (err) {
-      return { handled: false, hint: `\n\nThe owner just asked to connect "${label}" but the connect call failed: ${err instanceof Error ? err.message : "unknown error"}. Try connect.service yourself and tell the owner what happened.` };
+      return { handled: false, hint: `\n\nThe owner just asked to ${verb} "${cmd.name}" but the call failed: ${err instanceof Error ? err.message : "unknown error"}. Try composio.connect yourself and tell the owner what happened.` };
     } finally { workEnd(chat.id, "connect"); }
   }
 
@@ -1006,8 +1007,8 @@ export default function DashboardPage() {
       if (r?.repo?.owner) repo = `${r.repo.owner}/${r.repo.name}`;
     } catch { /* no info: treated as not cloned */ }
     const live = chatsRef.current.find((c) => c.id === chat.id) ?? chat;
-    const hasGithub = Boolean(live.connectors?.github || live.connectors?.["oauth:github_oauth"]);
-    const noGithub = hasGithub ? "" : " GitHub is NOT connected for this chat: tell the owner to open Connectors → GitHub and paste a token with write access, then try again.";
+    const hasGithub = Boolean(live.connectors?.["composio:github"]);
+    const noGithub = hasGithub ? "" : " GitHub is NOT connected for this chat: call composio.connect with app github so the owner gets a Connect button, then continue.";
     if (repo) {
       return `\n\nREPO TASK: the repository ${repo} is already cloned in the owner's workspace. Make the file change with repo.write_file (one call per file) and then repo.push. Do NOT open the computer. If the owner means a DIFFERENT repository, use github.put_files for that one instead.${noGithub}`;
     }
@@ -1016,40 +1017,6 @@ export default function DashboardPage() {
 
 
   /** Calls the template API of the account (list, get, save, delete). */
-  // ---- Connectors ----
-
-  async function testConnector(kind: string, token: string): Promise<{ ok: boolean; label?: string; error?: string }> {
-    if (!user) return { ok: false, error: "Not signed in." };
-    const res = await fetch("/api/connectors/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, token }) });
-    return readJson(res);
-  }
-
-  // Writes ONE key at a time, so a connector the server added (e.g. the agent's own inbox) is never overwritten.
-  async function saveConnector(kind: string, token: string, forChatId?: string) {
-    if (!user || !(forChatId || activeChat)) return;
-    const chatId = forChatId ?? (activeChat as Chat).id;
-    const ref = doc(db, "users", user.uid, "chats", chatId);
-    const name = `conn.${chatId.toLowerCase()}.${kind.toLowerCase().replace(/[^a-z0-9:]+/g, "_")}`;
-    const next = { ...(chatsRef.current.find((c) => c.id === chatId)?.connectors ?? {}) };
-    try {
-      if (kind.startsWith("auto:")) {
-        if (token) { await updateDoc(ref, new FieldPath("connectors", kind), token); next[kind] = token; }
-        else { await updateDoc(ref, new FieldPath("connectors", kind), deleteField()); delete next[kind]; }
-      } else if (token) {
-        const r = await readJson(await fetch("/api/vault", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "set", name, value: token }) }));
-        if (r.error) throw new Error(r.error);
-        await updateDoc(ref, new FieldPath("connectors", kind), r.placeholder as string);
-        next[kind] = r.placeholder as string;
-      } else {
-        await updateDoc(ref, new FieldPath("connectors", kind), deleteField());
-        delete next[kind];
-        await fetch("/api/vault", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete", name }) }).catch(() => {});
-      }
-    } catch (e) { setPcMessage(`⚠️ Could not save the connector: ${e instanceof Error ? e.message : "unknown error"}`); return; }
-    patchChat(chatId, { connectors: next });
-    delete toolCache.current[chatId];
-  }
-
   // ---- Artifacts ----
 
   /** A teammate builds a website / app (one html page) as an artifact: one model call, the result carries the artifact block the chat draws. */
@@ -1318,8 +1285,8 @@ export default function DashboardPage() {
     }
     extraSystem += extra + connectHint;
     // the owner's connected services: say so on EVERY message, so the agent uses them where they fit (and never forgets them in a long chat)
-    const liveSvc = Object.keys(chatsRef.current.find((c) => c.id === chat.id)?.connectors ?? {}).filter((k) => /^(mcp|api|oauth):/.test(k));
-    if (liveSvc.length) extraSystem += `\n\nCONNECTED SERVICES (chosen by the owner): ${liveSvc.join(", ")}. When a task fits what one of them does, use ITS tools (the mcp_*, api_*, oauth_* groups in your tool list) before web.read or the cloud browser. Example: research or scraping with a connected Firecrawl means the firecrawl tools.`;
+    const liveSvc = Object.keys(chatsRef.current.find((c) => c.id === chat.id)?.connectors ?? {}).filter((k) => k.startsWith("composio:")).map((k) => k.slice(9));
+    if (liveSvc.length) extraSystem += `\n\nCONNECTED APPS (chosen by the owner, via Composio): ${liveSvc.join(", ")}. When a task fits one of them, use ITS tools (the composio_* groups in your tool list, or composio.search then composio.run) before web.read or the cloud browser.`;
 
     // the user switched on Computer mode: that is an explicit order
     if (e2bKey && computerMode) {
@@ -1626,7 +1593,7 @@ export default function DashboardPage() {
         <RoutinesPanel open={routinesOpen} onClose={() => { setRoutinesOpen(false); setRoutinePrefill(null); }} chatName={activeChat.agentName} routines={routines} prefillInstructions={routinePrefill} busyId={runningRoutineId} onCreate={handleCreateRoutine} onToggle={handleToggleRoutine} onDelete={handleDeleteRoutine} onRunNow={handleRunRoutineNow} />
       )}
       {activeChat && (
-        <ConnectorsModal open={connectorsOpen} onClose={() => setConnectorsOpen(false)} chatName={activeChat.agentName} chatId={activeChat.id} getToken={() => user!.getIdToken()} connectors={activeChat.connectors ?? {}} onTest={testConnector} onSave={saveConnector} />
+        <ConnectorsModal open={connectorsOpen} onClose={() => setConnectorsOpen(false)} chatName={activeChat.agentName} chatId={activeChat.id} getToken={() => user!.getIdToken()} onChanged={() => { delete toolCache.current[activeChat.id]; }} />
       )}
       {activeChat && (
         <IdentityPanel

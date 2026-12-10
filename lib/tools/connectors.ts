@@ -1,5 +1,6 @@
 import { getAdminDb } from "@/lib/firebase-admin";
 import { isPlaceholder, resolveValue, vaultPut } from "@/lib/vault";
+import { universalApps } from "@/lib/composio-store";
 import type { ToolCtx } from "./types";
 
 /**
@@ -15,6 +16,8 @@ export async function resolveConnectorsSafe(uid: string, stored: Record<string, 
     if (!isPlaceholder(v)) { connectors[k] = v; continue; }
     try { connectors[k] = await resolveValue(uid, v); } catch { broken.push(k); }
   }
+  // Composio apps the owner switched on for ALL chats (the universal list) are added to every chat's connectors.
+  try { for (const app of await universalApps(uid)) if (!connectors[`composio:${app}`]) connectors[`composio:${app}`] = "1"; } catch { /* the chat's own apps still work */ }
   return { connectors, broken };
 }
 

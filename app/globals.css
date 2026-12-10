@@ -706,3 +706,10 @@ body {
 @media (min-width: 768px) {
   body[data-art-dock] { --art-w: clamp(420px, 48vw, 860px); }
 }
+
+/* Connectors: the app drawer slides in from the right; reduced-motion users get it instantly */
+@keyframes av-slide-in { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+.av-slide-in { animation: av-slide-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes av-lit { 0%, 100% { box-shadow: 0 0 0 0 rgb(63 201 174 / 0.55); } 50% { box-shadow: 0 0 0 5px rgb(63 201 174 / 0); } }
+.av-lit { animation: av-lit 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .av-slide-in, .av-lit { animation: none; } }

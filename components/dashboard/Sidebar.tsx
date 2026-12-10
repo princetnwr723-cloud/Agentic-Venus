@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Brain, ChevronDown, ChevronsUpDown, Inbox, Key, LogOut, MapPin, Menu, Moon, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Brain, ChevronDown, ChevronsUpDown, Inbox, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -211,7 +211,7 @@ export default function Sidebar({
             {inbox.count > 0 && <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{inbox.count}</span>}
           </button>
           {([
-            { key: "vmaps", label: "Vmaps", hint: "maps & leads", icon: <MapPin size={17} />, go: () => router.push("/vmaps") },
+            { key: "connectors", label: "Connectors", hint: "all apps", icon: <Plug size={17} />, go: () => router.push("/connectors") },
             { key: "runs", label: "Runs", hint: "background", icon: <Activity size={17} />, go: () => router.push("/runs") },
             { key: "skills", label: "Memory & Skills", hint: "", icon: <Brain size={17} />, go: () => router.push(activeId ? `/skills?chat=${activeId}` : "/skills") },
           ] as const).map((l) => (
