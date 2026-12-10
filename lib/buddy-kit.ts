@@ -1,4 +1,4 @@
-// Buddies: 300+ animated 3D cube-style characters (shapes) x ANY colour x 9 faces.
+// Buddies: 300+ animated unique 3D characters (shapes) x ANY colour x 9 faces.
 // This file holds the shared types + tiny helpers used by the catalog files.
 //
 // A buddy value looks like:   "bd.cat:#ffa94d"        (shape + colour)
@@ -60,14 +60,14 @@ export type BuddyMotion =
   | "waddle"
   | "roll";
 
-export type BuddyGroup = "classic" | "cubes" | "gems" | "rounds" | "cans";
+export type BuddyGroup = "boxes" | "prisms" | "gems" | "cans" | "rounds";
 
 export const BUDDY_GROUP_LABELS: Record<BuddyGroup, string> = {
-  classic: "Classic",
-  cubes: "Cubes",
-  gems: "Gems & hex",
-  rounds: "Rounds",
+  boxes: "Boxes",
+  prisms: "Prisms",
+  gems: "Gems & cones",
   cans: "Cans",
+  rounds: "Rounds",
 };
 
 export type BuddyValue = `bd.${string}:#${string}`;

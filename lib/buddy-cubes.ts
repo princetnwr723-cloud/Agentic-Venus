@@ -1,453 +1,450 @@
 import { b, type BuddyDef, type BuddyFace, type BuddyGroup, type BuddyMotion } from "@/lib/buddy-kit";
 
-// 3D cube-style buddies. Every body is built from real 3-tone faces (top = lighter, left = main, right = darker)
-// with a dark visor on the front, so they look like glossy little 3D toys and work in Night and Light mode.
+// 3D toy buddies, no add-ons: every buddy is its own body shape.
 //
-//   27 body shapes  x  12 toppers (none, antenna, ears, horns, crown, halo...)  =  324 buddies
-//   + the 14 classic coworkers (ids cw-*), now drawn bigger with the same engine.
-//
-// All shapes are plain SVG in a 100 x 100 box. Colour tokens (@c main, @d darker, @l lighter, @k ink ...) are
-// swapped for real colours at render time (see lib/buddies.ts), so ANY colour works.
+// Shapes are generated from a few real 3D recipes, each drawn with true shaded faces (light from the top-left),
+// a lighter top and a dark visor laid flat on one side:
+//   - polygon lathes: 3, 4, 5, 6 and 8 sided columns, rotated and stretched, with 15 profiles
+//     (straight, tapered, pyramid, tiers, mushroom, gem, barrel, hourglass, spool, goblet...)
+//   - round lathes: the same 15 profiles turned on a lathe (cans, cones, pots, barrels...)
+//   - round bodies: orbs, eggs, pears, pills, domes, tiles, snowmen, gumdrops
+// Colour tokens (@c main, @d darker, @l lighter, @k ink, @a @e @f @h @i in-between shades) are swapped for real
+// colours at render time (see lib/buddies.ts), so ANY colour works.
 
 const CX = 50;
-const GROUND = 92; // lowest point of every body
+const GROUND = 92;
 const f1 = (n: number) => String(+n.toFixed(1));
 const pt = (x: number, y: number) => `${f1(x)} ${f1(y)}`;
+const rad = (d: number) => (d * Math.PI) / 180;
 
-type Anchor = {
-  /** y of the middle of the top surface (where toppers stand) */
-  y: number;
-  /** topper scale (1 = made for a cube that is 84 wide) */
-  k: number;
-  /** headphone cups: y and half distance between them */
-  cupY: number;
-  cupHW: number;
-};
+type Built = { svg: string; eyes: [number, number, number, number?]; skew?: number };
+type Sec = { rt: number; rb: number; h: number };
 
-type Built = {
-  svg: string;
-  eyes: [number, number, number, number?];
-  skew?: number;
-  anchor: Anchor;
-};
+const SHADES: [number, string][] = [
+  [0, "c"],
+  [0.06, "a"],
+  [0.12, "e"],
+  [0.17, "f"],
+  [0.22, "d"],
+  [0.3, "h"],
+  [0.38, "i"],
+];
+const shade = (q: number) => "@" + SHADES.reduce((best, cur) => (Math.abs(cur[0] - q) < Math.abs(best[0] - q) ? cur : best))[1];
 
-type Layer = { hw: number; hh: number; h: number; hw2?: number; hh2?: number };
-
-/** eye size so the eyes + mouth fit a visor of height H and width W */
 const eyeScale = (H: number, W: number, cap = 0.95) => Math.max(0.4, Math.min((H * 0.9) / 24.6, W * 0.031, cap));
 
-const GLOSS = (d: string, w = 2.6, o = 0.5) =>
-  `<path d="${d}" stroke="#fff" stroke-width="${w}" stroke-linecap="round" fill="none" opacity="${o}"/>`;
+const GLOSS = (d: string, w = 2.6, o = 0.5) => `<path d="${d}" stroke="#fff" stroke-width="${w}" stroke-linecap="round" fill="none" opacity="${o}"/>`;
 
-// ---------------------------------------------------------------- prisms (cubes, slabs, towers, stacks)
+type P2 = [number, number];
 
-function prisms(layers: Layer[], faceLayer: number, opt: { sw?: number; vTop?: number; vBot?: number; k?: number } = {}): Built {
-  const sw = opt.sw ?? 6;
-  let svg = "";
-  let yBot = GROUND - (layers[0].hh2 ?? layers[0].hh);
-  let eyes: Built["eyes"] = [50, 60, 14, 0.7];
-  let skew = 0.5;
-  let topY = 0;
-  let topHW = 0;
-  let topHH = 0;
+/** a dark visor drawn on a (possibly sloped / tapered) quad, with the eyes centred on it */
+function visorOn(P: (u: number, v: number) => P2, v0: number, v1: number): { svg: string; eyes: Built["eyes"] } {
+  const u0 = 0.13;
+  const u1 = 0.87;
+  const a = P(u0, v0);
+  const bb = P(u1, v0);
+  const c = P(u1, v1);
+  const d = P(u0, v1);
+  let svg = `<path d="M${pt(...a)}L${pt(...bb)}L${pt(...c)}L${pt(...d)}Z" fill="@k" stroke="@k" stroke-width="4" stroke-linejoin="round"/>`;
+  svg += GLOSS(`M${pt(a[0] + 5, a[1] + 3.5 + (bb[1] - a[1]) * 0.06)}L${pt(a[0] + 12, a[1] + 3.5 + (bb[1] - a[1]) * 0.16)}`, 1.8, 0.28);
+  const vc = v0 + (v1 - v0) * 0.4;
+  const ctr = P(0.5, vc);
+  const H = Math.abs(P(0.5, v1)[1] - P(0.5, v0)[1]);
+  const W = Math.abs(P(u1, vc)[0] - P(u0, vc)[0]);
+  const s = eyeScale(H, W);
+  return { svg, eyes: [ctr[0], ctr[1], 18 * s, s] };
+}
 
-  layers.forEach((l, i) => {
-    const hw2 = l.hw2 ?? l.hw;
-    const hh2 = l.hh2 ?? l.hh;
-    const yTop = yBot - l.h;
-    const L: [number, number] = [CX - l.hw, yTop];
-    const T: [number, number] = [CX, yTop - l.hh];
-    const R: [number, number] = [CX + l.hw, yTop];
-    const B: [number, number] = [CX, yTop + l.hh];
-    const Lb: [number, number] = [CX - hw2, yBot];
-    const Bb: [number, number] = [CX, yBot + hh2];
-    const Rb: [number, number] = [CX + hw2, yBot];
-    const st = (c: string) => `fill="${c}" stroke="${c}" stroke-width="${sw}" stroke-linejoin="round"`;
+// ---------------------------------------------------------------- polygon lathe (3D columns with 3, 4, 5, 6, 8 sides)
 
-    svg += `<path d="M${pt(...L)}L${pt(...B)}L${pt(...Bb)}L${pt(...Lb)}Z" ${st("@c")}/>`;
-    svg += `<path d="M${pt(...B)}L${pt(...R)}L${pt(...Rb)}L${pt(...Bb)}Z" ${st("@d")}/>`;
-    svg += `<path d="M${pt(...T)}L${pt(...R)}L${pt(...B)}L${pt(...L)}Z" ${st("@l")}/>`;
+function lathePoly(n: number, rot: number, ax: number, secsIn: Sec[], faceIdx: number, vr: [number, number], plate?: { v: number; H: number; sec: number }, s = 0.5): Built {
+  const angs = Array.from({ length: n }, (_, j) => rad(rot) + (2 * Math.PI * j) / n);
+  const maxSin = Math.max(...angs.map(Math.sin));
+  const minSin = Math.min(...angs.map(Math.sin));
+  const maxCos = Math.max(...angs.map((a) => Math.abs(Math.cos(a))));
+  const E = Math.atan(s);
 
-    // top-left edge shine + front edge shine
-    const ax = L[0] + (T[0] - L[0]) * 0.22;
-    const ay = L[1] + (T[1] - L[1]) * 0.22;
-    const bx = L[0] + (T[0] - L[0]) * 0.7;
-    const by = L[1] + (T[1] - L[1]) * 0.7;
-    const inx = (CX - ax) * 0.1;
-    const iny = (yTop - ay) * 0.1;
-    svg += GLOSS(`M${pt(ax + inx, ay + iny)}L${pt(bx + inx, by + iny)}`);
-    if (l.h > 16) svg += GLOSS(`M${pt(CX - 1.6, B[1] + 5)}L${pt(CX - 1.6, Bb[1] - 5)}`, 1.6, 0.2);
-
-    if (i === faceLayer) {
-      const u0 = 0.13;
-      const u1 = 0.87;
-      const v0 = opt.vTop ?? 0.3;
-      const v1 = opt.vBot ?? 0.9;
-      const P = (u: number, v: number): [number, number] => {
-        const tx = CX - l.hw + u * l.hw;
-        const ty = yTop + u * l.hh;
-        const bx2 = CX - hw2 + u * hw2;
-        const by2 = yBot + u * hh2;
-        return [tx + (bx2 - tx) * v, ty + (by2 - ty) * v];
-      };
-      const a = P(u0, v0);
-      const bb = P(u1, v0);
-      const c = P(u1, v1);
-      const d = P(u0, v1);
-      svg += `<path d="M${pt(...a)}L${pt(...bb)}L${pt(...c)}L${pt(...d)}Z" fill="@k" stroke="@k" stroke-width="4" stroke-linejoin="round"/>`;
-      svg += GLOSS(`M${pt(a[0] + 5, a[1] + 3.5)}L${pt(a[0] + 12, a[1] + 6.4)}`, 1.8, 0.28);
-      const uc = (u0 + u1) / 2;
-      const vc = v0 + (v1 - v0) * 0.4;
-      const ctr = P(uc, vc);
-      const H = (v1 - v0) * (l.h + uc * (hh2 - l.hh));
-      const W = (u1 - u0) * l.hw;
-      const s = eyeScale(H, W);
-      eyes = [ctr[0], ctr[1], 18 * s, s];
-      skew = l.hh / l.hw;
+  // stack the sections and, if the whole thing is too big for the 100 box, shrink it
+  const stack = (secs: Sec[]) => {
+    const rows: { yTop: number; yBot: number }[] = [];
+    let yBot = GROUND - secs[0].rb * s * maxSin;
+    for (const sc of secs) {
+      const yTop = yBot - sc.h;
+      rows.push({ yTop, yBot });
+      yBot = yTop;
     }
-    topY = yTop;
-    topHW = l.hw;
-    topHH = l.hh;
-    yBot = yTop;
+    return rows;
+  };
+  let secs = secsIn;
+  let rows = stack(secs);
+  const minY = Math.min(...secs.map((sc, i) => rows[i].yTop + sc.rt * s * minSin));
+  const halfW = Math.max(...secs.map((sc) => Math.max(sc.rt, sc.rb))) * ax * maxCos;
+  const f = Math.min(1, (GROUND - 9) / (GROUND - minY), 46 / halfW);
+  if (f < 0.999) {
+    secs = secs.map((sc) => ({ rt: sc.rt * f, rb: sc.rb * f, h: sc.h * f }));
+    rows = stack(secs);
+  }
+
+  const ring = (r: number, yc: number): P2[] => angs.map((a) => [CX + r * ax * Math.cos(a), yc + r * s * Math.sin(a)]);
+  let svg = "";
+  let eyes: Built["eyes"] = [50, 60, 14, 0.7];
+  let skew = 0;
+  let lastTop: P2[] = [];
+
+  secs.forEach((sc, i) => {
+    const { yTop, yBot } = rows[i];
+    const T = ring(sc.rt, yTop);
+    const B = ring(sc.rb, yBot);
+    const alpha = Math.atan2(sc.rb - sc.rt, sc.h);
+    const faces: { j: number; m: number }[] = [];
+    for (let j = 0; j < n; j++) {
+      const m = rad(0) + angs[j] + Math.PI / n;
+      if (Math.sin(m) * Math.cos(alpha) * Math.cos(E) + Math.sin(alpha) * Math.sin(E) > 0.02) faces.push({ j, m });
+    }
+    for (const { j, m } of faces) {
+      const j1 = (j + 1) % n;
+      const q = 0.44 * ((1 - Math.cos(m - rad(135))) / 2);
+      const col = shade(q);
+      svg += `<path d="M${pt(...T[j])}L${pt(...T[j1])}L${pt(...B[j1])}L${pt(...B[j])}Z" fill="${col}" stroke="${col}" stroke-width="6" stroke-linejoin="round"/>`;
+    }
+    const covered = i < secs.length - 1 && secs[i + 1].rb >= sc.rt - 0.01;
+    if (sc.rt > 0.6 && !covered) {
+      svg += `<path d="M${T.map((p) => pt(...p)).join("L")}Z" fill="@l" stroke="@l" stroke-width="6" stroke-linejoin="round"/>`;
+      lastTop = T;
+    }
+
+    if (plate && i === plate.sec) {
+      // gems and pyramids: a flat dark plate across the front instead of a visor on a sloped facet
+      const r = sc.rt + (sc.rb - sc.rt) * plate.v;
+      let cy = yTop + sc.h * plate.v + r * s * maxSin * 0.8;
+      let H = plate.H;
+      if (sc.rb < 0.5) {
+        // bipyramid: sit the plate on the girth, never lower than the bottom tip
+        const yg = yTop + r * s * maxSin;
+        H = Math.max(13, Math.min(plate.H, (yBot - yg + 2) / 0.45));
+        cy = yg - H * 0.05;
+      }
+      const W = Math.max(26, Math.min(0.95 * r * ax * maxCos * 1.6, 56));
+      const vis = visorPill(CX, cy, W, H);
+      svg += vis.svg;
+      eyes = vis.eyes;
+    } else if (!plate && i === faceIdx && faces.length) {
+      // the widest visible side wins; ties go to the left (lit) one
+      let best = faces[0];
+      let bw = -1;
+      for (const fc of faces) {
+        const w = Math.abs(T[(fc.j + 1) % n][0] - T[fc.j][0]) + Math.abs(B[(fc.j + 1) % n][0] - B[fc.j][0]);
+        if (w > bw + 1 || (Math.abs(w - bw) <= 1 && Math.cos(fc.m) < Math.cos(best.m))) {
+          best = fc;
+          bw = w;
+        }
+      }
+      let ja = best.j;
+      let jb = (best.j + 1) % n;
+      if (T[ja][0] > T[jb][0]) [ja, jb] = [jb, ja];
+      const [t0, t1, b0, b1] = [T[ja], T[jb], B[ja], B[jb]];
+      const P = (u: number, v: number): P2 => {
+        const tx = t0[0] + (t1[0] - t0[0]) * u;
+        const ty = t0[1] + (t1[1] - t0[1]) * u;
+        const bx = b0[0] + (b1[0] - b0[0]) * u;
+        const by = b0[1] + (b1[1] - b0[1]) * u;
+        return [tx + (bx - tx) * v, ty + (by - ty) * v];
+      };
+      const vis = visorOn(P, vr[0], vr[1]);
+      svg += vis.svg;
+      eyes = vis.eyes;
+      const dx = t1[0] - t0[0];
+      skew = Math.abs(dx) < 0.5 ? 0 : (t1[1] - t0[1]) / dx;
+    }
   });
 
-  void topHH;
-  return { svg, eyes, skew, anchor: { y: topY, k: opt.k ?? Math.min(1.15, Math.max(0.7, topHW / 42)), cupY: topY + 10, cupHW: topHW + 3 } };
+  // shine along the top-left edge of the highest top face
+  if (lastTop.length) {
+    let li = 0;
+    lastTop.forEach((p, k) => {
+      if (p[0] < lastTop[li][0]) li = k;
+    });
+    const a = lastTop[li];
+    const c = [lastTop[(li + 1) % n], lastTop[(li + n - 1) % n]].sort((p, q) => p[1] - q[1])[0];
+    const cy = lastTop.reduce((sum, p) => sum + p[1], 0) / n;
+    const at = (t: number): P2 => [a[0] + (c[0] - a[0]) * t + (CX - a[0]) * 0.08, a[1] + (c[1] - a[1]) * t + (cy - a[1]) * 0.1];
+    svg += GLOSS(`M${pt(...at(0.22))}L${pt(...at(0.68))}`);
+  }
+  return { svg, eyes, skew };
 }
 
-// ---------------------------------------------------------------- hexagon prisms
+// ---------------------------------------------------------------- round lathe (cans, cones, pots, barrels...)
 
-function hexPrism(hw: number, hh: number, h: number): Built {
-  const yBot = GROUND - hh;
-  const yT = yBot - h;
-  const A = [CX - hw / 2, yT - hh];
-  const B = [CX + hw / 2, yT - hh];
-  const C = [CX + hw, yT];
-  const D = [CX + hw / 2, yT + hh];
-  const E = [CX - hw / 2, yT + hh];
-  const F = [CX - hw, yT];
-  const dn = (p: number[]) => [p[0], p[1] + h];
-  const st = (c: string) => `fill="${c}" stroke="${c}" stroke-width="6" stroke-linejoin="round"`;
-  const poly = (...ps: number[][]) => `M${ps.map((p) => pt(p[0], p[1])).join("L")}Z`;
-  let svg = "";
-  svg += `<path d="${poly(F, E, dn(E), dn(F))}" ${st("@c")}/>`;
-  svg += `<path d="${poly(D, C, dn(C), dn(D))}" ${st("@d")}/>`;
-  svg += `<path d="${poly(E, D, dn(D), dn(E))}" ${st("@c")}/>`;
-  svg += `<path d="${poly(E, D, dn(D), dn(E))}" fill="#000" opacity=".1"/>`;
-  svg += `<path d="${poly(A, B, C, D, E, F)}" ${st("@l")}/>`;
-  svg += GLOSS(`M${pt(F[0] + 7, F[1] - 3)}L${pt(A[0] + 3, A[1] + 5)}`);
-  const vx0 = E[0] + 5;
-  const vx1 = D[0] - 5;
-  const vy0 = yT + hh + h * 0.26;
-  const vy1 = yT + hh + h * 0.9;
-  svg += `<rect x="${f1(vx0)}" y="${f1(vy0)}" width="${f1(vx1 - vx0)}" height="${f1(vy1 - vy0)}" rx="7" fill="@k" stroke="@k" stroke-width="3"/>`;
-  svg += GLOSS(`M${pt(vx0 + 5, vy0 + 4)}L${pt(vx0 + 12, vy0 + 4)}`, 1.8, 0.28);
-  const H = vy1 - vy0;
-  const s = eyeScale(H, vx1 - vx0);
-  return { svg, eyes: [CX, vy0 + H * 0.4, 18 * s, s], anchor: { y: yT, k: Math.min(1.1, Math.max(0.7, hw / 42)), cupY: yT + 8, cupHW: hw + 3 } };
-}
-
-// ---------------------------------------------------------------- gems (octahedra)
-
-function gem(hw: number, top: number, mid: number, bottom: number, k: number): Built {
-  const A = [CX, top];
-  const L = [CX - hw, mid];
-  const R = [CX + hw, mid];
-  const F = [CX, mid + (bottom - mid) * 0.22];
-  const D = [CX, bottom];
-  const poly = (...ps: number[][]) => `M${ps.map((p) => pt(p[0], p[1])).join("L")}Z`;
-  const st = (c: string) => `fill="${c}" stroke="${c}" stroke-width="5" stroke-linejoin="round"`;
-  let svg = "";
-  svg += `<path d="${poly(L, F, D)}" ${st("@c")}/>`;
-  svg += `<path d="${poly(L, F, D)}" fill="#000" opacity=".1"/>`;
-  svg += `<path d="${poly(F, R, D)}" ${st("@d")}/>`;
-  svg += `<path d="${poly(A, F, R)}" ${st("@c")}/>`;
-  svg += `<path d="${poly(A, L, F)}" ${st("@l")}/>`;
-  svg += GLOSS(`M${pt(CX - hw * 0.55, mid - (mid - top) * 0.32)}L${pt(CX - hw * 0.2, mid - (mid - top) * 0.62)}`, 2.8, 0.55);
-  const W = hw * 1.1;
-  const H = 24;
-  const vy = mid - 6;
-  svg += `<rect x="${f1(CX - W / 2)}" y="${f1(vy)}" width="${f1(W)}" height="${H}" rx="9" fill="@k" stroke="@k" stroke-width="3"/>`;
-  const s = eyeScale(H, W);
-  return { svg, eyes: [CX, vy + H * 0.4, 18 * s, s], anchor: { y: top + 4, k, cupY: mid - 2, cupHW: hw - 2 } };
-}
-
-// ---------------------------------------------------------------- cylinders
-
-function can(rx: number, ry: number, h: number, vTop = 0.18, vBot = 0.82, k = 0.9): Built {
-  const yBot = GROUND - ry;
-  const yTop = yBot - h;
-  let svg = "";
-  svg += `<path d="M${pt(CX - rx, yTop)}L${pt(CX - rx, yBot)}A${f1(rx)} ${f1(ry)} 0 0 0 ${pt(CX + rx, yBot)}L${pt(CX + rx, yTop)}Z" fill="@c" stroke="@c" stroke-width="5" stroke-linejoin="round"/>`;
-  // soft shading bands on the right side
-  const band = (t: number, op: number) => {
-    const xa = CX + rx * t;
-    const yb = yBot + ry * Math.sqrt(1 - t * t);
-    return `<path d="M${pt(xa, yTop)}L${pt(CX + rx, yTop)}L${pt(CX + rx, yBot)}A${f1(rx)} ${f1(ry)} 0 0 1 ${pt(xa, yb)}Z" fill="@d" opacity="${op}"/>`;
+function latheRound(secsIn: Sec[], faceIdx: number, vr: [number, number], s = 0.46): Built {
+  const stack = (secs: Sec[]) => {
+    const rows: { yTop: number; yBot: number }[] = [];
+    let yBot = GROUND - secs[0].rb * s;
+    for (const sc of secs) {
+      rows.push({ yTop: yBot - sc.h, yBot });
+      yBot -= sc.h;
+    }
+    return rows;
   };
-  svg += band(0.15, 0.4) + band(0.5, 0.5) + band(0.8, 0.6);
-  svg += `<ellipse cx="${CX}" cy="${f1(yTop)}" rx="${f1(rx)}" ry="${f1(ry)}" fill="@l" stroke="@l" stroke-width="4"/>`;
-  svg += `<ellipse cx="${CX}" cy="${f1(yTop)}" rx="${f1(rx * 0.78)}" ry="${f1(ry * 0.74)}" fill="none" stroke="@c" stroke-width="1.8" opacity=".55"/>`;
-  svg += GLOSS(`M${pt(CX - rx * 0.62, yTop + 4)}L${pt(CX - rx * 0.62, yBot - 4)}`, 3, 0.28);
-  // visor band that follows the curve
-  const w = rx * 0.76;
-  const q = Math.sqrt(1 - (w / rx) ** 2);
-  const y0 = yTop + h * vTop;
-  const y1 = yTop + h * vBot;
-  const cTop = y0 + 2 * ry - ry * q;
-  const cBot = y1 + 2 * ry - ry * q;
-  svg += `<path d="M${pt(CX - w, y0 + ry * q)}Q${pt(CX, cTop)} ${pt(CX + w, y0 + ry * q)}L${pt(CX + w, y1 + ry * q)}Q${pt(CX, cBot)} ${pt(CX - w, y1 + ry * q)}Z" fill="@k" stroke="@k" stroke-width="3" stroke-linejoin="round"/>`;
-  const H = y1 - y0;
-  const s = eyeScale(H, w * 2);
-  return { svg, eyes: [CX, y0 + ry + H * 0.4, 18 * s, s], anchor: { y: yTop, k, cupY: yTop + 8, cupHW: rx + 3 } };
+  let secs = secsIn;
+  let rows = stack(secs);
+  const minY = Math.min(...secs.map((sc, i) => rows[i].yTop - sc.rt * s));
+  const halfW = Math.max(...secs.map((sc) => Math.max(sc.rt, sc.rb)));
+  const f = Math.min(1, (GROUND - 9) / (GROUND - minY), 46 / halfW);
+  if (f < 0.999) {
+    secs = secs.map((sc) => ({ rt: sc.rt * f, rb: sc.rb * f, h: sc.h * f }));
+    rows = stack(secs);
+  }
+  let svg = "";
+  let eyes: Built["eyes"] = [50, 60, 14, 0.7];
+  secs.forEach((sc, i) => {
+    const { yTop, yBot } = rows[i];
+    const rbs = sc.rb * s;
+    const bottom = sc.rb < 0.5 ? `L${pt(CX + sc.rb, yBot)}` : `A${f1(sc.rb)} ${f1(rbs)} 0 0 0 ${pt(CX + sc.rb, yBot)}`;
+    svg += `<path d="M${pt(CX - sc.rt, yTop)}L${pt(CX - sc.rb, yBot)}${bottom}L${pt(CX + sc.rt, yTop)}Z" fill="@c" stroke="@c" stroke-width="5" stroke-linejoin="round"/>`;
+    [
+      [0.14, "a"],
+      [0.42, "e"],
+      [0.66, "d"],
+      [0.84, "h"],
+    ].forEach(([t, tok]) => {
+      const tt = t as number;
+      const xa = CX + sc.rt * tt;
+      const xb = CX + sc.rb * tt;
+      const yb = yBot + rbs * Math.sqrt(1 - tt * tt);
+      const arc = sc.rb < 0.5 ? `L${pt(xb, yb)}` : `A${f1(sc.rb)} ${f1(rbs)} 0 0 1 ${pt(xb, yb)}`;
+      svg += `<path d="M${pt(xa, yTop)}L${pt(CX + sc.rt, yTop)}L${pt(CX + sc.rb, yBot)}${arc}Z" fill="@${tok}"/>`;
+    });
+    const covered = i < secs.length - 1 && secs[i + 1].rb >= sc.rt - 0.01;
+    if (sc.rt > 0.6 && !covered) {
+      svg += `<ellipse cx="${CX}" cy="${f1(yTop)}" rx="${f1(sc.rt)}" ry="${f1(sc.rt * s)}" fill="@l" stroke="@l" stroke-width="4"/>`;
+      if (sc.rt > 14) svg += `<ellipse cx="${CX}" cy="${f1(yTop)}" rx="${f1(sc.rt * 0.78)}" ry="${f1(sc.rt * s * 0.74)}" fill="none" stroke="@c" stroke-width="1.8" opacity=".5"/>`;
+    }
+    if (sc.h > 14) svg += GLOSS(`M${pt(CX - sc.rt * 0.62, yTop + 5)}L${pt(CX - sc.rb * 0.62, yBot - 3)}`, 3, 0.26);
+    if (i === faceIdx) {
+      const rAt = (v: number) => sc.rt + (sc.rb - sc.rt) * v;
+      const yAt = (v: number) => yTop + sc.h * v;
+      const w = (v: number) => 0.76 * rAt(v);
+      const q = Math.sqrt(1 - 0.76 ** 2);
+      const edge = (v: number) => yAt(v) + rAt(v) * s * q;
+      const ctrl = (v: number) => yAt(v) + 2 * rAt(v) * s - rAt(v) * s * q;
+      const [v0, v1] = vr;
+      svg += `<path d="M${pt(CX - w(v0), edge(v0))}Q${pt(CX, ctrl(v0))} ${pt(CX + w(v0), edge(v0))}L${pt(CX + w(v1), edge(v1))}Q${pt(CX, ctrl(v1))} ${pt(CX - w(v1), edge(v1))}Z" fill="@k" stroke="@k" stroke-width="3" stroke-linejoin="round"/>`;
+      const vc = v0 + (v1 - v0) * 0.4;
+      const H = sc.h * (v1 - v0);
+      const sc2 = eyeScale(H, 2 * w(vc));
+      eyes = [CX, yAt(vc) + rAt(vc) * s, 18 * sc2, sc2];
+    }
+  });
+  return { svg, eyes };
 }
 
 // ---------------------------------------------------------------- round bodies
 
-function orb(r: number, k: number): Built {
-  const cy = GROUND - r;
-  let svg = "";
-  svg += `<circle cx="${CX + 2}" cy="${cy + 2}" r="${r}" fill="@d"/>`;
-  svg += `<circle cx="${CX}" cy="${cy}" r="${r}" fill="@c"/>`;
-  svg += `<path d="M${pt(CX - r * 0.62, cy - r * 0.55)}A${f1(r * 0.82)} ${f1(r * 0.82)} 0 0 1 ${pt(CX + r * 0.1, cy - r * 0.84)}" stroke="#fff" stroke-width="${f1(r * 0.12)}" stroke-linecap="round" fill="none" opacity=".4"/>`;
-  svg += `<ellipse cx="${f1(CX - r * 0.42)}" cy="${f1(cy - r * 0.62)}" rx="${f1(r * 0.2)}" ry="${f1(r * 0.1)}" transform="rotate(-35 ${f1(CX - r * 0.42)} ${f1(cy - r * 0.62)})" fill="#fff" opacity=".55"/>`;
-  const H = r * 0.72;
-  const W = r * 1.6;
-  const vy = cy - r * 0.3;
-  svg += `<rect x="${f1(CX - W / 2)}" y="${f1(vy)}" width="${f1(W)}" height="${f1(H)}" rx="${f1(H / 2)}" fill="@k"/>`;
+const shine = (cx: number, cy: number, rx: number, ry: number) =>
+  `<ellipse cx="${f1(cx - rx * 0.42)}" cy="${f1(cy - ry * 0.6)}" rx="${f1(rx * 0.2)}" ry="${f1(ry * 0.1)}" transform="rotate(-35 ${f1(cx - rx * 0.42)} ${f1(cy - ry * 0.6)})" fill="#fff" opacity=".55"/>`;
+
+const pill = (cx: number, cy: number, W: number, H: number) => `<rect x="${f1(cx - W / 2)}" y="${f1(cy - H / 2)}" width="${f1(W)}" height="${f1(H)}" rx="${f1(H / 2)}" fill="@k"/>`;
+
+function visorPill(cx: number, cy: number, W: number, H: number): Built {
   const s = eyeScale(H, W);
-  return { svg, eyes: [CX, vy + H * 0.4, 18 * s, s], anchor: { y: cy - r + 2, k, cupY: cy - 4, cupHW: r + 2 } };
+  return { svg: pill(cx, cy, W, H), eyes: [cx, cy - H / 2 + H * 0.4, 18 * s, s] };
 }
 
-function egg(rx: number, ry: number, k: number): Built {
+function ellipsoid(rx: number, ry: number): Built {
   const cy = GROUND - ry;
-  let svg = "";
-  svg += `<ellipse cx="${CX + 2}" cy="${cy + 2}" rx="${rx}" ry="${ry}" fill="@d"/>`;
-  svg += `<ellipse cx="${CX}" cy="${cy}" rx="${rx}" ry="${ry}" fill="@c"/>`;
-  svg += `<ellipse cx="${f1(CX - rx * 0.4)}" cy="${f1(cy - ry * 0.58)}" rx="${f1(rx * 0.2)}" ry="${f1(ry * 0.12)}" transform="rotate(-38 ${f1(CX - rx * 0.4)} ${f1(cy - ry * 0.58)})" fill="#fff" opacity=".55"/>`;
-  const W = rx * 1.55;
-  const H = Math.min(28, ry * 0.7);
-  const vy = cy - ry * 0.18;
-  svg += `<rect x="${f1(CX - W / 2)}" y="${f1(vy)}" width="${f1(W)}" height="${f1(H)}" rx="${f1(H / 2)}" fill="@k"/>`;
-  const s = eyeScale(H, W);
-  return { svg, eyes: [CX, vy + H * 0.4, 18 * s, s], anchor: { y: cy - ry + 2, k, cupY: cy - ry * 0.2, cupHW: rx + 2 } };
+  const v = visorPill(CX, cy - ry * 0.02 + 2, Math.min(rx * 1.6, rx * 2 - 10), Math.min(30, ry * 0.8));
+  return {
+    svg: `<ellipse cx="${CX + 2}" cy="${cy + 2}" rx="${rx}" ry="${ry}" fill="@d"/><ellipse cx="${CX}" cy="${cy}" rx="${rx}" ry="${ry}" fill="@c"/>${shine(CX, cy, rx, ry)}` + v.svg,
+    eyes: v.eyes,
+  };
 }
 
-function pill(w: number, h: number, k: number): Built {
+/** egg / pear: flip = fat end at the bottom (egg) or at the top (balloon) */
+function egg(rx: number, ry: number, flip: boolean): Built {
+  const cy = GROUND - ry;
+  const k = flip ? -1 : 1;
+  const top = cy - k * ry * 1;
+  const path = (dx: number) =>
+    `M${pt(CX + dx, cy - ry)}C${pt(CX + dx + rx * 0.62, cy - ry)} ${pt(CX + dx + rx * (flip ? 0.9 : 1), cy - ry * (flip ? 0.2 : 0.4))} ${pt(CX + dx + rx * (flip ? 0.9 : 1), cy + ry * (flip ? 0.1 : 0.2))}C${pt(CX + dx + rx * (flip ? 0.9 : 1), cy + ry * 0.74)} ${pt(CX + dx + rx * 0.56, cy + ry)} ${pt(CX + dx, cy + ry)}C${pt(CX + dx - rx * 0.56, cy + ry)} ${pt(CX + dx - rx * (flip ? 0.9 : 1), cy + ry * 0.74)} ${pt(CX + dx - rx * (flip ? 0.9 : 1), cy + ry * (flip ? 0.1 : 0.2))}C${pt(CX + dx - rx * (flip ? 0.9 : 1), cy - ry * (flip ? 0.2 : 0.4))} ${pt(CX + dx - rx * 0.62, cy - ry)} ${pt(CX + dx, cy - ry)}Z`;
+  void top;
+  const v = visorPill(CX, cy + ry * (flip ? 0.12 : 0.05), rx * 1.5, Math.min(28, ry * 0.7));
+  return { svg: `<path d="${path(2)}" fill="@d"/><path d="${path(0)}" fill="@c"/>${shine(CX, cy, rx, ry)}` + v.svg, eyes: v.eyes };
+}
+
+function pillBody(w: number, h: number): Built {
   const x = CX - w / 2;
   const y = GROUND - h;
-  let svg = "";
-  svg += `<rect x="${f1(x + 3)}" y="${f1(y + 2)}" width="${w}" height="${h}" rx="${w / 2}" fill="@d"/>`;
-  svg += `<rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="${w / 2}" fill="@c"/>`;
-  svg += GLOSS(`M${pt(x + 8, y + w * 0.55)}L${pt(x + 8, y + h * 0.55)}`, 4, 0.32);
-  const W = w * 0.8;
-  const H = 28;
-  const vy = y + h * 0.36;
-  svg += `<rect x="${f1(CX - W / 2)}" y="${f1(vy)}" width="${f1(W)}" height="${H}" rx="${H / 2}" fill="@k"/>`;
-  const s = eyeScale(H, W);
-  return { svg, eyes: [CX, vy + H * 0.4, 18 * s, s], anchor: { y: y + 2, k, cupY: y + w * 0.5, cupHW: w / 2 + 2 } };
+  const r = Math.min(w, h) / 2;
+  const v = visorPill(CX, y + h * 0.5, Math.min(w * 0.82, w - 8), Math.min(28, h * 0.42));
+  return {
+    svg: `<rect x="${f1(x + 3)}" y="${f1(y + 2)}" width="${w}" height="${h}" rx="${f1(r)}" fill="@d"/><rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="${f1(r)}" fill="@c"/>${
+      w <= h ? GLOSS(`M${pt(x + 8, y + r + 2)}L${pt(x + 8, y + h * 0.55)}`, 4, 0.32) : GLOSS(`M${pt(x + r, y + 7)}L${pt(x + w * 0.5, y + 7)}`, 4, 0.32)
+    }` + v.svg,
+    eyes: v.eyes,
+  };
 }
 
-function dome(r: number, rh: number, k: number): Built {
+function dome(r: number, rh: number): Built {
   const ry = 12;
   const yb = GROUND - ry;
-  let svg = "";
-  svg += `<ellipse cx="${CX}" cy="${yb}" rx="${r}" ry="${ry}" fill="@d" stroke="@d" stroke-width="4"/>`;
+  let svg = `<ellipse cx="${CX}" cy="${yb}" rx="${r}" ry="${ry}" fill="@d" stroke="@d" stroke-width="4"/>`;
   svg += `<path d="M${pt(CX - r, yb)}A${r} ${rh} 0 0 1 ${pt(CX + r, yb)}A${r} ${ry} 0 0 1 ${pt(CX - r, yb)}Z" fill="@c" stroke="@c" stroke-width="4" stroke-linejoin="round"/>`;
   const xs = CX + r * 0.62;
-  const ys = yb - rh * 0.785;
-  const yBa = yb + ry * 0.785;
-  svg += `<path d="M${pt(xs, ys)}A${r} ${rh} 0 0 1 ${pt(CX + r, yb)}A${r} ${ry} 0 0 1 ${pt(xs, yBa)}Z" fill="@d" opacity=".5"/>`;
+  svg += `<path d="M${pt(xs, yb - rh * 0.785)}A${r} ${rh} 0 0 1 ${pt(CX + r, yb)}A${r} ${ry} 0 0 1 ${pt(xs, yb + ry * 0.785)}Z" fill="@e" opacity=".9"/>`;
   svg += `<path d="M${pt(CX - r * 0.66, yb - rh * 0.52)}A${f1(r * 0.8)} ${f1(rh * 0.8)} 0 0 1 ${pt(CX - r * 0.08, yb - rh * 0.88)}" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".4"/>`;
-  const W = r * 1.45;
-  const H = 27;
-  const vy = yb - rh * 0.5;
-  svg += `<rect x="${f1(CX - W / 2)}" y="${f1(vy)}" width="${f1(W)}" height="${H}" rx="${H / 2}" fill="@k"/>`;
-  const s = eyeScale(H, W);
-  return { svg, eyes: [CX, vy + H * 0.4, 18 * s, s], anchor: { y: yb - rh + 3, k, cupY: yb - rh * 0.3, cupHW: r - 2 } };
+  const v = visorPill(CX, yb - rh * 0.34, Math.min(r * 1.45, r * 2 - 14), Math.min(27, rh * 0.5));
+  return { svg: svg + v.svg, eyes: v.eyes };
 }
 
-function tile(w: number, h: number, k: number): Built {
+function tile(w: number, h: number, rr: number): Built {
   const x = CX - w / 2;
   const y = GROUND - h - 6;
-  let svg = "";
-  svg += `<rect x="${f1(x)}" y="${f1(y + 6)}" width="${w}" height="${h}" rx="${f1(h * 0.34)}" fill="@d"/>`;
-  svg += `<rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="${f1(h * 0.34)}" fill="@c"/>`;
-  svg += GLOSS(`M${pt(x + h * 0.3, y + 7)}L${pt(x + w - h * 0.4, y + 7)}`, 4, 0.35);
-  const W = w * 0.74;
-  const H = h * 0.5;
-  const vy = y + h * 0.28;
-  svg += `<rect x="${f1(CX - W / 2)}" y="${f1(vy)}" width="${f1(W)}" height="${f1(H)}" rx="${f1(H / 2)}" fill="@k"/>`;
-  const s = eyeScale(H, W);
-  return { svg, eyes: [CX, vy + H * 0.4, 18 * s, s], anchor: { y: y + 2, k, cupY: y + h * 0.3, cupHW: w / 2 + 2 } };
+  const v = visorPill(CX, y + h * 0.5, w * 0.74, Math.min(h * 0.5, 34));
+  return {
+    svg: `<rect x="${f1(x)}" y="${f1(y + 6)}" width="${w}" height="${h}" rx="${f1(rr)}" fill="@d"/><rect x="${f1(x)}" y="${f1(y)}" width="${w}" height="${h}" rx="${f1(rr)}" fill="@c"/>${GLOSS(`M${pt(x + rr * 0.8, y + 7)}L${pt(x + w - rr, y + 7)}`, 4, 0.35)}` + v.svg,
+    eyes: v.eyes,
+  };
 }
 
-// ---------------------------------------------------------------- toppers (drawn on the top surface, origin = middle of the top)
+function snowman(rxb: number, ryb: number, rxt: number, ryt: number): Built {
+  const cyb = GROUND - ryb;
+  const cyt = cyb - ryb - ryt + (ryb + ryt) * 0.22;
+  const ball = (cx: number, cy: number, rx: number, ry: number) =>
+    `<ellipse cx="${cx + 2}" cy="${cy + 2}" rx="${rx}" ry="${ry}" fill="@d"/><ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="@c"/>${shine(cx, cy, rx, ry)}`;
+  const v = visorPill(CX, cyt + ryt * 0.08, Math.min(rxt * 1.6, rxt * 2 - 8), Math.min(26, ryt * 0.85));
+  return { svg: ball(CX, cyb, rxb, ryb) + ball(CX, cyt, rxt, ryt) + v.svg, eyes: v.eyes };
+}
 
-type Topper = { key: string; name: string; tags: string; svg: (a: Anchor) => string };
+function gumdrop(w: number, h: number): Built {
+  const r = w / 2;
+  const x0 = CX - r;
+  const x1 = CX + r;
+  const yt = GROUND - h;
+  const rb = 9;
+  const path = (dx: number, dy: number) =>
+    `M${pt(x0 + dx, yt + r + dy)}A${r} ${r} 0 0 1 ${pt(x1 + dx, yt + r + dy)}L${pt(x1 + dx, GROUND - rb + dy)}A${rb} ${rb} 0 0 1 ${pt(x1 + dx - rb, GROUND + dy)}L${pt(x0 + dx + rb, GROUND + dy)}A${rb} ${rb} 0 0 1 ${pt(x0 + dx, GROUND - rb + dy)}Z`;
+  const v = visorPill(CX, yt + r + (h - r) * 0.3, w * 0.8, Math.min(28, h * 0.4));
+  return { svg: `<path d="${path(3, 2)}" fill="@d"/><path d="${path(0, 0)}" fill="@c"/>${GLOSS(`M${pt(x0 + 9, yt + r * 0.9)}L${pt(x0 + 9, yt + h * 0.62)}`, 4, 0.32)}` + v.svg, eyes: v.eyes };
+}
 
-const mir = (s: string) => `<g transform="scale(-1 1)">${s}</g>`;
-const at = (a: Anchor, inner: string) => `<g transform="translate(${CX} ${f1(a.y)}) scale(${a.k})">${inner}</g>`;
+// ---------------------------------------------------------------- the catalogue
 
-const TOPPERS: Topper[] = [
-  { key: "", name: "", tags: "plain", svg: () => "" },
-  {
-    key: "antenna",
-    name: "Antenna",
-    tags: "robot signal bot",
-    svg: (a) =>
-      at(
-        a,
-        `<g class="a-swing ob"><path d="M0 -2 L0 -19" stroke="@k" stroke-width="3" stroke-linecap="round"/><circle class="a-glow" cx="0" cy="-24" r="5.5" fill="@y" stroke="#e0a800" stroke-width="1.5"/></g>`
-      ),
-  },
-  {
-    key: "cat",
-    name: "Cat ears",
-    tags: "cat kitten ears pet",
-    svg: (a) => {
-      const ear = `<path d="M-37 -3 L-33 -23 L-14 -9 Z" fill="@c" stroke="@c" stroke-width="5" stroke-linejoin="round"/><path d="M-32 -8 L-31 -17 L-23 -11 Z" fill="@p"/>`;
-      return at(a, `<g class="a-twitch otl">${ear}</g>` + mir(ear));
-    },
-  },
-  {
-    key: "bunny",
-    name: "Bunny ears",
-    tags: "bunny rabbit ears long",
-    svg: (a) => {
-      const ear = `<g transform="rotate(-10 -15 0)"><ellipse cx="-15" cy="-17" rx="6.4" ry="15" fill="@c" stroke="@c" stroke-width="3"/><ellipse cx="-15" cy="-16" rx="3" ry="10" fill="@p"/></g>`;
-      return at(a, `<g class="a-wave ob">${ear}</g>` + mir(ear));
-    },
-  },
-  {
-    key: "horns",
-    name: "Little horns",
-    tags: "devil horns imp",
-    svg: (a) => {
-      const horn = `<path d="M-30 -2 Q-38 -14 -26 -24 Q-25 -12 -16 -5 Z" fill="@r" stroke="#c53b40" stroke-width="1.6" stroke-linejoin="round"/>`;
-      return at(a, horn + mir(horn));
-    },
-  },
-  {
-    key: "crown",
-    name: "Crown",
-    tags: "king queen royal gold boss",
-    svg: (a) =>
-      at(
-        a,
-        `<g class="a-bounce"><path d="M-19 -3 L-19 -19 L-10 -10 L0 -22 L10 -10 L19 -19 L19 -3 Z" fill="@y" stroke="#e0a800" stroke-width="2" stroke-linejoin="round"/><rect x="-19" y="-7" width="38" height="5" fill="#f0b400"/><circle cx="0" cy="-12" r="2.8" fill="@r"/><circle cx="-11" cy="-5" r="2" fill="@b"/><circle cx="11" cy="-5" r="2" fill="@g"/></g>`
-      ),
-  },
-  {
-    key: "halo",
-    name: "Halo",
-    tags: "angel ring gold",
-    svg: (a) =>
-      at(
-        a,
-        `<g class="a-drift"><g class="a-glow"><ellipse cx="0" cy="-24" rx="17" ry="5.5" fill="none" stroke="#e0a800" stroke-width="4.6"/><ellipse cx="0" cy="-24" rx="17" ry="5.5" fill="none" stroke="@y" stroke-width="3.2"/></g></g>`
-      ),
-  },
-  {
-    key: "prop",
-    name: "Propeller",
-    tags: "propeller beanie copter fly",
-    svg: (a) =>
-      at(
-        a,
-        `<path d="M0 -2 L0 -14" stroke="@k" stroke-width="3" stroke-linecap="round"/><g class="a-spin" style="animation-duration:1.1s"><ellipse cx="-11" cy="-16" rx="11" ry="3.2" fill="@r"/><ellipse cx="11" cy="-16" rx="11" ry="3.2" fill="@b"/></g><circle cx="0" cy="-16" r="3.2" fill="@y"/>`
-      ),
-  },
-  {
-    key: "sprout",
-    name: "Sprout",
-    tags: "plant leaf grow green",
-    svg: (a) =>
-      at(
-        a,
-        `<g class="a-swing ob"><path d="M0 -2 Q1 -12 0 -18" stroke="#3aa65b" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M0 -17 Q-14 -24 -18 -12 Q-6 -10 0 -17Z" fill="@g"/><path d="M0 -17 Q14 -26 20 -14 Q8 -10 0 -17Z" fill="#6fdc8c"/></g>`
-      ),
-  },
-  {
-    key: "phones",
-    name: "Headphones",
-    tags: "headphones music audio dj",
-    svg: (a) => {
-      const hw = a.cupHW / a.k;
-      const dy = (a.cupY - a.y) / a.k;
-      const cup = `<rect x="${f1(-hw - 5)}" y="${f1(dy - 9)}" width="10" height="18" rx="5" fill="#2b2a36" stroke="#14131c" stroke-width="1.4"/><rect x="${f1(-hw - 2.4)}" y="${f1(dy - 4)}" width="4" height="8" rx="2" fill="@l"/>`;
-      return at(a, `<path d="M${f1(-hw)} ${f1(dy - 6)} C${f1(-hw)} -30 ${f1(hw)} -30 ${f1(hw)} ${f1(dy - 6)}" stroke="#2b2a36" stroke-width="4.6" fill="none" stroke-linecap="round"/>` + cup + mir(cup));
-    },
-  },
-  {
-    key: "party",
-    name: "Party hat",
-    tags: "party hat birthday celebrate cone",
-    svg: (a) =>
-      at(
-        a,
-        `<g class="a-twitch ob"><path d="M-13 -2 L0 -30 L13 -2 Z" fill="#ff7ab8" stroke="#ff7ab8" stroke-width="3" stroke-linejoin="round"/><path d="M-9 -11 L9 -11 M-5 -20 L5 -20" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle class="a-pop" cx="0" cy="-32" r="4" fill="@y"/></g>`
-      ),
-  },
-  {
-    key: "wizard",
-    name: "Wizard hat",
-    tags: "wizard witch magic hat mage",
-    svg: (a) =>
-      at(
-        a,
-        `<ellipse cx="0" cy="-3" rx="23" ry="6" fill="#4b3a9e" stroke="#4b3a9e" stroke-width="2"/><path d="M-13 -4 Q-9 -20 7 -31 Q4 -19 13 -4 Z" fill="#5b4cf5" stroke="#5b4cf5" stroke-width="3" stroke-linejoin="round"/><path d="M-13 -6 Q0 -2 13 -6" stroke="@y" stroke-width="3" fill="none"/><path class="a-twinkle" d="M-1 -17 l1.4 3 3 .4 -2.3 2 .7 3.1 -2.8 -1.7 -2.8 1.7 .7 -3.1 -2.3 -2 3 -.4Z" fill="@y"/>`
-      ),
-  },
+type Prof = { key: string; name: string; secs: Sec[]; face: number; v: [number, number]; gem?: boolean; plate?: { v: number; H: number; sec: number } };
+
+const PROFS: Prof[] = [
+  { key: "prism", name: "Block", secs: [{ rt: 1, rb: 1, h: 1 }], face: 0, v: [0.3, 0.9] },
+  { key: "taperup", name: "Tapered", secs: [{ rt: 0.7, rb: 1, h: 1 }], face: 0, v: [0.28, 0.9] },
+  { key: "taperdown", name: "Wide top", secs: [{ rt: 1, rb: 0.72, h: 1 }], face: 0, v: [0.28, 0.88] },
+  { key: "mesa", name: "Mesa", secs: [{ rt: 0.42, rb: 1, h: 1 }], face: 0, v: [0.3, 0.9] },
+  { key: "pyramid", name: "Pyramid", secs: [{ rt: 0, rb: 1, h: 1 }], face: 0, v: [0.42, 0.92], gem: true, plate: { sec: 0, v: 0.66, H: 22 } },
+  { key: "plinth", name: "Plinth", secs: [{ rt: 1, rb: 1, h: 0.3 }, { rt: 0.72, rb: 0.72, h: 0.7 }], face: 1, v: [0.22, 0.9] },
+  { key: "tiers", name: "Tiers", secs: [{ rt: 1, rb: 1, h: 0.52 }, { rt: 0.64, rb: 0.64, h: 0.48 }], face: 0, v: [0.2, 0.9] },
+  { key: "ziggurat", name: "Ziggurat", secs: [{ rt: 1, rb: 1, h: 0.36 }, { rt: 0.78, rb: 0.78, h: 0.34 }, { rt: 0.56, rb: 0.56, h: 0.3 }], face: 0, v: [0.15, 0.88] },
+  { key: "mushroom", name: "Mushroom", secs: [{ rt: 0.52, rb: 0.52, h: 0.5 }, { rt: 1, rb: 1, h: 0.5 }], face: 1, v: [0.2, 0.86] },
+  { key: "gem", name: "Gem", secs: [{ rt: 1, rb: 0, h: 0.55 }, { rt: 0, rb: 1, h: 0.45 }], face: 0, v: [0.08, 0.6], gem: true, plate: { sec: 0, v: 0.04, H: 24 } },
+  { key: "diamond", name: "Diamond", secs: [{ rt: 1, rb: 0, h: 0.5 }, { rt: 0.62, rb: 1, h: 0.32 }], face: 0, v: [0.08, 0.6], gem: true, plate: { sec: 0, v: 0.04, H: 24 } },
+  { key: "barrel", name: "Barrel", secs: [{ rt: 1, rb: 0.74, h: 0.5 }, { rt: 0.74, rb: 1, h: 0.5 }], face: 0, v: [0.3, 0.95] },
+  { key: "hourglass", name: "Hourglass", secs: [{ rt: 0.62, rb: 1, h: 0.5 }, { rt: 1, rb: 0.62, h: 0.5 }], face: 0, v: [0.3, 0.9] },
+  { key: "spool", name: "Spool", secs: [{ rt: 1, rb: 1, h: 0.2 }, { rt: 0.7, rb: 0.7, h: 0.55 }, { rt: 1, rb: 1, h: 0.25 }], face: 1, v: [0.2, 0.85] },
+  { key: "goblet", name: "Goblet", secs: [{ rt: 0.78, rb: 0.78, h: 0.6 }, { rt: 1, rb: 0.78, h: 0.4 }], face: 0, v: [0.28, 0.9] },
 ];
 
-// ---------------------------------------------------------------- the body catalogue
+const ROUND_NAMES: Record<string, string> = {
+  prism: "Can",
+  taperup: "Pot",
+  taperdown: "Cup",
+  mesa: "Hat",
+  pyramid: "Cone",
+  plinth: "Stand",
+  tiers: "Cake",
+  ziggurat: "Pagoda",
+  mushroom: "Mushroom",
+  gem: "Spinning top",
+  diamond: "Spindle",
+  barrel: "Barrel",
+  hourglass: "Hourglass",
+  spool: "Spool",
+  goblet: "Goblet",
+};
 
-type Body = { key: string; name: string; group: BuddyGroup; tags: string; build: () => Built };
-
-const BODIES: Body[] = [
-  { key: "cube", name: "Cube", group: "cubes", tags: "cube box block", build: () => prisms([{ hw: 42, hh: 20, h: 38 }], 0) },
-  { key: "slab", name: "Slab", group: "cubes", tags: "slab chip flat board", build: () => prisms([{ hw: 46, hh: 22, h: 22 }], 0, { vTop: 0.2, vBot: 0.92 }) },
-  { key: "tower", name: "Tower", group: "cubes", tags: "tower tall server", build: () => prisms([{ hw: 34, hh: 16, h: 52 }], 0, { vTop: 0.26, vBot: 0.9 }) },
-  { key: "block", name: "Block", group: "cubes", tags: "block wide brick", build: () => prisms([{ hw: 46, hh: 20, h: 30 }], 0, { vTop: 0.24, vBot: 0.92 }) },
-  { key: "mini", name: "Mini", group: "cubes", tags: "mini small tiny chibi", build: () => prisms([{ hw: 33, hh: 15, h: 34 }], 0, { vTop: 0.28, vBot: 0.9 }) },
-  { key: "pedestal", name: "Pedestal", group: "cubes", tags: "pedestal tapered stand", build: () => prisms([{ hw: 32, hh: 15, hw2: 43, hh2: 20, h: 42 }], 0, { vTop: 0.3, vBot: 0.9 }) },
-  { key: "bucket", name: "Bucket", group: "cubes", tags: "bucket pot wide top", build: () => prisms([{ hw: 45, hh: 21, hw2: 35, hh2: 16, h: 40 }], 0, { vTop: 0.28, vBot: 0.88 }) },
-  { key: "plinth", name: "Plinth", group: "cubes", tags: "plinth base stack", build: () => prisms([{ hw: 46, hh: 22, h: 12 }, { hw: 37, hh: 17, h: 32 }], 1, { vTop: 0.26, vBot: 0.9 }) },
-  { key: "tiers", name: "Tiers", group: "cubes", tags: "tiers cake layers stack", build: () => prisms([{ hw: 46, hh: 22, h: 26 }, { hw: 32, hh: 15, h: 22 }], 0, { vTop: 0.2, vBot: 0.9, k: 0.8 }) },
-  { key: "keycap", name: "Keycap", group: "cubes", tags: "keycap keyboard key", build: () => prisms([{ hw: 46, hh: 22, h: 10 }, { hw: 37, hh: 18, hw2: 44, hh2: 21, h: 30 }], 1, { vTop: 0.26, vBot: 0.9 }) },
-  { key: "puffy", name: "Puffy", group: "cubes", tags: "puffy soft round chunky pillow", build: () => prisms([{ hw: 36, hh: 17, h: 32 }], 0, { sw: 15, vTop: 0.28, vBot: 0.88, k: 1.05 }) },
-  { key: "pillar", name: "Pillar", group: "cubes", tags: "pillar slim column", build: () => prisms([{ hw: 29, hh: 14, h: 56 }], 0, { vTop: 0.26, vBot: 0.9 }) },
-
-  { key: "gem", name: "Gem", group: "gems", tags: "gem crystal diamond jewel", build: () => gem(37, 22, 52, 90, 0.7) },
-  { key: "gemwide", name: "Wide gem", group: "gems", tags: "gem wide crystal diamond", build: () => gem(44, 30, 56, 88, 0.85) },
-  { key: "hex", name: "Hex", group: "gems", tags: "hex hexagon nut bolt", build: () => hexPrism(44, 20, 40) },
-  { key: "hextall", name: "Tall hex", group: "gems", tags: "hex hexagon tall pen", build: () => hexPrism(35, 16, 54) },
-  { key: "hexflat", name: "Flat hex", group: "gems", tags: "hex hexagon flat coin", build: () => hexPrism(46, 21, 30) },
-
-  { key: "orb", name: "Orb", group: "rounds", tags: "orb ball sphere", build: () => orb(35, 0.8) },
-  { key: "egg", name: "Egg", group: "rounds", tags: "egg oval", build: () => egg(31, 38, 0.75) },
-  { key: "pill", name: "Pill", group: "rounds", tags: "pill capsule tablet", build: () => pill(52, 74, 0.75) },
-  { key: "dome", name: "Dome", group: "rounds", tags: "dome half sphere hill", build: () => dome(45, 50, 0.95) },
-  { key: "tile", name: "Tile", group: "rounds", tags: "tile app icon square rounded", build: () => tile(84, 64, 1) },
-  { key: "jelly", name: "Jelly", group: "rounds", tags: "jelly blob squish", build: () => egg(41, 33, 0.9) },
-
-  { key: "can", name: "Can", group: "cans", tags: "can cylinder tin", build: () => can(34, 15, 48) },
-  { key: "drum", name: "Drum", group: "cans", tags: "drum wide cylinder", build: () => can(44, 20, 30, 0.2, 0.86, 1) },
-  { key: "tube", name: "Tube", group: "cans", tags: "tube tall cylinder", build: () => can(27, 12, 58, 0.2, 0.8, 0.7) },
-  { key: "puck", name: "Puck", group: "cans", tags: "puck disc flat cylinder", build: () => can(44, 21, 20, 0.1, 0.9, 1) },
+type PolyKind = { key: string; name: string; n: number; rot: number };
+const POLYS: PolyKind[] = [
+  { key: "cube", name: "Cube", n: 4, rot: 0 },
+  { key: "box", name: "Box", n: 4, rot: 45 },
+  { key: "tri", name: "Triangle", n: 3, rot: 30 },
+  { key: "hept", name: "Heptagon", n: 7, rot: 64.29 },
+  { key: "pent", name: "Pentagon", n: 5, rot: 54 },
+  { key: "hex", name: "Hex", n: 6, rot: 0 },
+  { key: "hexpt", name: "Point hex", n: 6, rot: 30 },
+  { key: "oct", name: "Octagon", n: 8, rot: 22.5 },
+  { key: "octpt", name: "Point octagon", n: 8, rot: 0 },
 ];
 
-// ---------------------------------------------------------------- colours, motions, faces for the generated buddies
+type Prop = { key: string; name: string; R: number; H: number };
+const PROPS: Record<string, Prop> = {
+  reg: { key: "reg", name: "", R: 40, H: 40 },
+  slim: { key: "slim", name: "Slim ", R: 32, H: 56 },
+  wide: { key: "wide", name: "Wide ", R: 45, H: 28 },
+};
+
+export type CubeBuddy = BuddyDef & { group: BuddyGroup };
+type Cand = { key: string; name: string; group: BuddyGroup; tags: string; built: Built };
+
+function candidates(): Cand[] {
+  const out: Cand[] = [];
+  const scale = (p: Prof, R: number, H: number): Sec[] => p.secs.map((sc) => ({ rt: sc.rt * R, rb: sc.rb * R, h: sc.h * H }));
+
+  // polygon lathes
+  POLYS.forEach((po, pi) => {
+    PROFS.forEach((pr, qi) => {
+      const alt = (pi + qi) % 2 === 0 ? PROPS.slim : PROPS.wide;
+      for (const prop of pr.key === "prism" ? [PROPS.reg, PROPS.slim, PROPS.wide] : [PROPS.reg, alt]) {
+        const R = po.n === 8 ? prop.R * 1.1 : prop.R;
+        const built = lathePoly(po.n, po.rot, 1, scale(pr, R, prop.H), pr.face, pr.v, pr.plate);
+        const group: BuddyGroup = pr.gem ? "gems" : po.n === 4 ? "boxes" : "prisms";
+        out.push({ key: `${po.key}.${pr.key}.${prop.key}`, name: `${prop.name}${po.name} ${pr.name.toLowerCase()}`.replace(/^./, (c) => c.toUpperCase()), group, tags: `3d ${po.name} ${pr.name} ${pr.key} ${po.n}-sided`.toLowerCase(), built });
+      }
+    });
+  });
+  // long and narrow boxes
+  for (const [pk, po] of [["cube", POLYS[0]], ["box", POLYS[1]]] as const) {
+    for (const [ak, an, ax] of [["long", "Long ", 1.45], ["narrow", "Narrow ", 0.72]] as const) {
+      PROFS.filter((pr) => !(pr.gem && pr.key !== "pyramid" && ak === "narrow")).forEach((pr) => {
+        const built = lathePoly(po.n, po.rot, ax, scale(pr, 36, 40), pr.face, pr.v, pr.plate);
+        out.push({ key: `${pk}.${pr.key}.${ak}`, name: `${an}${po.name.toLowerCase()} ${pr.name.toLowerCase()}`.replace(/^./, (c) => c.toUpperCase()), group: pr.gem ? "gems" : "boxes", tags: `3d ${po.name} ${pr.name} ${an}`.toLowerCase(), built });
+      });
+    }
+  }
+  // round lathes
+  PROFS.filter((pr) => pr.key !== "gem" && pr.key !== "diamond").forEach((pr) => {
+    for (const prop of [PROPS.reg, PROPS.slim, PROPS.wide]) {
+      const built = latheRound(scale(pr, prop.R * 0.95, prop.H), pr.face, pr.v);
+      out.push({ key: `round.${pr.key}.${prop.key}`, name: `${prop.name}${ROUND_NAMES[pr.key].toLowerCase()}`.replace(/^./, (c) => c.toUpperCase()), group: pr.gem ? "gems" : "cans", tags: `3d round ${ROUND_NAMES[pr.key]} ${pr.key}`.toLowerCase(), built });
+    }
+  });
+  // round bodies
+  for (const rx of [28, 32, 36, 40, 44]) for (const ry of [26, 32, 38]) out.push({ key: `ell.${rx}.${ry}`, name: rx === ry ? `Orb ${rx}` : `${rx > ry ? "Squashed" : "Tall"} orb ${rx}x${ry}`, group: "rounds", tags: "3d orb ball sphere", built: ellipsoid(rx, ry) });
+  for (const [rx, ry] of [[26, 36], [29, 38], [32, 40], [34, 36], [30, 34]]) {
+    out.push({ key: `egg.${rx}.${ry}`, name: `Egg ${rx}x${ry}`, group: "rounds", tags: "3d egg oval", built: egg(rx, ry, false) });
+    out.push({ key: `pear.${rx}.${ry}`, name: `Pear ${rx}x${ry}`, group: "rounds", tags: "3d pear drop bulb", built: egg(rx, ry, true) });
+  }
+  for (const w of [36, 44, 52]) for (const h of [58, 68, 78]) out.push({ key: `pillv.${w}.${h}`, name: `Pill ${w}x${h}`, group: "rounds", tags: "3d pill capsule", built: pillBody(w, h) });
+  for (const [w, h] of [[78, 40], [84, 46], [70, 36], [86, 54]]) out.push({ key: `pillh.${w}.${h}`, name: `Long pill ${w}x${h}`, group: "rounds", tags: "3d pill capsule long", built: pillBody(w, h) });
+  for (const r of [36, 42, 46]) for (const rh of [36, 46, 56]) out.push({ key: `dome.${r}.${rh}`, name: `Dome ${r}x${rh}`, group: "rounds", tags: "3d dome half sphere", built: dome(r, rh) });
+  for (const [w, h, rr] of [[84, 64, 22], [74, 66, 24], [66, 60, 30], [88, 56, 18], [78, 70, 35], [60, 70, 30], [70, 50, 25], [82, 62, 31]]) out.push({ key: `tile.${w}.${h}.${rr}`, name: `Tile ${w}x${h}`, group: "rounds", tags: "3d tile app icon square rounded", built: tile(w, h, rr) });
+  for (const [a, b2, c, d] of [[34, 28, 24, 20], [38, 30, 22, 19], [30, 26, 26, 22], [36, 32, 20, 17], [32, 24, 22, 20], [40, 26, 26, 18]]) out.push({ key: `snow.${a}.${b2}.${c}.${d}`, name: `Snowman ${a}-${c}`, group: "rounds", tags: "3d snowman stack double", built: snowman(a, b2, c, d) });
+  for (const [w, h] of [[56, 70], [64, 62], [50, 76], [70, 56], [60, 52], [46, 64]]) out.push({ key: `drop.${w}.${h}`, name: `Gumdrop ${w}x${h}`, group: "rounds", tags: "3d gumdrop arch candy", built: gumdrop(w, h) });
+  return out;
+}
+
+// ---------------------------------------------------------------- colours, motions, faces
 
 function hsl(h: number, s: number, l: number): string {
   const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
   const f = (n: number) => {
     const k = (n + h / 30) % 12;
     const c = l / 100 - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
-    return Math.round(255 * c)
-      .toString(16)
-      .padStart(2, "0");
+    return Math.round(255 * c).toString(16).padStart(2, "0");
   };
   return `#${f(0)}${f(8)}${f(4)}`;
 }
@@ -455,56 +452,63 @@ function hsl(h: number, s: number, l: number): string {
 const MOTIONS: BuddyMotion[] = ["bob", "hop", "float", "sway", "wiggle", "pulse", "bob", "hop"];
 const FACES: BuddyFace[] = ["dot", "round", "wink", "joy", "sparkle", "love", "wow", "dot"];
 
-export type CubeBuddy = BuddyDef & { group: BuddyGroup };
+/** the original 14 ids stay valid (bots.ts uses them): each now points at one of the new bodies */
+const CLASSIC: [string, string, string][] = [
+  ["cw-orange", "cube.prism.reg", "#f5a524"],
+  ["cw-violet", "box.prism.reg", "#7c4dff"],
+  ["cw-blue", "hex.prism.reg", "#2f6df6"],
+  ["cw-pink", "oct.prism.reg", "#e6338f"],
+  ["cw-indigo", "cube.plinth.reg", "#4f46e5"],
+  ["cw-mint", "pent.prism.reg", "#1fb99a"],
+  ["cw-red", "tri.prism.reg", "#ef4444"],
+  ["cw-sky", "hexpt.prism.reg", "#38bdf8"],
+  ["cw-slab-violet", "cube.prism.wide", "#8b5cf6"],
+  ["cw-slab-orange", "box.prism.wide", "#fb923c"],
+  ["cw-slab-teal", "hex.prism.wide", "#14b8a6"],
+  ["cw-tower", "cube.prism.slim", "#6366f1"],
+  ["cw-orb", "ell.36.38", "#7c6cff"],
+  ["cw-visor", "tile.84.64.22", "#5b4cf5"],
+];
+
+const TARGET = 338;
 
 function make(): CubeBuddy[] {
+  const all = candidates();
+  const classicKeys = new Set(CLASSIC.map((c) => c[1]));
+  const keep = all.filter((c) => !classicKeys.has(c.key));
+  const chosen: Cand[] = [];
+  // spread the picks over every family so no kind is cut off
+  const need = TARGET - CLASSIC.length;
+  const step = keep.length / need;
+  for (let i = 0; i < need; i++) chosen.push(keep[Math.min(keep.length - 1, Math.floor(i * step))]);
+  const seen = new Set<string>();
+  const uniq = chosen.filter((c) => (seen.has(c.key) ? false : (seen.add(c.key), true)));
+  for (const c of keep) if (uniq.length < need && !seen.has(c.key)) (seen.add(c.key), uniq.push(c));
+
   const out: CubeBuddy[] = [];
+  const mk = (id: string, c: Cand, hex: string, i: number): CubeBuddy => {
+    const def = b(id, c.name, hex, c.built.eyes, c.built.svg, {
+      ink: "#ffffff",
+      blush: false,
+      motion: MOTIONS[i % MOTIONS.length],
+      face: FACES[i % FACES.length],
+      skew: c.built.skew || undefined,
+      tags: c.tags,
+    });
+    return { ...def, group: c.group };
+  };
   let i = 0;
-  for (const body of BODIES) {
-    const built = body.build();
-    for (const t of TOPPERS) {
-      const id = t.key ? `cb-${body.key}-${t.key}` : `cb-${body.key}`;
-      const name = t.name ? `${body.name} · ${t.name}` : body.name;
-      const hue = (i * 47 + (i % 7) * 11) % 360;
-      const hex = hsl(hue, 62 + ((i * 5) % 18), 52 + ((i * 3) % 9));
-      const def = b(id, name, hex, built.eyes, built.svg + t.svg(built.anchor), {
-        ink: "#ffffff",
-        blush: false,
-        motion: MOTIONS[i % MOTIONS.length],
-        face: FACES[i % FACES.length],
-        skew: built.skew,
-        tags: `3d cube ${body.tags} ${t.tags}`,
-      });
-      out.push({ ...def, group: body.group });
-      i++;
-    }
+  for (const [id, key, hex] of CLASSIC) {
+    const c = all.find((x) => x.key === key);
+    if (!c) throw new Error("missing classic shape " + key);
+    out.push(mk(id, c, hex, i++));
+  }
+  for (const c of uniq) {
+    const hue = (i * 47 + (i % 7) * 11) % 360;
+    out.push(mk("cb-" + c.key.replace(/\./g, "-"), c, hsl(hue, 62 + ((i * 5) % 18), 52 + ((i * 3) % 9)), i));
+    i++;
   }
   return out;
 }
 
 export const CUBES: CubeBuddy[] = make();
-
-// ---------------------------------------------------------------- the 14 classic coworkers (ids kept so old avatars never break)
-
-const classic = (id: string, name: string, hex: string, tags: string, bodyKey: string, motion: BuddyMotion = "bob"): BuddyDef => {
-  const body = BODIES.find((x) => x.key === bodyKey) as Body;
-  const built = body.build();
-  return b(id, name, hex, built.eyes, built.svg, { ink: "#ffffff", blush: false, motion, skew: built.skew, tags: `coworker 3d ${tags}` });
-};
-
-export const COWORKERS: BuddyDef[] = [
-  classic("cw-orange", "Cube · orange", "#f5a524", "cube sales rep amber gold", "cube"),
-  classic("cw-violet", "Cube · violet", "#7c4dff", "cube analyst marketing purple", "cube", "float"),
-  classic("cw-blue", "Cube · blue", "#2f6df6", "cube content marketer", "cube"),
-  classic("cw-pink", "Cube · pink", "#e6338f", "cube support customer magenta", "cube", "hop"),
-  classic("cw-indigo", "Cube · indigo", "#4f46e5", "cube revenue analyst", "cube"),
-  classic("cw-mint", "Cube · mint", "#1fb99a", "cube ops admin green teal", "cube", "sway"),
-  classic("cw-red", "Cube · red", "#ef4444", "cube alert security", "cube"),
-  classic("cw-sky", "Cube · sky", "#38bdf8", "cube research", "cube"),
-  classic("cw-slab-violet", "Slab · violet", "#8b5cf6", "slab community manager", "slab"),
-  classic("cw-slab-orange", "Slab · orange", "#fb923c", "slab builder", "slab"),
-  classic("cw-slab-teal", "Slab · teal", "#14b8a6", "slab finance", "slab"),
-  classic("cw-tower", "Classic tower", "#6366f1", "tower tall database", "tower"),
-  classic("cw-orb", "Chief orb", "#7c6cff", "chief of staff orb ball boss", "orb", "float"),
-  classic("cw-visor", "Visor tile", "#5b4cf5", "app icon tile logo visor", "tile"),
-];

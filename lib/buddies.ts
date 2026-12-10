@@ -9,7 +9,7 @@ import {
   type BuddyGroup,
   type BuddyValue,
 } from "@/lib/buddy-kit";
-import { COWORKERS, CUBES } from "@/lib/buddy-cubes";
+import { CUBES } from "@/lib/buddy-cubes";
 import { stateOverlays } from "@/lib/buddy-fluffy";
 
 export type { BuddyFace, BuddyGroup, BuddyValue, BuddyDef } from "@/lib/buddy-kit";
@@ -22,10 +22,7 @@ export {
 
 export type BuddyEntry = BuddyDef & { group: BuddyGroup };
 
-const tag = (list: BuddyDef[], group: BuddyGroup): BuddyEntry[] =>
-  list.map((d) => ({ ...d, group }));
-
-export const BUDDIES: BuddyEntry[] = [...tag(COWORKERS, "classic"), ...CUBES];
+export const BUDDIES: BuddyEntry[] = CUBES;
 
 export const BUDDY_MAP: Record<string, BuddyEntry> = Object.fromEntries(
   BUDDIES.map((d) => [d.id, d])
@@ -97,6 +94,11 @@ function palette(hex: string): Record<string, string> {
     ...FIXED,
     c: hex,
     d: mix(hex, "#000000", 0.22),
+    a: mix(hex, "#000000", 0.06),
+    e: mix(hex, "#000000", 0.12),
+    f: mix(hex, "#000000", 0.17),
+    h: mix(hex, "#000000", 0.3),
+    i: mix(hex, "#000000", 0.38),
     l: mix(hex, "#ffffff", 0.42),
   };
 }
