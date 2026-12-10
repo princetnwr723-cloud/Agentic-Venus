@@ -17,6 +17,7 @@ import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
 import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, recordManualRun, type Routine } from "@/lib/routines";
 import { setModelPref } from "@/lib/model-pref";
+import { getPowerPref, setPowerPref, powerModel, powerPrompt, type PowerLevel } from "@/lib/power";
 import { PRESET_AGENTS, parseAvatar, type AvatarColor } from "@/lib/bots";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { addMemory, brainPrompt, forgetMemory, loadBrain, rankSkills, reflect, setRole, type Brain, type Verdict } from "@/lib/brain";
@@ -378,6 +379,14 @@ export default function DashboardPage() {
     await updateChatModel(user.uid, activeChat.id, provider, model);
   }
 
+  // Power adjuster (Instant / Balanced / High): kept per device, read after mount so the server render matches.
+  const [power, setPower] = useState<PowerLevel>("balanced");
+  useEffect(() => { setPower(getPowerPref()); }, []);
+  function handlePowerChange(level: PowerLevel) {
+    setPower(level);
+    setPowerPref(level);
+  }
+
   // ---- Agent cooperation: use the work of the other agents (chats) ----
 
   async function setCooperation(on: boolean) {
@@ -673,7 +682,7 @@ export default function DashboardPage() {
         .slice(0, 2)
         .map((p) => ({ provider: p, model: PROVIDERS.find((x) => x.id === p)?.models[0] ?? "", apiKey: String(apiKeys[p]) }))
         .filter((f) => f.model);
-      await startServerRun(user.uid, { chatId: chat.id, task, provider: chat.provider, model: chat.model, apiKey: key, fallbacks, autoApprove: autoMode });
+      await startServerRun(user.uid, { chatId: chat.id, task, provider: chat.provider, model: powerModel(power, chat.provider, chat.model), apiKey: key, fallbacks, autoApprove: autoMode });
       patchChat(chat.id, { messages: base }); // the streamed first draft goes away: the live answer now comes from the server run (shown above the message box)
       return true;
     } catch (err) {
@@ -706,7 +715,8 @@ export default function DashboardPage() {
       addUsage(chat.id, pick.model, system.length + prompt.length + history.reduce((n, m) => n + m.content.length, 0), reply.length);
       return reply;
     };
-    const pick = pickModel(role, apiKeys, chat);
+    const base = pickModel(role, apiKeys, chat);
+    const pick = role === "act" ? { ...base, model: powerModel(power, base.provider, base.model) } : base;
     try {
       return await run(pick);
     } catch (e) {
@@ -721,7 +731,7 @@ export default function DashboardPage() {
     if (!key) throw new Error("No API key saved for this chat's model.");
     const res = await fetch("/api/chat/stream", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider: chat.provider, apiKey: key, model: chat.model, systemPrompt: system || undefined, messages: [...history, { role: "user", content: prompt, ...(image ? { image } : {}) }] }),
+      body: JSON.stringify({ provider: chat.provider, apiKey: key, model: powerModel(power, chat.provider, chat.model), systemPrompt: system || undefined, messages: [...history, { role: "user", content: prompt, ...(image ? { image } : {}) }] }),
     });
     if (!res.ok || !res.body) throw new Error((await readJson(res))?.error || "Stream failed.");
     const reader = res.body.getReader();
@@ -1341,7 +1351,7 @@ export default function DashboardPage() {
       const fr = await fountBegin(chat.id, text, chat.model, chat.provider); // FOUNT: never throws, empty when off
       const system =
         `You are ${chat.agentName}, an AI teammate working inside AgenticVenus. Be direct and useful, and focus on getting real work done for the person you're talking to.` +
-        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT + ARTIFACT_PROMPT;
+        brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT + ARTIFACT_PROMPT + powerPrompt(power);
       const base = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
       const at = Date.now();
       const userPrompt = (history.pop()?.content ?? text) + fr.block; // FOUNT note rides on the user turn so the cached system prompt stays identical
@@ -1510,7 +1520,7 @@ export default function DashboardPage() {
                       mentionables={mentionables} onMention={(token, id) => { pickedRef.current[token] = id; }}
                       replyTo={replyTo} onClearReply={() => setReplyTo(null)}
                       chatId={activeChat.id} autoMode={autoMode} onToggleAuto={toggleAuto}
-                      modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} />}
+                      modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} power={power} onPowerChange={handlePowerChange} />}
                     />
                   </NewChatScreen>
                 </>
@@ -1544,7 +1554,7 @@ export default function DashboardPage() {
                     mentionables={mentionables} onMention={(token, id) => { pickedRef.current[token] = id; }}
                     replyTo={replyTo} onClearReply={() => setReplyTo(null)}
                     chatId={activeChat.id} autoMode={autoMode} onToggleAuto={toggleAuto}
-                    modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} />}
+                    modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} power={power} onPowerChange={handlePowerChange} />}
                   />
                 </>
               )}

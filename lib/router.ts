@@ -92,6 +92,10 @@ function loadTiers(): Partial<Record<ProviderId, Tier>> {
   return tiers;
 }
 const TIERS = loadTiers();
+/** The configured fast/strong models of a provider, or undefined when it has none. */
+export function tierOf(provider: ProviderId): Tier | undefined {
+  return TIERS[provider];
+}
 /**
  * act:
  *   Use the model selected by the user.

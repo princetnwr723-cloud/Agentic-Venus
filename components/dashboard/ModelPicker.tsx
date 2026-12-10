@@ -5,6 +5,7 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import { PROVIDERS, providerMeta, type ProviderId } from "@/lib/providers";
 import FountBadge from "@/components/fount/FountBadge";
 import GlassSheet from "@/components/ui/GlassSheet";
+import { POWER_LEVELS, powerInfo, type PowerLevel } from "@/lib/power";
 
 // Session-lifetime cache so switching between chats on the same
 // provider/key doesn't re-fetch every time.
@@ -27,12 +28,17 @@ export default function ModelPicker({
   apiKeys,
   onChange,
   variant = "inline",
+  power,
+  onPowerChange,
 }: {
   provider: ProviderId;
   model: string;
   apiKeys: Partial<Record<ProviderId, string>>;
   onChange: (provider: ProviderId, model: string) => void;
   variant?: "inline" | "pill";
+  /** Power adjuster (pill only). Shown when both are given. */
+  power?: PowerLevel;
+  onPowerChange?: (level: PowerLevel) => void;
 }) {
   const available = PROVIDERS.filter((p) => apiKeys[p.id]);
   const [models, setModels] = useState<string[]>(providerMeta(provider).models);
@@ -137,10 +143,45 @@ export default function ModelPicker({
           className="press flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-panel2 px-3.5 text-[14px] text-ink transition-colors hover:bg-line/70 sm:h-9"
         >
           <span className="truncate font-medium">{shortModel(model)}</span>
+          {power && onPowerChange && <span className="shrink-0 text-muted">{powerInfo(power, provider, model).title}</span>}
           <ChevronDown size={14} className="shrink-0 text-muted" />
         </button>
 
         <GlassSheet open={open} onClose={() => setOpen(false)} title="Choose a model">
+          {power && onPowerChange && (
+            <div className="mb-4 rounded-2xl border border-line bg-panel/70 p-3.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[15px] font-medium text-ink">Power</span>
+                <span className="min-w-0 truncate text-[12px] text-muted" aria-live="polite">
+                  Now performs like {powerInfo(power, provider, model).likeModel}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={POWER_LEVELS.length - 1}
+                step={1}
+                value={POWER_LEVELS.indexOf(power)}
+                onChange={(e) => onPowerChange(POWER_LEVELS[Number(e.target.value)])}
+                aria-label="Power level"
+                aria-valuetext={powerInfo(power, provider, model).title}
+                className="mt-3 h-6 w-full cursor-pointer accent-gold"
+              />
+              <div className="mt-1 flex justify-between text-[12px]">
+                {POWER_LEVELS.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    onClick={() => onPowerChange(l)}
+                    className={`press ${l === power ? "font-medium text-gold" : "text-muted"}`}
+                  >
+                    {powerInfo(l, provider, model).title}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[12px] text-muted">{powerInfo(power, provider, model).blurb}</p>
+            </div>
+          )}
           <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {available.map((p) => (
               <button
