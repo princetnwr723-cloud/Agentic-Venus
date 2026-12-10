@@ -40,7 +40,7 @@ function Row({ f, dark, compact }: { f: PlanFeature; dark: boolean; compact: boo
   return (
     <li className={`flex items-center gap-3 ${on ? "" : "opacity-45"}`}>
       <span className={`flex shrink-0 items-center justify-center rounded-xl border ${tile} ${compact ? "h-8 w-8" : "h-9 w-9"}`}>{ICON[f.label] ?? <Check size={16} />}</span>
-      <span className={`min-w-0 flex-1 leading-snug ${compact ? "text-[13px]" : "text-[15px]"} ${dark ? "text-white" : "text-[#0b0b10]"}`}>
+      <span className={`min-w-0 flex-1 leading-snug ${compact ? "text-[13px]" : "text-[14px] xl:text-[15px]"} ${dark ? "text-white" : "text-[#0b0b10]"}`}>
         {f.label}
         {f.note && <span className={`ml-1.5 ${compact ? "text-[11px]" : "text-[12.5px]"} ${dark ? "text-[#a9a3ff]" : "text-[#5b45f0]"}`}>{f.note}</span>}
         {f.label === "Bring your own AI" && on && (
@@ -84,16 +84,16 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   }
 
   return (
-    <div className={`relative flex flex-col rounded-[28px] border ${shell} ${compact ? "p-5" : "p-6 md:p-7"}`}>
+    <div className={`relative flex flex-col rounded-[28px] border ${shell} ${compact ? "p-5" : "p-5 xl:p-7"}`}>
       <div className="flex items-center gap-2">
         <h3 className={`font-semibold tracking-tight ${compact ? "text-xl" : "text-2xl"}`}>{p.name}</h3>
         {p.badge && (
           <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${dark ? "border-white/15 bg-white/[0.06] text-white/70" : "border-black/10 bg-black/[0.04] text-black/60"}`}>{p.badge}</span>
         )}
       </div>
-      <p className={`mt-2 leading-snug ${muted} ${compact ? "min-h-[2.6rem] text-[13px]" : "min-h-[3rem] text-[15px]"}`}>{p.tagline}</p>
+      <p className={`mt-2 leading-snug ${muted} ${compact ? "min-h-[2.6rem] text-[13px]" : "min-h-[3rem] text-[14px] xl:text-[15px]"}`}>{p.tagline}</p>
 
-      <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-6xl"}`}>${p.price}</p>
+      <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>${p.price}</p>
       <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>{p.price === 0 ? "forever, on your own keys" : "per month, billed monthly"}</p>
 
       <div className="mt-6">{cta}</div>
@@ -110,7 +110,7 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
 export default function PlanCards(props: Props) {
   const open = paidPlansOpen();
   return (
-    <div className={`grid gap-4 ${props.compact ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-4"}`}>
+    <div className="grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:gap-5">
       {PLANS.map((p) => <Card key={p.id} p={p} props={props} open={open} />)}
     </div>
   );

@@ -48,7 +48,7 @@ export default function ChoosePlan() {
       <div aria-hidden="true" className="blob blob-a" />
       <div aria-hidden="true" className="blob blob-c" />
       <div className="relative z-10">
-        <header className="mx-auto flex max-w-7xl items-center justify-between px-6">
+        <header className="mx-auto flex max-w-[1760px] items-center justify-between px-6">
           <Logo size={18} />
           <div className="flex items-center gap-4">
             <button onClick={home} className="text-xs text-muted hover:text-ink">Back to the app</button>
