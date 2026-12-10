@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Brain, ChevronDown, ChevronsUpDown, Inbox, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Brain, Check, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -12,6 +12,7 @@ import { closeDrawer, openDrawer, useDashFlag, useDrawer } from "@/lib/mobile-ui
 import AboutModal from "@/components/dashboard/AboutModal";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import { useInbox } from "@/lib/inbox";
+import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
 
@@ -42,6 +43,8 @@ export default function Sidebar({
   userLabel,
   onOpenApiKeys,
   onSignOut,
+  onMoveChat,
+  onRenameWorkspace,
 }: {
   chats: Chat[];
   activeId: string | null;
@@ -50,18 +53,27 @@ export default function Sidebar({
   userLabel: string;
   onOpenApiKeys: () => void;
   onSignOut: () => void;
+  /** put one coworker into another workspace ("" = the default one) */
+  onMoveChat: (chatId: string, workspace: string) => void;
+  /** rename a workspace: every coworker in it follows */
+  onRenameWorkspace: (from: string, to: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [inboxOpen, setInboxOpen] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
+  const [wsNew, setWsNew] = useState("");
+  const [wsRename, setWsRename] = useState<string | null>(null);
   const inbox = useInbox(chats, activeId);
   const { profile } = useProfile();
   const [theme, setTheme] = useTheme();
   // the sidebar shows the owner's NAME (never the email)
   const label = shownName(profile, userLabel);
   const [q, setQ] = useState("");
+  const ws = useWorkspaces(chats, profile.company?.trim() || "My workspace");
+  const curWs = ws.list.find((w) => w.key === ws.current) ?? ws.list[0];
+  const activeChatObj = chats.find((c) => c.id === activeId);
   const drawer = useDrawer();
   const router = useRouter();
   const touchX = useRef<number | null>(null);
@@ -76,12 +88,23 @@ export default function Sidebar({
     closeDrawer();
   }, [activeId]);
 
+  useEffect(() => {
+    const c = chats.find((x) => x.id === activeId);
+    if (c && wsOf(c) !== ws.current) ws.setActive(wsOf(c));
+    // only when the OPEN chat changes (not on every message)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+
   // the chat with the newest message is always on top, and it moves up by itself when a new message arrives
   const ordered = useMemo(() => byRecent(chats), [chats]);
   const needle = q.trim().toLowerCase();
-  const shown = needle
-    ? ordered.filter((c) => c.agentName.toLowerCase().includes(needle) || c.messages.some((m) => m.content.toLowerCase().includes(needle)))
-    : ordered;
+  // the list shows the open workspace; a search looks through ALL workspaces
+  const shown = useMemo(
+    () => needle
+      ? ordered.filter((c) => c.agentName.toLowerCase().includes(needle) || c.messages.some((m) => m.content.toLowerCase().includes(needle)))
+      : ordered.filter((c) => wsOf(c) === ws.current),
+    [ordered, needle, ws.current],
+  );
   const groups = useMemo(() => {
     const out: Array<{ title: string; items: Chat[] }> = [];
     for (const c of shown) {
@@ -133,22 +156,81 @@ export default function Sidebar({
               aria-expanded={wsOpen}
               className="press flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-bg/70 py-1.5 pl-1.5 pr-3 shadow-panel transition-colors hover:bg-panel2"
             >
-              <BotAvatar color="bd.cw-visor:#5b4cf5" size={30} animate={false} />
-              <span className="truncate text-[15px] font-medium text-ink">AgenticVenus</span>
+              <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white" style={{ background: `hsl(${curWs.hue} 62% 52%)` }}>{curWs.initial}</span>
+              <span className="truncate text-[15px] font-medium text-ink">{curWs.label}</span>
               <ChevronsUpDown size={13} className="shrink-0 text-faint" />
             </button>
             {wsOpen && (
               <>
-                <div className="fixed inset-0 z-10" onClick={() => setWsOpen(false)} />
-                <div role="menu" className="cc-in absolute left-0 top-[calc(100%+8px)] z-20 w-[290px] overflow-hidden rounded-3xl border border-line bg-panel p-2 shadow-2xl">
-                  <div className="flex items-center gap-3 rounded-2xl px-3 py-2.5">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-base font-semibold text-white">{initial}</div>
+                <div className="fixed inset-0 z-10" onClick={() => { setWsOpen(false); setWsRename(null); }} />
+                <div role="menu" className="cc-in absolute left-0 top-[calc(100%+8px)] z-20 max-h-[80vh] w-[300px] overflow-y-auto rounded-3xl border border-line bg-panel p-2 shadow-2xl">
+                  <p className="px-3 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-faint">Workspaces</p>
+                  {ws.list.map((w) => {
+                    const on = w.key === ws.current;
+                    return (
+                      <div key={w.key || "default"} className={`group flex items-center gap-1 rounded-2xl ${on ? "bg-panel2" : "hover:bg-panel2/60"}`}>
+                        {wsRename === w.key ? (
+                          <form
+                            className="flex flex-1 items-center gap-2 px-3 py-2"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const to = cleanWsName(String(new FormData(e.currentTarget).get("n") ?? ""));
+                              setWsRename(null);
+                              if (to && to !== w.key) { onRenameWorkspace(w.key, to); ws.renamed(w.key, to); }
+                            }}
+                          >
+                            <input name="n" autoFocus defaultValue={w.label} maxLength={32} aria-label="Workspace name" className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-sm text-ink focus:border-gold focus:outline-none" />
+                            <button type="submit" className="rounded-lg bg-accent px-2.5 py-1.5 text-xs font-medium text-white">Save</button>
+                          </form>
+                        ) : (
+                          <>
+                            <button type="button" role="menuitem" onClick={() => { ws.setActive(w.key); setWsOpen(false); }} className="press flex min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white" style={{ background: `hsl(${w.hue} 62% 52%)` }}>{w.initial}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium text-ink">{w.label}</span>
+                                <span className="block text-xs text-muted">{w.count} coworker{w.count === 1 ? "" : "s"}</span>
+                              </span>
+                              {on && <Check size={15} className="shrink-0 text-gold" />}
+                            </button>
+                            {!w.isDefault && (
+                              <button type="button" onClick={() => setWsRename(w.key)} aria-label={`Rename ${w.label}`} title="Rename" className="mr-2 rounded-full p-1.5 text-faint opacity-0 hover:text-ink focus:opacity-100 group-hover:opacity-100">
+                                <Pencil size={13} />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <form
+                    className="mt-1 flex items-center gap-2 px-2 py-1.5"
+                    onSubmit={(e) => { e.preventDefault(); if (ws.create(wsNew)) { setWsNew(""); setWsOpen(false); } }}
+                  >
+                    <input value={wsNew} onChange={(e) => setWsNew(e.target.value)} maxLength={32} placeholder="New workspace…" aria-label="New workspace name" className="min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-gold focus:outline-none" />
+                    <button type="submit" disabled={!cleanWsName(wsNew)} aria-label="Create workspace" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white disabled:opacity-40"><Plus size={16} /></button>
+                  </form>
+
+                  {activeChatObj && ws.list.length > 1 && (
+                    <>
+                      <div className="my-1.5 h-px bg-line" />
+                      <p className="px-3 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wider text-faint">Move {activeChatObj.agentName} to</p>
+                      {ws.list.filter((w) => w.key !== wsOf(activeChatObj)).map((w) => (
+                        <button key={w.key || "default"} type="button" role="menuitem" onClick={() => { onMoveChat(activeChatObj.id, w.key); ws.setActive(w.key); setWsOpen(false); }} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm text-ink hover:bg-panel2">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-semibold text-white" style={{ background: `hsl(${w.hue} 62% 52%)` }}>{w.initial}</span>
+                          <span className="truncate">{w.label}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+
+                  <div className="my-1.5 h-px bg-line" />
+                  <div className="flex items-center gap-3 rounded-2xl px-3 py-2">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">{initial}</div>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-ink">{label}</p>
                       <p className="truncate text-xs text-muted">{userLabel}</p>
                     </div>
                   </div>
-                  <div className="my-1 h-px bg-line" />
                   {([
                     { k: "new", label: "New coworker", icon: <Plus size={16} />, go: onNewChat },
                     { k: "set", label: "Settings & API keys", icon: <Key size={16} />, go: onOpenApiKeys },
@@ -162,7 +244,6 @@ export default function Sidebar({
                     <button type="button" onClick={() => setTheme("dark")} aria-pressed={theme === "dark"} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs ${theme === "dark" ? "bg-goldSoft text-ink" : "text-muted hover:text-ink"}`}><Moon size={13} /> Night</button>
                     <button type="button" onClick={() => setTheme("light")} aria-pressed={theme === "light"} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs ${theme === "light" ? "bg-goldSoft text-ink" : "text-muted hover:text-ink"}`}><Sun size={13} /> Light</button>
                   </div>
-                  <div className="my-1 h-px bg-line" />
                   <button type="button" role="menuitem" onClick={() => { setWsOpen(false); onSignOut(); }} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
                     <span className="text-muted"><LogOut size={16} /></span>Sign out
                   </button>

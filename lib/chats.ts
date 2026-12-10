@@ -26,6 +26,8 @@ export type Chat = {
   /** The GitHub repository that is cloned in this chat's Venus Apps workspace (set by the server on /clone). */
   repo?: { owner: string; name: string; branch: string; at: number } | null;
   connectors?: Record<string, string>;
+  /** The workspace this coworker lives in. Missing = the default workspace. */
+  workspace?: string;
   createdAt?: Timestamp;
 };
 
@@ -55,7 +57,7 @@ export async function listChats(uid: string): Promise<Chat[]> {
 
 export async function createChat(
   uid: string,
-  init: { agentName: string; agentColor: AvatarColor; provider: ProviderId; model: string }
+  init: { agentName: string; agentColor: AvatarColor; provider: ProviderId; model: string; workspace?: string }
 ): Promise<Chat> {
   const ref = await addDoc(chatsCol(uid), {
     ...init, messages: [], pcSandboxId: null, pcPaused: false, codeWs: null, createdAt: serverTimestamp(),
@@ -70,6 +72,11 @@ export async function appendChatMessages(uid: string, chatId: string, msgs: Chat
 
 export async function updateChatMessages(uid: string, chatId: string, messages: ChatMessage[]) {
   await updateDoc(doc(db, "users", uid, "chats", chatId), { messages });
+}
+
+/** Moves one coworker to another workspace ("" = the default workspace). */
+export async function updateChatWorkspace(uid: string, chatId: string, workspace: string) {
+  await updateDoc(doc(db, "users", uid, "chats", chatId), { workspace });
 }
 
 export async function updateChatModel(uid: string, chatId: string, provider: ProviderId, model: string) {

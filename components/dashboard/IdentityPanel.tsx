@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Copy, Image as ImageIcon, Mail, RefreshCw, User, Users, X } from "lucide-react";
+import { Activity, Brain, CalendarClock, Copy, Image as ImageIcon, LayoutGrid, Mail, Puzzle, RefreshCw, User, Users, X } from "lucide-react";
 import { doc, updateDoc } from "firebase/firestore";
 import BotAvatar from "@/components/BotAvatar";
 import AvatarEditor from "@/components/AvatarEditor";
@@ -20,12 +20,14 @@ const KIND: Record<string, string> = { created: "📬 inbox created", mail: "✉
 
 export default function IdentityPanel({
   open, onClose, chatId, name, color, presetRole, role, model, plugins, memories, skills, computer, getToken, onEmailCreated,
-  cooperation, onToggleCooperation,
+  cooperation, onToggleCooperation, onApps, onSkills, onKnowledge, onRoutines,
 }: {
   open: boolean; onClose: () => void; chatId: string; name: string; color: AvatarColor; presetRole?: string; role: string; model: string;
   plugins: string[]; memories: number; skills: number; computer: string; getToken: () => Promise<string>;
   onEmailCreated: (placeholder: string) => void;
   cooperation: boolean; onToggleCooperation: (on: boolean) => void;
+  /** shortcuts: its apps, its skills, what it knows (memory), its routines */
+  onApps?: () => void; onSkills?: () => void; onKnowledge?: () => void; onRoutines?: () => void;
 }) {
   const [tab, setTab] = useState<"profile" | "avatar" | "email" | "activity">("profile");
   const [data, setData] = useState<Overview | null>(null);
@@ -130,6 +132,19 @@ export default function IdentityPanel({
 
           {tab === "profile" && (
             <div>
+              <div className="mb-3 grid grid-cols-4 gap-2">
+                {([
+                  ["Apps", plugins.length, <LayoutGrid key="a" size={19} />, onApps],
+                  ["Skills", skills, <Puzzle key="s" size={19} />, onSkills],
+                  ["Knowledge", memories, <Brain key="k" size={19} />, onKnowledge],
+                  ["Routines", null, <CalendarClock key="r" size={19} />, onRoutines],
+                ] as const).map(([label, n, icon, go]) => (
+                  <button key={label} type="button" disabled={!go} onClick={() => { onClose(); go?.(); }} className="press relative flex flex-col items-center gap-1.5 rounded-2xl border border-line bg-panel2/60 px-1 py-3 text-[13px] font-medium text-ink shadow-panel transition-colors hover:border-gold/50 disabled:opacity-50">
+                    {icon}{label}
+                    {typeof n === "number" && n > 0 && <span className="absolute right-1.5 top-1.5 rounded-full bg-goldSoft px-1.5 text-[10px] font-semibold text-gold">{n}</span>}
+                  </button>
+                ))}
+              </div>
               <div className={row}><span className="text-muted">Name</span><span className="text-ink">{name}</span></div>
               <div className={row}><span className="text-muted">Role</span><span className="max-w-[260px] text-right text-ink">{role || presetRole || "—"}</span></div>
               <div className={row}><span className="text-muted">Email</span><span className="text-ink">{data?.address ?? (data ? "not created" : "…")}</span></div>

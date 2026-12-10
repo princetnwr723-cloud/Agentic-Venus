@@ -12,7 +12,8 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce, fetchAccess } from "@/lib/billing-client";
-import { listChats, createChat, appendChatMessages, updateChatModel, updateChatPc, type Chat, type ChatMessage } from "@/lib/chats";
+import { listChats, createChat, appendChatMessages, updateChatModel, updateChatPc, updateChatWorkspace, type Chat, type ChatMessage } from "@/lib/chats";
+import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
 import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, recordManualRun, type Routine } from "@/lib/routines";
 import { setModelPref } from "@/lib/model-pref";
@@ -44,7 +45,6 @@ import {
 } from "@/lib/dashboard/helpers";
 import Sidebar from "@/components/dashboard/Sidebar";
 import ChatThread from "@/components/dashboard/ChatThread";
-import ConversationTabs from "@/components/dashboard/ConversationTabs";
 import ChatHeader from "@/components/dashboard/ChatHeader";
 import ChatComposer, { type Mentionable } from "@/components/dashboard/ChatComposer";
 import NewChatScreen from "@/components/dashboard/NewChatScreen";
@@ -355,13 +355,22 @@ export default function DashboardPage() {
       return;
     }
     const { provider, model } = defaultProviderAndModel(apiKeys);
-    const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model });
+    const workspace = getActiveWorkspace();
+    const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model, ...(workspace ? { workspace } : {}) });
     setChats((prev) => [chat, ...prev]); setActiveId(chat.id); setNewChatOpen(false);
   }
-  /** the "+" of the conversation tabs: another conversation with the SAME coworker (same name and look) */
-  async function handleNewConversation() {
-    if (!activeChat) return;
-    await handlePickAgent({ name: activeChat.agentName, color: avatarFor(activeChat.id, activeChat.agentColor) });
+  /** a coworker moves to another workspace (shown at once, saved on the chat) */
+  async function handleMoveChat(chatId: string, workspace: string) {
+    if (!user) return;
+    patchChat(chatId, { workspace });
+    try { await updateChatWorkspace(user.uid, chatId, workspace); } catch { announce("Could not move it. Check your connection and try again."); }
+  }
+  /** renaming a workspace renames it on every coworker inside it */
+  async function handleRenameWorkspace(from: string, to: string) {
+    if (!user) return;
+    const ids = chats.filter((c) => wsOf(c) === from).map((c) => c.id);
+    setChats((prev) => prev.map((c) => (wsOf(c) === from ? { ...c, workspace: to } : c)));
+    try { await Promise.all(ids.map((id) => updateChatWorkspace(user.uid, id, to))); } catch { announce("Could not rename it everywhere. Try again."); }
   }
   async function handleCreateAgent(name: string, color: AvatarColor) {
     if (!user) return;
@@ -1462,7 +1471,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-screen bg-bg">
-      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenApiKeys={() => setSettingsOpen(true)} onSignOut={() => signOut(auth)} />}
+      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenApiKeys={() => setSettingsOpen(true)} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} />}
 
       <div className="flex min-w-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -1477,9 +1486,6 @@ export default function DashboardPage() {
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
               minimal={activeChat.messages.length === 0}
             />
-          )}
-          {activeChat && !focusMode && (
-            <ConversationTabs chats={chats} activeId={activeId} onSelect={setActiveId} onNewConversation={handleNewConversation} />
           )}
 
           {pcMessage && <div className="flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
@@ -1604,6 +1610,10 @@ export default function DashboardPage() {
           getToken={() => user.getIdToken()}
           onEmailCreated={(ph) => { patchChat(activeChat.id, { connectors: { ...(activeChat.connectors ?? {}), identity: ph } }); delete toolCache.current[activeChat.id]; }}
           cooperation={coopOn} onToggleCooperation={(on) => void setCooperation(on)}
+          onApps={() => router.push("/connectors")}
+          onSkills={() => router.push(`/skills?chat=${activeChat.id}#skills`)}
+          onKnowledge={() => router.push(`/skills?chat=${activeChat.id}#memory`)}
+          onRoutines={() => setRoutinesOpen(true)}
         />
       )}
     </div>

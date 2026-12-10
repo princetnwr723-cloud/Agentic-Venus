@@ -2,7 +2,7 @@
 // Inbox: the replies your coworkers sent that you have not looked at yet.
 // A chat is "unread" when its newest message is from the agent and is newer than the moment you last had that chat open.
 // The "seen" times live only in this browser (nothing is sent anywhere).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lastActivity, type Chat } from "@/lib/chats";
 
 const KEY = "av:inbox:seen";
@@ -31,6 +31,9 @@ export type InboxItem = { chat: Chat; at: number };
 export function useInbox(chats: Chat[], activeId: string | null, tabVisible = true) {
   const [seen, setSeen] = useState<Seen>({});
   const [ready, setReady] = useState(false);
+  // the newest chats list lives in a ref, so "mark" keeps ONE identity and effects do not re-run on every streamed token
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
 
   useEffect(() => { setSeen(read()); setReady(true); }, []);
 
@@ -46,21 +49,21 @@ export function useInbox(chats: Chat[], activeId: string | null, tabVisible = tr
       const next = { ...cur };
       let changed = false;
       for (const id of ids) {
-        const c = chats.find((x) => x.id === id);
+        const c = chatsRef.current.find((x) => x.id === id);
         const at = c ? Math.max(newest(c).at, lastActivity(c)) : Date.now();
         if ((next[id] ?? 0) < at) { next[id] = at; changed = true; }
       }
       if (changed) write(next);
       return changed ? next : cur;
     });
-  }, [chats]);
+  }, []);
 
   // first run: everything that already exists counts as read, so an old account does not open with a pile of "unread"
   useEffect(() => {
     if (!ready || chats.length === 0) return;
-    const missing = chats.filter((c) => seen[c.id] === undefined).map((c) => c.id);
+    const missing = chatsRef.current.filter((c) => seen[c.id] === undefined).map((c) => c.id);
     if (missing.length) mark(missing);
-  }, [ready, chats, seen, mark]);
+  }, [ready, chats.length, seen, mark]);
 
   // the chat you are looking at is read, including a reply that arrives while it is open
   const active = activeId ? chats.find((c) => c.id === activeId) : undefined;
@@ -78,7 +81,7 @@ export function useInbox(chats: Chat[], activeId: string | null, tabVisible = tr
       .map(({ c, n }) => ({ chat: c, at: n.at }));
   }, [chats, seen, ready, activeId]);
 
-  const markAll = useCallback(() => mark(chats.map((c) => c.id)), [chats, mark]);
+  const markAll = useCallback(() => mark(chatsRef.current.map((c) => c.id)), [mark]);
 
   return { items, count: items.length, unread: (id: string) => items.some((i) => i.chat.id === id), mark, markAll };
 }
