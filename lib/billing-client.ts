@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import type { PlanId } from "@/lib/plans";
 
-export type Access = "none" | "paid";
+export type Access = "free" | "paid";
 export type AccessInfo = {
   access: Access;
   plan: PlanId;
@@ -22,7 +22,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
     if (!r.ok) return null;
     const d = await r.json();
     const v: AccessInfo = {
-      access: d.access === "paid" ? "paid" : "none",
+      access: d.access === "paid" ? "paid" : "free",
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
     };
     cache = { at: Date.now(), uid, v };

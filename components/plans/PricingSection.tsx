@@ -1,0 +1,34 @@
+"use client";
+
+import PlanCards from "@/components/plans/PlanCards";
+import { paidPlansOpen, type PlanId } from "@/lib/plans";
+
+/** Heading + the four plan cards + the small print. Used on the landing page, /pricing and /choose-plan. */
+export default function PricingSection({ current, onFree, onPaid, freeLabel, title = "Simple pricing", id }: {
+  current?: PlanId | null;
+  onFree: () => void;
+  onPaid: (id: PlanId) => void;
+  freeLabel?: string;
+  title?: string;
+  id?: string;
+}) {
+  const open = paidPlansOpen();
+  return (
+    <section id={id} className="mx-auto max-w-7xl scroll-mt-24 px-6 py-20">
+      <div className="mx-auto mb-12 max-w-2xl text-center">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gold">Pricing</p>
+        <h2 className="mt-2 text-4xl font-semibold tracking-tight text-ink md:text-5xl">{title}</h2>
+        <p className="mt-4 text-[15px] leading-relaxed text-muted">
+          Start free with your own AI key and your own E2B key. Paid plans add a cloud computer that is already set up for you, with 30, 60 or 100 hours every month.
+        </p>
+      </div>
+
+      <PlanCards current={current} onFree={onFree} onPaid={onPaid} freeLabel={freeLabel} />
+
+      <p className="mx-auto mt-8 max-w-2xl text-center text-[12px] leading-relaxed text-faint">
+        Every plan is bring your own AI: provider fees and limits apply on your own account.
+        {open ? " Payments are processed securely by Paddle." : " Paid plans are coming soon, the Free plan works today."}
+      </p>
+    </section>
+  );
+}

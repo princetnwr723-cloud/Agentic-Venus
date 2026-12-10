@@ -4,7 +4,6 @@ import { AuthProvider } from "@/lib/auth-context";
 import { KeysProvider } from "@/lib/keys-context";
 import LimitModal from "@/components/LimitModal";
 import NativeBridge from "@/components/NativeBridge";
-import AccessGate from "@/components/AccessGate";
 import RunKeeper from "@/components/agent/RunKeeper";
 import ThemeProvider from "@/components/ThemeProvider";
 import AutoRepair, { FixBoundary } from "@/components/autorepair/AutoRepair";
@@ -52,7 +51,6 @@ export default function RootLayout({
           </KeysProvider>
           <LimitModal />
           <NativeBridge />
-          <AccessGate />
           <RunKeeper />
           <ThemeProvider />
         </AuthProvider>

@@ -5,7 +5,8 @@ import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import type { ProviderId } from "@/lib/providers";
-import { MANAGED_E2B_KEY } from "@/lib/e2b-key";
+import { MANAGED_E2B_KEY, isOwnE2bKey } from "@/lib/e2b-key";
+import { useAccess } from "@/lib/billing-client";
 
 // Both fields are vault placeholders ("vault:cred.site.e"), never the real login.
 export type SavedLogin = { email: string; password: string };
@@ -63,15 +64,16 @@ async function vault(body: Record<string, unknown>) {
 export function KeysProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [apiKeys, setApiKeys] = useState<Partial<Record<ProviderId, string>>>({});
-  // The E2B key now lives on the server (E2B_API_KEY), so there is always a cloud computer to use: this is just the marker for it.
-  const [savedE2bKey, setE2bKey] = useState<string | null>(MANAGED_E2B_KEY);
+  // The key the person saved themselves (Free plan). Paid plans use the platform's computer: the marker below, no key needed.
+  const [savedE2bKey, setE2bKey] = useState<string | null>(null);
+  const access = useAccess();
   const [pcSandboxId, setPcSandboxId] = useState<string | null>(null);
   const [pcCredentials, setPcCredentials] = useState<Record<string, SavedLogin>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!user) {
-      setApiKeys({}); setE2bKey(MANAGED_E2B_KEY); setPcSandboxId(null); setPcCredentials({}); setLoading(false);
+      setApiKeys({}); setE2bKey(null); setPcSandboxId(null); setPcCredentials({}); setLoading(false);
       return;
     }
     let alive = true;
@@ -87,7 +89,7 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
       }
       if (!alive) return;
       setApiKeys(d?.apiKeys ?? {});
-      setE2bKey(desktopLocalKey() ?? d?.e2bKey ?? MANAGED_E2B_KEY);
+      setE2bKey(desktopLocalKey() ?? (d?.e2bKey && d.e2bKey !== MANAGED_E2B_KEY ? d.e2bKey : null));
       setPcSandboxId(d?.pcSandboxId ?? null);
       setPcCredentials(d?.pcCredentials ?? {});
       setLoading(false);
@@ -95,8 +97,10 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
     return () => { alive = false; };
   }, [user]);
 
-  // Every account uses the managed cloud computer (E2B key lives on the server). Only the desktop app keeps its own PC key.
-  const e2bKey: string | null = desktopLocalKey() ? savedE2bKey : (savedE2bKey ?? MANAGED_E2B_KEY);
+  // Paid plan (or the owner): the platform's cloud computer, the marker. Free plan: only the person's own saved E2B key (null = none yet,
+  // and the app then opens Settings to ask for it). The desktop app keeps its own PC key. The server enforces the same rule.
+  const ownKey = savedE2bKey && (savedE2bKey.startsWith("vault:") || isOwnE2bKey(savedE2bKey)) ? savedE2bKey : null;
+  const e2bKey: string | null = desktopLocalKey() ? savedE2bKey : access?.access === "paid" ? MANAGED_E2B_KEY : ownKey;
 
   async function saveProviderKey(provider: ProviderId, key: string) {
     if (!user) return;

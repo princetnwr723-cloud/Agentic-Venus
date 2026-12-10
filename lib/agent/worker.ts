@@ -45,11 +45,9 @@ export const store = (): Store => (cached ??= createStore(getAdminDb() as unknow
 const billing = () =>
   createStrictBilling(getAdminDb() as unknown as DbLike, (doc, now) => {
     const access = accessOf(doc as PlanDoc | undefined, now);
-    // no plan = nothing may run; a paid plan gets its own allowance
+    // every plan runs (Free on its own keys); AI is always the person's own key, so there is no token allowance to hold back
     const p = planById(access === "paid" ? effectivePlan(doc as PlanDoc | undefined, now) : "free");
-    return access === "none"
-      ? { tokens: 0, windowHours: p.windowHours, name: "No plan" }
-      : { tokens: p.tokens, windowHours: p.windowHours, name: p.name };
+    return { tokens: p.tokens, windowHours: p.windowHours, name: p.name };
   }, process.env.AGENT_BILLING_FAIL_OPEN === "true", isOwner); // the owner of the deployment is never metered or refused (lib/owner.ts)
 
 /** The plan the user is on right now (a lapsed or cancelled plan counts as free). */
@@ -114,7 +112,7 @@ async function taskWithHistory(uid: string, chatId: string, task: string): Promi
 }
 
 export async function startRun(uid: string, a: StartInput): Promise<string> {
-  await assertCanRun(uid, a.chatId); // no paid plan: "choose a plan" (the owner is never held)
+  await assertCanRun(uid, a.chatId); // every plan may run (Free runs on its own keys; the platform computer is checked where the key is chosen)
   const S = store();
   const id = newRunId();
   const now = Date.now();
@@ -293,7 +291,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
 
     const window = contextWindow(run.model);
     // the per-run cost cap depends on the plan (Free is small, paid plans get more; see cost-policy.ts). The owner is never capped.
-    const runPlan = ownerRun ? "ultra" : await planIdOf(uid).catch(() => "free");
+    const runPlan = ownerRun ? "max" : await planIdOf(uid).catch(() => "free");
     const opts = {
       ...DEFAULT_LOOP, tools, system: { stable, volatile }, maxRounds: run.maxRounds, deadline: startedAt + SLICE_MS(), maxCostMicros: ownerRun ? Number.MAX_SAFE_INTEGER : costCap(run, runCostBase(runPlan)), autoApprove: Boolean(run.autoApprove),
       compact: { ...DEFAULT_COMPACT, windowTokens: window }, fromNative: names.fromNative,

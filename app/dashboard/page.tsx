@@ -11,7 +11,7 @@ import { FieldPath, deleteField, doc, getDoc, onSnapshot, updateDoc } from "fire
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
-import { announce, fetchAccess } from "@/lib/billing-client";
+import { announce } from "@/lib/billing-client";
 import { listChats, createChat, appendChatMessages, updateChatModel, updateChatPc, updateChatWorkspace, type Chat, type ChatMessage } from "@/lib/chats";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
@@ -347,13 +347,6 @@ export default function DashboardPage() {
 
   async function handlePickAgent(agent: { name: string; color: AvatarColor }) {
     if (!user) return;
-    // no paid plan: the server refuses to run it; this only shows the reason before the chat is made.
-    const acc = await fetchAccess(user.uid, { fresh: true });
-    if (acc?.access === "none") {
-      announce("Choose a plan to use AgenticVenus. Open Settings → Plans.");
-      setNewChatOpen(false);
-      return;
-    }
     const { provider, model } = defaultProviderAndModel(apiKeys);
     const workspace = getActiveWorkspace();
     const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model, ...(workspace ? { workspace } : {}) });

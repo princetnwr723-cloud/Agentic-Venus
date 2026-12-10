@@ -1,6 +1,7 @@
 import { authFromRequest, verifyJobToken } from "@/lib/job-token";
 import { resolveDeep } from "@/lib/vault";
 import { rateLimitOn, retryAfterSeconds, sharedLimiter, userRuleFor } from "@/lib/rate-limit";
+import { MANAGED_E2B_KEY } from "@/lib/e2b-key";
 
 const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -63,6 +64,17 @@ async function readBoundedText(req: Request, maxBytes: number): Promise<string> 
   }
 }
 
+/** Replaces every "venus-managed" text inside a parsed body with "" (objects and lists, a few levels deep). */
+function stripManagedMarker(node: unknown, depth: number): void {
+  if (!node || typeof node !== "object" || depth > 6) return;
+  const o = node as Record<string, unknown>;
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (typeof v === "string") { if (v.trim() === MANAGED_E2B_KEY) o[k] = ""; }
+    else stripManagedMarker(v, depth + 1);
+  }
+}
+
 /**
  * Authenticated JSON body parser used by API routes.
  * - Enforces a hard body-size limit before parsing.
@@ -111,5 +123,12 @@ export async function readBody(req: Request, opts: { allowJob?: boolean | string
   }
   body.uid = auth.uid;
   if (auth.job && auth.chatId) body.chatId = auth.chatId;
+  // The "venus-managed" marker means "use the platform's E2B key". Only the owner and people on a PAID plan may have it: for everybody
+  // else (the Free plan) it is removed here, so a Free account can only ever run a cloud computer on its OWN E2B key.
+  if (rawText.includes(MANAGED_E2B_KEY)) {
+    const { managedCloudAllowed } = await import("@/lib/billing-server"); // loaded here, not at the top: billing-server imports this file
+    if (!(await managedCloudAllowed(auth.uid))) stripManagedMarker(body, 0);
+    if (Array.isArray(body.fallbacks) && !(await managedCloudAllowed(auth.uid))) stripManagedMarker(body.fallbacks, 0);
+  }
   return body;
 }

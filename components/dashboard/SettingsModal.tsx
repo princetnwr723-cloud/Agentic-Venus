@@ -5,6 +5,8 @@ import Link from "next/link";
 import { X, ExternalLink, Store, ChevronRight } from "lucide-react";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { useKeys } from "@/lib/keys-context";
+import { useAccess } from "@/lib/billing-client";
+import { isOwnE2bKey } from "@/lib/e2b-key";
 import VaultHealth from "@/components/dashboard/VaultHealth";
 import PlansPanel from "@/components/dashboard/PlansPanel";
 import FountSettings from "@/components/fount/FountSettings";
@@ -22,7 +24,9 @@ function mask(key?: string | null) {
 }
 
 export default function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { apiKeys, saveProviderKey } = useKeys();
+  const { apiKeys, saveProviderKey, savedE2bKey, saveE2bKey } = useKeys();
+  const access = useAccess();
+  const [e2bDraft, setE2bDraft] = useState("");
   const [tab, setTab] = useState<"keys" | "plans">("keys");
   const [drafts, setDrafts] = useState<Partial<Record<ProviderId, string>>>({});
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
@@ -46,9 +50,23 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
   }
 
+  async function handleSaveE2b() {
+    const value = e2bDraft.trim();
+    if (!value) return;
+    setError(null);
+    try {
+      await saveE2bKey(value);
+      setE2bDraft("");
+      flash("e2b");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
+  }
+
+  const managed = access?.access === "paid";
+  const hasOwnE2b = Boolean(savedE2bKey) && (savedE2bKey!.startsWith("vault:") || isOwnE2bKey(savedE2bKey));
+
   return (
     <div className="fixed inset-0 z-50 dock-root flex justify-end bg-black/50 sm:p-3" onClick={onClose}>
-      <div className={`max-h-[88vh] w-full overflow-y-auto rounded-xl2 border border-line bg-panel p-6 ${tab === "plans" ? "max-w-3xl" : "max-w-lg"}`} onClick={(e) => e.stopPropagation()}>
+      <div className={`max-h-[88vh] w-full overflow-y-auto rounded-xl2 border border-line bg-panel p-6 ${tab === "plans" ? "max-w-4xl" : "max-w-lg"}`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <div className="flex rounded-full border border-line bg-panel2 p-1 text-xs">
             {([["keys", "API keys"], ["plans", "Plans"]] as const).map(([k, l]) => (
@@ -116,9 +134,34 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
             <FountSettings />
 
             <h3 className="mb-1.5 text-sm text-ink">Computer</h3>
-            <p className="text-xs leading-relaxed text-muted">
-              Included. Every chat and every agent tool gets its browser automatically &mdash; no key to add.
-            </p>
+            {managed ? (
+              <p className="text-xs leading-relaxed text-muted">
+                Included in your plan. Every chat and every agent tool gets its browser automatically &mdash; no key to add.
+              </p>
+            ) : (
+              <div className="rounded-lg border border-line p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-sm text-ink">E2B API key (cloud computer)</span>
+                  <div className="flex items-center gap-2">
+                    {hasOwnE2b && <span className="text-[11px] text-avatar-teal">Connected · {mask(savedE2bKey)}</span>}
+                    <a href="https://e2b.dev/dashboard?tab=keys" target="_blank" rel="noreferrer" className="text-faint hover:text-muted" title="Get a key"><ExternalLink size={13} /></a>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="password" placeholder={hasOwnE2b ? "Paste a new key to replace it" : "e2b_..."}
+                    value={e2bDraft} onChange={(e) => setE2bDraft(e.target.value)}
+                    className="flex-1 rounded-md border border-line bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold"
+                  />
+                  <button onClick={handleSaveE2b} className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90">
+                    {savedFlash === "e2b" ? "Saved" : "Save"}
+                  </button>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-faint">
+                  The Free plan runs the cloud computer on your own E2B account, so it needs your key. Paid plans (coming soon) include the cloud computer, no key needed.
+                </p>
+              </div>
+            )}
           </>
         )}
       </div>

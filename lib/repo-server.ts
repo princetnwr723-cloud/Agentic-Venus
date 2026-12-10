@@ -8,7 +8,7 @@ import { resolveConnectorsSafe } from "@/lib/tools/connectors";
 import { unpack } from "@/lib/tools/catalog";
 import { q, resolvePath, wsRoot, type Sb } from "@/lib/sandbox-core";
 import { parseRepo, validBranch } from "@/lib/repo-parse";
-import { pickE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 export type RepoInfo = { owner: string; name: string; branch: string; at: number };
 
@@ -36,7 +36,7 @@ export async function codeSandboxFor(uid: string, chatId: string): Promise<{ sb:
   if (!ID.test(chatId)) throw new Error("Bad chat id.");
   const user = userRef(uid);
   const udata = (await user.get()).data() as { e2bKey?: string } | undefined;
-  const key = pickE2bKey(udata?.e2bKey ? await resolveValue(uid, udata.e2bKey) : "");
+  const key = await pickE2bKeyFor(uid, udata?.e2bKey ? await resolveValue(uid, udata.e2bKey) : "");
   const cref = chatRef(uid, chatId);
   const cd = ((await cref.get()).data() ?? {}) as { computers?: Record<string, string> };
   let sid = cd.computers?.code || "";

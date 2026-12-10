@@ -42,7 +42,8 @@ export function createStrictBilling(db: DbLike, plan: PlanResolver, failOpen = f
         const used = rolled ? 0 : Number(u.tokens) || 0;
         const out = delta(used, lim, now);
         if (out.refuse) throw new PlanLimitError(`${out.refuse} It refreshes in ${fmt(windowStart + ms - now)}.`, windowStart + ms);
-        tx.set(uRef, { windowStart, tokens: Math.max(0, Math.round(used + out.add)) }, { merge: true });
+        // a new window also starts the cloud-computer hours of that window from zero (billing-server.ts counts them in the same document)
+        tx.set(uRef, { windowStart, tokens: Math.max(0, Math.round(used + out.add)), ...(rolled ? { pcSeconds: 0 } : {}) }, { merge: true });
       });
     } catch (e) {
       if (e instanceof PlanLimitError) throw e;

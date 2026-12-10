@@ -15,7 +15,7 @@ import { contractPrompt, extractContract, NO_CONTRACT } from "@/lib/contract";
 import { appBaseUrl } from "@/lib/voice-server";
 import { notifyOwner } from "@/lib/channels";
 import { cronSecret } from "@/lib/cron-auth";
-import { pickE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 type DocRef = FirebaseFirestore.DocumentReference;
 type Q = {
@@ -30,7 +30,7 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s
 
 async function e2bKeyOf(uid: string): Promise<string> {
   const raw = ((await userRef(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
-  return pickE2bKey(raw ? await resolveValue(uid, raw) : "");
+  return await pickE2bKeyFor(uid, raw ? await resolveValue(uid, raw) : "");
 }
 
 // ---------------- the watcher (keeps following jobs while nobody has the site open) ----------------

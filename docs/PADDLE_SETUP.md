@@ -1,7 +1,9 @@
 # Paddle setup (payments)
 
-No products or prices are needed in Paddle. The app builds each payment from `lib/plans.ts` (Pro $19, Plus $49, Max $100,
-Max 2x $180, Ultra $500, billed monthly, no trial) and shows the payment form inside its own `/checkout` page.
+> Paid plans stay **Coming soon** (buttons off, checkout refused by the server) until you set `NEXT_PUBLIC_PAID_PLANS_OPEN=true` and redeploy.
+
+No products or prices are needed in Paddle. The app builds each payment from `lib/plans.ts` (Pro $29, Plus $59, Max $100,
+billed monthly, no trial; the Free plan needs no payment) and shows the payment form inside its own `/checkout` page.
 If you change a price in `lib/plans.ts`, new payments use it at once.
 
 1. Sandbox first: https://sandbox-vendors.paddle.com (live later: https://vendors.paddle.com).

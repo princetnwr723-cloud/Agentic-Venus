@@ -1,7 +1,7 @@
 // Server only. Runs an artifact's project (Next.js, Node / Python servers, Go, Rust, ...) or renders a video storyboard to MP4 in the
 // owner's cloud computer (an E2B sandbox that only this owner can use), and reports how far it is. The pure planning is in lib/artifact-run.ts.
 import { createHash, randomBytes } from "crypto";
-import { MANAGED_E2B_KEY } from "@/lib/e2b-key";
+import { e2bKeyOfUser } from "@/lib/e2b-key-server";
 import { connect, createSandbox, exec } from "@/lib/e2b-server";
 import { startJob, writeFiles, q } from "@/lib/sandbox-core";
 import { PREVIEW_ROOT, RENDER_PORT, planRun, renderScript, runScript, safeProjectFiles, type RunPlan } from "@/lib/artifact-run";
@@ -21,22 +21,23 @@ const clean = (t: string) => t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\
 /** The owner's own preview computer: the one the browser remembers when it is still theirs and alive, otherwise a new one. */
 async function ownedBox(uid: string, sandboxId?: string): Promise<{ sb: Box; sandboxId: string; fresh: boolean }> {
   const tag = ownerTag(uid);
+  const key = await e2bKeyOfUser(uid); // paid plan / owner: the platform's computer · Free: the person's own E2B key
   if (sandboxId && okId(sandboxId)) {
     try {
-      const sb = await connect(MANAGED_E2B_KEY, sandboxId);
+      const sb = await connect(key, sandboxId);
       const r = await exec(sb, `cat ${OWNER_FILE} 2>/dev/null`, 10_000);
       if (r.stdout.trim() === tag) return { sb, sandboxId, fresh: false };
     } catch { /* gone or not theirs: a new computer is made */ }
   }
-  const made = await createSandbox(MANAGED_E2B_KEY, { provision: true });
-  const sb = await connect(MANAGED_E2B_KEY, made.sandboxId);
+  const made = await createSandbox(key, { provision: true });
+  const sb = await connect(key, made.sandboxId);
   await exec(sb, `echo ${tag} > ${OWNER_FILE}`, 10_000);
   return { sb, sandboxId: made.sandboxId, fresh: true };
 }
 
 async function openBox(uid: string, sandboxId: unknown): Promise<Box> {
   if (!okId(sandboxId)) throw err("Missing computer.");
-  const sb = await connect(MANAGED_E2B_KEY, String(sandboxId)).catch(() => null);
+  const sb = await connect(await e2bKeyOfUser(uid), String(sandboxId)).catch(() => null);
   if (!sb) throw err("The preview computer is gone. Run it again.", 410);
   const r = await exec(sb, `cat ${OWNER_FILE} 2>/dev/null`, 10_000);
   if (r.stdout.trim() !== ownerTag(uid)) throw err("This computer is not yours.", 403);

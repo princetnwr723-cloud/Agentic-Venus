@@ -2,17 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check } from "lucide-react";
-import { fullName, planById, sellablePlans, type PlanId } from "@/lib/plans";
+import PlanCards from "@/components/plans/PlanCards";
+import { fullName, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
 
 type Feat = { used: number; limit: number | null; resetsAt: number | null };
 type Summary = {
   syncNote?: string;
-  access?: "none" | "paid";
+  access?: "free" | "paid";
+  managed?: boolean;
   plan: PlanId; status: string; cancelled: boolean; renewsAt: number | null; rel: string; mult: number;
   windowHours: number; windowEndsAt: number;
   tokens: { pct: number };
-  pc: { pct: number; alwaysOn: boolean };
+  pc: { pct: number; alwaysOn: boolean; usedSeconds?: number; limitSeconds?: number | null };
   video: Feat;
   site: Feat;
 };
@@ -30,9 +31,11 @@ function Meter({ label, pct, text }: { label: string; pct: number; text: string 
 
 const left = (ms: number) => {
   const m = Math.max(1, Math.round(ms / 60000));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${Math.round(m / 1440)} days`;
 };
-const n = (v: number | null) => (v === null ? "Unlimited" : v.toLocaleString("en-US"));
+const hrs = (sec: number) => `${Math.round((sec / 3600) * 10) / 10}h`;
 
 export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
@@ -74,7 +77,8 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
   }
 
   const current = planById(s?.plan ?? "free");
-  const noPlan = s?.access === "none";
+  const isPaidNow = s?.access === "paid";
+  const limitSec = s?.pc.limitSeconds ?? null;
 
   return (
     <div>
@@ -85,52 +89,38 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
           <div className="mb-3 flex items-center justify-between">
             <p className="text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
             <span className="text-[11px] text-faint">
-              {noPlan ? "No active plan" : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
+              {!isPaidNow ? "Free plan" : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
             </span>
           </div>
-          <div className="space-y-3">
-            <Meter label="AI usage" pct={s.tokens.pct} text={`${s.tokens.pct}% used`} />
-            <Meter label="Browser agent" pct={s.pc.pct} text={s.pc.alwaysOn ? "Always on" : `${s.pc.pct}% used`} />
-          </div>
-          <p className="mt-3 text-[11px] text-faint">AI usage and computer time refresh in {left(s.windowEndsAt - Date.now())} (every {s.windowHours}h).</p>
+          {isPaidNow && limitSec ? (
+            <>
+              <Meter label="Cloud computing this month" pct={s.pc.pct} text={`${hrs(s.pc.usedSeconds ?? 0)} of ${hrs(limitSec)}`} />
+              <p className="mt-3 text-[11px] text-faint">The cloud computer is included, no E2B key needed. Your hours refresh in {left(s.windowEndsAt - Date.now())}.</p>
+            </>
+          ) : isPaidNow ? (
+            <p className="text-[11px] text-faint">Cloud computer included, no E2B key needed.</p>
+          ) : (
+            <p className="text-[11px] leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B key. Add it in Settings → API keys → Computer. Paid plans (coming soon) include the cloud computer.</p>
+          )}
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        {sellablePlans().map((p) => {
-          const isCurrent = p.id === current.id && !noPlan;
-          const higher = p.price > current.price || noPlan;
-          return (
-            <div key={p.id} className={`relative flex flex-col rounded-xl border p-4 ${isCurrent ? "border-gold/70 bg-goldSoft/20" : "border-line bg-panel"}`}>
-              {p.badge && <span className="absolute -top-2 right-3 rounded-full bg-gold px-2 py-0.5 text-[10px] font-semibold text-bg">{p.badge}</span>}
-              <p className="text-sm font-medium text-ink">{fullName(p)}</p>
-              <p className="mt-1 text-2xl font-semibold text-ink">${p.price}<span className="text-xs font-normal text-faint"> /month</span></p>
-              <p className="mt-1 text-xs font-medium text-gold">{p.rel === "1x" ? "1x usage" : `${p.rel} usage`}</p>
-              <p className="mt-1 text-[11px] text-muted">{p.tagline}</p>
-              <ul className="mt-3 flex-1 space-y-1.5">
-                {p.perks.map((perk) => (
-                  <li key={perk} className="flex gap-2 text-[11.5px] leading-snug text-ink"><Check size={13} className="mt-0.5 shrink-0 text-avatar-teal" />{perk}</li>
-                ))}
-              </ul>
-              {isCurrent ? (
-                <p className="mt-4 rounded-lg border border-line py-2 text-center text-xs text-muted">Current plan</p>
-              ) : higher ? (
-                <button onClick={() => { onNavigate?.(); router.push(`/checkout?plan=${p.id}`); }} className="mt-4 rounded-lg bg-white py-2 text-xs font-medium text-bg hover:opacity-90">
-                  {noPlan ? `Choose ${p.name}` : `Upgrade to ${p.name}`}
-                </button>
-              ) : (
-                <p className="mt-4 text-center text-[11px] text-faint">Lower than your plan</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <div className="mt-4 rounded-lg border border-line bg-bg p-3">
-        <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? We look up your purchase by your sign-in email.</p>
-        {note && <p className="mt-2 text-[11px] leading-relaxed text-gold">{note}</p>}
-        <button onClick={syncNow} disabled={syncing} className="mt-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{syncing ? "Checking…" : "Sync my purchase"}</button>
-      </div>
-      {!noPlan && (
+      <PlanCards
+        compact
+        current={s ? current.id : null}
+        onFree={() => onNavigate?.()}
+        onPaid={(id) => { onNavigate?.(); router.push(`/checkout?plan=${id}`); }}
+        freeLabel="Use Free"
+      />
+
+      {paidPlansOpen() && (
+        <div className="mt-4 rounded-lg border border-line bg-bg p-3">
+          <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? We look up your purchase by your sign-in email.</p>
+          {note && <p className="mt-2 text-[11px] leading-relaxed text-gold">{note}</p>}
+          <button onClick={syncNow} disabled={syncing} className="mt-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{syncing ? "Checking…" : "Sync my purchase"}</button>
+        </div>
+      )}
+      {isPaidNow && s?.status !== "none" && (
         <div className="mt-4">
           <button onClick={openPortal} disabled={portal} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{portal ? "Opening…" : "Manage subscription"}</button>
           <p className="mt-2 text-[11px] leading-relaxed text-faint">Cancel, change your card or download receipts. If you move to a bigger plan, your older plan is cancelled for you so you are not billed twice.</p>

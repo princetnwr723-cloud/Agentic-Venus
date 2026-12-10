@@ -15,6 +15,8 @@ import ComputerShowcase from "@/components/landing/ComputerShowcase";
 import FeatureCards from "@/components/landing/FeatureCards";
 import RolesShowcase from "@/components/landing/RolesShowcase";
 import Steps from "@/components/landing/Steps";
+import PricingSection from "@/components/plans/PricingSection";
+import { useAccess } from "@/lib/billing-client";
 
 export default function LandingPage() {
   const [authOpen, setAuthOpen] = useState(false);
@@ -23,6 +25,7 @@ export default function LandingPage() {
   const { user } = useAuth();
   const router = useRouter();
   const brand = useBrandColor();
+  const access = useAccess();
 
   function openAuth(tab: "signin" | "signup") {
     setAuthTab(tab);
@@ -45,6 +48,9 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <Logo />
           <div className="flex items-center gap-2">
+            <a href="#pricing" className="hidden rounded-full px-4 py-2 text-sm text-muted hover:text-ink sm:block">
+              Pricing
+            </a>
             <Link href="/docs" className="hidden rounded-full px-4 py-2 text-sm text-muted hover:text-ink sm:block">
               Docs
             </Link>
@@ -73,6 +79,9 @@ export default function LandingPage() {
         </div>
         {menuOpen && (
           <div className="mx-auto flex max-w-6xl flex-col gap-1 border-t border-line px-6 py-3 sm:hidden">
+            <a href="#pricing" onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2 text-sm text-ink hover:bg-panel">
+              Pricing
+            </a>
             <Link href="/docs" className="rounded-lg px-3 py-2 text-sm text-ink hover:bg-panel">
               Docs
             </Link>
@@ -126,6 +135,13 @@ export default function LandingPage() {
       <RolesShowcase />
       <Steps />
 
+      <PricingSection
+        id="pricing"
+        current={user ? access?.plan ?? null : null}
+        onFree={primary}
+        onPaid={(id) => (user ? router.push(`/checkout?plan=${id}`) : openAuth("signup"))}
+      />
+
       {/* closing cta */}
       <section className="mx-auto max-w-6xl px-6 pb-24">
         <div className="lv-glow rounded-xl2 border border-line bg-panel/50 px-6 py-16 text-center">
@@ -148,6 +164,9 @@ export default function LandingPage() {
       <footer className="mx-auto flex max-w-6xl items-center justify-between border-t border-line px-6 py-8">
         <Logo size={18} />
         <div className="flex items-center gap-5">
+          <a href="#pricing" className="text-xs text-muted hover:text-ink">
+            Pricing
+          </a>
           <Link href="/docs" className="text-xs text-muted hover:text-ink">
             Docs
           </Link>

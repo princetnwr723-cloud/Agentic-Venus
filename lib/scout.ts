@@ -7,7 +7,7 @@ import { connect, createSandbox, exec, GONE_PREFIX } from "@/lib/e2b-server";
 import { runBrowser, type BrowserOp } from "@/lib/browser-server";
 import { SCOUT_DAEMON } from "./scout-script.ts";
 import { SCOUT_PORT, cleanOps, cleanSession, formatPages, healthCommand, parseReply, scoutCommand, scoutState, splitUrls, type ScoutOp, type ScoutPage, type ScoutReply } from "./scout-core.ts";
-import { pickE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 const userRef = (uid: string) => getAdminDb().collection("users").doc(uid);
 
@@ -46,7 +46,7 @@ async function startSetup(sb: Box): Promise<void> {
 async function scoutBox(uid: string): Promise<Box> {
   const ref = userRef(uid);
   const u = (await ref.get()).data() as { e2bKey?: string; scoutSandboxId?: string } | undefined;
-  const key = pickE2bKey(u?.e2bKey ? await resolveValue(uid, u.e2bKey) : "");
+  const key = await pickE2bKeyFor(uid, u?.e2bKey ? await resolveValue(uid, u.e2bKey) : "");
   if (u?.scoutSandboxId) {
     try { return await connect(key, u.scoutSandboxId); }
     catch (e) { if (!String((e as Error).message).startsWith(GONE_PREFIX)) throw e; }

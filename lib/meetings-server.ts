@@ -22,7 +22,8 @@ import { makeCtx } from "@/lib/tools/connectors";
 import { extractToolCalls } from "@/lib/tools/prompt";
 import type { ToolResult, ToolSpec } from "@/lib/tools/types";
 import { connect, createSandbox, exec, GONE_PREFIX, pauseSandbox } from "@/lib/e2b-server";
-import { pickE2bKey, platformE2bKey } from "@/lib/e2b-key";
+import { platformE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 import { isLocalKey } from "@/lib/local-relay-core";
 import { resolveValue } from "@/lib/vault";
 import { lastSeenAt } from "@/lib/presence";
@@ -172,7 +173,7 @@ async function startRunner(botId: string, site: string): Promise<void> {
     const m = (await ref.get()).data() as MeetingDoc | undefined;
     if (!m) return;
     const user = ((await userDoc(m.uid).get()).data() ?? {}) as { e2bKey?: string };
-    const key = pickE2bKey(user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
+    const key = await pickE2bKeyFor(m.uid, user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
     if (isLocalKey(key as never)) throw new Error("The meeting bot needs the cloud computer. This account uses a computer on your own device: switch to the cloud computer first.");
 
     const chatRef = userDoc(m.uid).collection("chats").doc(m.chatId);
@@ -215,7 +216,7 @@ async function stopRunner(m: MeetingDoc): Promise<void> {
   if (!m.sandboxId) return;
   try {
     const user = ((await userDoc(m.uid).get()).data() ?? {}) as { e2bKey?: string };
-    const key = pickE2bKey(user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
+    const key = await pickE2bKeyFor(m.uid, user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
     if (isLocalKey(key as never)) return;
     const sb = await connect(key, m.sandboxId);
     // [x] in the pattern: the pattern must not match the command line of this very shell
@@ -732,7 +733,7 @@ export async function tickMeetings(site: string, now = Date.now()): Promise<{ jo
       // a long meeting must not outlive the cloud computer's idle timer
       if (m.sandboxId && now - (m.keepAt ?? 0) > 20 * MIN) {
         const user = ((await userDoc(m.uid).get()).data() ?? {}) as { e2bKey?: string };
-        const key = pickE2bKey(user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
+        const key = await pickE2bKeyFor(m.uid, user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
         if (!isLocalKey(key as never)) { await connect(key, m.sandboxId).catch(() => null); await patchMeeting(m.botId, { keepAt: now }); }
       }
     } catch { /* the next tick tries again */ }

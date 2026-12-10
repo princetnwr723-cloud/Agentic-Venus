@@ -41,7 +41,7 @@ export const SECTIONS_A: Group[] = [
     id: "start", title: "Quick start", icon: "sparkles",
     blurb: "From zero to a finished first task in ten minutes.",
     items: [
-      { t: "Create your account", p: "Sign up with email or Google, then choose a plan to get started." },
+      { t: "Create your account", p: "Sign up with email or Google. The Free plan works right away with your own AI key and E2B key." },
       { t: "Connect an AI key", p: "Paste a key from any supported provider. It is stored encrypted, and the browser only ever sees a masked reference." },
       { t: "Start your first chat", p: "Press **+** in the sidebar. Every chat becomes a separate teammate." },
       { t: "Pick or create a teammate", p: "Choose Chief, a specialist such as Sales Outbound, or create your own with a name, colour and avatar." },

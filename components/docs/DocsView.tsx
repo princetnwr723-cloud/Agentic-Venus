@@ -8,7 +8,7 @@ import {
   Tag as TagIcon, Users, X,
 } from "lucide-react";
 import Logo from "@/components/Logo";
-import { PLANS } from "@/lib/plans";
+import { PLANS, paidPlansOpen } from "@/lib/plans";
 import {
   AGENTS, GROUPS, MATRIX, PRODUCT, RATINGS, TOTAL_SECTIONS, type Cell, type IconKey, type Sec, type Tag,
 } from "@/lib/docs-content";
@@ -179,11 +179,11 @@ function Ratings() {
 function Plans() {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {PLANS.filter((p) => p.price > 0).map((p) => (
+      {PLANS.map((p) => (
         <div key={p.id} className={`rounded-xl border bg-panel p-4 ${p.badge ? "border-gold/50" : "border-line"}`}>
           <div className="flex items-baseline justify-between">
             <p className="text-sm font-semibold text-ink">{p.name}</p>
-            <p className="text-sm text-gold">{p.price === 0 ? "Free" : `$${p.price}/mo`}</p>
+            <p className="text-sm text-gold">{p.price === 0 ? "Free" : `$${p.price}/mo${paidPlansOpen() ? "" : " · coming soon"}`}</p>
           </div>
           <p className="mb-2 text-[12px] text-faint">{p.tagline}{p.badge ? ` · ${p.badge}` : ""}</p>
           <ul className="space-y-1 text-[12.5px] text-muted">

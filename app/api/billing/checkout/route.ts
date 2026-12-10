@@ -6,7 +6,7 @@ import {
   createPaddleCheckout,
   paddleClientConfig,
 } from "@/lib/billing-server";
-import { isPaid, type PlanId } from "@/lib/plans";
+import { COMING_SOON_TEXT, isPaid, paidPlansOpen, type PlanId } from "@/lib/plans";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -28,6 +28,11 @@ export async function POST(req: Request) {
         { error: "Pick a paid plan." },
         { status: 400 }
       );
+    }
+
+    // Paid plans are "Coming soon" until NEXT_PUBLIC_PAID_PLANS_OPEN=true: no payment can be started before that, whatever the browser sends.
+    if (!paidPlansOpen()) {
+      return NextResponse.json({ error: COMING_SOON_TEXT }, { status: 403 });
     }
 
     // There is no free trial: every checkout is a normal paid checkout.

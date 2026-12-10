@@ -8,7 +8,7 @@ import { approvePayment, denyPayment, getChannelPay, payEnabled } from "@/lib/pa
 import { pcStatusText, stopPcTask } from "@/lib/pc-start-server";
 import { appBaseUrl } from "@/lib/voice-server";
 import { isPin, matchOption, parseCommand } from "@/lib/channel-commands";
-import { pickE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 type Ask = { jobId: string; sandboxId: string; qid: string; kind: "login" | "choice" | "text"; options: string[]; until: number };
 type State = { ask?: Ask | null; awaitPin?: { payId: string; until: number } | null };
@@ -32,7 +32,7 @@ const payLink = () => { try { return `${appBaseUrl()}/channel-pay`; } catch { re
 
 async function sendAnswer(uid: string, ask: Ask, reply: Record<string, unknown>) {
   const raw = ((await getAdminDb().collection("users").doc(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
-  const sb = await connect(pickE2bKey(raw ? await resolveValue(uid, raw) : ""), ask.sandboxId);
+  const sb = await connect(await pickE2bKeyFor(uid, raw ? await resolveValue(uid, raw) : ""), ask.sandboxId);
   await answerPcJob(sb, ask.jobId, ask.qid, reply);
 }
 

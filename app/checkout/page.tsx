@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Loader2, Lock } from "lucide-react";
 import Logo from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
-import { fullName, isPaid, planById, type PlanId } from "@/lib/plans";
+import { fullName, isPaid, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
 import { FRAME_CLASS, openPaddle } from "@/lib/paddle-client";
 
 type Phase = "idle" | "opening" | "waiting" | "done" | "error";
@@ -24,8 +24,8 @@ export default function CheckoutPage() {
   useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("plan") || "";
-    if (isPaid(p)) setPlanId(p as PlanId);
-    else router.replace("/dashboard");
+    if (isPaid(p) && paidPlansOpen()) setPlanId(p as PlanId);
+    else router.replace("/choose-plan"); // paid plans are "Coming soon" until they are opened
   }, [router]);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
@@ -39,7 +39,7 @@ export default function CheckoutPage() {
       const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sync ? { sync: true } : {}) });
       const d = await r.json();
       if (d.syncNote) setNote(String(d.syncNote));
-      if (d.plan === planId && d.access !== "none") {
+      if (d.plan === planId && d.access === "paid") {
         if (timer.current) clearInterval(timer.current);
         setPhase("done");
         return true;
@@ -100,7 +100,7 @@ export default function CheckoutPage() {
           <div className="mx-auto max-w-md rounded-xl2 border border-avatar-teal/50 bg-panel p-8 text-center">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-avatar-teal/20 text-avatar-teal"><Check size={24} /></div>
             <h1 className="text-xl font-semibold text-ink">{fullName(plan)} is active</h1>
-            <p className="mt-2 text-sm text-muted">Your new limits are live now. Thank you!</p>
+            <p className="mt-2 text-sm text-muted">Your cloud computer is ready, no E2B key needed. Thank you!</p>
             <button onClick={() => router.push("/dashboard")} className="mt-6 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">Go to dashboard</button>
           </div>
         ) : (
@@ -117,8 +117,8 @@ export default function CheckoutPage() {
                 ))}
               </ul>
               <div className={`mt-6 grid grid-cols-2 gap-3 text-xs ${paying ? "hidden" : ""}`}>
-                <div className="rounded-lg border border-line bg-bg p-3"><p className="text-faint">Usage limits</p><p className="mt-0.5 text-sm font-medium text-ink">{plan.rel}</p></div>
-                <div className="rounded-lg border border-line bg-bg p-3"><p className="text-faint">Videos &amp; websites</p><p className="mt-0.5 text-sm font-medium text-ink">{plan.videosPerDay.toLocaleString("en-US")} / day each</p></div>
+                <div className="rounded-lg border border-line bg-bg p-3"><p className="text-faint">Cloud computing</p><p className="mt-0.5 text-sm font-medium text-ink">{plan.rel}</p></div>
+                <div className="rounded-lg border border-line bg-bg p-3"><p className="text-faint">AI</p><p className="mt-0.5 text-sm font-medium text-ink">Bring your own</p></div>
               </div>
             </section>
 

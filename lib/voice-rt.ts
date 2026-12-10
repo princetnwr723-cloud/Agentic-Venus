@@ -17,7 +17,7 @@ import { buildCatalog } from "@/lib/tools/registry";
 import { resolveLanguage, voiceKey } from "@/lib/voice-local";
 import type { ToolSpec } from "@/lib/tools/types";
 import type { TeleSettings } from "@/lib/telephony";
-import { pickE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 export const RT_PORT = 8788;
 export const RT_VERSION = "1";
@@ -212,7 +212,7 @@ export async function ensureBridge(uid: string, chatId: string | undefined, base
       if (chat?.pcSandboxId) sandboxId = chat.pcSandboxId;
     }
     if (!sandboxId) return null;
-    const e2bKey = pickE2bKey(user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
+    const e2bKey = await pickE2bKeyFor(uid, user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
     const { connect, exec } = await import("@/lib/e2b-server");
     const sb = await Promise.race([
       connect(e2bKey, sandboxId),

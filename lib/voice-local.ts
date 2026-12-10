@@ -5,7 +5,7 @@ import { createHash, createHmac } from "crypto";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import type { VoiceSettings } from "@/lib/voice-server";
-import { pickE2bKey } from "@/lib/e2b-key";
+import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 export const LOCAL_PORT = 8787;
 const SERVER_VERSION = "2026.10.1";
@@ -391,7 +391,7 @@ async function doEnsure(uid: string, chatId: string | undefined, budgetMs: numbe
       if (chat?.pcSandboxId) sandboxId = chat.pcSandboxId;
     }
     if (!sandboxId) return { state: "no_computer", detail: "This chat has no cloud PC yet. Open the PC first." };
-    const e2bKey = pickE2bKey(user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
+    const e2bKey = await pickE2bKeyFor(uid, user?.e2bKey ? await resolveValue(uid, user.e2bKey) : "");
     const { connect, exec } = await import("@/lib/e2b-server");
     // A paused cloud PC can need a while to resume: wait as long as the budget allows (up to 40 s).
     const sb = await withTimeout(connect(e2bKey, sandboxId), Math.max(4000, Math.min(budgetMs - 4000, 40_000)), "Waking the cloud PC");

@@ -4,7 +4,7 @@ import { runCostBase, PLAN_RUN_COST_MICROS, FALLBACK_RUN_COST_MICROS, MICROS } f
 import { costCap } from "../../lib/agent/slice.ts";
 
 test("every plan has a cap and the caps grow with the plan", () => {
-  const order = ["free", "pro", "plus", "max", "max2x", "ultra"];
+  const order = ["free", "pro", "plus", "max"];
   let prev = 0;
   for (const id of order) { const c = runCostBase(id, {}); assert.ok(c > prev, id); prev = c; }
   assert.equal(runCostBase("free", {}), 0.6 * MICROS);

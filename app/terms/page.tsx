@@ -33,7 +33,7 @@ export default function Terms() {
       <P>We can limit or suspend an account that breaks these rules or puts others at risk.</P>
 
       <H>5. Plans and payments</H>
-      <P>Paid plans are sold through Paddle, our merchant of record, and renew until you cancel. Limits for each plan are shown in the app and refresh in time windows. There is no free plan or free trial: you need an active paid plan to use the service. If your plan lapses you lose access until you subscribe again. Refunds follow the rules shown at checkout. Prices can change for future renewals with notice.</P>
+      <P>Paid plans are sold through Paddle, our merchant of record, and renew until you cancel. There is a Free plan that runs on your own AI key and your own E2B key. Paid plans include a cloud computer for a set number of hours each month, shown in the app. If a paid plan lapses your account goes back to the Free plan. Refunds follow the rules shown at checkout. Prices can change for future renewals with notice.</P>
 
       <H>6. Your content</H>
       <P>You own your content. You give us the right to store and process it only to run the service for you (including sending it to the AI providers and tools you choose). We do not sell your content.</P>

@@ -28,8 +28,8 @@ export async function POST(req: Request) {
 
     let summary = await billingSummary(uid);
 
-    // Paid but the account still shows no access? The Paddle webhook can be late or lost: look at Paddle ourselves (at most every 30 s).
-    if (summary.access === "none" && !syncNote && process.env.PADDLE_API_KEY) {
+    // Paid but the account still shows the Free plan? The Paddle webhook can be late or lost: look at Paddle ourselves (at most every 30 s).
+    if (summary.access === "free" && !syncNote && process.env.PADDLE_API_KEY) {
       const last = autoSync.get(uid) ?? 0;
       if (Date.now() - last > 30_000) {
         autoSync.set(uid, Date.now());

@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
     // plan limit: blocks with HTTP 402 and a clear message when the window's tokens are used up
     await assertTokens(String(body.uid));
-    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // no paid plan: refused with "Choose a plan"
+    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // every plan may run (Free runs on its own keys)
 
     const fallbacks: Fallback[] = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
       .filter((f: Fallback) => f && typeof f.provider === "string" && typeof f.apiKey === "string" && typeof f.model === "string")

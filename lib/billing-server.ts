@@ -5,7 +5,8 @@
 //   billingIndex/{subscriptionId | transactionId} -> uid (so later Paddle events find the user)
 //   billingUnclaimed/{transactionId}  -> paid transactions we could not tie to a user (check by hand)
 //   billingEvents/*            -> small audit log
-// There is no free plan and no trial: access is "none" (must buy a plan) or "paid".
+// Plans: Free (own AI key + own E2B key) and three paid plans (cloud computer hours included, see lib/plans.ts).
+// access is "free" or "paid". Only "paid" (and the owner) may use the platform's E2B key: see managedCloudAllowed().
 import { createHmac, timingSafeEqual } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
@@ -44,7 +45,7 @@ export type PlanDoc = {
   /** LEGACY: old accounts may still carry trial fields from the removed free trial. A trial doc never gives access any more. */
   trial?: boolean;
 };
-export type Access = "none" | "paid";
+export type Access = "free" | "paid";
 type Open = { sandboxId: string; since: number; seen: number };
 type FeatDoc = { since?: number; count?: number; recent?: string[]; reuse?: Record<string, number> };
 type UsageDoc = { windowStart?: number; tokens?: number; pcSeconds?: number; pcOpen?: Record<string, Open>; feat?: Record<string, FeatDoc> };
@@ -57,19 +58,17 @@ export const estTokens = (chars: number) => Math.ceil(Math.max(0, chars) / 4);
 // ---------------- which plan applies right now ----------------
 export function effectivePlan(d?: PlanDoc | null, now = Date.now()): PlanId {
   if (!d || !d.plan || d.plan === "free") return "free";
-  if (d.trial) return "free"; // the free trial was removed: an old trial record gives no access, the person must buy a plan
-  return d.status === "active" && Number(d.accessUntil || 0) > now ? d.plan : "free";
+  if (d.trial) return "free"; // the free trial was removed: an old trial record counts as the Free plan
+  return d.status === "active" && Number(d.accessUntil || 0) > now ? planById(d.plan).id : "free";
 }
 
-/** none = no active paid plan (must buy one), paid = a paid plan. */
+/** free = no active paid plan (the Free plan), paid = a paid plan. */
 export function accessOf(d?: PlanDoc | null, now = Date.now()): Access {
-  return effectivePlan(d, now) === "free" ? "none" : "paid";
+  return effectivePlan(d, now) === "free" ? "free" : "paid";
 }
 
 const limitsFor = (_access: Access, doc: PlanDoc | undefined, now: number): PlanDef => planById(effectivePlan(doc, now));
 
-export const NO_ACCESS_TEXT = "Choose a plan to use AgenticVenus. Open Settings → Plans.";
-const noAccess = () => new RequestError(NO_ACCESS_TEXT, 402);
 
 function norm(u: UsageDoc | undefined, p: PlanDef, now: number): Norm {
   const ms = p.windowHours * 3600_000;
@@ -131,7 +130,6 @@ export const assertTokens = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
   await guard("gate", "assertTokens", uid, () =>
     tx(uid, (c) => {
-      if (c.access === "none") throw noAccess();
       if (c.plan.tokens !== null && c.n.tokens >= c.plan.tokens) throw limitError("AI token", c);
     }),
     undefined
@@ -153,7 +151,6 @@ export const assertPcAllowed = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
   await guard("gate", "assertPcAllowed", uid, () =>
     tx(uid, (c) => {
-      if (c.access === "none") throw noAccess();
       if (c.plan.pcSeconds !== null && pcUsed(c) >= c.plan.pcSeconds) throw limitError("Computer agent time", c);
     }),
     undefined
@@ -252,7 +249,6 @@ export async function consumeFeature(uid: string, kind: Feature, key: string): P
       const now = Date.now();
       const pdoc = ps.data() as PlanDoc | undefined;
       const access = accessOf(pdoc, now);
-      if (access === "none") throw noAccess();
       const plan = limitsFor(access, pdoc, now);
       const stored = ((us.data() as UsageDoc | undefined)?.feat ?? {})[kind];
       const live = Boolean(stored?.since) && now - Number(stored?.since) < DAY;
@@ -308,8 +304,11 @@ export async function billingSummary(uid: string) {
     const pcLimit = unlimited ? null : c.plan.pcSeconds;
     return {
       plan: c.plan.id,
-      /** none = must buy a plan · paid = a paid plan (the owner is always paid) */
+      /** free = the Free plan (own keys) · paid = a paid plan (the owner is always paid) */
       access: (unlimited ? "paid" : c.access) as Access,
+      /** true = the platform's cloud computer is included (paid plan or owner) */
+      managed: unlimited || c.access === "paid",
+      cloudHours: unlimited ? null : c.plan.cloudHours,
       status: c.doc?.status ?? "none",
       cancelled: Boolean(c.doc?.cancelled),
       renewsAt: c.doc?.renewsAt ?? null,
@@ -335,17 +334,37 @@ export async function accessFor(uid: string): Promise<Access | null> {
 
 /**
  * Called before ANY agent run starts (start button, routines, missions, channels all go through startRun).
- *  - no paid plan       -> 402 "Choose a plan"
- *  - paid plan / owner  -> nothing to check
+ * Every account (Free included) may run: the Free plan runs on the person's own AI key and own E2B key, so there is nothing to refuse here.
+ * What a Free account may NOT do is use the platform's E2B key: that is checked where the key is chosen (managedCloudAllowed).
  */
 export async function assertCanRun(uid: string, _chatId?: string): Promise<void> {
-  if (!uid || (await unlimitedUser(uid))) return;
-  const doc = (await guard("gate", "assertCanRun", uid, async () => (await planRef(uid).get()).data() as PlanDoc | undefined, undefined));
-  if (accessOf(doc) === "none") throw noAccess();
+  if (!uid) return;
+}
+
+// ---------------- who may use the platform's cloud computer (the server's E2B key) ----------------
+const managedCache = new Map<string, { at: number; ok: boolean }>();
+
+/**
+ * true  = this account may use the platform's E2B key: the owner, or a person with an active PAID plan.
+ * false = Free plan: the cloud computer must run on the person's own E2B key.
+ * A failed read counts as false (the platform key is never handed out by accident). Remembered for 15 seconds.
+ */
+export async function managedCloudAllowed(uid: string): Promise<boolean> {
+  if (!uid) return false;
+  const hit = managedCache.get(uid);
+  if (hit && Date.now() - hit.at < 15_000) return hit.ok;
+  let ok = false;
+  try {
+    ok = (await unlimitedUser(uid)) || accessOf((await planRef(uid).get()).data() as PlanDoc | undefined) === "paid";
+  } catch { ok = false; }
+  if (managedCache.size > 500) managedCache.clear();
+  managedCache.set(uid, { at: Date.now(), ok });
+  return ok;
 }
 
 /** A new plan just started: lift the "limit reached" hold that was armed before, give a fresh usage window and wake tasks that were waiting. */
 async function releaseAfterUpgrade(uid: string, resetUsage: boolean): Promise<void> {
+  managedCache.delete(uid);
   try { await base(uid).doc("latch").delete(); } catch { /* none */ }
   if (resetUsage) { try { await usageRef(uid).set({ windowStart: Date.now(), tokens: 0, pcSeconds: 0 }, { merge: true }); } catch { /* the window rolls by itself */ } }
   try {
@@ -521,6 +540,7 @@ export async function markCancelled(uid: string) {
 }
 
 export async function endPlan(uid: string, why: string) {
+  managedCache.delete(uid);
   await planRef(uid).set({ status: "ended", accessUntil: 0, updatedAt: Date.now() }, { merge: true });
   await logEvent("ended", { uid, why });
 }

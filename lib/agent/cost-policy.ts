@@ -12,8 +12,6 @@ export const PLAN_RUN_COST_MICROS: Record<string, number> = {
   pro: 2.5 * MICROS,
   plus: 4 * MICROS,
   max: 8 * MICROS,
-  max2x: 10 * MICROS,
-  ultra: 15 * MICROS,
 };
 export const FALLBACK_RUN_COST_MICROS = 0.6 * MICROS; // an unknown plan is treated like Free, never like Ultra
 

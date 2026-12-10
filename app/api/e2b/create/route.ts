@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connect, createSandbox, exec, loadSdk, recoveryDownloadUrl, restoreComputerState } from "@/lib/e2b-server";
 import { chatOfRecoveryPath, restoreBrowserProfile } from "@/lib/browser-profile";
 import { readBody, requestStatus } from "@/lib/request";
+import { assertPcAllowed } from "@/lib/billing-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export async function POST(req: Request) {
   try {
     const body = await readBody(req);
     const apiKey = String(body.apiKey || "");
+    await assertPcAllowed(String(body.uid)); // paid plan: the month's cloud hours must not be used up (a Free account runs on its own E2B key: no limit from us)
     const timezone = typeof body.timezone === "string" ? body.timezone : undefined;
     const lang = typeof body.lang === "string" ? body.lang : undefined;
     const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? ""), svg: typeof (body.agent as { svg?: unknown }).svg === "string" ? String((body.agent as { svg?: string }).svg) : "" } : undefined;

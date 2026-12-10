@@ -13,26 +13,33 @@ export function platformE2bKey(): string {
   return strip(String(process.env.E2B_API_KEY ?? ""));
 }
 
+/** true when the text is a real E2B key a person saved (not the marker, not a vault reference, not empty). */
+export function isOwnE2bKey(v?: string | null): boolean {
+  const k = strip(String(v ?? ""));
+  return Boolean(k) && k !== MANAGED_E2B_KEY && k !== "undefined" && k !== "null" && !k.startsWith("vault:") && !isLocalKey(k as unknown);
+}
+
 /**
  * The key E2B is actually called with.
  *  - a local computer key (desktop app / phone) stays as it is: that computer is not on E2B;
- *  - otherwise the server key from the environment wins;
- *  - an old per-user key is only a fallback when the server has none (so nothing breaks before E2B_API_KEY is set).
+ *  - a real key the person saved (Free plan) is used as it is: it is THEIR E2B account;
+ *  - the marker means the server key from the environment: only requests of a paid plan or the owner still carry it,
+ *    because lib/request.ts removes it for everybody else. Anything else (empty, a vault reference) gives no key at all.
  */
 export function resolveE2bKey(input?: string | null): string {
   const k = strip(String(input ?? ""));
   if (isLocalKey(k as unknown)) return k;
-  const env = platformE2bKey();
-  if (env) return env;
-  if (!k || k === MANAGED_E2B_KEY || k === "undefined" || k === "null" || k.startsWith("vault:")) return "";
-  return k;
+  if (isOwnE2bKey(k)) return k;
+  return k === MANAGED_E2B_KEY ? platformE2bKey() : ""; // an empty / unknown value never turns into the platform key
 }
 
-/** For code that read the key out of a user's Firestore document: a local computer key is kept, everything else is the managed key. */
+/**
+ * For code that read the key out of a user's Firestore document (no plan check: see pickE2bKeyFor in lib/e2b-key-server.ts, which every
+ * server path that starts a computer for a person must use). A local key and a vault reference are kept, a real key is kept, the rest is the marker.
+ */
 export function pickE2bKey(stored?: string | null): string {
   const k = strip(String(stored ?? ""));
-  // a vault reference stays opaque here: the server opens it when it reads the request body (readBody), and a local key survives that
-  return isLocalKey(k as unknown) || k.startsWith("vault:") ? k : MANAGED_E2B_KEY;
+  return isLocalKey(k as unknown) || k.startsWith("vault:") || isOwnE2bKey(k) ? k : MANAGED_E2B_KEY;
 }
 
-export const E2B_NOT_CONFIGURED = "The browser sandbox is not set up on this server yet: the owner must add E2B_API_KEY to the server environment (.env.local / Vercel).";
+export const E2B_NOT_CONFIGURED = "No cloud computer key. On the Free plan, add your own E2B API key in Settings → API keys → Computer (get one free at e2b.dev). Paid plans include the cloud computer, no key needed.";
