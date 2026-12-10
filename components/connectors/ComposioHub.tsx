@@ -218,7 +218,7 @@ export default function ComposioHub({
               return (
                 <button key={a.slug} type="button" onClick={() => setOpen(a)} className="press group flex w-[104px] shrink-0 flex-col items-center gap-2 rounded-2xl border border-line bg-panel px-2 py-3.5 text-center transition-colors hover:border-ink/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">
                   <span className="relative">
-                    <AppLogo src={a.logo} name={a.name} size={44} />
+                    <AppLogo src={a.logo} slug={a.slug} name={a.name} size={44} />
                     <span className={`absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-panel ${here ? "av-lit bg-avatar-teal" : "bg-faint"}`} />
                   </span>
                   <span className="w-full truncate text-xs font-medium text-ink">{a.name}</span>
@@ -257,7 +257,7 @@ export default function ComposioHub({
                 <button key={a.slug} type="button" onClick={() => setOpen(a)}
                   className="press flex min-h-[112px] flex-col rounded-2xl border border-line bg-panel p-4 text-left transition-colors hover:border-ink/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">
                   <span className="flex items-center gap-3">
-                    <AppLogo src={a.logo} name={a.name} size={40} />
+                    <AppLogo src={a.logo} slug={a.slug} name={a.name} size={40} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-medium leading-tight text-ink">{a.name}</span>
                       <span className="mt-0.5 block text-xs text-muted">{a.toolsCount ? `${a.toolsCount} tools` : "Tools by Composio"}</span>
@@ -301,7 +301,7 @@ export default function ComposioHub({
         <div className="fixed inset-0 z-[70] flex justify-end bg-black/55" onClick={() => setOpen(null)}>
           <aside role="dialog" aria-modal="true" aria-label={open.name} onClick={(e) => e.stopPropagation()} className="av-slide-in flex h-full w-full max-w-[440px] flex-col border-l border-line bg-panel">
             <div className="flex items-start gap-3.5 border-b border-line p-5">
-              <AppLogo src={open.logo} name={open.name} size={52} />
+              <AppLogo src={open.logo} slug={open.slug} name={open.name} size={52} />
               <div className="min-w-0 flex-1">
                 <h3 className="truncate text-lg font-semibold leading-tight text-ink">{open.name}</h3>
                 <p className="mt-0.5 truncate text-xs text-muted">{open.categories.slice(0, 3).join(", ") || "App"}{open.toolsCount ? ` · ${open.toolsCount} tools` : ""}</p>
@@ -373,7 +373,10 @@ export default function ComposioHub({
                 <ul className="mt-3 space-y-0.5">
                   {shownTools.slice(0, 120).map((t) => (
                     <li key={t.slug} className="flex gap-3 rounded-xl px-2 py-2.5 hover:bg-panel2/60">
-                      <span className={`mt-0.5 shrink-0 ${t.risk === "write" ? "text-gold" : "text-muted"}`} title={t.risk === "write" ? "Changes something: asks you first" : "Only reads"}>{t.risk === "write" ? <Pencil size={14} /> : <Eye size={14} />}</span>
+                      <span className="relative mt-0.5 shrink-0">
+                        <AppLogo src={open.logo} slug={open.slug} name={open.name} size={30} />
+                        <span className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-line bg-panel ${t.risk === "write" ? "text-gold" : "text-muted"}`} title={t.risk === "write" ? "Changes something: asks you first" : "Only reads"}>{t.risk === "write" ? <Pencil size={9} /> : <Eye size={9} />}</span>
+                      </span>
                       <span className="min-w-0">
                         <span className="block text-[13px] font-medium leading-snug text-ink">{t.name}</span>
                         {t.description && <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-muted">{t.description}</span>}

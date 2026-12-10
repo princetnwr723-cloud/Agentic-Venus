@@ -75,7 +75,7 @@ export default function ConnectCard({ card }: { card: ConnectCardData }) {
   return (
     <div className="w-full min-w-[240px] max-w-sm">
       <div className="flex items-center gap-3">
-        <AppLogo src={card.logo} name={card.name} size={44} />
+        <AppLogo src={card.logo} slug={card.app} name={card.name} size={44} />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-ink">{card.name}</p>
           <p className="truncate text-[11px] text-muted">Sign in on {card.name}&apos;s own page</p>
