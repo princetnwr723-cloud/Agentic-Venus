@@ -44,6 +44,7 @@ import {
 } from "@/lib/dashboard/helpers";
 import Sidebar from "@/components/dashboard/Sidebar";
 import ChatThread from "@/components/dashboard/ChatThread";
+import ConversationTabs from "@/components/dashboard/ConversationTabs";
 import ChatHeader from "@/components/dashboard/ChatHeader";
 import ChatComposer, { type Mentionable } from "@/components/dashboard/ChatComposer";
 import NewChatScreen from "@/components/dashboard/NewChatScreen";
@@ -356,6 +357,11 @@ export default function DashboardPage() {
     const { provider, model } = defaultProviderAndModel(apiKeys);
     const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model });
     setChats((prev) => [chat, ...prev]); setActiveId(chat.id); setNewChatOpen(false);
+  }
+  /** the "+" of the conversation tabs: another conversation with the SAME coworker (same name and look) */
+  async function handleNewConversation() {
+    if (!activeChat) return;
+    await handlePickAgent({ name: activeChat.agentName, color: avatarFor(activeChat.id, activeChat.agentColor) });
   }
   async function handleCreateAgent(name: string, color: AvatarColor) {
     if (!user) return;
@@ -1504,6 +1510,9 @@ export default function DashboardPage() {
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
               minimal={activeChat.messages.length === 0}
             />
+          )}
+          {activeChat && !focusMode && (
+            <ConversationTabs chats={chats} activeId={activeId} onSelect={setActiveId} onNewConversation={handleNewConversation} />
           )}
 
           {pcMessage && <div className="flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}

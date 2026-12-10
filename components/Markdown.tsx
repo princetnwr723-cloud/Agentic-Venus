@@ -51,7 +51,7 @@ function ChatImage({ src, alt }: { src: string; alt: string }) {
 /* Charts (bar / line / pie / donut) as plain SVG                      */
 /* ------------------------------------------------------------------ */
 
-const PALETTE = ["#E7B24D", "#3FC9AE", "#A98BF0", "#5FA6F0", "#F08A5E", "#7FBF93"];
+const PALETTE = ["#8B7CFF", "#3FC9AE", "#A98BF0", "#5FA6F0", "#F08A5E", "#7FBF93"];
 const INK = "#F1F0EC";
 const MUTED = "#8B8A90";
 const LINE = "#28282D";
@@ -386,7 +386,7 @@ function DiagramView({ src }: { src: string }) {
           return (
             <g key={n.id}>
               {n.shape === "diamond" ? (
-                <polygon points={`${cx},${p.y} ${p.x + p.w},${cy} ${cx},${p.y + p.h} ${p.x},${cy}`} fill="#151517" stroke="#E7B24D" strokeWidth={1.5} />
+                <polygon points={`${cx},${p.y} ${p.x + p.w},${cy} ${cx},${p.y + p.h} ${p.x},${cy}`} fill="#151517" stroke="#8B7CFF" strokeWidth={1.5} />
               ) : (
                 <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={n.shape === "round" ? p.h / 2 : 8} fill="#151517" stroke="#5B5A60" strokeWidth={1.5} />
               )}

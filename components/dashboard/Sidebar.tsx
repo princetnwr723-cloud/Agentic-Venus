@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Brain, ChevronDown, ChevronsUpDown, Key, LogOut, MapPin, Menu, Moon, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Brain, ChevronDown, ChevronsUpDown, Inbox, Key, LogOut, MapPin, Menu, Moon, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -10,6 +10,8 @@ import { splitSuggestions } from "@/lib/suggest";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import { closeDrawer, openDrawer, useDashFlag, useDrawer } from "@/lib/mobile-ui";
 import AboutModal from "@/components/dashboard/AboutModal";
+import InboxPanel from "@/components/dashboard/InboxPanel";
+import { useInbox } from "@/lib/inbox";
 import { shownName, useProfile } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
 
@@ -52,6 +54,9 @@ export default function Sidebar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [wsOpen, setWsOpen] = useState(false);
+  const inbox = useInbox(chats, activeId);
   const { profile } = useProfile();
   const [theme, setTheme] = useTheme();
   // the sidebar shows the owner's NAME (never the email)
@@ -120,10 +125,50 @@ export default function Sidebar({
       >
         {/* workspace pill + new chat */}
         <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-[calc(var(--sat)+0.875rem)] md:pt-3.5">
-          <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-bg/70 py-1.5 pl-1.5 pr-3 shadow-panel">
-            <BotAvatar color="bd.cw-visor:#5b4cf5" size={30} animate={false} />
-            <span className="truncate text-[15px] font-medium text-ink">AgenticVenus</span>
-            <ChevronsUpDown size={13} className="shrink-0 text-faint" />
+          <div className="relative min-w-0">
+            <button
+              type="button"
+              onClick={() => setWsOpen((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={wsOpen}
+              className="press flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-bg/70 py-1.5 pl-1.5 pr-3 shadow-panel transition-colors hover:bg-panel2"
+            >
+              <BotAvatar color="bd.cw-visor:#5b4cf5" size={30} animate={false} />
+              <span className="truncate text-[15px] font-medium text-ink">AgenticVenus</span>
+              <ChevronsUpDown size={13} className="shrink-0 text-faint" />
+            </button>
+            {wsOpen && (
+              <>
+                <div className="fixed inset-0 z-10" onClick={() => setWsOpen(false)} />
+                <div role="menu" className="cc-in absolute left-0 top-[calc(100%+8px)] z-20 w-[290px] overflow-hidden rounded-3xl border border-line bg-panel p-2 shadow-2xl">
+                  <div className="flex items-center gap-3 rounded-2xl px-3 py-2.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-base font-semibold text-white">{initial}</div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-ink">{label}</p>
+                      <p className="truncate text-xs text-muted">{userLabel}</p>
+                    </div>
+                  </div>
+                  <div className="my-1 h-px bg-line" />
+                  {([
+                    { k: "new", label: "New coworker", icon: <Plus size={16} />, go: onNewChat },
+                    { k: "set", label: "Settings & API keys", icon: <Key size={16} />, go: onOpenApiKeys },
+                    { k: "about", label: "About & profile", icon: <User size={16} />, go: () => setAboutOpen(true) },
+                  ] as const).map((m) => (
+                    <button key={m.k} type="button" role="menuitem" onClick={() => { setWsOpen(false); closeDrawer(); m.go(); }} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
+                      <span className="text-muted">{m.icon}</span>{m.label}
+                    </button>
+                  ))}
+                  <div className="grid grid-cols-2 gap-1.5 px-1 py-2">
+                    <button type="button" onClick={() => setTheme("dark")} aria-pressed={theme === "dark"} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs ${theme === "dark" ? "bg-goldSoft text-ink" : "text-muted hover:text-ink"}`}><Moon size={13} /> Night</button>
+                    <button type="button" onClick={() => setTheme("light")} aria-pressed={theme === "light"} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs ${theme === "light" ? "bg-goldSoft text-ink" : "text-muted hover:text-ink"}`}><Sun size={13} /> Light</button>
+                  </div>
+                  <div className="my-1 h-px bg-line" />
+                  <button type="button" role="menuitem" onClick={() => { setWsOpen(false); onSignOut(); }} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
+                    <span className="text-muted"><LogOut size={16} /></span>Sign out
+                  </button>
+                </div>
+              </>
+            )}
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -156,6 +201,15 @@ export default function Sidebar({
               className="w-full bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
             />
           </label>
+          <button
+            type="button"
+            onClick={() => { setInboxOpen(true); closeDrawer(); }}
+            className="press flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[15px] text-muted transition-colors hover:bg-panel2/70 hover:text-ink"
+          >
+            <Inbox size={17} className="shrink-0" />
+            Inbox
+            {inbox.count > 0 && <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{inbox.count}</span>}
+          </button>
           {([
             { key: "vmaps", label: "Vmaps", hint: "maps & leads", icon: <MapPin size={17} />, go: () => router.push("/vmaps") },
             { key: "runs", label: "Runs", hint: "background", icon: <Activity size={17} />, go: () => router.push("/runs") },
@@ -222,12 +276,13 @@ export default function Sidebar({
                     >
                       <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={44} working={live} animate={active ? true : "hover"} />
                       <div className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-medium leading-tight text-ink">{chat.agentName}</span>
+                        <span className={`block truncate text-[15px] leading-tight text-ink ${inbox.unread(chat.id) ? "font-semibold" : "font-medium"}`}>{chat.agentName}</span>
                         <p className="mt-0.5 truncate text-[13px] leading-tight text-muted">{role ?? (last ? preview : "New chat")}</p>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1.5 self-start pt-0.5">
                         <span className="text-[12px] text-muted">{ago(lastActivity(chat))}</span>
                         {live && <span className="h-2 w-2 rounded-full bg-avatar-teal shadow-[0_0_8px_rgba(63,201,174,0.8)]" />}
+                        {!live && inbox.unread(chat.id) && <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_rgba(91,76,245,0.8)]" />}
                       </div>
                     </button>
                   );
@@ -296,6 +351,13 @@ export default function Sidebar({
           </div>
         </div>
       </aside>
+      <InboxPanel
+        open={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        items={inbox.items}
+        onOpenChat={(id) => { inbox.mark([id]); setInboxOpen(false); onSelect(id); }}
+        onMarkAll={inbox.markAll}
+      />
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
   );

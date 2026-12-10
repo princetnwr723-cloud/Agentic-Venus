@@ -137,7 +137,7 @@ const ELEMENT_DOC = `FRAME: x and y are the CENTRE of an element as a fraction 0
 ELEMENTS:
 {"type":"text","text":"...","x":.5,"y":.45,"size":84,"weight":800,"color":"#ffffff","align":"center"|"left"|"right","w":.8,"anim":"fadeUp","delay":.2,"dur":.8}
 {"type":"shape","shape":"rect"|"circle"|"line","x":.5,"y":.5,"w":.3,"h":.2,"color":"#3FC9AE","radius":0..1,"anim":"pop","delay":0}
-{"type":"bar","x":.5,"y":.7,"w":.5,"h":.03,"value":0..1,"color":"#E7B24D","delay":.5,"dur":1.2}
+{"type":"bar","x":.5,"y":.7,"w":.5,"h":.03,"value":0..1,"color":"#8B7CFF","delay":.5,"dur":1.2}
 {"type":"counter","from":0,"to":1200,"prefix":"$","suffix":"+","size":120,"x":.5,"y":.5,"color":"#fff","delay":.3,"dur":1.5}
 anim is one of: fade, fadeUp, fadeDown, slideLeft, slideRight, zoom, pop, spin, typewriter, none.
 BACKGROUND: a colour string, or {"type":"gradient","colors":["#0f172a","#1d4ed8"],"angle":135}, or {"type":"radial","colors":[...]}.
@@ -148,7 +148,7 @@ const PLAN_SYSTEM = `You are an award-winning motion-design director. You plan s
 function planPrompt(brief: string, seconds: number | null, aspect: Plan["aspect"]): string {
   const target = seconds ?? 45;
   const count = Math.max(4, Math.min(16, Math.round(target / 5)));
-  return `Plan this video.\nOWNER'S REQUEST:\n"""\n${brief.slice(0, 3000)}\n"""\nTotal length: about ${target} seconds (stay within 10%). Aspect: ${aspect}. Make about ${count} scenes of 3 to 8 seconds each.\nWrite narration and on-screen words in the SAME language and script the owner used (Hinglish stays Hinglish). Narration: short, punchy sentences, about 2 to 3 words per second of the scene. Use only facts the owner gave; invent no statistics, prices, names or user counts.\nReturn ONLY this JSON:\n{"title":"short title","aspect":"${aspect}","music":"calm"|"upbeat"|"cinematic"|"none","palette":{"bg":"#0b0b10","bg2":"#1e1b4b","accent":"#3FC9AE","accent2":"#E7B24D","text":"#ffffff"},"scenes":[{"n":1,"seconds":5,"goal":"what this scene must make the viewer feel or understand","narration":"the voice-over","caption":"the short subtitle","idea":"one line: what is shown and how it moves"}]}\nThe palette must be dark or light on purpose, with readable text contrast. Scene 1 is a hook, the last scene is the call to action.`;
+  return `Plan this video.\nOWNER'S REQUEST:\n"""\n${brief.slice(0, 3000)}\n"""\nTotal length: about ${target} seconds (stay within 10%). Aspect: ${aspect}. Make about ${count} scenes of 3 to 8 seconds each.\nWrite narration and on-screen words in the SAME language and script the owner used (Hinglish stays Hinglish). Narration: short, punchy sentences, about 2 to 3 words per second of the scene. Use only facts the owner gave; invent no statistics, prices, names or user counts.\nReturn ONLY this JSON:\n{"title":"short title","aspect":"${aspect}","music":"calm"|"upbeat"|"cinematic"|"none","palette":{"bg":"#0b0b10","bg2":"#1e1b4b","accent":"#3FC9AE","accent2":"#8B7CFF","text":"#ffffff"},"scenes":[{"n":1,"seconds":5,"goal":"what this scene must make the viewer feel or understand","narration":"the voice-over","caption":"the short subtitle","idea":"one line: what is shown and how it moves"}]}\nThe palette must be dark or light on purpose, with readable text contrast. Scene 1 is a hook, the last scene is the call to action.`;
 }
 
 const DESIGN_SYSTEM = `You are a senior motion designer drawing ONE scene of a video as data. You explore before you choose: you design the scene several clearly different ways and pick the best. You answer with ONE JSON object and nothing else (double quotes, no comments, no trailing commas).\n${ELEMENT_DOC}`;
@@ -173,7 +173,7 @@ export function parsePlan(text: string, brief: string): Plan | null {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.scenes)) return null;
   const aspect = (["16:9", "9:16", "1:1"].includes(String(raw.aspect)) ? String(raw.aspect) : aspectOf(brief)) as Plan["aspect"];
   const p = (raw.palette && typeof raw.palette === "object" ? raw.palette : {}) as Record<string, unknown>;
-  const palette: Palette = { bg: clampHex(p.bg, "#0b0b10"), bg2: clampHex(p.bg2, "#1e1b4b"), accent: clampHex(p.accent, "#3FC9AE"), accent2: clampHex(p.accent2, "#E7B24D"), text: clampHex(p.text, "#ffffff") };
+  const palette: Palette = { bg: clampHex(p.bg, "#0b0b10"), bg2: clampHex(p.bg2, "#1e1b4b"), accent: clampHex(p.accent, "#3FC9AE"), accent2: clampHex(p.accent2, "#8B7CFF"), text: clampHex(p.text, "#ffffff") };
   const scenes: PlanScene[] = [];
   for (const s of raw.scenes.slice(0, 20)) {
     if (!s || typeof s !== "object") continue;
@@ -199,7 +199,7 @@ export function fallbackPlan(brief: string, seconds: number | null): Plan {
     const name = last ? steps[7] : steps[Math.min(i, 6)];
     return { n: i + 1, seconds: each, goal: name, narration: i === 0 ? clean : "", caption: i === 0 ? clean.slice(0, 80) : name, idea: name };
   });
-  return { title: clean.slice(0, 40) || "Video", aspect: aspectOf(brief), music: "calm", palette: { bg: "#0b0b10", bg2: "#1e1b4b", accent: "#3FC9AE", accent2: "#E7B24D", text: "#ffffff" }, scenes };
+  return { title: clean.slice(0, 40) || "Video", aspect: aspectOf(brief), music: "calm", palette: { bg: "#0b0b10", bg2: "#1e1b4b", accent: "#3FC9AE", accent2: "#8B7CFF", text: "#ffffff" }, scenes };
 }
 
 /** The variants of one scene. Also rescues an answer that was cut off in the middle (long answers often are). */
