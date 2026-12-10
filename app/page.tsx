@@ -16,6 +16,7 @@ import FeatureCards from "@/components/landing/FeatureCards";
 import RolesShowcase from "@/components/landing/RolesShowcase";
 import Steps from "@/components/landing/Steps";
 import PricingSection from "@/components/plans/PricingSection";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useAccess } from "@/lib/billing-client";
 
 export default function LandingPage() {
@@ -48,6 +49,7 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <Logo />
           <div className="flex items-center gap-2">
+            <LanguageSwitcher />
             <a href="#pricing" className="hidden rounded-full px-4 py-2 text-sm text-muted hover:text-ink sm:block">
               Pricing
             </a>

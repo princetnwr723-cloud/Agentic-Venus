@@ -3,8 +3,8 @@
 // The four plan cards (Free, Pro, Plus, Max). One component for the landing page, the public /pricing page, the plan page after sign-in
 // and Settings → Plans, so every place (website and PC / desktop app) looks the same: Free is the light card, the paid plans are dark.
 // Paid plans show "Coming soon" until NEXT_PUBLIC_PAID_PLANS_OPEN=true (see lib/plans.ts).
-import type { ReactNode } from "react";
-import { Bot, Check, Cloud, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Bot, Check, ChevronLeft, ChevronRight, Cloud, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, X } from "lucide-react";
 import { PLANS, paidPlansOpen, type PlanDef, type PlanFeature, type PlanId } from "@/lib/plans";
 
 const ICON: Record<string, ReactNode> = {
@@ -84,7 +84,7 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   }
 
   return (
-    <div className={`relative flex flex-col rounded-[28px] border ${shell} ${compact ? "p-5" : "p-5 xl:p-7"}`}>
+    <div className={`relative flex h-full flex-col rounded-[28px] border ${shell} ${compact ? "p-5" : "p-5 xl:p-7"}`}>
       <div className="flex items-center gap-2">
         <h3 className={`font-semibold tracking-tight ${compact ? "text-xl" : "text-2xl"}`}>{p.name}</h3>
         {p.badge && (
@@ -107,11 +107,64 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   );
 }
 
+const GAP = 16; // px between cards (matches gap-4 below)
+
+/** Two plans at a time (one on a phone). Swipe, scroll, use the arrows or the dots to see the next two. */
 export default function PlanCards(props: Props) {
   const open = paidPlansOpen();
+  const rail = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(0);
+  const [pages, setPages] = useState(1);
+
+  const measure = useCallback(() => {
+    const el = rail.current;
+    if (!el) return;
+    const step = el.clientWidth + GAP;
+    setPages(Math.max(1, Math.round((el.scrollWidth + GAP) / step)));
+    setPage(Math.min(Math.round(el.scrollLeft / step), Math.max(0, Math.round((el.scrollWidth + GAP) / step) - 1)));
+  }, []);
+
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
+  function go(n: number) {
+    const el = rail.current;
+    if (!el) return;
+    const to = Math.max(0, Math.min(pages - 1, n));
+    el.scrollTo({ left: to * (el.clientWidth + GAP), behavior: "smooth" });
+  }
+
+  const arrow = "absolute top-1/2 z-10 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-panel text-ink shadow-panel transition hover:bg-panel2 disabled:pointer-events-none disabled:opacity-0 sm:flex";
+
   return (
-    <div className="grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:gap-5">
-      {PLANS.map((p) => <Card key={p.id} p={p} props={props} open={open} />)}
+    <div className="relative">
+      <div
+        ref={rail}
+        onScroll={measure}
+        dir="ltr"
+        className="flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth px-1 py-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {PLANS.map((p) => (
+          <div key={p.id} className={`w-full shrink-0 snap-start ${props.compact ? "" : "sm:w-[calc(50%-8px)]"}`}>
+            <Card p={p} props={props} open={open} />
+          </div>
+        ))}
+      </div>
+
+      {pages > 1 && (
+        <>
+          <button aria-label="Previous plans" onClick={() => go(page - 1)} disabled={page === 0} className={`${arrow} -left-3 lg:-left-5`}><ChevronLeft size={20} /></button>
+          <button aria-label="Next plans" onClick={() => go(page + 1)} disabled={page >= pages - 1} className={`${arrow} -right-3 lg:-right-5`}><ChevronRight size={20} /></button>
+          <div className="mt-2 flex items-center justify-center gap-2">
+            {Array.from({ length: pages }).map((_, i) => (
+              <button key={i} aria-label={`Plans page ${i + 1}`} onClick={() => go(i)} className={`h-2 rounded-full transition-all ${i === page ? "w-6 bg-gold" : "w-2 bg-line"}`} />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

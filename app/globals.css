@@ -713,3 +713,9 @@ body {
 @keyframes av-lit { 0%, 100% { box-shadow: 0 0 0 0 rgb(63 201 174 / 0.55); } 50% { box-shadow: 0 0 0 5px rgb(63 201 174 / 0); } }
 .av-lit { animation: av-lit 2.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .av-slide-in, .av-lit { animation: none; } }
+
+/* Page translation (components/I18nEngine.tsx): hide the translator's own banner and tooltips, keep our design. */
+#av-translate-host { position: absolute; width: 0; height: 0; overflow: hidden; }
+.goog-te-banner-frame, .skiptranslate > iframe, #goog-gt-tt, .goog-te-balloon-frame, .VIpgJd-ZVi9od-aZ2wEe-wOHMyf, .VIpgJd-ZVi9od-ORHb-OEVmcd { display: none !important; }
+body { top: 0 !important; }
+font[style] { background: transparent !important; box-shadow: none !important; }

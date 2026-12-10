@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import Logo from "@/components/Logo";
 import PricingSection from "@/components/plans/PricingSection";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useAuth } from "@/lib/auth-context";
 import { auth } from "@/lib/firebase";
 import { fetchAccess, forgetAccess, useAccess } from "@/lib/billing-client";
@@ -51,6 +52,7 @@ export default function ChoosePlan() {
         <header className="mx-auto flex max-w-[1760px] items-center justify-between px-6">
           <Logo size={18} />
           <div className="flex items-center gap-4">
+            <LanguageSwitcher />
             <button onClick={home} className="text-xs text-muted hover:text-ink">Back to the app</button>
             <button onClick={() => auth.signOut().then(() => router.replace(isNativeApp() ? "/app-login" : "/"))} className="text-xs text-muted hover:text-ink">Sign out</button>
           </div>

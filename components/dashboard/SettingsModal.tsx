@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { X, ExternalLink, Store, ChevronRight } from "lucide-react";
+import { X, ExternalLink, Store, ChevronRight, Maximize2 } from "lucide-react";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { useKeys } from "@/lib/keys-context";
 import { useAccess } from "@/lib/billing-client";
 import { isOwnE2bKey } from "@/lib/e2b-key";
 import VaultHealth from "@/components/dashboard/VaultHealth";
 import PlansPanel from "@/components/dashboard/PlansPanel";
+import PlansFullscreen from "@/components/plans/PlansFullscreen";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import FountSettings from "@/components/fount/FountSettings";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 import ClaudeConnect from "@/components/dashboard/ClaudeConnect";
@@ -28,6 +30,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
   const access = useAccess();
   const [e2bDraft, setE2bDraft] = useState("");
   const [tab, setTab] = useState<"keys" | "plans">("keys");
+  const [plansFull, setPlansFull] = useState(false);
   const [drafts, setDrafts] = useState<Partial<Record<ProviderId, string>>>({});
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +78,24 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
           </div>
           <button onClick={onClose} className="rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><X size={18} /></button>
         </div>
+
+        <div className="mb-4 space-y-2">
+          <button
+            onClick={() => setPlansFull(true)}
+            className="flex w-full items-center justify-between gap-3 rounded-lg border border-line bg-panel2 p-3 text-left transition-colors hover:border-gold/60"
+          >
+            <span className="flex items-center gap-3">
+              <Maximize2 size={18} className="text-gold" />
+              <span>
+                <span className="block text-sm font-medium text-ink">Plans, full screen</span>
+                <span className="block text-xs text-muted">See all plans on a full page, two at a time.</span>
+              </span>
+            </span>
+            <ChevronRight size={16} className="shrink-0 text-muted" />
+          </button>
+          <LanguageSwitcher variant="row" />
+        </div>
+        <PlansFullscreen open={plansFull} onClose={() => setPlansFull(false)} onNavigate={onClose} />
 
         <Link
           href="/marketplace"

@@ -1,5 +1,6 @@
 "use client";
 
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlarmClock, ChevronRight, Moon, Plus, Settings, Sun } from "lucide-react";
@@ -68,6 +69,7 @@ export default function MobileHome() {
       <header className="mb-4 flex items-center justify-between">
         <h1 className="text-[22px] font-semibold tracking-tight">AgenticVenus</h1>
         <div className="flex items-center gap-2">
+          <LanguageSwitcher />
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Switch Night / Light" className="press flex h-10 w-10 items-center justify-center rounded-full bg-panel2 text-ink">
             {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
           </button>

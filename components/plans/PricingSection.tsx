@@ -23,7 +23,7 @@ export default function PricingSection({ current, onFree, onPaid, freeLabel, tit
         </p>
       </div>
 
-      <PlanCards current={current} onFree={onFree} onPaid={onPaid} freeLabel={freeLabel} />
+      <div className="mx-auto max-w-5xl"><PlanCards current={current} onFree={onFree} onPaid={onPaid} freeLabel={freeLabel} /></div>
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-[12px] leading-relaxed text-faint">
         Every plan is bring your own AI: provider fees and limits apply on your own account.

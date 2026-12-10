@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Logo from "@/components/Logo";
 import AuthModal from "@/components/AuthModal";
 import PricingSection from "@/components/plans/PricingSection";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useAuth } from "@/lib/auth-context";
 import { useAccess } from "@/lib/billing-client";
 
@@ -24,6 +25,7 @@ export default function PricingPage() {
         <div className="mx-auto flex max-w-[1760px] items-center justify-between px-6 py-4">
           <Logo />
           <div className="flex items-center gap-2">
+            <LanguageSwitcher />
             <Link href="/" className="rounded-full px-4 py-2 text-sm text-muted hover:text-ink">Home</Link>
             <button onClick={go} className="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">{user ? "Dashboard" : "Get your team"}</button>
           </div>

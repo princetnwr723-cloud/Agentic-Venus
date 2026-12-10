@@ -37,7 +37,7 @@ const left = (ms: number) => {
 };
 const hrs = (sec: number) => `${Math.round((sec / 3600) * 10) / 10}h`;
 
-export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) {
+export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?: () => void; compact?: boolean }) {
   const router = useRouter();
   const [s, setS] = useState<Summary | null>(null);
   const [err, setErr] = useState("");
@@ -106,7 +106,7 @@ export default function PlansPanel({ onNavigate }: { onNavigate?: () => void }) 
       )}
 
       <PlanCards
-        compact
+        compact={compact}
         current={s ? current.id : null}
         onFree={() => onNavigate?.()}
         onPaid={(id) => { onNavigate?.(); router.push(`/checkout?plan=${id}`); }}

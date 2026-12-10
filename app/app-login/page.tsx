@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, Loader2, Mail } from "lucide-react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, type AuthError } from "firebase/auth";
 import Logo from "@/components/Logo";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { auth } from "@/lib/firebase";
 import { nativeGoogleLogin } from "@/lib/native";
 
@@ -68,6 +69,7 @@ export default function AppLogin() {
 
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-bg px-5 pb-[var(--sab)] pt-[var(--sat)] text-ink">
+      <div className="absolute right-4 top-[calc(var(--sat)+12px)] z-20"><LanguageSwitcher /></div>
       <div aria-hidden="true" className="blob blob-a" />
       <div aria-hidden="true" className="blob blob-b" />
       <div aria-hidden="true" className="blob blob-c" />
