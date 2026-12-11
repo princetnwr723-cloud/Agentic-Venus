@@ -12,7 +12,9 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce } from "@/lib/billing-client";
-import { listChats, createChat, appendChatMessages, updateChatModel, updateChatPc, updateChatWorkspace, type Chat, type ChatMessage } from "@/lib/chats";
+import { listChats, createChat, appendChatMessages, updateChatMessages, updateChatModel, updateChatPc, updateChatThreads, updateChatWorkspace, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
+import ThreadBar from "@/components/dashboard/ThreadBar";
+import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
 import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, recordManualRun, type Routine } from "@/lib/routines";
@@ -139,6 +141,10 @@ export default function DashboardPage() {
   useEffect(() => { setArtDock(null); }, [activeId]);
   const [sessions, setSessions] = useState<Record<string, PcSession>>({});
   const [work, setWork] = useState<Record<string, Work>>({});
+  // conversations of one coworker: which one is open per coworker, and which one the running task belongs to
+  const [threadSel, setThreadSel] = useState<Record<string, string>>({});
+  const threadSelRef = useRef<Record<string, string>>({});
+  const turnThread = useRef<Record<string, string>>({});
   const [, setBrainTick] = useState(0);
   const [approval, setApproval] = useState<{ summary: string; warn: string; resolve: (ok: boolean) => void } | null>(null);
   // the agent reply the owner clicked the reply icon on (the next message is about THAT reply)
@@ -177,13 +183,15 @@ export default function DashboardPage() {
       const last = c.steps[c.steps.length - 1];
       return { ...w, [chatId]: { ...c, label, steps: last === label ? c.steps : [...c.steps.slice(-60), label] } };
     });
-  const workEnd = (chatId: string, owner: string) =>
+  const workEnd = (chatId: string, owner: string) => {
+    delete turnThread.current[chatId];
     setWork((w) => {
       if (!w[chatId] || w[chatId].owner !== owner) return w;
       const n = { ...w };
       delete n[chatId];
       return n;
     });
+  };
 
   useEffect(() => { chatsRef.current = chats; for (const c of chats) if (!(c.id in sandboxRef.current)) sandboxRef.current[c.id] = c.pcSandboxId ?? null; }, [chats]);
   useEffect(() => { activeIdRef.current = activeId; setReplyTo(null); }, [activeId]);
@@ -256,6 +264,12 @@ export default function DashboardPage() {
   }, [user]);
 
   const activeChat = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
+  // the open conversation of the open coworker (a saved choice that no longer exists falls back to "main")
+  const threadList = useMemo(() => (activeChat ? threadsOf(activeChat) : []), [activeChat]);
+  const wantThread = activeChat ? threadSel[activeChat.id] ?? readSelectedThread(activeChat.id) : MAIN;
+  const activeThread = threadList.some((t) => t.id === wantThread) ? wantThread : MAIN;
+  const viewMessages = useMemo(() => (activeChat ? messagesOf(activeChat, activeThread) : []), [activeChat, activeThread]);
+  useEffect(() => { if (activeId) threadSelRef.current[activeId] = activeThread; }, [activeId, activeThread]);
   // The other agents the @ menu can offer (every other chat of this account).
   const mentionables = useMemo<Mentionable[]>(
     () =>
@@ -290,11 +304,24 @@ export default function DashboardPage() {
   function appendMessages(chatId: string, msgs: ChatMessage[]) {
     if (!user) return;
     const base = chatsRef.current.find((c) => c.id === chatId)?.messages ?? [];
-    const next = [...base, ...msgs];
+    // a running task writes into the conversation it was started in, even if you switched to another one meanwhile
+    const tid = turnThread.current[chatId] ?? threadSelRef.current[chatId];
+    const tagged = tid && tid !== MAIN ? msgs.map((m) => (m.thread ? m : { ...m, thread: tid })) : msgs;
+    const next = [...base, ...tagged];
     chatsRef.current = chatsRef.current.map((c) => (c.id === chatId ? { ...c, messages: next } : c));
     patchChat(chatId, { messages: next });
-    appendChatMessages(user.uid, chatId, msgs).catch(() => {});
+    appendChatMessages(user.uid, chatId, tagged).catch(() => {});
   }
+  /** the thread tag for a message that is only shown while it streams */
+  const tagOf = (chatId: string): { thread?: string } => {
+    const t = turnThread.current[chatId] ?? threadSelRef.current[chatId];
+    return t && t !== MAIN ? { thread: t } : {};
+  };
+  /** the messages of the conversation a task is running in (this is what the model gets as history) */
+  const threadMsgs = (chatId: string): ChatMessage[] => {
+    const c = chatsRef.current.find((x) => x.id === chatId);
+    return c ? messagesOf(c, turnThread.current[chatId] ?? threadSelRef.current[chatId] ?? MAIN) : [];
+  };
   const say = (chatId: string, content: string) => appendMessages(chatId, [{ role: "assistant", content, at: Date.now() }]);
 
   // ---- Two tappable next steps under every agent reply ----
@@ -365,6 +392,42 @@ export default function DashboardPage() {
     const ids = chats.filter((c) => wsOf(c) === from).map((c) => c.id);
     setChats((prev) => prev.map((c) => (wsOf(c) === from ? { ...c, workspace: to } : c)));
     try { await Promise.all(ids.map((id) => updateChatWorkspace(user.uid, id, to))); } catch { announce("Could not rename it everywhere. Try again."); }
+  }
+  // ---- conversations of the open coworker ----
+  function selectThread(id: string) {
+    if (!activeChat) return;
+    if (!work[activeChat.id]) delete turnThread.current[activeChat.id];
+    threadSelRef.current[activeChat.id] = id;
+    setThreadSel((s) => ({ ...s, [activeChat.id]: id }));
+    saveSelectedThread(activeChat.id, id);
+    setReplyTo(null);
+  }
+  function startThread() {
+    if (!user || !activeChat) return;
+    const meta: ThreadMeta = { id: newThreadId(), title: "", at: Date.now() };
+    const threads = [...(activeChat.threads ?? []), meta];
+    patchChat(activeChat.id, { threads });
+    updateChatThreads(user.uid, activeChat.id, threads).catch(() => {});
+    selectThread(meta.id);
+  }
+  function renameThread(id: string, title: string) {
+    if (!user || !activeChat || id === MAIN) return;
+    const clean = title.replace(/\s+/g, " ").trim().slice(0, 60);
+    const known = activeChat.threads ?? [];
+    const threads = known.some((t) => t.id === id) ? known.map((t) => (t.id === id ? { ...t, title: clean } : t)) : [...known, { id, title: clean, at: Date.now() }];
+    patchChat(activeChat.id, { threads });
+    updateChatThreads(user.uid, activeChat.id, threads).catch(() => {});
+  }
+  async function deleteThread(id: string) {
+    if (!user || !activeChat || id === MAIN) return;
+    if (work[activeChat.id]) { announce("Wait until the coworker has finished its task, then delete the conversation."); return; }
+    const messages = activeChat.messages.filter((m) => m.thread !== id);
+    const threads = (activeChat.threads ?? []).filter((t) => t.id !== id);
+    chatsRef.current = chatsRef.current.map((c) => (c.id === activeChat.id ? { ...c, messages, threads } : c));
+    patchChat(activeChat.id, { messages, threads });
+    if (activeThread === id) selectThread(MAIN);
+    try { await Promise.all([updateChatMessages(user.uid, activeChat.id, messages), updateChatThreads(user.uid, activeChat.id, threads)]); }
+    catch { announce("Could not delete it everywhere. Check your connection and try again."); }
   }
   async function handleCreateAgent(name: string, color: AvatarColor) {
     if (!user) return;
@@ -1226,6 +1289,7 @@ export default function DashboardPage() {
     const vision = files.find((a) => a.vision)?.vision;
     files.forEach((a) => rememberPreview(a.id, a.preview)); // the thumbnail stays visible in the sent message
     attach.filter((a) => a.status !== "ready" || slash).forEach(revokePreview);
+    turnThread.current[chat.id] = threadSelRef.current[chat.id] ?? MAIN;
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     setDraft(""); setAttach([]); setReplyTo(null);
 
@@ -1296,6 +1360,10 @@ export default function DashboardPage() {
       if (text.replace(/https?:\/\/\S+/g, "").length < 90) return;
     }
     extraSystem += extra + connectHint;
+    {
+      const now = chatsRef.current.find((c) => c.id === chat.id);
+      if (now) extraSystem += otherThreadsBrief(now, turnThread.current[chat.id] ?? threadSelRef.current[chat.id] ?? MAIN);
+    }
     // the owner's connected services: say so on EVERY message, so the agent uses them where they fit (and never forgets them in a long chat)
     const liveSvc = Object.keys(chatsRef.current.find((c) => c.id === chat.id)?.connectors ?? {}).filter((k) => k.startsWith("composio:")).map((k) => k.slice(9));
     if (liveSvc.length) extraSystem += `\n\nCONNECTED APPS (chosen by the owner, via Composio): ${liveSvc.join(", ")}. When a task fits one of them, use ITS tools (the composio_* groups in your tool list, or composio.search then composio.run) before web.read or the cloud browser.`;
@@ -1312,7 +1380,7 @@ export default function DashboardPage() {
     workStart(chat.id, "Checking tools and memory…", "chat");
     try {
       if (!brains.current[chat.id]) await loadChatBrain(chat.id);
-      const history = (chatsRef.current.find((c) => c.id === chat.id)?.messages ?? []).map((m) => ({ role: m.role, content: histText(m) }));
+      const history = threadMsgs(chat.id).map((m) => ({ role: m.role, content: histText(m) }));
       const specs = await loadTools(chat);
       const planNote = await openPlanNote(chat);
 
@@ -1358,7 +1426,7 @@ export default function DashboardPage() {
 
       workSet(chat.id, "Writing the answer…", "chat");
       setStreaming(true);
-      const showText = (t: string) => patchChat(chat.id, { messages: [...base, { role: "assistant", content: t.replace(/\[\[[\s\S]*$/, "").trim() || "…", at }] });
+      const showText = (t: string) => patchChat(chat.id, { messages: [...base, { role: "assistant", content: t.replace(/\[\[[\s\S]*$/, "").trim() || "…", at, ...tagOf(chat.id) }] });
       let replyOut: string;
       try { replyOut = await streamLLM(chat, system, userPrompt, history, showText, vision); }
       catch (e) {
@@ -1400,7 +1468,7 @@ export default function DashboardPage() {
         const results: string[] = [];
         for (const c of tc.calls.slice(0, 8)) {
           if (c.name.startsWith("plan.")) planActive = true;
-          patchChat(chat.id, { messages: [...base, { role: "assistant", content: `🔧 Using ${c.name}…`, at }] });
+          patchChat(chat.id, { messages: [...base, { role: "assistant", content: `🔧 Using ${c.name}…`, at, ...tagOf(chat.id) }] });
           workSet(chat.id, `🔧 Running ${c.name}…`, "chat");
           const t = await execTool(chat, c.name, c.args, tainted);
           fr.tool(c.name, !/^(ERROR:|The user declined)/.test(t.text), t.text);
@@ -1453,7 +1521,16 @@ export default function DashboardPage() {
     setRunningRoutineId(routine.id);
     try {
       const replyText = await callLLM(activeChat, "", routine.instructions);
-      appendMessages(activeChat.id, [{ role: "user", content: `🔁 Routine: ${routine.name}`, at: Date.now() }, { role: "assistant", content: replyText, at: Date.now() }]);
+      // a routine keeps its own conversation ("🔁 name"), so its runs never fill the main chat
+      const rTitle = `🔁 ${routine.name}`.slice(0, 60);
+      let rt = (activeChat.threads ?? []).find((t) => t.title === rTitle);
+      if (!rt) {
+        rt = { id: newThreadId(), title: rTitle, at: Date.now() };
+        const threads = [...(activeChat.threads ?? []), rt];
+        patchChat(activeChat.id, { threads });
+        updateChatThreads(user.uid, activeChat.id, threads).catch(() => {});
+      }
+      appendMessages(activeChat.id, [{ role: "user", content: `🔁 Routine: ${routine.name}`, at: Date.now(), thread: rt.id }, { role: "assistant", content: replyText, at: Date.now(), thread: rt.id }]);
       await recordManualRun(user.uid, routine.id, replyText);
       setRoutines((prev) => prev.map((r) => (r.id === routine.id ? { ...r, lastRunAt: Date.now(), lastResult: replyText.slice(0, 200) } : r)));
     } catch (err) {
@@ -1487,7 +1564,18 @@ export default function DashboardPage() {
               onRoutines={() => setRoutinesOpen(true)} hasRoutines={routines.some((r) => r.enabled)}
               onTeam={handleTeamClick} teamOpen={teamOpen} teamRunning={Boolean(teamRun)}
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
-              minimal={activeChat.messages.length === 0}
+              minimal={viewMessages.length === 0}
+            />
+          )}
+          {activeChat && (activeChat.messages.length > 0 || threadList.length > 1) && (
+            <ThreadBar
+              threads={threadList}
+              active={activeThread}
+              working={work[activeChat.id] ? turnThread.current[activeChat.id] ?? activeThread : null}
+              onSelect={selectThread}
+              onNew={startThread}
+              onRename={renameThread}
+              onDelete={(id) => void deleteThread(id)}
             />
           )}
 
@@ -1504,7 +1592,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <>
-              {activeChat.messages.length === 0 ? (
+              {viewMessages.length === 0 ? (
                 /* a brand-new chat: the start screen with the big message box (like Claude's new chat) */
                 <>
                   <NewChatScreen
@@ -1530,7 +1618,7 @@ export default function DashboardPage() {
                     <div className="mx-auto max-w-2xl">
                       <ChatThread
                         chatId={activeChat.id}
-                        messages={activeChat.messages}
+                        messages={viewMessages}
                         pending={sending && !streaming && !activeWork}
                         busy={sending || Boolean(activeWork)}
                         onSaveAsRoutine={(t) => { setRoutinePrefill(t); setRoutinesOpen(true); }}

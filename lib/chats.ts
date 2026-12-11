@@ -6,7 +6,11 @@ import type { AvatarColor } from "@/lib/bots";
 import type { ProviderId } from "@/lib/providers";
 
 /** replyTo = the earlier agent reply (or the selected part of it) the owner clicked the reply icon on. */
-export type ChatMessage = { role: "user" | "assistant"; content: string; at: number; replyTo?: { at: number; preview: string } };
+/** `thread` = which conversation of the coworker a message belongs to. Missing = the "main" conversation (all old messages). */
+export type ChatMessage = { role: "user" | "assistant"; content: string; at: number; replyTo?: { at: number; preview: string }; thread?: string };
+
+/** Extra conversations of one coworker. The main one is implied and is not listed. A title of "" means "name it after the first message". */
+export type ThreadMeta = { id: string; title: string; at: number };
 
 export type Chat = {
   id: string;
@@ -15,6 +19,7 @@ export type Chat = {
   provider: ProviderId;
   model: string;
   messages: ChatMessage[];
+  threads?: ThreadMeta[];
   pcSandboxId?: string | null;
   pcPaused?: boolean;
   pcPersistence?: "lifecycle" | "autoPause" | "none";
@@ -72,6 +77,10 @@ export async function appendChatMessages(uid: string, chatId: string, msgs: Chat
 
 export async function updateChatMessages(uid: string, chatId: string, messages: ChatMessage[]) {
   await updateDoc(doc(db, "users", uid, "chats", chatId), { messages });
+}
+
+export async function updateChatThreads(uid: string, chatId: string, threads: ThreadMeta[]) {
+  await updateDoc(doc(db, "users", uid, "chats", chatId), { threads });
 }
 
 /** Moves one coworker to another workspace ("" = the default workspace). */
