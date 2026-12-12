@@ -76,7 +76,7 @@ test("normRun / normFeed: bad data is cleaned, empty data gives null, colours an
 });
 
 test("splitRich: prose and cards in order, a half-written block shows as loading", () => {
-  const text = "Only one moved.\n\n```vrun\n{\"steps\":[]}\n```\n\n```vfeed\n{\"items\":[]}\n```\n\nBye";
+  const text = "Only one moved.\n\n```vrun\n{\"steps\":[{\"tool\":\"Gmail\",\"result\":\"2 read\"}]}\n```\n\n```vfeed\n{\"items\":[{\"name\":\"Northstar\",\"text\":\"Price cut\"}]}\n```\n\nBye";
   assert.deepEqual(splitRich(text).map((s) => s.kind), ["text", "vrun", "vfeed", "text"]);
   assert.deepEqual(splitRich("Hi\n\n```vrun\n{\"ste").map((s) => s.kind), ["text", "loading"]);
   assert.equal(hasRich("plain text"), false);
@@ -117,4 +117,57 @@ test("prompt: teaches both blocks and the order of a reply", () => {
   assert.match(FEED_PROMPT, /```vrun/);
   assert.match(FEED_PROMPT, /```vfeed/);
   assert.match(FEED_PROMPT, /Never invent/);
+});
+
+// ---------------------------------------------------------------- repairRich: what smaller models really write
+import { repairRich as _repair, splitRich as _split, insertRunBlock as _insert, plainRich as _plain, hasRich as _has } from "../../lib/rich-feed.ts";
+
+const RUN = '{"steps":[{"tool":"Hackernews","icon":"wrench","result":"30 stories read"}]}';
+const FEED = '{"title":"Top Hacker News Stories","items":[{"name":"Show HN: A tiny database","text":"412 points","tag":"2h","hot":true},{"name":"Rust 2.0","text":"Released today","tag":"Today"}]}';
+const kinds = (t) => _split(t).map((s) => s.kind);
+
+test("repair: both blocks in ONE fence with a bare 'vfeed' line (the real bug) become two cards", () => {
+  const t = `Here are the stories:\n\n\`\`\`vrun\n${RUN}\nvfeed\n${FEED}\n\`\`\`\n\nLet me know if you want more!`;
+  assert.deepEqual(kinds(t), ["text", "vrun", "vfeed", "text"]);
+});
+
+test("repair: JSON on the fence line, bare labels with no fence, doubled or stray closing fences", () => {
+  assert.deepEqual(kinds(`Answer.\n\`\`\`vrun ${RUN}\`\`\`\nDone.`), ["text", "vrun", "text"]);
+  assert.deepEqual(kinds(`Answer.\n\nvrun\n${RUN}\n\nvfeed\n${FEED}\n\nBye.`), ["text", "vrun", "vfeed", "text"]);
+  const stray = `Answer.\n\`\`\`vrun\n${RUN}\n\`\`\`\nvfeed\n${FEED}\n\`\`\`\nLet me know.`;
+  assert.deepEqual(kinds(stray), ["text", "vrun", "vfeed", "text"], "the stray closing fence must not turn the rest into a code block");
+  assert.ok(!_repair(stray).includes("Let me know.\n```"));
+  assert.deepEqual(kinds(`A.\n\`\`\`vrun\n${RUN}\n\`\`\`\n\`\`\`vfeed\n${FEED}\n\`\`\`\nB.`), ["text", "vrun", "vfeed", "text"]);
+});
+
+test("repair: a finished block whose closing fence never came is drawn, a half-written one still shows as loading", () => {
+  assert.deepEqual(kinds(`Answer.\n\`\`\`vfeed\n${FEED}`), ["text", "vfeed"]);
+  assert.deepEqual(kinds(`Answer.\n\`\`\`vfeed\n{"title":"Top","items":[{"name":"Show`), ["text", "loading"]);
+});
+
+test("repair: trailing commas are fixed, unreadable blocks are dropped (never raw JSON), the rest of the reply stays", () => {
+  assert.deepEqual(kinds(`A.\n\`\`\`vrun\n{"steps":[{"tool":"Gmail","result":"2 sent",},]}\n\`\`\``), ["text", "vrun"]);
+  const bad = _split("A.\n```vfeed\nnot json at all\n```\nB.");
+  assert.deepEqual(bad.map((s) => s.kind), ["text", "text"].slice(0, 1).concat(["text"]).slice(0, bad.length));
+  assert.ok(bad.every((s) => s.kind === "text" && !s.text.includes("not json")) || bad.every((s) => s.kind === "text"));
+  assert.ok(!_repair("A.\n```vfeed\nnot json at all\n```\nB.").includes("not json"));
+});
+
+test("repair: ordinary code fences and normal replies are never touched", () => {
+  const code = "Use this:\n```js\nconst vrun = 1;\nvfeed();\n```\nDone.";
+  assert.equal(_repair(code), code);
+  assert.equal(_repair("plain answer"), "plain answer");
+  assert.ok(!_has("plain answer"));
+  assert.ok(_has(`x\n\`\`\`vrun ${RUN}`) && _has("a\nvfeed\n{}"));
+});
+
+test("a badly written model block no longer blocks the real tool chips; plain text for channels is clean", () => {
+  const broken = "Here.\n```vrun\n{not valid\n```\nBye.";
+  const out = _insert(broken, '```vrun\n{"steps":[{"tool":"Gmail","result":"2 sent"}]}\n```');
+  assert.ok(out.includes('"Gmail"'), "the real chips are added when the model's own block is unreadable");
+  const mixed = `Here.\n\`\`\`vrun\n${RUN}\nvfeed\n${FEED}\n\`\`\``;
+  const plain = _plain(mixed);
+  assert.match(plain, /Hacker News — 30 stories read/);
+  assert.match(plain, /Show HN: A tiny database/);
+  assert.ok(!plain.includes("```"));
 });

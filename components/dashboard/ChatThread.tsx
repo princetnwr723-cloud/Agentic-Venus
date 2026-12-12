@@ -275,8 +275,8 @@ export default function ChatThread({
                 {segs ? (
                   <div className="w-full min-w-0 space-y-2.5">
                     {segs.map((sg, k) => {
-                      if (sg.kind === "vrun") return <div key={k}><VRunCard code={sg.code} fallback={<pre className="overflow-x-auto rounded-xl border border-line bg-panel p-3 text-xs text-muted">{sg.code}</pre>} /></div>;
-                      if (sg.kind === "vfeed") return <VFeedCard key={k} code={sg.code} fallback={<pre className="overflow-x-auto rounded-xl border border-line bg-panel p-3 text-xs text-muted">{sg.code}</pre>} />;
+                      if (sg.kind === "vrun") return <div key={k}><VRunCard code={sg.code} fallback={null} /></div>;
+                      if (sg.kind === "vfeed") return <VFeedCard key={k} code={sg.code} fallback={null} />;
                       if (sg.kind === "loading") return <div key={k} className="vrun-skel h-24 w-72 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
                       return (
                         <div key={k} className="flex">

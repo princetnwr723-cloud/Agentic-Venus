@@ -20,7 +20,7 @@ const hhmm = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digi
 /** A teammate's reply: prose as text, and the work-done blocks (tool logos, findings list) drawn as cards, like in the main chat. */
 function RichText({ text, className = "" }: { text: string; className?: string }) {
   if (!hasRich(text)) return <p className={`whitespace-pre-wrap break-words ${className}`}>{text}</p>;
-  const raw = (code: string) => <pre className="overflow-x-auto rounded-xl border border-line bg-panel p-3 text-xs text-muted">{code}</pre>;
+  const raw = (_code: string) => null; // a card that cannot be read is hidden, never shown as raw JSON
   return (
     <div className="space-y-2">
       {splitRich(text).map((sg, k) => {

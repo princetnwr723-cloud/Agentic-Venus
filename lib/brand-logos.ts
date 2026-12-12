@@ -26,6 +26,7 @@ const ROWS: Row[] = [
   ["firecrawl", "Firecrawl", "firecrawl", "firecrawl.dev", "#F26B1D"],
   ["producthunt product_hunt product-hunt", "Product Hunt", "producthunt", "producthunt.com", "#DA552F"],
   ["semrush", "Semrush", "semrush", "semrush.com", "#FF642D"],
+  ["hackernews hacker_news hacker-news ycombinator", "Hacker News", "hackernews", "news.ycombinator.com", "#FF6600"],
   ["ahrefs", "Ahrefs", "ahrefs", "ahrefs.com", "#2F6BFF"],
   ["similarweb", "Similarweb", "similarweb", "similarweb.com", "#092540"],
   ["gmail", "Gmail", "gmail", "gmail.com", "#EA4335"],
