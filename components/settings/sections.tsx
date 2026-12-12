@@ -2,17 +2,19 @@
 // The Settings sections (everything except API keys, which has its own file).
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, Brain, Check, ChevronRight, Download, ExternalLink, Flame, Globe, LogOut, Maximize2, Moon, Palette, ShieldCheck, Smartphone, Store, Sun, Trash2, User, Zap } from "lucide-react";
+import { Activity, Brain, Check, ChevronRight, Download, ExternalLink, Flame, Globe, LogIn, LogOut, Maximize2, Moon, Palette, ShieldCheck, Smartphone, Store, Sun, Trash2, User, Zap } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import PlansPanel from "@/components/dashboard/PlansPanel";
 import PlansFullscreen from "@/components/plans/PlansFullscreen";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
+import FountSettings from "@/components/fount/FountSettings";
 import { Card, MiniApp, Row, SectionTitle, Segmented, Toggle } from "@/components/settings/ui";
 import { useAuth } from "@/lib/auth-context";
 import { useProfile, shownName } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
 import { useAccess } from "@/lib/billing-client";
-import { ACCENTS, UI_SIZES, setAccent, setUiSize, useAccent, useUiSize } from "@/lib/ui-prefs";
+import { ACCENTS, UI_SIZES, setAccent, setPreset, setUiSize, useAccent, usePreset, useUiSize } from "@/lib/ui-prefs";
+import { PRESETS, css } from "@/lib/theme-presets";
 import { DEFAULT_HEADER, HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
 import { usageStats } from "@/lib/usage-stats";
 import type { Chat } from "@/lib/chats";
@@ -49,10 +51,13 @@ export function GeneralSection() {
         </div>
         <button type="button" onClick={() => setHeaderButtons(DEFAULT_HEADER)} className="mt-3 text-xs text-faint underline hover:text-muted">Reset to default</button>
       </Card>
+
+      <FountSettings />
     </div>
   );
 }
 
+const SIGN_IN: Record<string, string> = { "google.com": "Google", password: "Email and password", "github.com": "GitHub", "apple.com": "Apple", phone: "Phone number", "microsoft.com": "Microsoft" };
 // ---------------------------------------------------------------- Account
 export function AccountSection({ onEditProfile, onSignOut, onClose }: { onEditProfile: () => void; onSignOut: () => void; onClose: () => void }) {
   const { user } = useAuth();
@@ -70,6 +75,14 @@ export function AccountSection({ onEditProfile, onSignOut, onClose }: { onEditPr
         <Row label="Profile" hint="Name, mobile number, company, role, bio. Your agents can read and change these too.">
           <button type="button" onClick={onEditProfile} className="press flex items-center gap-2 rounded-xl border border-line px-3.5 py-2 text-sm text-ink hover:border-gold/50"><User size={15} /> Edit profile</button>
         </Row>
+      </Card>
+
+      <SectionTitle icon={<LogIn size={18} />}>Sign-in methods</SectionTitle>
+      <Card>
+        {(user?.providerData ?? []).length === 0 && <p className="text-sm text-muted">No sign-in method found.</p>}
+        {(user?.providerData ?? []).map((p) => (
+          <Row key={p.providerId} label={SIGN_IN[p.providerId] ?? p.providerId} hint={p.email ?? undefined}><span className="flex items-center gap-1.5 text-sm text-avatar-teal"><Check size={15} /> Connected</span></Row>
+        ))}
       </Card>
 
       <SectionTitle icon={<ShieldCheck size={18} />}>Your data</SectionTitle>
@@ -103,18 +116,44 @@ export function AppearanceSection() {
   const accent = useAccent();
   const size = useUiSize();
   const accentHex = ACCENTS.find((a) => a.id === accent)?.swatch ?? "#6d5bff";
-  const themes = [
-    { id: "dark" as const, label: "Night", icon: <Moon size={15} />, bg: "#0a0a0d", panel: "#17171d", line: "#34343d" },
-    { id: "light" as const, label: "Light", icon: <Sun size={15} />, bg: "#f5f5f9", panel: "#ffffff", line: "#d9d9e3" },
-  ];
+  const preset = usePreset();
+  const [filter, setFilter] = useState<"all" | "dark" | "light">("all");
+  const night = { bg: "#0a0a0d", panel: "#17171d", line: "#34343d" };
+  const day = { bg: "#f5f5f9", panel: "#ffffff", line: "#d9d9e3" };
+  const card = (active: boolean) => `press rounded-3xl border p-2.5 text-left transition-colors ${active ? "border-gold bg-goldSoft" : "border-line bg-panel hover:border-gold/40"}`;
+  const label = (text: string, active: boolean, icon?: React.ReactNode) => (
+    <span className="mt-2 flex items-center justify-between px-1 text-sm text-ink"><span className="flex items-center gap-2">{icon}{text}</span>{active && <Check size={15} className="text-gold" />}</span>
+  );
   return (
     <div>
-      <SectionTitle icon={<Palette size={18} />}>Mode</SectionTitle>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {themes.map((t) => (
-          <button key={t.id} type="button" onClick={() => setTheme(t.id)} aria-pressed={theme === t.id} className={`press rounded-3xl border p-3 text-left transition-colors ${theme === t.id ? "border-gold bg-goldSoft" : "border-line bg-panel hover:border-gold/40"}`}>
-            <MiniApp bg={t.bg} panel={t.panel} line={t.line} accent={accentHex} />
-            <span className="mt-2.5 flex items-center justify-between px-1 text-[15px] text-ink"><span className="flex items-center gap-2">{t.icon}{t.label}</span>{theme === t.id && <Check size={16} className="text-gold" />}</span>
+      <SectionTitle icon={<Palette size={18} />} hint="A preset sets the colours of the whole app. Auto follows your device (light by day, dark at night).">Select a preset</SectionTitle>
+      <div className="mb-3"><Segmented value={filter} label="Show presets" onChange={setFilter} options={[{ id: "all", label: "All" }, { id: "dark", label: "Dark" }, { id: "light", label: "Light" }]} /></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {filter === "all" && (
+          <button type="button" onClick={() => setPreset("auto")} aria-pressed={preset === "auto"} className={card(preset === "auto")}>
+            <div className="relative">
+              <MiniApp bg={night.bg} panel={night.panel} line={night.line} accent={accentHex} />
+              <div className="absolute inset-0" style={{ clipPath: "polygon(0 0, 58% 0, 42% 100%, 0 100%)" }}><MiniApp bg={day.bg} panel={day.panel} line={day.line} accent={accentHex} /></div>
+            </div>
+            {label("Auto", preset === "auto")}
+          </button>
+        )}
+        {(filter === "all" || filter === "dark") && (
+          <button type="button" onClick={() => { setPreset(""); setTheme("dark"); }} aria-pressed={!preset && theme === "dark"} className={card(!preset && theme === "dark")}>
+            <MiniApp bg={night.bg} panel={night.panel} line={night.line} accent={accentHex} />
+            {label("Night", !preset && theme === "dark", <Moon size={14} />)}
+          </button>
+        )}
+        {(filter === "all" || filter === "light") && (
+          <button type="button" onClick={() => { setPreset(""); setTheme("light"); }} aria-pressed={!preset && theme === "light"} className={card(!preset && theme === "light")}>
+            <MiniApp bg={day.bg} panel={day.panel} line={day.line} accent={accentHex} />
+            {label("Light", !preset && theme === "light", <Sun size={14} />)}
+          </button>
+        )}
+        {PRESETS.filter((p) => filter === "all" || p.mode === filter).map((p) => (
+          <button key={p.id} type="button" onClick={() => setPreset(p.id)} aria-pressed={preset === p.id} className={card(preset === p.id)}>
+            <MiniApp bg={css(p.vars.bg)} panel={css(p.vars.panel)} line={css(p.vars.line)} accent={accentHex} />
+            {label(p.label, preset === p.id, p.mode === "dark" ? <Moon size={14} /> : <Sun size={14} />)}
           </button>
         ))}
       </div>
@@ -122,10 +161,10 @@ export function AppearanceSection() {
       <SectionTitle icon={<Palette size={18} />} hint="Colours the buttons, your messages and highlights.">Accent colour</SectionTitle>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {ACCENTS.map((a) => {
-          const night = theme === "dark";
+          const dark = theme === "dark";
           return (
             <button key={a.id} type="button" onClick={() => setAccent(a.id)} aria-pressed={accent === a.id} className={`press rounded-3xl border p-2.5 text-left transition-colors ${accent === a.id ? "border-gold bg-goldSoft" : "border-line bg-panel hover:border-gold/40"}`}>
-              <MiniApp bg={night ? "#0a0a0d" : "#f5f5f9"} panel={night ? "#17171d" : "#ffffff"} line={night ? "#34343d" : "#d9d9e3"} accent={a.swatch} />
+              <MiniApp bg={dark ? night.bg : day.bg} panel={dark ? night.panel : day.panel} line={dark ? night.line : day.line} accent={a.swatch} />
               <span className="mt-2 flex items-center justify-between px-1 text-sm text-ink"><span className="flex items-center gap-2"><span className="h-3 w-3 rounded-full" style={{ background: a.swatch }} />{a.label}</span>{accent === a.id && <Check size={14} className="text-gold" />}</span>
             </button>
           );

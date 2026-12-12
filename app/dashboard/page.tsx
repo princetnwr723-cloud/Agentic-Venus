@@ -12,7 +12,7 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce } from "@/lib/billing-client";
-import { listChats, createChat, appendChatMessages, updateChatMessages, updateChatModel, updateChatPc, updateChatThreads, updateChatWorkspace, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
+import { lastActivity, listChats, createChat, appendChatMessages, updateChatMessages, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
 import ThreadBar from "@/components/dashboard/ThreadBar";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
@@ -59,6 +59,11 @@ import { fountBegin } from "@/lib/fount/client";
 import NewChatModal from "@/components/dashboard/NewChatModal";
 import SettingsModal, { type SettingsSection } from "@/components/dashboard/SettingsModal";
 import { applyUiPrefs } from "@/lib/ui-prefs";
+import { toast } from "@/lib/toast";
+import ToastHost from "@/components/ui/ToastHost";
+import { useReplyNotifications } from "@/lib/notify";
+import { useShortcuts } from "@/lib/shortcuts";
+import { getPref } from "@/lib/prefs";
 import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import TeamPanel from "@/components/dashboard/TeamPanel";
@@ -257,10 +262,11 @@ export default function DashboardPage() {
     Promise.race([Promise.all([listChats(user.uid), listCustomAgents(user.uid)]), timeout])
       .then(([loadedChats, loadedAgents]) => {
         setChats(loadedChats); setCustomAgents(loadedAgents); setChatsLoaded(true);
-        if (loadedChats.length > 0) {
+        const open = loadedChats.filter((c) => !c.archived);
+        if (open.length > 0) {
           let want = "";
           try { want = new URLSearchParams(window.location.search).get("chat") || ""; } catch { /* ignore */ }
-          setActiveId((loadedChats.find((c) => c.id === want) ?? loadedChats[0]).id);
+          setActiveId((loadedChats.find((c) => c.id === want) ?? open[0]).id);
         }
         for (const c of loadedChats) if (c.pcSandboxId && c.pcPaused) patchSession(c.id, { status: "paused" });
       })
@@ -278,6 +284,29 @@ export default function DashboardPage() {
   const activeThread = threadList.some((t) => t.id === wantThread) ? wantThread : MAIN;
   const viewMessages = useMemo(() => (activeChat ? messagesOf(activeChat, activeThread) : []), [activeChat, activeThread]);
   useEffect(() => { if (activeId) threadSelRef.current[activeId] = activeThread; }, [activeId, activeThread]);
+  // a coworker writes back while you are elsewhere: browser notification + sound (Settings → Notifications)
+  useReplyNotifications(chats, activeId, setActiveId);
+  // keyboard shortcuts (Settings → Keyboard shortcuts). Search, Inbox and "go to coworker N" live in the Sidebar.
+  useShortcuts({
+    newCoworker: () => setNewChatOpen(true),
+    newThread: () => { if (activeChat && activeChat.messages.length > 0) startThread(); },
+    settings: () => openSettings("general"),
+    focus: () => setFocusMode((v) => !v),
+  });
+  // auto-archive: coworkers that were idle for the chosen number of days are tucked away once per visit
+  const autoArchived = useRef(false);
+  useEffect(() => {
+    if (!chatsLoaded || autoArchived.current || !user) return;
+    autoArchived.current = true;
+    const days = getPref("archive.days");
+    if (days <= 0) return;
+    const cutoff = Date.now() - days * 86_400_000;
+    const idle = chatsRef.current.filter((c) => !c.archived && c.id !== activeIdRef.current && lastActivity(c) < cutoff).slice(0, 30);
+    if (idle.length === 0) return;
+    void Promise.all(idle.map((c) => handleArchive(c.id, { quiet: true }))).then(() =>
+      toast(`Archived ${idle.length} idle coworker${idle.length === 1 ? "" : "s"}.`, { action: { label: "Undo", run: () => idle.forEach((c) => void handleRestore(c.id)) } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatsLoaded]);
   // The other agents the @ menu can offer (every other chat of this account).
   const mentionables = useMemo<Mentionable[]>(
     () =>
@@ -392,15 +421,54 @@ export default function DashboardPage() {
   async function handleMoveChat(chatId: string, workspace: string) {
     if (!user) return;
     patchChat(chatId, { workspace });
-    try { await updateChatWorkspace(user.uid, chatId, workspace); } catch { announce("Could not move it. Check your connection and try again."); }
+    try { await updateChatWorkspace(user.uid, chatId, workspace); } catch { toast("Could not move it. Check your connection and try again."); }
   }
   /** renaming a workspace renames it on every coworker inside it */
   async function handleRenameWorkspace(from: string, to: string) {
     if (!user) return;
     const ids = chats.filter((c) => wsOf(c) === from).map((c) => c.id);
     setChats((prev) => prev.map((c) => (wsOf(c) === from ? { ...c, workspace: to } : c)));
-    try { await Promise.all(ids.map((id) => updateChatWorkspace(user.uid, id, to))); } catch { announce("Could not rename it everywhere. Try again."); }
+    try { await Promise.all(ids.map((id) => updateChatWorkspace(user.uid, id, to))); } catch { toast("Could not rename it everywhere. Try again."); }
   }
+  // ---- archive ----
+  async function handleArchive(chatId: string, opts: { quiet?: boolean } = {}) {
+    if (!user) return;
+    const c = chatsRef.current.find((x) => x.id === chatId);
+    if (!c || c.archived) return;
+    if (work[chatId]) { toast(`${c.agentName} is working. Archive it when it has finished.`); return; }
+    chatsRef.current = chatsRef.current.map((x) => (x.id === chatId ? { ...x, archived: true } : x));
+    patchChat(chatId, { archived: true });
+    if (activeIdRef.current === chatId) setActiveId(chatsRef.current.find((x) => !x.archived)?.id ?? null);
+    try { await updateChatArchived(user.uid, chatId, true); }
+    catch {
+      chatsRef.current = chatsRef.current.map((x) => (x.id === chatId ? { ...x, archived: false } : x));
+      patchChat(chatId, { archived: false });
+      toast(`Could not archive ${c.agentName}. Check your connection and try again.`);
+      return;
+    }
+    if (!opts.quiet) toast(`Archived ${c.agentName}.`, { action: { label: "Undo", run: () => void handleRestore(chatId) } });
+  }
+  async function handleRestore(chatId: string) {
+    if (!user) return;
+    const c = chatsRef.current.find((x) => x.id === chatId);
+    if (!c) return;
+    chatsRef.current = chatsRef.current.map((x) => (x.id === chatId ? { ...x, archived: false } : x));
+    patchChat(chatId, { archived: false });
+    try { await updateChatArchived(user.uid, chatId, false); } catch { toast(`Could not restore ${c.agentName}. Try again.`); return; }
+    if (!activeIdRef.current) setActiveId(chatId);
+    toast(`${c.agentName} is back in the sidebar.`);
+  }
+  async function handleDeleteChat(chatId: string) {
+    if (!user) return;
+    const c = chatsRef.current.find((x) => x.id === chatId);
+    if (!c) return;
+    try { await deleteChat(user.uid, chatId); } catch { toast(`Could not delete ${c.agentName}. Try again.`); return; }
+    chatsRef.current = chatsRef.current.filter((x) => x.id !== chatId);
+    setChats((prev) => prev.filter((x) => x.id !== chatId));
+    if (activeIdRef.current === chatId) setActiveId(chatsRef.current.find((x) => !x.archived)?.id ?? null);
+    toast(`Deleted ${c.agentName}.`);
+  }
+
   // ---- conversations of the open coworker ----
   function selectThread(id: string) {
     if (!activeChat) return;
@@ -428,14 +496,14 @@ export default function DashboardPage() {
   }
   async function deleteThread(id: string) {
     if (!user || !activeChat || id === MAIN) return;
-    if (work[activeChat.id]) { announce("Wait until the coworker has finished its task, then delete the conversation."); return; }
+    if (work[activeChat.id]) { toast("Wait until the coworker has finished its task, then delete the conversation."); return; }
     const messages = activeChat.messages.filter((m) => m.thread !== id);
     const threads = (activeChat.threads ?? []).filter((t) => t.id !== id);
     chatsRef.current = chatsRef.current.map((c) => (c.id === activeChat.id ? { ...c, messages, threads } : c));
     patchChat(activeChat.id, { messages, threads });
     if (activeThread === id) selectThread(MAIN);
     try { await Promise.all([updateChatMessages(user.uid, activeChat.id, messages), updateChatThreads(user.uid, activeChat.id, threads)]); }
-    catch { announce("Could not delete it everywhere. Check your connection and try again."); }
+    catch { toast("Could not delete it everywhere. Check your connection and try again."); }
   }
   async function handleCreateAgent(name: string, color: AvatarColor) {
     if (!user) return;
@@ -1561,7 +1629,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-screen bg-bg">
-      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} />}
+      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />}
 
       <div className="flex min-w-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -1695,7 +1763,8 @@ export default function DashboardPage() {
       )}
 
       <NewChatModal open={newChatOpen} onClose={() => setNewChatOpen(false)} customAgents={customAgents} onPick={handlePickAgent} onCreateAgent={handleCreateAgent} />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} section={settingsSection} chats={chats} onSignOut={() => signOut(auth)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} section={settingsSection} chats={chats} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onRestoreChat={(id) => void handleRestore(id)} onDeleteChat={(id) => void handleDeleteChat(id)} />
+      <ToastHost />
       {activeChat && (
         <RoutinesPanel open={routinesOpen} onClose={() => { setRoutinesOpen(false); setRoutinePrefill(null); }} chatName={activeChat.agentName} routines={routines} prefillInstructions={routinePrefill} busyId={runningRoutineId} onCreate={handleCreateRoutine} onToggle={handleToggleRoutine} onDelete={handleDeleteRoutine} onRunNow={handleRunRoutineNow} />
       )}
@@ -1715,6 +1784,7 @@ export default function DashboardPage() {
           onSkills={() => router.push(`/skills?chat=${activeChat.id}#skills`)}
           onKnowledge={() => router.push(`/skills?chat=${activeChat.id}#memory`)}
           onRoutines={() => setRoutinesOpen(true)}
+          onArchive={() => void handleArchive(activeChat.id)}
         />
       )}
     </div>

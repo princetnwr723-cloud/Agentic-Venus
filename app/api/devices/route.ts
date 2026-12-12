@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyUser } from "@/lib/server-auth";
-import { listDevices, registerDevice, removeDevice } from "@/lib/push-server";
+import { listDevices, registerDevice, removeDevice, removeDeviceById } from "@/lib/push-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -31,7 +31,11 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const { uid } = await verifyUser(req);
-    const b = (await req.json().catch(() => ({}))) as { token?: unknown };
+    const b = (await req.json().catch(() => ({}))) as { token?: unknown; id?: unknown };
+    if (typeof b.id === "string") {
+      await removeDeviceById(uid, b.id);
+      return NextResponse.json({ ok: true });
+    }
     if (!okToken(b.token)) return NextResponse.json({ error: "Bad token." }, { status: 400 });
     await removeDevice(uid, b.token);
     return NextResponse.json({ ok: true });

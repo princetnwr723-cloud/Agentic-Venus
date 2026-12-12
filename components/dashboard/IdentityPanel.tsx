@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Brain, CalendarClock, Copy, Image as ImageIcon, LayoutGrid, Mail, Puzzle, RefreshCw, User, Users, X } from "lucide-react";
+import { Activity, Archive, Brain, CalendarClock, Copy, Image as ImageIcon, LayoutGrid, Mail, Puzzle, RefreshCw, User, Users, X } from "lucide-react";
 import { doc, updateDoc } from "firebase/firestore";
 import BotAvatar from "@/components/BotAvatar";
 import AvatarEditor from "@/components/AvatarEditor";
@@ -20,7 +20,7 @@ const KIND: Record<string, string> = { created: "📬 inbox created", mail: "✉
 
 export default function IdentityPanel({
   open, onClose, chatId, name, color, presetRole, role, model, plugins, memories, skills, computer, getToken, onEmailCreated,
-  cooperation, onToggleCooperation, onApps, onSkills, onKnowledge, onRoutines,
+  cooperation, onToggleCooperation, onApps, onSkills, onKnowledge, onRoutines, onArchive,
 }: {
   open: boolean; onClose: () => void; chatId: string; name: string; color: AvatarColor; presetRole?: string; role: string; model: string;
   plugins: string[]; memories: number; skills: number; computer: string; getToken: () => Promise<string>;
@@ -28,6 +28,8 @@ export default function IdentityPanel({
   cooperation: boolean; onToggleCooperation: (on: boolean) => void;
   /** shortcuts: its apps, its skills, what it knows (memory), its routines */
   onApps?: () => void; onSkills?: () => void; onKnowledge?: () => void; onRoutines?: () => void;
+  /** tuck this coworker away (Settings → Archived brings it back) */
+  onArchive?: () => void;
 }) {
   const [tab, setTab] = useState<"profile" | "avatar" | "email" | "activity">("profile");
   const [data, setData] = useState<Overview | null>(null);
@@ -176,6 +178,11 @@ export default function IdentityPanel({
                   </button>
                 </div>
               </div>
+              {onArchive && (
+                <button type="button" onClick={() => { onClose(); onArchive(); }} className="press mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-line py-3 text-sm text-muted hover:border-gold/50 hover:text-ink">
+                  <Archive size={15} /> Archive this coworker
+                </button>
+              )}
             </div>
           )}
 

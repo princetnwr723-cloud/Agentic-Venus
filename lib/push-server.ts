@@ -44,6 +44,15 @@ export async function removeDevice(uid: string, token: string) {
   await getAdminDb().collection("pushTokens").doc(id).delete().catch(() => {});
 }
 
+/** Removes one phone by the id the settings list shows (the list never contains tokens). Only the owner's own phone can be removed. */
+export async function removeDeviceById(uid: string, id: string) {
+  if (!/^[a-f0-9]{40}$/.test(id)) throw new Error("Bad id.");
+  await devicesOf(uid).doc(id).delete().catch(() => {});
+  const map = getAdminDb().collection("pushTokens").doc(id);
+  const m = (await map.get()).data() as { uid?: string } | undefined;
+  if (m?.uid === uid) await map.delete().catch(() => {});
+}
+
 /** For a settings screen: never returns the tokens. */
 export async function listDevices(uid: string) {
   const s = await devicesOf(uid).get();

@@ -33,6 +33,8 @@ export type Chat = {
   connectors?: Record<string, string>;
   /** The workspace this coworker lives in. Missing = the default workspace. */
   workspace?: string;
+  /** Archived coworkers are hidden from the sidebar (Settings → Archived brings them back). Nothing is deleted. */
+  archived?: boolean;
   createdAt?: Timestamp;
 };
 
@@ -81,6 +83,10 @@ export async function updateChatMessages(uid: string, chatId: string, messages: 
 
 export async function updateChatThreads(uid: string, chatId: string, threads: ThreadMeta[]) {
   await updateDoc(doc(db, "users", uid, "chats", chatId), { threads });
+}
+
+export async function updateChatArchived(uid: string, chatId: string, archived: boolean) {
+  await updateDoc(doc(db, "users", uid, "chats", chatId), { archived });
 }
 
 /** Moves one coworker to another workspace ("" = the default workspace). */

@@ -2,27 +2,33 @@
 // Settings: one full page with a left menu (like the settings of a desktop app).
 // API keys and Plans are separate entries, so each one can be opened directly (see `section`).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ArrowLeft, CreditCard, KeyRound, Layers, Palette, Search, SlidersHorizontal, Smartphone, User, X } from "lucide-react";
+import { Activity, Archive, ArrowLeft, Bell, CreditCard, Keyboard, KeyRound, Layers, Palette, Search, SlidersHorizontal, Smartphone, User, Wallet, X, LayoutGrid } from "lucide-react";
 import AboutModal from "@/components/dashboard/AboutModal";
 import KeysSection from "@/components/settings/KeysSection";
 import { AccountSection, AppearanceSection, DownloadsSection, GeneralSection, PlansSection, ToolsSection, UsageSection } from "@/components/settings/sections";
+import { ArchivedSection, NotificationsSection, ShortcutsSection, WalletSection, WorkspacesSection } from "@/components/settings/sections2";
 import type { Chat } from "@/lib/chats";
 
-export type SettingsSection = "general" | "account" | "appearance" | "usage" | "plans" | "keys" | "tools" | "downloads";
+export type SettingsSection = "general" | "notifications" | "account" | "appearance" | "usage" | "plans" | "wallet" | "keys" | "workspaces" | "tools" | "shortcuts" | "downloads" | "archived";
 
 const NAV: Array<{ id: SettingsSection; label: string; icon: React.ReactNode; words: string }> = [
-  { id: "general", label: "General", icon: <SlidersHorizontal size={18} />, words: "language header buttons toolbar" },
-  { id: "account", label: "Account", icon: <User size={18} />, words: "profile name email sign out delete data export privacy" },
-  { id: "appearance", label: "Appearance", icon: <Palette size={18} />, words: "theme night light dark accent colour color size zoom" },
+  { id: "general", label: "General", icon: <SlidersHorizontal size={18} />, words: "language header buttons toolbar learning fount" },
+  { id: "notifications", label: "Notifications", icon: <Bell size={18} />, words: "alerts sound push phone browser reply" },
+  { id: "account", label: "Account", icon: <User size={18} />, words: "profile name email sign in sign out delete data export privacy" },
+  { id: "appearance", label: "Appearance", icon: <Palette size={18} />, words: "theme preset night light dark auto accent colour color size zoom" },
   { id: "usage", label: "Usage", icon: <Activity size={18} />, words: "activity streak messages stats history" },
   { id: "plans", label: "Plans", icon: <CreditCard size={18} />, words: "billing upgrade subscription price pro starter" },
-  { id: "keys", label: "API keys", icon: <KeyRound size={18} />, words: "model providers openai anthropic claude chatgpt gemini key e2b computer" },
+  { id: "wallet", label: "Wallet", icon: <Wallet size={18} />, words: "cards link pay payment purchase" },
+  { id: "keys", label: "Model providers", icon: <KeyRound size={18} />, words: "api keys openai anthropic claude chatgpt codex gemini key e2b computer" },
+  { id: "workspaces", label: "Workspaces", icon: <LayoutGrid size={18} />, words: "project settings rename move group coworkers" },
   { id: "tools", label: "Skills & apps", icon: <Layers size={18} />, words: "memory skills marketplace connectors missions runs vmaps vpassword" },
-  { id: "downloads", label: "Apps & downloads", icon: <Smartphone size={18} />, words: "phone mobile desktop docs local agents" },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: <Keyboard size={18} />, words: "keys hotkeys keyboard" },
+  { id: "downloads", label: "Apps & downloads", icon: <Smartphone size={18} />, words: "phone mobile desktop docs local agents status" },
+  { id: "archived", label: "Archived", icon: <Archive size={18} />, words: "archive restore auto-archive delete hidden" },
 ];
 
 export default function SettingsModal({
-  open, onClose, section, chats = [], onSignOut,
+  open, onClose, section, chats = [], onSignOut, onMoveChat, onRenameWorkspace, onRestoreChat, onDeleteChat,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +36,10 @@ export default function SettingsModal({
   section?: SettingsSection;
   chats?: Chat[];
   onSignOut?: () => void;
+  onMoveChat?: (chatId: string, workspace: string) => void;
+  onRenameWorkspace?: (from: string, to: string) => void;
+  onRestoreChat?: (chatId: string) => void;
+  onDeleteChat?: (chatId: string) => void;
 }) {
   const [current, setCurrent] = useState<SettingsSection>(section ?? "keys");
   const [q, setQ] = useState("");
@@ -103,6 +113,11 @@ export default function SettingsModal({
           {current === "usage" && <UsageSection chats={chats} />}
           {current === "plans" && <PlansSection onClose={onClose} />}
           {current === "keys" && <KeysSection />}
+          {current === "notifications" && <NotificationsSection />}
+          {current === "wallet" && <WalletSection onClose={onClose} />}
+          {current === "workspaces" && <WorkspacesSection chats={chats} onMoveChat={(id, w) => onMoveChat?.(id, w)} onRenameWorkspace={(f, t) => onRenameWorkspace?.(f, t)} />}
+          {current === "shortcuts" && <ShortcutsSection />}
+          {current === "archived" && <ArchivedSection chats={chats} onRestore={(id) => onRestoreChat?.(id)} onDelete={(id) => onDeleteChat?.(id)} />}
           {current === "tools" && <ToolsSection onClose={onClose} />}
           {current === "downloads" && <DownloadsSection onClose={onClose} />}
         </div>

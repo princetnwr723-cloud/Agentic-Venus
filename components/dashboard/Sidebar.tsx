@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Archive, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -13,6 +13,7 @@ import AboutModal from "@/components/dashboard/AboutModal";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import type { SettingsSection } from "@/components/dashboard/SettingsModal";
 import { useInbox } from "@/lib/inbox";
+import { useShortcuts } from "@/lib/shortcuts";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
@@ -37,7 +38,7 @@ function bucket(at: number): "Today" | "This week" | "Earlier" {
 }
 
 export default function Sidebar({
-  chats,
+  chats: allChats,
   activeId,
   onSelect,
   onNewChat,
@@ -46,6 +47,7 @@ export default function Sidebar({
   onSignOut,
   onMoveChat,
   onRenameWorkspace,
+  onArchive,
 }: {
   chats: Chat[];
   activeId: string | null;
@@ -59,6 +61,8 @@ export default function Sidebar({
   onMoveChat: (chatId: string, workspace: string) => void;
   /** rename a workspace: every coworker in it follows */
   onRenameWorkspace: (from: string, to: string) => void;
+  /** hide a coworker from the list (Settings → Archived brings it back) */
+  onArchive: (chatId: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -67,6 +71,9 @@ export default function Sidebar({
   const [wsOpen, setWsOpen] = useState(false);
   const [wsNew, setWsNew] = useState("");
   const [wsRename, setWsRename] = useState<string | null>(null);
+  // archived coworkers are not in the sidebar, the inbox or the workspace counts
+  const chats = useMemo(() => allChats.filter((c) => !c.archived), [allChats]);
+  const searchRef = useRef<HTMLInputElement>(null);
   const inbox = useInbox(chats, activeId);
   const { profile } = useProfile();
   const [theme, setTheme] = useTheme();
@@ -116,6 +123,13 @@ export default function Sidebar({
     }
     return out;
   }, [shown]);
+
+  // keyboard: Ctrl/Cmd+K = search, Alt+I = Inbox, Alt+1..9 = the coworkers in the order shown (see Settings → Keyboard shortcuts)
+  useShortcuts({
+    search: () => { searchRef.current?.focus(); searchRef.current?.select(); },
+    inbox: () => setInboxOpen(true),
+    switch: (i) => { const c = groups.filter((g) => !folded[g.title]).flatMap((g) => g.items)[i]; if (c) onSelect(c.id); },
+  });
 
   return (
     <>
@@ -279,6 +293,7 @@ export default function Sidebar({
           <label className="flex items-center gap-3 rounded-xl px-3 py-2 text-muted transition-colors focus-within:bg-panel2 hover:bg-panel2/70">
             <Search size={17} className="shrink-0" />
             <input
+              ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search"
@@ -351,8 +366,8 @@ export default function Sidebar({
                   const role = PRESET_AGENTS.find((a) => a.name === chat.agentName)?.role;
                   const live = busy && active;
                   return (
+                    <div key={chat.id} className="group relative">
                     <button
-                      key={chat.id}
                       onClick={() => { onSelect(chat.id); closeDrawer(); }}
                       style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}
                       className={`list-in press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors md:[animation:none] ${
@@ -370,6 +385,16 @@ export default function Sidebar({
                         {!live && inbox.unread(chat.id) && <span className="h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_rgba(91,76,245,0.8)]" />}
                       </div>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => onArchive(chat.id)}
+                      aria-label={`Archive ${chat.agentName}`}
+                      title="Archive (Settings → Archived brings it back)"
+                      className={`absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-panel2 text-muted shadow-panel transition-opacity hover:text-ink focus:opacity-100 group-hover:opacity-100 ${active ? "opacity-100 md:opacity-0" : "opacity-0"}`}
+                    >
+                      <Archive size={13} />
+                    </button>
+                    </div>
                   );
                 })}
               </section>

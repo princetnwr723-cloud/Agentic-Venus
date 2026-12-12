@@ -18,7 +18,7 @@ const inter = Inter({
   display: "swap",
 });
 
-const THEME_BOOT = `try{var t=localStorage.getItem("av:theme");document.documentElement.setAttribute("data-theme",t==="light"&&location.pathname!=="/"?"light":"dark");if(location.pathname!=="/"){var a=localStorage.getItem("av:accent");if(/^(blue|emerald|orange|rose)$/.test(a||""))document.documentElement.setAttribute("data-accent",a);var z=+localStorage.getItem("av:ui-size");if(z>=90&&z<=150)document.documentElement.style.fontSize=z+"%"}}catch(e){}`;
+const THEME_BOOT = `try{var t=localStorage.getItem("av:theme");document.documentElement.setAttribute("data-theme",t==="light"&&location.pathname!=="/"?"light":"dark");if(location.pathname!=="/"){var a=localStorage.getItem("av:accent");if(/^(blue|emerald|orange|rose)$/.test(a||""))document.documentElement.setAttribute("data-accent",a);var z=+localStorage.getItem("av:ui-size");if(z>=90&&z<=150)document.documentElement.style.fontSize=z+"%";var pv=JSON.parse(localStorage.getItem("av:preset-vars")||"null");if(pv&&pv.m===document.documentElement.getAttribute("data-theme")&&pv.v)for(var k in pv.v)if(/^[a-z0-9]+$/.test(k)&&/^[0-9 ]+$/.test(pv.v[k]))document.documentElement.style.setProperty("--c-"+k,pv.v[k])}}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "AgenticVenus — AI teammates that finish the work",
