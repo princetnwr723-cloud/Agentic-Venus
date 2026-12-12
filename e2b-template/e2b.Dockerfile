@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive LANG=en_US.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl wget gnupg sudo git unzip zip jq xz-utils locales tzdata \
     xvfb x11vnc xdotool scrot imagemagick xclip openbox dbus-x11 x11-xserver-utils \
-    fonts-liberation fonts-noto-core fonts-noto-color-emoji \
+    fonts-liberation fonts-noto-core fonts-noto-color-emoji fonts-lohit-deva espeak-ng \
     python3 python3-pip python3-venv build-essential ripgrep sqlite3 tree \
     libreoffice-writer libreoffice-calc libreoffice-impress \
     ffmpeg pulseaudio pulseaudio-utils pandoc poppler-utils qpdf ghostscript tesseract-ocr tesseract-ocr-hin p7zip-full \

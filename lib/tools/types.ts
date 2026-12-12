@@ -15,4 +15,6 @@ export type ToolCtx = {
   baseUrl?: string; origin?: string;
   /** the model this run uses (a tool that starts more AI work, like a video, uses the same one) */
   model?: { provider: string; model: string };
+  /** Lets a tool show ONE picture to the model of this run and get its answer (video.look uses it to review the frames of a video). Missing in runs that have no model of their own. */
+  vision?: (prompt: string, image: { mediaType: string; data: string }) => Promise<string>;
 };
