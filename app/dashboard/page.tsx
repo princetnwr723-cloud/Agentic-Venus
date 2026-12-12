@@ -36,6 +36,7 @@ import { attachmentLinks, localAttachment, rememberPreview, revokePreview, uploa
 import { describeStep, listRecipes, markRecipe, matchRecipes, replayRecipe, saveRecipe, type RecipeStep } from "@/lib/recipes";
 import { ensureNode, followPcJob, proofUrl, startPcJob, type HealCtx, type PcOutcome, type PcPending } from "@/lib/pc-agent";
 import { SUGGEST_PROMPT, splitSuggestions, withNext } from "@/lib/suggest";
+import { attachRunBlock, plainRich, type Call as RunCall } from "@/lib/rich-feed";
 import { looksLikeSkillInstall } from "@/lib/skills-core";
 import { repoFileIntent } from "@/lib/repo-intent";
 import { connectIntent, type ConnectIntent } from "@/lib/connect-intent";
@@ -766,7 +767,7 @@ export default function DashboardPage() {
   /** A server run ended: learn from it like from any other answer. */
   function onServerRunDone(run: RunView) {
     if (!activeChat || run.chatId !== activeChat.id || run.status !== "done") return;
-    void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: run.chatId, user: run.task, reply: String(run.result ?? "").slice(0, 1500) }) }).then(() => loadChatBrain(run.chatId)).catch(() => {});
+    void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: run.chatId, user: run.task, reply: plainRich(String(run.result ?? "")).slice(0, 1500) }) }).then(() => loadChatBrain(run.chatId)).catch(() => {});
   }
 
   async function callLLM(chat: Chat, system: string, prompt: string, history: Array<{ role: "user" | "assistant"; content: string }> = [], role: Role = "act"): Promise<string> {
@@ -1450,6 +1451,7 @@ export default function DashboardPage() {
       let tainted = false;
       let planActive = planNote.length > 0;
       let gates = 0;
+      const ran: RunCall[] = []; // the tools that really ran: they become the logo chips under the answer
       // keeps long jobs inside the model's memory: old steps are dropped, the saved plan + latest results stay
       const compact = (list: typeof convo): typeof convo => {
         if (list.length <= 26) return list;
@@ -1479,6 +1481,7 @@ export default function DashboardPage() {
           workSet(chat.id, `🔧 Running ${c.name}…`, "chat");
           const t = await execTool(chat, c.name, c.args, tainted);
           fr.tool(c.name, !/^(ERROR:|The user declined)/.test(t.text), t.text);
+          ran.push({ name: c.name, input: c.args as Record<string, unknown>, ok: !/^(ERROR:|The user declined)/.test(t.text), text: t.text });
           if (t.flagged) tainted = true;
           results.push(`### ${c.name}\n${t.text}`);
         }
@@ -1495,12 +1498,12 @@ export default function DashboardPage() {
 
       const parsed = extractCommands(extractToolCalls(replyOut).clean);
       cmds = parsed.cmds.filter((c) => c.cmd === "memory" || c.cmd === "skill"); // chat can never start heavy work by itself
-      const body = parsed.clean || (cmds.length ? "Done." : "…");
+      const body = attachRunBlock(parsed.clean || (cmds.length ? "Done." : "…"), ran);
       if (splitSuggestions(body).next.length) say(chat.id, body);
       else await sayNext(chat, body); // the model forgot the next-step line: a fast model writes it
       void fr.end({ summary: body, verify: (task, summary, evidence) => verifyResult((s, p) => callLLM(chat, s, p, [], "verify"), { task, summary, evidence }) });
       // quietly learn about the owner from this message (profile memory)
-      void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: chat.id, user: text, reply: body.slice(0, 1500) }) }).then(() => loadChatBrain(chat.id)).catch(() => {});
+      void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: chat.id, user: text, reply: plainRich(body).slice(0, 1500) }) }).then(() => loadChatBrain(chat.id)).catch(() => {});
     } catch (err) {
       say(chat.id, `⚠️ ${err instanceof Error ? err.message : "Something went wrong."}`);
     } finally { setSending(false); setStreaming(false); workEnd(chat.id, "chat"); }

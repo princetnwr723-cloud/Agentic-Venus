@@ -10,6 +10,7 @@ import { checkArgs, repairMessage, resolveToolName } from "./tool-repair.ts";
 import { AUTO_APPROVED_TEXT, autoDecision } from "./autopilot.ts";
 import { riskNote } from "./risk.ts";
 import { attachCards } from "./cards.ts";
+import { attachRun } from "./runcard.ts";
 
 export type ToolOutcome = { ok: boolean; text: string; needsApproval?: { summary: string; risk: string }; flagged?: string[]; risk?: "read" | "write" };
 export type ModelReq = { system: { stable: string; volatile: string }; messages: AgentMsg[]; tools: ToolDef[]; maxTokens: number; round: number; onText?: (delta: string) => void };
@@ -328,6 +329,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     await deps.emit({ kind: "done", text: clip(s.lastText, 1500) });
     await deps.save(s);
     // the map / lead cards of Vmaps tools always reach the chat, even if the model did not copy their block
-    return { status: "done", text: attachCards(s.lastText, s.messages) || "Done." };
+    // ...and so do the chips of the tools that really ran (logo, tick, what each one found)
+    return { status: "done", text: attachRun(attachCards(s.lastText, s.messages), s.messages) || "Done." };
   }
 }

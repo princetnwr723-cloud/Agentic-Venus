@@ -1,0 +1,27 @@
+/* "Work done" cards: tool chips (vrun) and findings (vfeed). Rows slide in one after the other. */
+@keyframes vrun-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes vrun-tick-pop {
+  0%   { transform: scale(0.4); opacity: 0; }
+  70%  { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes vrun-shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.vrun-row  { animation: vrun-row-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vrun-tick { animation: vrun-tick-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vfeed-card { transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease; }
+.vfeed-card:hover { transform: translateY(-1px); border-color: rgb(var(--c-gold) / 0.45); }
+.vrun-skel {
+  background: linear-gradient(90deg, rgb(var(--c-panel2)) 25%, rgb(var(--c-line)) 50%, rgb(var(--c-panel2)) 75%);
+  background-size: 200% 100%;
+  animation: vrun-shimmer 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vrun-row, .vrun-tick, .vrun-skel { animation: none; }
+  .vfeed-card, .vfeed-card:hover { transition: none; transform: none; }
+}

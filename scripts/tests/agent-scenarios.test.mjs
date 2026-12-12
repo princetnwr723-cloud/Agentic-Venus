@@ -6,6 +6,8 @@ import { latchActive } from "../../lib/agent/budget.ts";
 import { replyFor, ActionError } from "../../lib/agent/actions.ts";
 
 const MIN = 60_000, HOUR = 3600_000;
+// the answer without the tool chips ("```vrun" block) that the chat adds under its first paragraph
+const head = (t) => String(t).split("\n\n```vrun")[0];
 const allText = (P) => JSON.stringify([P.events, P.chat, [...P.data.values()]]);
 
 // ---------------------------------------------------------------- long tasks
@@ -22,10 +24,10 @@ test("LONG TASK: 14 tool rounds of 8 s run over several slices, nothing is repea
   assert.ok(seen.filter((s) => s === "continue").length >= 2, "needed more than one slice: " + seen.join(","));
   assert.deepEqual(P.toolLog.map((t) => t.input.query), Array.from({ length: 14 }, (_, i) => `q${i}`), "every search exactly once, in order");
   assert.equal(P.chat.length, 1);
-  assert.equal(P.chat[0].t, "All 14 searches done.");
+  assert.equal(head(P.chat[0].t), "All 14 searches done.");
   const run = await P.run();
   assert.equal(run.status, "done");
-  assert.equal(run.result, "All 14 searches done.");
+  assert.equal(head(run.result), "All 14 searches done.");
   assert.equal(run.calls, 15);
   assert.ok(run.slices >= 3);
   assert.ok(run.costMicros > 0 && run.usage.inTok === 1500);
@@ -81,7 +83,7 @@ test("CRASH: a killed slice leaves the lease; after it expires the tick resumes 
   assert.deepEqual(await P.tick(), ["resume"]);
   const r = await P.drive();
   assert.equal(r.status, "done");
-  assert.equal(P.chat[0].t, "finished after the crash");
+  assert.equal(head(P.chat[0].t), "finished after the crash");
   // the read tool that was cut off is simply run again (it is safe to repeat); the second one runs once
   assert.deepEqual(P.toolLog.filter((t) => t.input.query === "b").length, 1);
 });
@@ -142,7 +144,7 @@ test("APPROVAL: a mail waits for the owner, runs only after Approve, then the ru
   const r2 = await P.drive();
   assert.equal(r2.status, "done");
   assert.equal(P.toolLog.filter((t) => t.name === "mail.send" && t.approved).length, 1);
-  assert.equal(P.chat[0].t, "Mail sent.");
+  assert.equal(head(P.chat[0].t), "Mail sent.");
   assert.equal((await P.run()).pending, null);
 });
 
@@ -234,7 +236,7 @@ test("TAKEOVER: owner takes the screen, hands it back, the agent continues and i
   assert.equal((await P.slice()).status, "busy", "a paused run is not started again without an answer");
   await P.takeoverHandBack("captcha done");
   assert.equal((await P.drive()).status, "done");
-  assert.equal(P.chat[0].t, "Logged in after your help.");
+  assert.equal(head(P.chat[0].t), "Logged in after your help.");
   assert.match(JSON.stringify(P.calls.at(-1).messages), /captcha done/);
   run = await P.run();
   assert.equal(run.takeover, null);
@@ -299,7 +301,7 @@ test("BUDGET: plan used up -> the run waits (does not fail), the latch is armed,
   assert.ok(did.includes("requeue"), did.join());
   P.runId = "r1";
   assert.equal((await P.drive()).status, "done");
-  assert.equal(P.chat[0].t, "finished once the limit reset");
+  assert.equal(head(P.chat[0].t), "finished once the limit reset");
 });
 
 test("BUDGET: the owner's routines are skipped, not failed, while the latch is on (the check the routine runner uses)", async () => {
@@ -331,7 +333,7 @@ test("BUDGET: the per-run cost cap stops a runaway; every Continue grants one mo
   }
   assert.equal(run.status, "done");
   assert.ok(continues >= 2);
-  assert.equal(P.chat[0].t, "done at last");
+  assert.equal(head(P.chat[0].t), "done at last");
 });
 
 test("STOP: the owner presses Stop while it works: it ends at the next step with nothing half done", async () => {

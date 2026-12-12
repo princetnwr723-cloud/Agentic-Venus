@@ -14,6 +14,9 @@ import AttachCard from "@/components/dashboard/AttachCard";
 import FileCard from "@/components/dashboard/FileCard";
 import { ReplayCard } from "@/components/dashboard/WorkCards";
 import FountFeedback from "@/components/fount/FountFeedback";
+import VRunCard from "@/components/rich/VRunCard";
+import VFeedCard from "@/components/rich/VFeedCard";
+import { hasRich, splitRich } from "@/lib/rich-feed";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
 import { FixItButton } from "@/components/autorepair/AutoRepair";
@@ -212,6 +215,8 @@ export default function ChatThread({
         const showBubble = Boolean(card) || Boolean(shownText.trim()) || cardCount === 0;
         const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
         const sameSpeaker = i > 0 && messages[i - 1].role === "assistant";
+        // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
+        const segs = !card && isAssistant && hasRich(shownText) ? splitRich(shownText) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
             {m.role === "user" ? (
@@ -267,7 +272,27 @@ export default function ChatThread({
                 <div className="min-w-0 flex-1">
                 {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{agentName}</p>}
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">
-                {showBubble && (
+                {segs ? (
+                  <div className="w-full min-w-0 space-y-2.5">
+                    {segs.map((sg, k) => {
+                      if (sg.kind === "vrun") return <div key={k}><VRunCard code={sg.code} fallback={<pre className="overflow-x-auto rounded-xl border border-line bg-panel p-3 text-xs text-muted">{sg.code}</pre>} /></div>;
+                      if (sg.kind === "vfeed") return <VFeedCard key={k} code={sg.code} fallback={<pre className="overflow-x-auto rounded-xl border border-line bg-panel p-3 text-xs text-muted">{sg.code}</pre>} />;
+                      if (sg.kind === "loading") return <div key={k} className="vrun-skel h-24 w-72 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
+                      return (
+                        <div key={k} className="flex">
+                          <div className={`w-fit min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                            {k === 0 && st.s && (
+                              <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
+                                <st.s.Icon size={13} /> {st.s.label}
+                              </div>
+                            )}
+                            <Markdown text={sg.text} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : showBubble && (
                   <div className={`min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                     {st.s && (
                       <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
