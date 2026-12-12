@@ -1,3 +1,5 @@
+import { pinMem, remember, removeMem } from "@/lib/team-memory-server";
+import { isKind } from "@/lib/team-memory-core";
 import { NextResponse } from "next/server";
 import { readBody, requestStatus, RequestError } from "@/lib/request";
 import { verifyJobToken } from "@/lib/job-token";
@@ -19,6 +21,7 @@ const origin = (req: Request) => { try { return appBaseUrl(req); } catch { retur
 //   group_advance         move a turn forward (the open panel, the scheduler and the turn itself call this; a job token may call ONLY this)
 //   group_stop            stop a running turn
 //   group_pin             pin a fact for the whole group (/pin)
+//   mem_add / mem_remove / mem_pin   the team's long-term memory (Memory tab)
 //   group_goal            start a planned team goal from the group chat (/goal)
 export async function POST(req: Request) {
   try {
@@ -59,6 +62,18 @@ export async function POST(req: Request) {
       if (!chatId || text.length < 4) throw new RequestError("Write what to pin (at least 4 characters).", 400);
       await savePins(uid, chatId, [text]);
       await postGroupMsg(uid, chatId, { from: "system", text: `📌 Pinned for the whole group: ${text}`, kind: "note" });
+      return NextResponse.json({ ok: true });
+    }
+    if (action === "mem_add" || action === "mem_remove" || action === "mem_pin") {
+      if (!chatId) throw new RequestError("chatId is required.", 400);
+      if (action === "mem_add") {
+        const text = oneLine(String(body.text || ""), 280);
+        if (text.length < 6) throw new RequestError("Write what to remember (at least 6 characters).", 400);
+        const kind = isKind(body.kind) ? body.kind : undefined;
+        const n = await remember(uid, chatId, [{ text, kind, who: String(body.who || "team").slice(0, 40), src: "owner", weight: 4, pinned: body.pinned === true }]);
+        if (!n) throw new RequestError("That cannot be saved (passwords and keys are never stored).", 400);
+      } else if (action === "mem_remove") await removeMem(uid, chatId, String(body.id || "").slice(0, 40));
+      else await pinMem(uid, chatId, String(body.id || "").slice(0, 40), body.on !== false);
       return NextResponse.json({ ok: true });
     }
     if (action === "group_goal") {

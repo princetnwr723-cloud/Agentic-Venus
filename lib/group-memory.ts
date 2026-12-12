@@ -2,7 +2,8 @@
 // Stored in users/{uid}/teams/{chatId}/group/state (a sub-document, so the Team panel's own document is never touched).
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { MAX_NOTES, MAX_PINS, memoryBlock, mergeLines } from "@/lib/group-core";
+import { MAX_NOTES, MAX_PINS, mergeLines } from "@/lib/group-core";
+import { recallFor } from "@/lib/team-memory-server";
 
 export type GroupState = { memory: Record<string, string[]>; pins: string[]; working: Record<string, string>; running: string[] };
 
@@ -15,10 +16,13 @@ export async function readGroupState(uid: string, chatId: string): Promise<Group
   } catch { return { memory: {}, pins: [], working: {}, running: [] }; }
 }
 
-/** The text block a member sees in every prompt: the group's pins and the member's own notes. Empty string when there is nothing. */
-export async function memoryFor(uid: string, chatId: string, memberId: string): Promise<string> {
+/**
+ * The text block a member sees in every prompt: the group's pins and the member's own notes, plus the long-term memories that fit `query`
+ * (the task or the owner's message). Empty string when there is nothing.
+ */
+export async function memoryFor(uid: string, chatId: string, memberId: string, query = ""): Promise<string> {
   const s = await readGroupState(uid, chatId);
-  return memoryBlock(s.memory[memberId] ?? [], s.pins);
+  return recallFor(uid, chatId, memberId, query, { notes: s.memory[memberId] ?? [], pins: s.pins });
 }
 
 export async function saveNotes(uid: string, chatId: string, memberId: string, notes: string[]): Promise<void> {

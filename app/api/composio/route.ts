@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readBody, requestStatus } from "@/lib/request";
 import { audit } from "@/lib/audit";
 import { appBaseUrl } from "@/lib/voice-server";
-import { ComposioError, accountsOf, allToolkits, composioConfigured, connectLink, disconnectApp, isSlug, searchToolkits, toolkitBySlug, toolsOf } from "@/lib/composio";
+import { ComposioError, accountsOf, allToolkits, noAuthApps, composioConfigured, connectLink, disconnectApp, isSlug, searchToolkits, toolkitBySlug, toolsOf } from "@/lib/composio";
 import { chatApps, setChatApp, setUniversal, universalApps } from "@/lib/composio-store";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
@@ -26,7 +26,10 @@ export async function POST(req: Request) {
       const base = { configured, connected: [] as string[], waiting: [] as string[], universal: [] as string[], chat: [] as string[], auto: [] as string[], apps: [] as unknown[] };
       if (!configured) return NextResponse.json(base);
       const [accounts, universal, chat] = await Promise.all([accountsOf(uid, b.fresh === true), universalApps(uid), chatId ? chatApps(uid, chatId) : Promise.resolve([])]);
-      const connected = [...new Set(accounts.filter((a) => a.status === "ACTIVE").map((a) => a.toolkit))];
+      const noAuth = await noAuthApps();
+      const signedIn = accounts.filter((a) => a.status === "ACTIVE").map((a) => a.toolkit);
+      // no-auth apps (Hacker News...) count as connected as soon as they are switched on
+      const connected = [...new Set([...signedIn, ...[...universal, ...chat].filter((s) => noAuth.has(s))])];
       const waiting = [...new Set(accounts.filter((a) => a.status === "INITIATED" || a.status === "INITIALIZING").map((a) => a.toolkit))].filter((s) => !connected.includes(s));
       let auto: string[] = [];
       if (chatId) {
@@ -42,7 +45,10 @@ export async function POST(req: Request) {
 
     if (action === "toolkits") {
       let only: string[] | undefined;
-      if (b.filter === "connected") only = (await accountsOf(uid)).filter((a) => a.status === "ACTIVE").map((a) => a.toolkit);
+      if (b.filter === "connected") {
+        const [acc, uni, noAuth] = await Promise.all([accountsOf(uid), universalApps(uid), noAuthApps()]);
+        only = [...new Set([...acc.filter((a) => a.status === "ACTIVE").map((a) => a.toolkit), ...uni.filter((s) => noAuth.has(s))])];
+      }
       else if (b.filter === "universal") only = await universalApps(uid);
       else if (b.filter === "chat" && chatId) only = await chatApps(uid, chatId);
       const page = await searchToolkits({
@@ -63,7 +69,15 @@ export async function POST(req: Request) {
     if (action === "connect") {
       const app = String(b.app || "");
       if (!isSlug(app)) return bad("Unknown app.");
-      if (!(await toolkitBySlug(app))) return bad("Composio has no such app.", 404);
+      const tk = await toolkitBySlug(app);
+      if (!tk) return bad("Composio has no such app.", 404);
+      if (tk.noAuth) {
+        // nothing to sign in to: Composio refuses an auth config for these apps, so only switch it on
+        if (b.scope === "chat" && chatId) await setChatApp(uid, chatId, app, true);
+        else await setUniversal(uid, app, true);
+        await audit(uid, { kind: "tool_write", chatId: chatId || "-", text: `composio.enable ${app} (no sign-in needed)` }).catch(() => undefined);
+        return NextResponse.json({ ok: true, noAuth: true });
+      }
       let base: string;
       try { base = appBaseUrl(req); } catch { base = new URL(req.url).origin; }
       const link = await connectLink(uid, app, `${base}/connectors?connected=${encodeURIComponent(app)}`);

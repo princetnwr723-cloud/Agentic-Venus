@@ -1,17 +1,37 @@
 "use client";
 
+import VRunCard from "@/components/rich/VRunCard";
+import VFeedCard from "@/components/rich/VFeedCard";
+import { hasRich, splitRich } from "@/lib/rich-feed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Brain, ChevronLeft, Pin, Plus, Search, Send, Square, Trash2, Users, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { CATALOG, CATEGORIES, TOOL_LABEL, byId, type Member } from "@/lib/team-catalog";
 import { addMember, removeMember, updateTeam, watchTeam, type TeamDoc, type TMsg } from "@/lib/team";
-import { groupCall, removeNote, removePin, watchGroupMsgs, watchGroupState, type GroupStateDoc } from "@/lib/group-client";
+import { groupCall, removeNote, removePin, watchGroupMsgs, watchGroupState, watchMems, type GroupStateDoc } from "@/lib/group-client";
 import type { GMsg } from "@/lib/group-core";
+import type { Mem } from "@/lib/team-memory-core";
 
 type View = "group" | "members" | "feed" | "memory" | "add";
 const VIEW_LABEL: Record<View, string> = { group: "Group chat", members: "Members", feed: "Team feed", memory: "Memory", add: "+ Add" };
 const emptyGroup: GroupStateDoc = { memory: {}, pins: [], working: {}, running: [] };
 const hhmm = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** A teammate's reply: prose as text, and the work-done blocks (tool logos, findings list) drawn as cards, like in the main chat. */
+function RichText({ text, className = "" }: { text: string; className?: string }) {
+  if (!hasRich(text)) return <p className={`whitespace-pre-wrap break-words ${className}`}>{text}</p>;
+  const raw = (code: string) => <pre className="overflow-x-auto rounded-xl border border-line bg-panel p-3 text-xs text-muted">{code}</pre>;
+  return (
+    <div className="space-y-2">
+      {splitRich(text).map((sg, k) => {
+        if (sg.kind === "vrun") return <VRunCard key={k} code={sg.code} fallback={raw(sg.code)} />;
+        if (sg.kind === "vfeed") return <VFeedCard key={k} code={sg.code} fallback={raw(sg.code)} />;
+        if (sg.kind === "loading") return <div key={k} className="vrun-skel h-20 w-64 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
+        return sg.text.trim() ? <p key={k} className={`whitespace-pre-wrap break-words ${className}`}>{sg.text.trim()}</p> : null;
+      })}
+    </div>
+  );
+}
 
 export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
   uid: string; chatId: string; chatName: string; onClose: () => void;
@@ -35,6 +55,12 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
   useEffect(() => watchTeam(uid, chatId, setTeam), [uid, chatId]);
   useEffect(() => watchGroupMsgs(uid, chatId, setMsgs), [uid, chatId]);
   useEffect(() => watchGroupState(uid, chatId, setGs), [uid, chatId]);
+  const [mems, setMems] = useState<Mem[]>([]);
+  const [memText, setMemText] = useState("");
+  useEffect(() => watchMems(uid, chatId, setMems), [uid, chatId]);
+  const keepMems = useMemo(() => mems.filter((m) => m.kind !== "episode").sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.weight - a.weight || b.at - a.at), [mems]);
+  const pastWork = useMemo(() => mems.filter((m) => m.kind === "episode").sort((a, b) => b.at - a.at).slice(0, 10), [mems]);
+  const memCall = (action: string, payload: Record<string, unknown>) => groupCall(uid, action, { chatId, ...payload }).catch((e) => setErr(e instanceof Error ? e.message : "Memory update failed."));
 
   // While a turn is running, nudge it forward every few seconds (the server also does this on its own, so a closed panel loses nothing).
   const runKey = gs.running.join(",");
@@ -99,7 +125,7 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
   const catalog = CATALOG.filter((m) => (cat === "All" || m.cat === cat) && (!q || `${m.name} ${m.title} ${m.skill}`.toLowerCase().includes(q.toLowerCase())));
 
   const bubble = (m: GMsg) => {
-    const body = m.text.replace(/\*\*/g, "");
+    const body = hasRich(m.text) ? m.text : m.text.replace(/\*\*/g, "");
     if (m.from === "you") {
       return <div key={m.id} className="ml-10 rounded-xl bg-ink px-3 py-2 text-sm text-bg"><p className="whitespace-pre-wrap">{body}</p><p className="mt-1 text-right text-[10px] opacity-60">{hhmm(m.at)}</p></div>;
     }
@@ -115,7 +141,7 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
             {m.to && m.to.length > 0 && m.to.length <= 3 && <span className="ml-1 font-normal text-faint">→ {m.to.map((id) => byId(id)?.name ?? id).join(", ")}</span>}
             <span className="ml-1 font-normal text-faint">{hhmm(m.at)}</span>
           </p>
-          <p className="whitespace-pre-wrap break-words">{body}</p>
+          <RichText text={body} />
         </div>
       </div>
     );
@@ -138,7 +164,7 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
             {working[member.id] && <p className="rounded-lg bg-goldSoft/40 px-3 py-2 text-xs text-gold">Working: {working[member.id]}</p>}
             {(team?.threads[member.id] ?? []).length === 0 && <p className="p-2 text-xs text-muted">{member.skill}<br />Say what you need — {member.name} will do it{member.tool === "pc" || member.tool === "code" || member.tool === "video" ? ` using ${TOOL_LABEL[member.tool]}` : ""}.</p>}
-            {(team?.threads[member.id] ?? []).map((m, i) => <div key={i} className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${m.role === "user" ? "ml-8 bg-ink text-bg" : "mr-8 border border-line bg-panel2 text-ink"}`}>{m.content}</div>)}
+            {(team?.threads[member.id] ?? []).map((m, i) => <div key={i} className={`rounded-xl px-3 py-2 text-sm ${m.role === "user" ? "ml-8 whitespace-pre-wrap bg-ink text-bg" : "mr-8 border border-line bg-panel2 text-ink"}`}>{m.role === "user" ? m.content : <RichText text={m.content} />}</div>)}
             {busy && <p className="text-xs text-muted">{member.name} is working…</p>}
             <div ref={endRef} />
           </div>
@@ -221,6 +247,28 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
               {view === "memory" && (
                 <div className="space-y-3 p-3">
                   <p className="flex items-start gap-2 p-1 text-xs text-muted"><Brain size={14} className="mt-0.5 shrink-0" /> What your teammates have learned about you and the project. They read this before every answer and every task. Passwords and keys are never saved. Remove anything that is wrong.</p>
+                  <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const t = memText.trim(); if (t.length >= 6) { setMemText(""); void memCall("mem_add", { text: t }); } }}>
+                    <input value={memText} onChange={(e) => setMemText(e.target.value)} placeholder="Add to team memory: e.g. our brand tone is warm and short" className="min-w-0 flex-1 rounded-full border border-line bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold focus:outline-none" />
+                    <button disabled={memText.trim().length < 6} className="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-bg disabled:opacity-40">Remember</button>
+                  </form>
+                  {keepMems.length > 0 && (
+                    <div className="rounded-xl border border-line bg-panel2 p-3">
+                      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink"><Brain size={12} /> Long-term memory <span className="font-normal text-faint">· {keepMems.length}</span></p>
+                      <ul className="space-y-1.5">{keepMems.map((m) => (
+                        <li key={m.id} className="flex items-start gap-2 text-xs text-muted">
+                          <span className="mt-0.5 shrink-0 rounded-full bg-panel px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-faint">{m.kind}</span>
+                          <span className="min-w-0 flex-1 break-words">{m.text}{m.who !== "team" && <span className="text-faint"> · {byId(m.who)?.name ?? m.who}</span>}</span>
+                          <button onClick={() => memCall("mem_pin", { id: m.id, on: !m.pinned })} title={m.pinned ? "Unpin" : "Pin: always remembered"} className={m.pinned ? "text-gold" : "text-faint hover:text-ink"}><Pin size={12} /></button>
+                          <button onClick={() => memCall("mem_remove", { id: m.id })} title="Forget" className="text-faint hover:text-red-400"><X size={12} /></button>
+                        </li>))}</ul>
+                    </div>
+                  )}
+                  {pastWork.length > 0 && (
+                    <div className="rounded-xl border border-line bg-panel2 p-3">
+                      <p className="mb-1.5 text-xs font-medium text-ink">Past work <span className="font-normal text-faint">· the team recalls these when a new task is similar</span></p>
+                      <ul className="space-y-1">{pastWork.map((m) => <li key={m.id} className="flex items-start gap-2 text-xs text-muted"><span className="min-w-0 flex-1 break-words">{m.text}</span><button onClick={() => memCall("mem_remove", { id: m.id })} title="Forget" className="text-faint hover:text-red-400"><X size={12} /></button></li>)}</ul>
+                    </div>
+                  )}
                   {gs.pins.length > 0 && (
                     <div className="rounded-xl border border-line bg-panel2 p-3">
                       <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink"><Pin size={12} /> Pinned for everyone</p>
@@ -237,7 +285,7 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
                       </div>
                     );
                   })}
-                  {gs.pins.length === 0 && members.every((m) => !(gs.memory[m.id] ?? []).length) && <p className="p-2 text-xs text-faint">Nothing yet. Teammates add a note when they learn something lasting, for example your business, tone or preferences. You can also pin a fact yourself with /pin in the group chat.</p>}
+                  {mems.length === 0 && gs.pins.length === 0 && members.every((m) => !(gs.memory[m.id] ?? []).length) && <p className="p-2 text-xs text-faint">Nothing yet. Teammates add a note when they learn something lasting, for example your business, tone or preferences. You can also pin a fact yourself with /pin in the group chat.</p>}
                 </div>
               )}
               {view === "add" && (

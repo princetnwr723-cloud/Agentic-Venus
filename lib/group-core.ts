@@ -20,11 +20,15 @@ export const clip = (s: string, n: number): string => (s.length > n ? s.slice(0,
 export const oneLine = (s: string, n: number): string => clip(String(s ?? "").replace(/\s+/g, " ").trim(), n);
 const norm = (s: string): string => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** Only members that can really use a computer, code, video or the web may get a work run; writers and analysts answer in the chat. */
-export const canWork = (tool?: string): boolean => tool === "pc" || tool === "code" || tool === "video" || tool === "research";
+/**
+ * Members with a computer, code, video, web or email / calendar tool always may get a work run. Writers and analysts ("think") may too,
+ * because every work run has the owner's connected apps (Gmail, Sheets, Slack, Notion ...) through Composio: a copywriter that has to
+ * post or a strategist that has to read the CRM needs a real run, not a chat reply. The router decides per message; plain questions stay chat.
+ */
+export const canWork = (tool?: string): boolean => tool === "pc" || tool === "code" || tool === "video" || tool === "research" || tool === "email" || tool === "think";
 
 /** Messages that ask for real work (not just an opinion). Used when nobody asked the router. */
-const WORK = /\b(build|make|create|code|deploy|scrape|crawl|download|upload|find (?:me )?(?:\d+ )?(?:leads?|companies|contacts|clinics|businesses)|research|compare|look ?up|search|login|log in|fill|book|video|reel|website|landing page|dashboard|script|bug|fix|run|install|spreadsheet|csv|dhund\w*|bana\w*|nikal\w*)\b/i;
+const WORK = /\b(build|make|create|code|deploy|scrape|crawl|download|upload|find (?:me )?(?:\d+ )?(?:leads?|companies|contacts|clinics|businesses)|research|compare|look ?up|search|login|log in|fill|book|video|reel|website|landing page|dashboard|script|bug|fix|run|install|spreadsheet|csv|send|e-?mails?|mail|post|publish|schedule|slack|notion|gmail|calendar|crm|hubspot|github|monitor|track|competitors?|bhej\w*|dhund\w*|bana\w*|nikal\w*)\b/i;
 export const looksLikeWork = (text: string): boolean => WORK.test(String(text ?? ""));
 
 export function findMember(name: string, members: GMember[]): GMember | undefined {
@@ -49,7 +53,7 @@ export function parseMentions(text: string, members: GMember[]): { ids: string[]
 // ---------------------------------------------------------------- what a member may add at the end of a reply
 // HANDOFF: Hunter | find 20 dentists in Pune      NOTE: owner prefers short replies      PIN: launch date is 5 Dec
 // Capital letters only, so an ordinary sentence that starts with "Note:" is never mistaken for a control line.
-export type Parsed = { text: string; handoffs: Array<{ to: string; task: string }>; notes: string[]; pins: string[] };
+export type Parsed = { text: string; handoffs: Array<{ to: string; task: string }>; notes: string[]; pins: string[]; mems: Array<{ kind?: string; text: string }> };
 
 // Anything that looks like a key, token or password never goes into memory.
 const SECRET = /(sk-[A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,}|eyJ[A-Za-z0-9_-]{20,}\.|\b[A-Fa-f0-9]{32,}\b|(?:password|passwd|pwd|secret|token|api[_ -]?key|otp|cvv)\s*(?:is|=|:)\s*\S+|\b\d{13,19}\b)/i;
@@ -60,8 +64,11 @@ export function parseReply(raw: string, members: GMember[], selfId: string): Par
   const handoffs: Parsed["handoffs"] = [];
   const notes: string[] = [];
   const pins: string[] = [];
+  const mems: Parsed["mems"] = [];
   for (const line of String(raw ?? "").split("\n")) {
-    const t = line.trim().replace(/^[-*>•\s]+/, "").replace(/^\*\*(HANDOFF|NOTE|PIN)\*\*/, "$1");
+    const t = line.trim().replace(/^[-*>•\s]+/, "").replace(/^\*\*(HANDOFF|NOTE|PIN|MEM)\*\*/, "$1");
+    const mm = /^MEM\s*:\s*(?:(fact|preference|decision|contact|lesson)\s*[|:—-]\s*)?(.{6,})$/.exec(t);
+    if (mm) { if (!looksSecret(mm[2]) && mems.length < 3) mems.push({ kind: mm[1], text: oneLine(mm[2], NOTE_CHARS + 80) }); continue; }
     const h = /^HANDOFF\s*:\s*@?([A-Za-z0-9_]{2,24})\s*[|:—-]\s*(.{4,})$/.exec(t);
     if (h) {
       const to = findMember(h[1], members);
@@ -74,7 +81,7 @@ export function parseReply(raw: string, members: GMember[], selfId: string): Par
     if (p) { if (!looksSecret(p[1]) && pins.length < 2) pins.push(oneLine(p[1], NOTE_CHARS)); continue; }
     keep.push(line);
   }
-  return { text: keep.join("\n").replace(/\n{3,}/g, "\n\n").trim(), handoffs, notes, pins };
+  return { text: keep.join("\n").replace(/\n{3,}/g, "\n\n").trim(), handoffs, notes, pins, mems };
 }
 
 /** New notes go to the end; duplicates (ignoring case and punctuation) are dropped; the oldest fall out at the cap. */
@@ -113,8 +120,9 @@ export function fallbackRoute(text: string, members: GMember[]): Route {
   const lead = members.find((m) => m.id === "chief") ?? members[0];
   if (!lead) return [];
   if (looksLikeWork(text)) {
-    const w = members.find((m) => canWork(m.tool));
-    if (w) return [{ member: w.id, work: true, task: clip(text, 1500) }];
+    // the computer / code / video / research members first, then anybody who can work (every run has the connected apps)
+    const w = members.find((m) => m.tool === "pc" || m.tool === "code" || m.tool === "video" || m.tool === "research") ?? members.find((m) => m.tool !== "think" && canWork(m.tool)) ?? lead;
+    if (canWork(w.tool)) return [{ member: w.id, work: true, task: clip(text, 1500) }];
   }
   return [{ member: lead.id, work: false, task: clip(text, 1500) }];
 }

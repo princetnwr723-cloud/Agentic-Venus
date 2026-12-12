@@ -146,9 +146,16 @@ export default function ComposioHub({
 
   async function connect(app: Toolkit) {
     setBusy(app.slug); setErr(""); setNote("");
-    const w = window.open("", "_blank"); // opened first so the browser does not block it
+    const w = app.noAuth ? null : window.open("", "_blank"); // opened first so the browser does not block it (no-auth apps have no sign-in page)
     try {
-      const r = await call<{ url: string }>({ action: "connect", app: app.slug, scope: mode === "chat" ? "chat" : "universal" });
+      const r = await call<{ url?: string; noAuth?: boolean }>({ action: "connect", app: app.slug, scope: mode === "chat" ? "chat" : "universal" });
+      if (r.noAuth || !r.url) {
+        setNote(`${app.name} is on. It needs no sign-in.`);
+        changedRef.current?.();
+        await refresh(true);
+        setBusy("");
+        return;
+      }
       if (w) w.location.href = r.url; else window.location.assign(r.url);
       setWatch((x) => (x.includes(app.slug) ? x : [...x, app.slug]));
       setNote(`Finish signing in to ${app.name} in the new tab. This page updates by itself.`);
@@ -317,16 +324,16 @@ export default function ComposioHub({
                   <div className="rounded-2xl border border-line bg-bg p-4">
                     <button type="button" disabled={busy === open.slug || !st.configured} onClick={() => void connect(open)} className="press flex w-full items-center justify-center gap-2 rounded-xl bg-ink px-4 py-3 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50">
                       {busy === open.slug || watch.includes(open.slug) ? <LoaderCircle size={16} className="animate-spin" /> : <ExternalLink size={16} />}
-                      {watch.includes(open.slug) ? "Waiting for sign-in…" : `Connect ${open.name}`}
+                      {watch.includes(open.slug) ? "Waiting for sign-in…" : open.noAuth ? `Turn on ${open.name}` : `Connect ${open.name}`}
                     </button>
                     <p className="mt-3 text-xs leading-relaxed text-muted">
-                      {open.managed ? `You sign in on ${open.name}'s own page in a new tab. Your password never reaches AgenticVenus.` : `${open.name} may ask for your own app credentials on the sign-in page.`}
+                      {open.noAuth ? `${open.name} needs no sign-in or password.` : open.managed ? `You sign in on ${open.name}'s own page in a new tab. Your password never reaches AgenticVenus.` : `${open.name} may ask for your own app credentials on the sign-in page.`}
                       {" "}{mode === "chat" ? `It will be on for ${chatName || "this chat"} right away.` : "It will be on for all your chats right away."}
                     </p>
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-line bg-bg">
-                    <div className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm text-avatar-teal"><Check size={16} /> Signed in</div>
+                    <div className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm text-avatar-teal"><Check size={16} /> {open.noAuth ? "No sign-in needed" : "Signed in"}</div>
                     <div className="divide-y divide-line">
                       {mode === "chat" && (
                         <div className="flex items-center justify-between gap-4 px-4 py-3.5">

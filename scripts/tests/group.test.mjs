@@ -44,11 +44,11 @@ test("notes: newest kept, duplicates dropped, capped", () => {
 
 test("router answer is made safe", () => {
   const r = parseRoute({ speakers: [{ member: "quill", work: true, task: "write" }, { member: "hunter", work: true, task: "find" }, { member: "ghost", work: false }, { member: "hunter", work: false }] }, M, "hello");
-  assert.deepEqual(r.map((x) => [x.member, x.work]), [["quill", false], ["hunter", true]], "writers never get a work run; strangers and repeats are dropped");
+  assert.deepEqual(r.map((x) => [x.member, x.work]), [["quill", true], ["hunter", true]], "every member can get a work run (all runs have the connected apps); strangers and repeats are dropped");
   assert.equal(parseRoute(null, M, "hi there")[0].member, "chief");
   assert.equal(parseRoute({ speakers: [] }, M, "scrape the directory")[0].member, "hunter");
   assert.deepEqual(fallbackRoute("hello", []), []);
-  assert.ok(canWork("pc") && canWork("research") && !canWork("think") && !canWork("email"));
+  assert.ok(canWork("pc") && canWork("research") && canWork("think") && canWork("email") && !canWork(undefined));
 });
 
 test("@mentions and @everyone become queued items", () => {

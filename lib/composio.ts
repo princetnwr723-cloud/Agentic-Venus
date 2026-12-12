@@ -223,6 +223,18 @@ export async function accountsOf(uid: string, fresh = false): Promise<Account[]>
 export const activeAccount = async (uid: string, toolkit: string, fresh = false) =>
   (await accountsOf(uid, fresh)).find((a) => a.toolkit === toolkit && a.status === "ACTIVE");
 
+/** Apps like Hacker News need no sign-in at all: Composio refuses to create an auth config for them, so they are "ready" the moment they are switched on. */
+export async function noAuthApps(): Promise<Set<string>> {
+  try { return new Set((await allToolkits()).filter((t) => t.noAuth).map((t) => t.slug)); } catch { return new Set(); }
+}
+export async function isNoAuth(slug: string): Promise<boolean> { return (await noAuthApps()).has(slug); }
+
+/** Apps that can run right now: signed-in accounts plus every no-auth app. */
+export async function readyApps(uid: string, fresh = false): Promise<Set<string>> {
+  const [acc, na] = await Promise.all([accountsOf(uid, fresh), noAuthApps()]);
+  return new Set([...acc.filter((a) => a.status === "ACTIVE").map((a) => a.toolkit), ...na]);
+}
+
 async function authConfigFor(toolkit: string): Promise<string> {
   return cached(`ac:${toolkit}`, 6 * 60 * 60_000, async () => {
     try {
@@ -231,16 +243,31 @@ async function authConfigFor(toolkit: string): Promise<string> {
       const pick = mine.find((x) => x?.is_composio_managed && x?.status !== "DISABLED") ?? mine.find((x) => x?.status !== "DISABLED") ?? mine[0];
       if (pick?.id) return String(pick.id);
     } catch { /* fall through and create one */ }
-    const c = await cx<{ auth_config?: { id?: string } }>("/auth_configs", { method: "POST", body: { toolkit: { slug: toolkit } } });
-    const id = c?.auth_config?.id;
-    if (!id) throw new ComposioError("Composio could not prepare the sign-in for this app.");
-    return String(id);
+    const make = async (body: unknown) => {
+      const c = await cx<{ auth_config?: { id?: string } }>("/auth_configs", { method: "POST", body });
+      const id = c?.auth_config?.id;
+      if (!id) throw new ComposioError("Composio could not prepare the sign-in for this app.");
+      return String(id);
+    };
+    // 1) Composio's own managed sign-in (most apps)  2) apps that ask for an API key / token: the hosted page collects it, so a custom config with no stored secret is enough
+    try { return await make({ toolkit: { slug: toolkit } }); } catch (first) {
+      const kit = (await allToolkits().catch(() => [])).find((t) => t.slug === toolkit);
+      const scheme = (kit?.auth ?? []).map((a) => String(a).toUpperCase()).find((a) => ["API_KEY", "BEARER_TOKEN", "BASIC", "BASIC_WITH_JWT"].includes(a));
+      if (scheme) {
+        try { return await make({ toolkit: { slug: toolkit }, auth_config: { type: "use_custom_auth", authScheme: scheme, credentials: {} } }); } catch { /* fall to the clear message below */ }
+      }
+      const why = first instanceof Error ? first.message : "";
+      if (/does not require authentication/i.test(why)) throw new ComposioError("This app needs no sign-in. Just switch it on.", 400);
+      if (kit && !kit.managed) throw new ComposioError(`${kit.name} has no ready-made sign-in. Create an auth config for it once in your Composio dashboard (your own ${kit.name} API key or OAuth app), then press Connect again: it is picked up automatically.`, 400);
+      throw first;
+    }
   });
 }
 
 /** A one-time Composio sign-in page for this app. The owner signs in there; AgenticVenus never sees a password. */
 export async function connectLink(uid: string, toolkit: string, callbackUrl: string): Promise<{ url: string; accountId: string }> {
   if (!isSlug(toolkit)) throw new ComposioError("Unknown app.", 400);
+  if (await isNoAuth(toolkit)) throw new ComposioError("This app needs no sign-in. Just switch it on.", 400);
   let authConfigId = await authConfigFor(toolkit);
   const make = (id: string) => cx<{ redirect_url?: string; connected_account_id?: string }>("/connected_accounts/link", { method: "POST", body: { auth_config_id: id, user_id: uid, callback_url: callbackUrl } });
   let r;
@@ -267,12 +294,13 @@ export async function disconnectApp(uid: string, toolkit: string): Promise<numbe
 
 export async function executeTool(uid: string, toolkit: string, tool: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string }> {
   if (!/^[A-Za-z0-9_]{2,120}$/.test(tool)) return { ok: false, text: "Invalid tool name." };
-  const acc = await activeAccount(uid, toolkit);
-  if (!acc) return { ok: false, text: `${toolkit} is not connected. Call composio.connect {"app":"${toolkit}"} to show the owner a Connect button.` };
+  const noAuth = await isNoAuth(toolkit);
+  const acc = noAuth ? undefined : await activeAccount(uid, toolkit);
+  if (!noAuth && !acc) return { ok: false, text: `${toolkit} is not connected. Call composio.connect {"app":"${toolkit}"} to show the owner a Connect button.` };
   try {
     const r = await cx<{ data?: unknown; successful?: boolean; error?: string | null }>(`/tools/execute/${encodeURIComponent(tool)}`, {
       method: "POST", timeout: 55_000,
-      body: { user_id: uid, connected_account_id: acc.id, arguments: args, version: TOOL_VERSION },
+      body: { user_id: uid, ...(acc ? { connected_account_id: acc.id } : {}), arguments: args, version: TOOL_VERSION },
     });
     const ok = r?.successful !== false && !r?.error;
     const body = r?.error ? String(r.error) : JSON.stringify(r?.data ?? null);

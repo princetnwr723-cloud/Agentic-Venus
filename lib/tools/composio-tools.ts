@@ -3,7 +3,7 @@
 // A few "meta" tools cover the thousands of tools that do not fit into the prompt: composio.search finds one, composio.run runs it.
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { accountsOf, allToolkits, composioConfigured, executeTool, isSlug, toolsOf, type ComposioTool, type Toolkit } from "@/lib/composio";
+import { readyApps, allToolkits, composioConfigured, executeTool, isSlug, toolsOf, type ComposioTool, type Toolkit } from "@/lib/composio";
 import { setChatApp } from "@/lib/composio-store";
 import { safeId } from "./catalog";
 import type { Risk, ToolCtx, ToolResult, ToolSpec } from "./types";
@@ -39,7 +39,7 @@ export async function composioSpecs(c: Conn, uid?: string): Promise<{ specs: Too
   let live = apps;
   if (uid) {
     try {
-      const active = new Set((await withTimeout(accountsOf(uid), 8_000)).filter((a) => a.status === "ACTIVE").map((a) => a.toolkit));
+      const active = await withTimeout(readyApps(uid), 8_000);
       live = apps.filter((a) => active.has(a));
       for (const a of apps) if (!active.has(a)) errors.push(`composio:${a} — switched on but not signed in yet: call composio.connect {"app":"${a}"}`);
     } catch (e) { errors.push(`composio — ${e instanceof Error ? e.message : "could not check sign-ins"}`); }
@@ -123,8 +123,8 @@ async function connect(args: Record<string, unknown>, c: Conn, ctx: ToolCtx | un
   const t = await findApp(q);
   if (!t) return fail(`Composio has no app called "${q}". Try another name, or ask the owner to open Connectors and search.`);
   await setChatApp(ctx.uid, ctx.chatId, t.slug, true);
-  const active = (await accountsOf(ctx.uid, true)).some((a) => a.toolkit === t.slug && a.status === "ACTIVE");
-  if (active) return { ok: true, risk: "read", text: `${t.name} is already signed in and is now switched on for this chat. Its tools are available on the next step: use composio.search {"query":"…","app":"${t.slug}"}.` };
+  const active = (await readyApps(ctx.uid, true)).has(t.slug);
+  if (active) return { ok: true, risk: "read", text: `${t.name} ${t.noAuth ? "needs no sign-in" : "is already signed in"} and is now switched on for this chat. Its tools are available on the next step: use composio.search {"query":"…","app":"${t.slug}"}.` };
   const card = { v: 1, app: t.slug, name: t.name, logo: t.logo, chatId: ctx.chatId };
   await getAdminDb().collection("users").doc(ctx.uid).collection("chats").doc(ctx.chatId).update({
     messages: FieldValue.arrayUnion({ role: "assistant", content: "```composio\n" + JSON.stringify(card) + "\n```", at: Date.now() }),
@@ -140,7 +140,7 @@ export async function runComposio(name: string, args: Record<string, unknown>, c
       case "composio.apps": {
         const apps = enabledApps(c);
         if (!apps.length) return { ok: true, risk: "read", text: "No Composio app is switched on for this chat. Use composio.connect." };
-        const active = ctx ? new Set((await accountsOf(ctx.uid)).filter((a) => a.status === "ACTIVE").map((a) => a.toolkit)) : new Set<string>();
+        const active = ctx ? await readyApps(ctx.uid) : new Set<string>();
         return { ok: true, risk: "read", text: apps.map((a) => `${a}: ${active.has(a) ? "signed in" : "NOT signed in (composio.connect)"}`).join("\n") };
       }
       case "composio.search": return await search(args, c);

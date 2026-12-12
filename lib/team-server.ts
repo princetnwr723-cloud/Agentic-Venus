@@ -15,6 +15,8 @@ import { byId, CATALOG, personaOf, type Member } from "@/lib/team-catalog";
 import { canHandOver, handOverNote, handOverTask, pickBackup } from "@/lib/chief-core";
 import { parseReply } from "@/lib/group-core";
 import { memoryFor, saveNotes } from "@/lib/group-memory";
+import { remember } from "@/lib/team-memory-server";
+import { episodeLine, type MemKind } from "@/lib/team-memory-core";
 import { clip, jobOutcome, nextActions, oneLine, parseJson, reportText, sanitizePlan, type JobStep } from "@/lib/business-core";
 import type { TeamRunDoc } from "@/lib/steps";
 
@@ -104,7 +106,8 @@ const stepTask = (j: TeamJob, i: number, mem: string): string => {
   const s = j.steps[i], m = byId(s.member) ?? CATALOG[0];
   const deps = s.after.map((k, n) => `RESULT OF EARLIER STEP ${n + 1} (${j.steps[k].name}):\n${clip(j.steps[k].result ?? "", 1800)}`).join("\n\n");
   const tool = m.tool === "pc" ? "Real websites, lists, logins or downloads: use browser.run (the background browser)." : m.tool === "video" ? "A video: write it as an artifact in your reply." : m.tool === "research" ? "Use web search and cite links." : "";
-  return clip(`${personaOf(m)}\n\nTHE TEAM'S OVERALL GOAL\n${clip(j.goal, 600)}\n\nYOUR STEP (step ${i + 1})\n${clip(s.task, 1800)}\n${tool ? `\n${tool}\n` : ""}${deps ? `\n${deps}\n` : ""}${mem ? `\n${mem}\n` : ""}\nRULES: Never invent facts, names or contact details. Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Optional, on its own line at the very end: NOTE: <one lasting fact about the owner or the project that you will want next time; never a password or key>.`, 7800);
+  const apps = "Connected apps (Gmail, Sheets, Slack, Notion, GitHub, Firecrawl ...): composio.search {\"query\":\"...\"} finds the tool, composio.run runs it; composio.connect {\"app\":\"...\"} shows the owner a Connect button when an app is missing. Never say something was done unless the tool result says so.";
+  return clip(`${personaOf(m)}\n\nTHE TEAM'S OVERALL GOAL\n${clip(j.goal, 600)}\n\nYOUR STEP (step ${i + 1})\n${clip(s.task, 1800)}\n${`\n${apps}${tool ? " " + tool : ""}\n`}${deps ? `\n${deps}\n` : ""}${mem ? `\n${mem}\n` : ""}\nRULES: Never invent facts, names or contact details. Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Optional, on its own line at the very end: NOTE: <one lasting fact about the owner or the project that you will want next time; never a password or key>. Also optional: MEM: <fact|preference|decision|contact|lesson> | <what the whole team should remember>.`, 7800);
 };
 
 // ---------------------------------------------------------------- start / advance / stop
@@ -185,6 +188,11 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
       const p = parseReply(String(r.result ?? ""), [], s.member);
       if (p.notes.length && !(r as { tainted?: boolean }).tainted) await saveNotes(j.uid, j.chatId, s.member, p.notes);
       await finishStep(id, s.i, "done", { result: p.text });
+      const tainted = Boolean((r as { tainted?: boolean }).tainted);
+      await remember(j.uid, j.chatId, [
+        { text: episodeLine(s.name, s.task, tainted ? null : p.text), kind: "episode", who: s.member, src: "auto", weight: 2 },
+        ...(tainted ? [] : [...p.notes.map((text) => ({ text, who: s.member, src: "agent" as const })), ...p.mems.map((m) => ({ text: m.text, kind: m.kind as MemKind | undefined, who: "team", src: "agent" as const, weight: 3 }))]),
+      ]);
     }
     else if (r.status === "error" || r.status === "stopped") {
       const note = r.error?.message || (r.status === "stopped" ? "Stopped." : "The agent stopped with an error.");
@@ -210,7 +218,7 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
       if (!claimed) continue;
       active++;
       try {
-        const runId = await startRun(claimed.uid, { chatId: claimed.chatId, task: stepTask(claimed, i, await memoryFor(claimed.uid, claimed.chatId, claimed.steps[i].member).catch(() => "")), provider: claimed.provider as ProviderId, model: claimed.model, keyRef: claimed.keyRef, fallbacks: claimed.fallbacks, origin: claimed.origin || site, maxRounds: 40 });
+        const runId = await startRun(claimed.uid, { chatId: claimed.chatId, task: stepTask(claimed, i, await memoryFor(claimed.uid, claimed.chatId, claimed.steps[i].member, `${claimed.steps[i].task}\n${claimed.goal}`).catch(() => "")), provider: claimed.provider as ProviderId, model: claimed.model, keyRef: claimed.keyRef, fallbacks: claimed.fallbacks, origin: claimed.origin || site, maxRounds: 40 });
         await mutate(id, (x) => { const s = x.steps[i]; if (!s) return false; s.runId = runId; return true; });
       } catch (e) { await finishStep(id, i, "failed", { note: `Could not start: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}` }); }
     }

@@ -2,6 +2,7 @@
 import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, setDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import type { GMsg } from "@/lib/group-core";
+import type { Mem } from "@/lib/team-memory-core";
 
 export type GroupStateDoc = { memory: Record<string, string[]>; pins: string[]; working: Record<string, string>; running: string[] };
 const emptyState = (): GroupStateDoc => ({ memory: {}, pins: [], working: {}, running: [] });
@@ -34,4 +35,8 @@ export async function removeNote(uid: string, chatId: string, memberId: string, 
 export async function removePin(uid: string, chatId: string, line: string): Promise<void> {
   const cur = ((await getDoc(stateRef(uid, chatId))).data() as Partial<GroupStateDoc> | undefined)?.pins ?? [];
   await setDoc(stateRef(uid, chatId), { pins: cur.filter((x) => x !== line) }, { merge: true });
+}
+/** The team's long-term memory (rules in lib/team-memory-core.ts): live list, newest changes first. */
+export function watchMems(uid: string, chatId: string, cb: (m: Mem[]) => void) {
+  return onSnapshot(doc(db, "users", uid, "teams", chatId, "group", "mem"), (s) => cb(Array.isArray(s.data()?.items) ? (s.data()!.items as Mem[]) : []), () => cb([]));
 }
