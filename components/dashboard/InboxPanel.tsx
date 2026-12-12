@@ -33,7 +33,7 @@ export default function InboxPanel({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[55] dock-root flex items-start justify-start bg-black/50 p-0 sm:p-3" onClick={onClose}>
+    <div className="fixed inset-0 z-[55] flex items-start justify-start bg-black/50 p-0 sm:p-3" onClick={onClose}>
       <div className="cc-in flex h-full w-full flex-col overflow-hidden border border-line bg-panel shadow-2xl sm:ml-[330px] sm:h-auto sm:max-h-[80vh] sm:max-w-[460px] sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-line px-5 py-4">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-goldSoft text-gold"><Inbox size={18} /></span>

@@ -110,7 +110,7 @@ export default function IdentityPanel({
   const row = "flex justify-between gap-3 border-b border-line/70 px-1 py-2.5 text-sm";
 
   return (
-    <div className="fixed inset-0 z-50 dock-root flex items-stretch justify-end bg-black/50 p-0 sm:p-3" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-stretch justify-end bg-black/50 p-0 sm:p-3" onClick={onClose}>
       <aside className="cc-in flex h-full w-full flex-col overflow-hidden border border-line bg-panel shadow-2xl sm:max-w-[460px] sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
         <div className="relative shrink-0 px-5 pb-3 pt-5 text-center" style={{ background: "radial-gradient(70% 90% at 50% 0%, rgb(var(--c-gold) / 0.16), transparent 75%)" }}>
           <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><X size={18} /></button>

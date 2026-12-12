@@ -18,7 +18,7 @@ const inter = Inter({
   display: "swap",
 });
 
-const THEME_BOOT = `try{var t=localStorage.getItem("av:theme");document.documentElement.setAttribute("data-theme",t==="light"&&location.pathname!=="/"?"light":"dark")}catch(e){}`;
+const THEME_BOOT = `try{var t=localStorage.getItem("av:theme");document.documentElement.setAttribute("data-theme",t==="light"&&location.pathname!=="/"?"light":"dark");if(location.pathname!=="/"){var a=localStorage.getItem("av:accent");if(/^(blue|emerald|orange|rose)$/.test(a||""))document.documentElement.setAttribute("data-accent",a);var z=+localStorage.getItem("av:ui-size");if(z>=90&&z<=150)document.documentElement.style.fontSize=z+"%"}}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "AgenticVenus — AI teammates that finish the work",

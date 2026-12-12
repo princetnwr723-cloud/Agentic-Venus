@@ -119,3 +119,12 @@ html[data-theme="light"] :is([class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [
 html[data-theme="light"] :is([class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [class*="bg-[#101012]"], [class*="bg-[#1a1a1f]"]) .text-red-300 { color: #fca5a5; }
 html[data-theme="light"] :is([class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [class*="bg-[#101012]"], [class*="bg-[#1a1a1f]"]) .text-emerald-200 { color: #a7f3d0; }
 html[data-theme="light"] :is([class*="bg-[#12141a]"], [class*="bg-[#0b0c10]"], [class*="bg-[#101012]"], [class*="bg-[#1a1a1f]"]) .text-indigo-200 { color: #c7d2fe; }
+/* ---- Accent colours (Settings → Appearance). Violet is the default and needs no rule. ---- */
+html[data-accent="blue"]    { --c-gold: 96 165 250;  --c-goldSoft: 21 36 66;  --c-accent2: 47 123 255; }
+html[data-accent="emerald"] { --c-gold: 52 211 153;  --c-goldSoft: 14 49 40;  --c-accent2: 18 160 120; }
+html[data-accent="orange"]  { --c-gold: 251 146 60;  --c-goldSoft: 58 36 16;  --c-accent2: 234 118 28; }
+html[data-accent="rose"]    { --c-gold: 251 113 150; --c-goldSoft: 62 24 38;  --c-accent2: 229 69 123; }
+html[data-accent="blue"][data-theme="light"]    { --c-gold: 37 99 235;  --c-goldSoft: 224 234 255; --c-accent2: 47 123 255; }
+html[data-accent="emerald"][data-theme="light"] { --c-gold: 5 150 105;  --c-goldSoft: 214 246 233; --c-accent2: 16 140 104; }
+html[data-accent="orange"][data-theme="light"]  { --c-gold: 194 90 8;   --c-goldSoft: 255 236 214; --c-accent2: 226 110 20; }
+html[data-accent="rose"][data-theme="light"]    { --c-gold: 200 40 95;  --c-goldSoft: 255 224 234; --c-accent2: 223 60 115; }

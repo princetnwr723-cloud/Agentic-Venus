@@ -56,7 +56,8 @@ import IdentityPanel from "@/components/dashboard/IdentityPanel";
 import ModelPicker from "@/components/dashboard/ModelPicker";
 import { fountBegin } from "@/lib/fount/client";
 import NewChatModal from "@/components/dashboard/NewChatModal";
-import SettingsModal from "@/components/dashboard/SettingsModal";
+import SettingsModal, { type SettingsSection } from "@/components/dashboard/SettingsModal";
+import { applyUiPrefs } from "@/lib/ui-prefs";
 import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import TeamPanel from "@/components/dashboard/TeamPanel";
@@ -170,6 +171,8 @@ export default function DashboardPage() {
 
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [routinesOpen, setRoutinesOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(undefined);
+  const openSettings = (section: SettingsSection) => { setSettingsSection(section); setSettingsOpen(true); };
   const [routinePrefill, setRoutinePrefill] = useState<string | null>(null);
   const [runningRoutineId, setRunningRoutineId] = useState<string | null>(null);
 
@@ -195,6 +198,7 @@ export default function DashboardPage() {
 
   useEffect(() => { chatsRef.current = chats; for (const c of chats) if (!(c.id in sandboxRef.current)) sandboxRef.current[c.id] = c.pcSandboxId ?? null; }, [chats]);
   useEffect(() => { activeIdRef.current = activeId; setReplyTo(null); }, [activeId]);
+  useEffect(() => { applyUiPrefs(); }, []);
 
   // Things the SERVER changed appear live and are never overwritten: messages (agent updates, mission reports, call summaries,
   // the Connect card) and connections (the agent connected a service from the chat, or a sign-in finished in another tab).
@@ -220,7 +224,10 @@ export default function DashboardPage() {
         const have = new Set(cur.messages.map((m) => m.at));
         const added = d.messages.filter((m) => m && typeof m.at === "number" && !have.has(m.at));
         if (added.length) {
-          const next = [...cur.messages, ...added].sort((a, b) => a.at - b.at);
+          // a reply the SERVER wrote (it has no thread tag) belongs to the conversation the task was started in
+          const live = turnThread.current[activeId];
+          const fixed = live && live !== MAIN ? added.map((m) => (m.thread || m.role === "user" ? m : { ...m, thread: live })) : added;
+          const next = [...cur.messages, ...fixed].sort((a, b) => a.at - b.at);
           chatsRef.current = chatsRef.current.map((c) => (c.id === activeId ? { ...c, messages: next } : c));
           patchChat(activeId, { messages: next });
         }
@@ -549,7 +556,7 @@ export default function DashboardPage() {
   }
 
   async function loadScreen(chatId: string, sandboxId: string): Promise<"ok" | "gone" | "error"> {
-    if (!e2bKey) { setSettingsOpen(true); return "error"; }
+    if (!e2bKey) { openSettings("keys"); return "error"; }
     const wasPaused = sessionsRef.current[chatId]?.status === "paused";
     patchSession(chatId, { status: "loading", error: null });
     try {
@@ -575,7 +582,7 @@ export default function DashboardPage() {
 
   async function createPc(chatId: string): Promise<string | null> {
     if (!user) return null;
-    if (!e2bKey) { setSettingsOpen(true); return null; }
+    if (!e2bKey) { openSettings("keys"); return null; }
     if (sessionsRef.current[chatId]?.status === "creating") return null;
     if (activeIdRef.current === chatId) { setPcOpen(true); setTeamOpen(false); }
     patchSession(chatId, { status: "creating", error: null, screenUrl: null });
@@ -599,7 +606,7 @@ export default function DashboardPage() {
   }
 
   async function startOrResumePc(chatId: string): Promise<string | null> {
-    if (!e2bKey) { setSettingsOpen(true); return null; }
+    if (!e2bKey) { openSettings("keys"); return null; }
     const id = sandboxRef.current[chatId] ?? null;
     if (!id) return createPc(chatId);
     if (sessionsRef.current[chatId]?.status === "ready") return id;
@@ -668,7 +675,7 @@ export default function DashboardPage() {
   function handlePcClick() {
     setPcMessage(null);
     if (pcOpen) { setPcOpen(false); setPcFullscreen(false); return; }
-    if (!e2bKey) { setPcMessage("Add an E2B API key first — opening settings."); setSettingsOpen(true); return; }
+    if (!e2bKey) { setPcMessage("Add an E2B API key first — opening settings."); openSettings("keys"); return; }
     setPcOpen(true); setTeamOpen(false); setArtDock(null);
   }
   function handleTeamClick() { setTeamOpen((v) => !v); setPcOpen(false); setPcFullscreen(false); setArtDock(null); }
@@ -928,7 +935,7 @@ export default function DashboardPage() {
     if (!user || !e2bKey) return "";
     if (runningRef.current[chatId]) { const m = "This chat's computer is already running a task — one at a time."; setPcMessage(m); return m; }
     const key = apiKeys[chat.provider];
-    if (!key) { setSettingsOpen(true); return "No API key for this chat's model."; }
+    if (!key) { openSettings("keys"); return "No API key for this chat's model."; }
 
     runningRef.current[chatId] = true;
     stopRef.current[chatId] = false;
@@ -1282,7 +1289,7 @@ export default function DashboardPage() {
     const slash = Boolean(team || recipe);
     const analysis = e2bKey && !slash ? analyzePcMessage(text) : { pureCommand: null, compound: false, stopAfter: false };
     const key = apiKeys[chat.provider];
-    if (!analysis.pureCommand && !forget && !remember && !recipe && !cIntent && !key) { setSettingsOpen(true); return; }
+    if (!analysis.pureCommand && !forget && !remember && !recipe && !cIntent && !key) { openSettings("keys"); return; }
 
     const files = slash ? [] : attach.filter((a) => a.status === "ready");
     const payload = text + attachmentBlock(files);
@@ -1517,7 +1524,7 @@ export default function DashboardPage() {
   function handleDeleteRoutine(id: string) { if (!user) return; setRoutines((prev) => prev.filter((r) => r.id !== id)); deleteRoutine(user.uid, id); }
   async function handleRunRoutineNow(routine: Routine) {
     if (!user || !activeChat) return;
-    if (!apiKeys[activeChat.provider]) { setSettingsOpen(true); return; }
+    if (!apiKeys[activeChat.provider]) { openSettings("keys"); return; }
     setRunningRoutineId(routine.id);
     try {
       const replyText = await callLLM(activeChat, "", routine.instructions);
@@ -1551,7 +1558,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-screen bg-bg">
-      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenApiKeys={() => setSettingsOpen(true)} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} />}
+      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} />}
 
       <div className="flex min-w-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -1685,7 +1692,7 @@ export default function DashboardPage() {
       )}
 
       <NewChatModal open={newChatOpen} onClose={() => setNewChatOpen(false)} customAgents={customAgents} onPick={handlePickAgent} onCreateAgent={handleCreateAgent} />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} section={settingsSection} chats={chats} onSignOut={() => signOut(auth)} />
       {activeChat && (
         <RoutinesPanel open={routinesOpen} onClose={() => { setRoutinesOpen(false); setRoutinePrefill(null); }} chatName={activeChat.agentName} routines={routines} prefillInstructions={routinePrefill} busyId={runningRoutineId} onCreate={handleCreateRoutine} onToggle={handleToggleRoutine} onDelete={handleDeleteRoutine} onRunNow={handleRunRoutineNow} />
       )}

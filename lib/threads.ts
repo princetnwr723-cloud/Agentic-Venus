@@ -8,6 +8,24 @@ export const MAIN = "main";
 export const MAX_THREADS = 40;
 
 export const threadOf = (m: Pick<ChatMessage, "thread">): string => m.thread || MAIN;
+/**
+ * Which conversation every message belongs to.
+ * A message with a tag belongs to that tag. A message of yours without a tag is "main".
+ * A reply WITHOUT a tag (written by the server: a computer task, a mission, the agent worker...) answers the message before it,
+ * so it stays in the conversation you asked in, instead of jumping to "main".
+ */
+export function threadIds(messages: Array<Pick<ChatMessage, "role" | "thread">>): string[] {
+  const out: string[] = new Array(messages.length);
+  let current = MAIN;
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.thread) current = m.thread;
+    else if (m.role === "user") current = MAIN;
+    out[i] = current;
+  }
+  return out;
+}
+
 export const newThreadId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 const oneLine = (t: string) => t.replace(/\s+/g, " ").trim();
@@ -20,8 +38,10 @@ export function threadsOf(chat: Pick<Chat, "messages" | "threads">): ThreadInfo[
   const meta = new Map<string, ThreadMeta>();
   for (const t of chat.threads ?? []) meta.set(t.id, t);
   const byId = new Map<string, ChatMessage[]>();
-  for (const m of chat.messages) {
-    const id = threadOf(m);
+  const who = threadIds(chat.messages);
+  for (let i = 0; i < chat.messages.length; i++) {
+    const m = chat.messages[i];
+    const id = who[i];
     const list = byId.get(id);
     if (list) list.push(m); else byId.set(id, [m]);
     // a tagged message whose thread was never saved (e.g. written by another device) still gets its tab
@@ -46,8 +66,10 @@ export function threadsOf(chat: Pick<Chat, "messages" | "threads">): ThreadInfo[
   return out.sort((a, b) => (a.isMain ? -1 : b.isMain ? 1 : b.last - a.last));
 }
 
-export const messagesOf = (chat: Pick<Chat, "messages">, thread: string): ChatMessage[] =>
-  thread === MAIN ? chat.messages.filter((m) => !m.thread || m.thread === MAIN) : chat.messages.filter((m) => m.thread === thread);
+export const messagesOf = (chat: Pick<Chat, "messages">, thread: string): ChatMessage[] => {
+  const who = threadIds(chat.messages);
+  return chat.messages.filter((_, i) => who[i] === thread);
+};
 
 /** For the model: what the OTHER conversations with this person are about (titles + the last thing said), so a new thread is not blind. */
 export function otherThreadsBrief(chat: Pick<Chat, "messages" | "threads">, active: string): string {

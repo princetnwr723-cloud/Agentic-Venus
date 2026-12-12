@@ -45,3 +45,17 @@ test("brief for the model lists the OTHER threads with their last reply, never t
   assert.doesNotMatch(b, /Here is the draft/);
   assert.equal(otherThreadsBrief({ messages: [m("user", "hi", 1)] }, MAIN), "");
 });
+
+test("a reply with no tag (written by the server) stays in the conversation you asked in", () => {
+  const c = {
+    messages: [
+      m("user", "old question", 1), m("assistant", "old answer", 2),
+      m("user", "Run the computer task", 3, "tB"),
+      m("assistant", "Done: the task finished.", 4),            // server wrote it without a tag
+      m("user", "back in main", 5), m("assistant", "main answer", 6),
+    ],
+    threads: [{ id: "tB", title: "", at: 3 }],
+  };
+  assert.deepEqual(messagesOf(c, "tB").map((x) => x.at), [3, 4]);
+  assert.deepEqual(messagesOf(c, MAIN).map((x) => x.at), [1, 2, 5, 6]);
+});

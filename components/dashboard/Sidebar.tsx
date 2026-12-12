@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Brain, Check, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -11,6 +11,7 @@ import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/
 import { closeDrawer, openDrawer, useDashFlag, useDrawer } from "@/lib/mobile-ui";
 import AboutModal from "@/components/dashboard/AboutModal";
 import InboxPanel from "@/components/dashboard/InboxPanel";
+import type { SettingsSection } from "@/components/dashboard/SettingsModal";
 import { useInbox } from "@/lib/inbox";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
@@ -41,7 +42,7 @@ export default function Sidebar({
   onSelect,
   onNewChat,
   userLabel,
-  onOpenApiKeys,
+  onOpenSettings,
   onSignOut,
   onMoveChat,
   onRenameWorkspace,
@@ -51,7 +52,8 @@ export default function Sidebar({
   onSelect: (id: string) => void;
   onNewChat: () => void;
   userLabel: string;
-  onOpenApiKeys: () => void;
+  /** opens the Settings page on one entry (API keys and Plans are separate entries) */
+  onOpenSettings: (section: SettingsSection) => void;
   onSignOut: () => void;
   /** put one coworker into another workspace ("" = the default one) */
   onMoveChat: (chatId: string, workspace: string) => void;
@@ -233,7 +235,9 @@ export default function Sidebar({
                   </div>
                   {([
                     { k: "new", label: "New coworker", icon: <Plus size={16} />, go: onNewChat },
-                    { k: "set", label: "Settings & API keys", icon: <Key size={16} />, go: onOpenApiKeys },
+                    { k: "set", label: "Settings", icon: <Settings size={16} />, go: () => onOpenSettings("general") },
+                    { k: "keys", label: "API keys", icon: <Key size={16} />, go: () => onOpenSettings("keys") },
+                    { k: "plans", label: "Plans", icon: <CreditCard size={16} />, go: () => onOpenSettings("plans") },
                     { k: "about", label: "About & profile", icon: <User size={16} />, go: () => setAboutOpen(true) },
                   ] as const).map((m) => (
                     <button key={m.k} type="button" role="menuitem" onClick={() => { setWsOpen(false); closeDrawer(); m.go(); }} className="press flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink hover:bg-panel2">
@@ -401,10 +405,16 @@ export default function Sidebar({
                   </button>
                 </div>
                 <button
-                  onClick={() => { setMenuOpen(false); onOpenApiKeys(); }}
+                  onClick={() => { setMenuOpen(false); onOpenSettings("keys"); }}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-ink hover:bg-line"
                 >
                   <Key size={15} /> API keys
+                </button>
+                <button
+                  onClick={() => { setMenuOpen(false); onOpenSettings("plans"); }}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm text-ink hover:bg-line"
+                >
+                  <CreditCard size={15} /> Plans
                 </button>
                 <button
                   onClick={() => { setMenuOpen(false); onSignOut(); }}
@@ -416,18 +426,24 @@ export default function Sidebar({
             </>
           )}
 
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">
-              {initial}
-            </div>
-            <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              className="press relative z-20 flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl px-1.5 py-1 text-left hover:bg-panel2"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">{initial}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
+            </button>
             <button
               aria-label="Settings"
               title="Settings"
-              onClick={() => setMenuOpen((v) => !v)}
-              className="press relative z-20 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"
+              onClick={() => { closeDrawer(); onOpenSettings("general"); }}
+              className="press relative z-20 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"
             >
-              <Settings size={16} />
+              <Settings size={19} />
             </button>
           </div>
         </div>
