@@ -7,7 +7,7 @@ import { unpack } from "@/lib/tools/catalog";
 import { assertPublicUrl, http } from "@/lib/tools/net";
 import { pushToOwner } from "@/lib/push-server";
 
-export type ChannelKind = "telegram" | "twilio" | "slack";
+export type ChannelKind = "telegram" | "twilio" | "slack" | "whatsapp_cloud";
 export const WA_SANDBOX = "+14155238886";
 
 const secret = () => {
@@ -145,6 +145,11 @@ export async function notifyOwner(uid: string, chatId: string, text: string, onl
       const r = await http(u.toString(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(discord ? { content: text.slice(0, 1900) } : { text: text.slice(0, 3000) }) });
       if (r.status >= 400) throw new Error(`webhook HTTP ${r.status}`);
     }]);
+  }
+  // WhatsApp Cloud API (Meta, direct): only the chat it is attached to is notified here
+  if (!only?.length || only.includes("whatsapp_cloud")) {
+    const wa = await import("@/lib/whatsapp-cloud-server");
+    if (await wa.loadWa(uid).then((x) => Boolean(x && x.chatId === chatId)).catch(() => false)) tasks.push(["whatsapp_cloud", () => wa.notifyWa(uid, chatId, text)]);
   }
   if (!only?.length || only.includes("app")) {
     tasks.push(["app", async () => { await pushToOwner(uid, chatId, text); }]);

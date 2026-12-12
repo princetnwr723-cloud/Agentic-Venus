@@ -26,7 +26,7 @@ const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 const view = (r: RunDoc) => ({
   id: r.id, chatId: r.chatId, task: r.task, status: r.status, round: r.round, createdAt: r.createdAt, updatedAt: r.updatedAt, endedAt: r.endedAt ?? null,
   pending: r.pending, takeover: r.takeover ?? null, usage: r.usage, costMicros: r.costMicros, calls: r.calls, compactions: r.compactions, tainted: r.tainted,
-  result: r.result ?? null, error: r.error ?? null, model: r.model, provider: r.provider, autoApprove: Boolean(r.autoApprove), resumeAt: r.resumeAt ?? null,
+  result: r.result ?? null, error: r.error ?? null, model: r.model, provider: r.provider, autoApprove: Boolean(r.autoApprove), resumeAt: r.resumeAt ?? null, readOnly: Boolean(r.readOnly), source: r.source ?? "owner",
 });
 
 const origin = (req: Request) => { try { return appBaseUrl(req); } catch { return new URL(req.url).origin; } };
@@ -86,7 +86,7 @@ export async function POST(req: Request) {
         if (r.chatId !== chatId || ["done", "error", "stopped"].includes(r.status)) continue;
         await S.patchRun(uid, r.id, { autoApprove: on }); changed++;
         const p = r.pending;
-        if (on && r.status === "paused" && p && (p.kind === "approve_tool" || p.kind === "request_approval") && autoDecision(p.name, p.summary, Boolean(p.tainted), p.args) === "approve") {
+        if (on && r.status === "paused" && p && (p.kind === "approve_tool" || p.kind === "request_approval") && !p.locked && autoDecision(p.name, p.summary, Boolean(p.tainted), p.args) === "approve") {
           await S.patchRun(uid, r.id, { reply: { action: "approve" } });
           await S.setQueue(uid, r.id, "run", Date.now() + 90_000);
           kick(uid, r.id, r.chatId, r.origin || origin(req));
@@ -129,6 +129,20 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, nudged: true });
       }
       return NextResponse.json({ ok: true, nudged: false });
+    }
+
+    // The Activity view: a new instruction for a task that is running. The loop takes it at the start of its next step.
+    // A task that waits for an approval card is redirected by refusing that card with the new instruction (so nothing old runs).
+    if (action === "steer") {
+      const text = str(body.text, 1500).trim();
+      if (!text) throw new RequestError("Write what the task should do instead.", 400);
+      if (run.status === "queued" || run.status === "running") { await S.patchRun(uid, runId, { steer: text }); return NextResponse.json({ ok: true, note: "The task will read this at its next step." }); }
+      const w = run.pending;
+      if (run.status === "paused" && w && (w.kind === "approve_tool" || w.kind === "request_approval")) {
+        await resume({ action: "deny", note: "The owner redirected this task, see the new instruction." }, { steer: text });
+        return NextResponse.json({ ok: true, note: "The waiting action was refused and the task got your new instruction." });
+      }
+      throw new RequestError("This task is not running right now. Start a new one or answer its question first.", 409);
     }
 
     if (action === "stop") {

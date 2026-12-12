@@ -211,6 +211,7 @@ export type JobStepStatus = "queued" | "running" | "done" | "failed" | "skipped"
 export type JobStep = {
   i: number; member: string; task: string; after: number[]; status: JobStepStatus;
   runId?: string; result?: string; note?: string; startedAt?: number; endedAt?: number; pendingNoted?: boolean;
+  /** how many teammates tried this step (the Chief hands a failed step over once, see chief-core.ts) */ attempts?: number;
 };
 export const MAX_PARALLEL_RUNS = 2;
 

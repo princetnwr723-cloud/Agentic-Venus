@@ -37,6 +37,11 @@ import { costCap } from "./slice.ts";
 import { runCostBase } from "./cost-policy.ts";
 import { planGate } from "./plan-gate.ts";
 import { AUTO_NOTE } from "./autopilot.ts";
+import { loadRoute, loadRules, pickReviewer, reviewAction, reviewerFor } from "./review-server.ts";
+import { escalateReason, recentErrorStreak, routePlan, startStrong, WHY_TEXT } from "./route-core.ts";
+import { tierOf } from "@/lib/router";
+import { addUsage } from "./budget.ts";
+import { collectSecrets, scrubText } from "./scrub-core.ts";
 import { preflight, runSliceCore } from "./slice.ts";
 import { sweepMemories, touchMemories } from "./memory-sweep.ts";
 import type { AgentEvent, ModelTurn, ToolDef } from "./types.ts";
@@ -101,7 +106,9 @@ export function kick(uid: string, runId: string, chatId: string, origin: string)
   );
 }
 
-export type StartInput = { chatId: string; task: string; provider: ProviderId; model: string; keyRef: string; fallbacks?: KeyRef[]; tempKey?: string; maxRounds?: number; origin: string; routineId?: string; autoApprove?: boolean };
+const READONLY_NOTE = "READ-ONLY MODE: you may look, search, open pages and read. You cannot send, post, pay, delete, save or change anything, and you cannot ask the owner questions. Collect what is useful and finish with a short, concrete report.";
+
+export type StartInput = { chatId: string; task: string; provider: ProviderId; model: string; keyRef: string; fallbacks?: KeyRef[]; tempKey?: string; maxRounds?: number; origin: string; routineId?: string; autoApprove?: boolean; readOnly?: boolean; source?: string };
 
 /** The last chat messages as context, then the new request. */
 async function taskWithHistory(uid: string, chatId: string, task: string): Promise<string> {
@@ -123,6 +130,7 @@ export async function startRun(uid: string, a: StartInput): Promise<string> {
     ...(a.tempKey ? { tempKey: a.tempKey } : {}), status: "queued", round: 0, createdAt: now, updatedAt: now, lease: null, pending: null, reply: null,
     usage: { inTok: 0, outTok: 0, cacheRead: 0, cacheWrite: 0 }, costMicros: 0, calls: 0, compactions: 0, tainted: false, stateVer: 0, stateChunks: 0,
     maxRounds: a.maxRounds ?? DEFAULT_LOOP.maxRounds, slices: 0, origin: a.origin, ...(a.routineId ? { routineId: a.routineId } : {}), ...(a.autoApprove ? { autoApprove: true } : {}),
+    ...(a.readOnly ? { readOnly: true } : {}), ...(a.source ? { source: a.source.slice(0, 20) } : {}),
   };
   await S.createRun(uid, doc);
   await S.saveState(uid, id, newState(task));
@@ -197,14 +205,15 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     };
     const ctx = makeCtx(uid, run.chatId, { baseUrl: o.origin, origin: o.origin, model: { provider: run.provider, model: run.model }, vision });
     const cat = await buildCatalog(connectors, ctx);
-    const tools: ToolDef[] = [...cat.specs.map(toolDef), ...HITL_TOOLS];
+    // a read-only run (proactive research) is only offered tools that look, search and read, and it cannot ask the owner anything
+    const tools: ToolDef[] = run.readOnly ? cat.specs.filter((t) => t.risk === "read").map(toolDef) : [...cat.specs.map(toolDef), ...HITL_TOOLS];
     const names = buildNameMap(tools.map((t) => t.name));
 
     const state = (await S.loadState(uid, runId)) ?? newState(run.task);
 
     // system prompt: stable (persona, rules, memory: cached) and volatile (clock, broken connectors)
     const brain = await brainContext(uid, run.chatId, run.task).catch(() => ({ role: "", mem: "" }));
-    const stable = [SYSTEM_RULES + ARTIFACT_PROMPT + FEED_PROMPT, run.autoApprove ? AUTO_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
+    const stable = [SYSTEM_RULES + ARTIFACT_PROMPT + FEED_PROMPT, run.autoApprove ? AUTO_NOTE : "", run.readOnly ? READONLY_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
     const volatile = [`Now: ${new Date().toISOString()} (UTC).`, broken.length ? `Saved logins that cannot be read right now: ${broken.join(", ")}. Tell the owner to reconnect them if you need them.` : "", cat.errors.length ? `Tool catalog notes: ${cat.errors.slice(0, 5).join(" | ")}` : ""].filter(Boolean).join("\n");
 
     // recall counts as use: memories that match this task stay alive (see decay.ts)
@@ -233,7 +242,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     const callWithFallback = async (req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
       let last: unknown;
       for (let i = pref; i < cands.length; i++) {
-        try { live.reset(); const t = await callOne(cands[i], req); pref = i; return t; }
+        try { live.reset(); const t = await callOne(cands[i], req); pref = i; return { ...t, model: cands[i].model }; }
         catch (e) {
           last = e;
           const c = classifyError(e);
@@ -254,8 +263,39 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       throw last;
     };
 
+    // ---- the owner's rules, the independent reviewer and the model routing (see review-core.ts, route-core.ts)
+    const rules = await loadRules(uid).catch(() => []);
+    const reviewer = reviewerFor(pickReviewer(cands, run.provider));
+    const routeSetting = await loadRoute(uid).catch(() => ({ mode: "balanced" as const }));
+    const route = cands[0] && cands[0].provider === run.provider && cands[0].model === run.model ? routePlan({ mode: routeSetting.mode, model: run.model, tier: tierOf(run.provider as ProviderId) }) : null;
+    const riskOf = new Map(tools.map((t) => [t.name, t.risk]));
+    const isWrite = (n: string) => riskOf.get(names.fromNative(n) ?? n) === "write";
+    let cheapFails = 0, escalations = 0, routeAnnounced = false;
+    const routedCall = async (req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
+      if (!route || cheapFails >= 2) return callWithFallback(req);
+      const streak = recentErrorStreak(req.messages);
+      if (startStrong(streak)) return callWithFallback(req);
+      let cheap: ModelTurn | null = null;
+      try { live.reset(); cheap = { ...(await callOne({ ...cands[0], model: route.fast }, req)), model: route.fast }; } catch { cheapFails++; cheap = null; }
+      if (!cheap) return callWithFallback(req);
+      if (!routeAnnounced) { routeAnnounced = true; await emit({ kind: "info", text: `Model routing: ${route.fast} plans and reads, ${run.model} decides every step that changes something.`, data: { route: "balanced" } }); }
+      const why = escalateReason(cheap, isWrite, streak);
+      if (!why) return cheap;
+      if (escalations++ < 3) await emit({ kind: "info", text: `Strong model used: ${WHY_TEXT[why]}.`, data: { route: "strong", why } });
+      const strong = await callWithFallback(req);
+      return { ...strong, usage: addUsage(strong.usage, cheap.usage) }; // the discarded cheap turn is still counted against the plan
+    };
+
     let stopAsked = false, stopCheckedAt = 0;
     const deps: LoopDeps = {
+      review: (a) => reviewAction({ uid, runId, chatId: run.chatId, rules, reviewer, readOnly: Boolean(run.readOnly) }, a),
+      steer: async () => {
+        const r = await S.getRun(uid, runId).catch(() => null);
+        const t = r?.steer;
+        if (!t) return null;
+        await S.patchRun(uid, runId, { steer: null }).catch(() => {});
+        return String(t);
+      },
       model: run.model,
       now: Date.now,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -284,14 +324,20 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       onText: (d) => live.push(d),
       callModel: async (req) => {
         round = req.round; live.reset();
-        try { return await callWithFallback(req); }
+        try { return await routedCall(req); }
         finally { await live.flush().catch(() => {}); await S.clearLive(uid, runId); live.reset(); }
       },
       runTool: async (name, input, flags): Promise<ToolOutcome> => {
         const owner = brokenOwner(name, broken);
         if (owner) return { ok: false, text: `The saved login for "${owner}" can't be read any more. Tell the owner to press Reconnect for it in Connectors.` };
         const args = (await resolveDeep(uid, input)) as Record<string, unknown>;
-        const r = await callTool(connectors, name, args, flags.approved, { force: flags.force, ctx });
+        // whatever was swapped in from the vault never comes back to the model: not in a result, an error or an approval card
+        const secrets = collectSecrets(input, args);
+        const hide = (t: string) => (secrets.length ? scrubText(t, secrets) : t);
+        let r: Awaited<ReturnType<typeof callTool>>;
+        try { r = await callTool(connectors, name, args, flags.approved, { force: flags.force, ctx }); }
+        catch (e) { throw new Error(hide(e instanceof Error ? e.message : "Tool crashed.")); }
+        if (secrets.length) r = { ...r, text: hide(r.text), ...(r.needsApproval ? { needsApproval: { ...r.needsApproval, summary: hide(r.needsApproval.summary) } } : {}), ...(r.flagged ? { flagged: r.flagged.map(hide) } : {}) };
         if (r.ok && r.risk === "write") {
           const shown = name.startsWith("connect.") ? JSON.stringify({ name: args.name ?? "" }) : JSON.stringify(input ?? {}).slice(0, 220);
           await audit(uid, { kind: "tool_write", chatId: run.chatId, text: `${name} ${shown} approved=${flags.approved} tainted=${flags.force} run=${runId}` }).catch(() => {});

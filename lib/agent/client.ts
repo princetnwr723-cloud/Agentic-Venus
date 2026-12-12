@@ -11,6 +11,7 @@ export type RunView = {
   takeover: null | { status: string; startedAt?: number; lastBeat?: number };
   usage: { inTok: number; outTok: number; cacheRead?: number; cacheWrite?: number };
   costMicros: number; calls: number; compactions: number; tainted: boolean; result: string | null; error: { code: string; message: string } | null; model: string; provider: string; autoApprove?: boolean; resumeAt?: number | null;
+  readOnly?: boolean; source?: string; steer?: string | null;
 };
 export type RunEvent = { id: string; t: number; kind: string; text: string };
 

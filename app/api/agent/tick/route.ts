@@ -10,6 +10,7 @@ import { tickCalendar } from "@/lib/calendar-server";
 import { tickTeamRuns } from "@/lib/team-server";
 import { tickGroupTurns } from "@/lib/group-server";
 import { tickGoals } from "@/lib/goals-server";
+import { tickResearch } from "@/lib/research-server";
 import type { Reply } from "@/lib/agent/types";
 
 export const runtime = "nodejs";
@@ -70,7 +71,9 @@ export async function POST(req: Request) {
     const calendar = await tickCalendar(now).catch(() => ({ users: 0, synced: 0, briefs: 0, agendas: 0 }));
     // Long-term goals: settle finished work sessions, start the ones that are due (cadence, quiet hours and budgets are checked inside)
     const goals = await tickGoals(site, now).catch(() => ({ checked: 0, started: 0, settled: 0, released: 0, needsOwner: 0 }));
-    return NextResponse.json({ ok: true, ...out, business, watchers, teams, groups, meetings, calendar, goals });
+    // Proactive read-only research: the morning scan of mail, calendar and leads (read tools only), and collecting the finished ones
+    const research = await tickResearch(site, now).catch(() => ({ checked: 0, started: 0, settled: 0 }));
+    return NextResponse.json({ ok: true, ...out, business, watchers, teams, groups, meetings, calendar, goals, research });
   } catch (err) {
     return NextResponse.json({ ok: false, ...out, error: err instanceof Error ? err.message : "Agent tick failed." }, { status: 500 });
   }

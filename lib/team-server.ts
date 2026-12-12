@@ -11,7 +11,8 @@ import { startRun, store } from "@/lib/agent/worker";
 import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
 import { notifyOwner } from "@/lib/channels";
-import { byId, CATALOG, personaOf } from "@/lib/team-catalog";
+import { byId, CATALOG, personaOf, type Member } from "@/lib/team-catalog";
+import { canHandOver, handOverNote, handOverTask, pickBackup } from "@/lib/chief-core";
 import { parseReply } from "@/lib/group-core";
 import { memoryFor, saveNotes } from "@/lib/group-memory";
 import { clip, jobOutcome, nextActions, oneLine, parseJson, reportText, sanitizePlan, type JobStep } from "@/lib/business-core";
@@ -142,6 +143,30 @@ async function finishStep(id: string, i: number, status: "done" | "failed", patc
   });
 }
 
+/** The Chief hands a failed step to a different teammate (once). True when the step is queued again, false when it should simply fail. */
+async function handOver(id: string, i: number, note: string, stopped: boolean): Promise<boolean> {
+  const j = (await jobs().doc(id).get()).data() as TeamJob | undefined;
+  const s = j?.steps[i];
+  if (!j || !s || !canHandOver(s, { stopped, tooOld: Date.now() - j.createdAt > MAX_AGE_MS })) return false;
+  const team = (await userDoc(j.uid).collection("teams").doc(j.chatId).get()).data() as { members?: string[] } | undefined;
+  const roster = Array.from(new Set(["chief", ...(team?.members ?? [])])).map((m) => byId(m)).filter((m): m is Member => Boolean(m));
+  const to = pickBackup(byId(s.member), roster);
+  if (!to) return false;
+  let from = "";
+  const done = await mutate(id, (x) => {
+    const y = x.steps[i];
+    if (!y || y.status !== "running" || !canHandOver(y, { stopped: false, tooOld: false })) return false;
+    from = y.name;
+    y.attempts = (y.attempts ?? 1) + 1;
+    y.task = handOverTask(y.task, from, to.name, note);
+    y.member = to.id; y.name = to.name; y.status = "queued"; y.note = `Handed over from ${from}.`;
+    delete y.runId; delete y.startedAt; delete y.pendingNoted;
+    return true;
+  });
+  if (done) await say(j.uid, j.chatId, handOverNote(from, to.name, i + 1));
+  return Boolean(done);
+}
+
 /** One pass over one run. Safe to call at any time and as often as you like (steps are claimed in a transaction). */
 export async function advanceTeamRun(id: string, site: string): Promise<void> {
   const S = store();
@@ -161,7 +186,10 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
       if (p.notes.length && !(r as { tainted?: boolean }).tainted) await saveNotes(j.uid, j.chatId, s.member, p.notes);
       await finishStep(id, s.i, "done", { result: p.text });
     }
-    else if (r.status === "error" || r.status === "stopped") await finishStep(id, s.i, "failed", { note: r.error?.message || (r.status === "stopped" ? "Stopped." : "The agent stopped with an error.") });
+    else if (r.status === "error" || r.status === "stopped") {
+      const note = r.error?.message || (r.status === "stopped" ? "Stopped." : "The agent stopped with an error.");
+      if (!(await handOver(id, s.i, note, r.status === "stopped"))) await finishStep(id, s.i, "failed", { note });
+    }
     else if (r.status === "paused" && r.pending && !(s as { pendingNoted?: boolean }).pendingNoted) {
       const won = await mutate(id, (x) => { const y = x.steps[s.i] as JobStep & { name: string }; if (!y || y.pendingNoted) return false; y.pendingNoted = true; return true; });
       if (won) await say(j.uid, j.chatId, `⏸ **${s.name}** is waiting for you: ${oneLine(r.pending.summary || r.pending.question || r.pending.name, 220)}. Answer it in the task panel.`);

@@ -8,6 +8,7 @@ import { backoffMs, classifyError, isSoft, userMessage, type Classified } from "
 import { HITL_NAMES, isHitlName, pendingFromApproval, pendingFromHitl, resultFromReply } from "./hitl.ts";
 import { checkArgs, repairMessage, resolveToolName } from "./tool-repair.ts";
 import { AUTO_APPROVED_TEXT, autoDecision } from "./autopilot.ts";
+import { gateNote, type GateDecision } from "./review-core.ts";
 import { riskNote } from "./risk.ts";
 import { attachCards } from "./cards.ts";
 import { attachRun } from "./runcard.ts";
@@ -31,6 +32,10 @@ export type LoopDeps = {
   step?: (row: StepRow) => Promise<void> | void;
   /** After the model stops calling tools: a nudge text when work is clearly unfinished (open plan steps), else null. */
   gate?: (s: RunState) => Promise<string | null>;
+  /** The independent auto-review gate: called for EVERY action that changes something, before it runs. It lives here, in the loop, so the agent cannot skip it. */
+  review?: (a: { name: string; summary: string; args: Record<string, unknown>; task: string; tainted: boolean }) => Promise<GateDecision>;
+  /** A new instruction the owner typed into the Activity view while the task runs (returns it once, then null). */
+  steer?: () => Promise<string | null>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   model: string;
@@ -127,9 +132,10 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
         const turn = await deps.callModel({ system: o.system, messages: s.messages, tools: o.tools, maxTokens: o.maxTokens, round: s.round, ...(deps.onText ? { onText: deps.onText } : {}) });
         const actual = turn.usage.inTok + turn.usage.outTok + turn.usage.cacheRead + turn.usage.cacheWrite;
         await deps.settle?.(reserved, actual);
-        const c = costMicros(deps.model, turn.usage);
+        const answered = turn.model ?? deps.model;
+        const c = costMicros(answered, turn.usage);
         s.usage = addUsage(s.usage, turn.usage); s.costMicros += c; s.calls++; s.softFails = 0;
-        await deps.step?.({ round: s.round, model: deps.model, ms: deps.now() - t0, usage: turn.usage, costMicros: c, tools: turn.calls.map((x) => x.name), stop: turn.stop });
+        await deps.step?.({ round: s.round, model: answered, ms: deps.now() - t0, usage: turn.usage, costMicros: c, tools: turn.calls.map((x) => x.name), stop: turn.stop });
         return turn;
       } catch (e) {
         await deps.settle?.(reserved, 0).catch(() => {});
@@ -160,6 +166,19 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     await deps.emit({ kind: "error", text: msg, data: { code: c.code } });
     await deps.save(s);
     return latch ? { status: "budget", latch, message: msg } : { status: "error", code: c.code, message: msg };
+  };
+
+  // the owner's live instruction (Activity view): added to the last user message, or as a new one, so the roles keep alternating
+  const applySteer = async (): Promise<boolean> => {
+    let note: string | null = null;
+    try { note = deps.steer ? await deps.steer() : null; } catch { note = null; }
+    if (!note) return false;
+    const text = `NEW INSTRUCTION FROM THE OWNER (they are watching this task live; it replaces anything in your plan that conflicts with it): ${clip(note, 1500)}`;
+    const last = s.messages[s.messages.length - 1];
+    if (last && last.role === "user") last.content.push({ type: "text", text }); else s.messages.push({ role: "user", content: [{ type: "text", text }] });
+    await deps.emit({ kind: "info", text: `Redirected by the owner: ${clip(note, 200)}`, data: { steer: true } });
+    await deps.save(s);
+    return true;
   };
 
   // one tool call: ran, refused (bad call) or needs a human
@@ -196,9 +215,35 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       return null;
     }
     await deps.emit({ kind: "tool", text: name, data: { name, args: clip(JSON.stringify(args), 300) } });
+
+    // ---- independent auto-review: every write passes here first. block = never runs; ask = a locked card; allow = normal flow.
+    let g: GateDecision | null = null;
+    if (def.risk === "write" && deps.review) {
+      const gsum = `${name} ${clip(JSON.stringify(args), 240)}`;
+      try { g = await deps.review({ name, summary: gsum, args, task: s.task, tainted: s.tainted }); }
+      catch { g = null; }
+      // a gate that crashed must never mean "no gate": the action waits for the owner
+      if (!g) {
+        const note = "Auto-review could not run, so the owner decides.";
+        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), 240)}\n${note}`, deps.now(), s.tainted);
+        return { ...p, locked: true };
+      }
+      await deps.emit({ kind: "review", text: gateNote(g), data: { name, decision: g.decision, by: g.by, category: g.category, ...(g.ruleId ? { ruleId: g.ruleId } : {}) } });
+      if (g.decision === "block") {
+        s.turnResults.push(resultBlock(call.id, `BLOCKED by auto-review: ${g.reasons.join(" ")} This action did not run and will not run. Do not try it again or look for a way around it. Tell the owner what you wanted to do and why it was stopped.`, true));
+        s.queue = s.queue.filter((c) => c.id !== call.id);
+        await deps.save(s);
+        return null;
+      }
+      if (g.decision === "ask") {
+        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), 240)}\n${gateNote(g)}`, deps.now(), s.tainted);
+        return { ...p, locked: true };
+      }
+    }
+
     if (def.risk === "write") { s.inflight = call.id; await deps.save(s); }
     let r: ToolOutcome;
-    try { r = await deps.runTool(name, args, { approved: false, force: s.tainted }); }
+    try { r = await deps.runTool(name, args, { approved: g?.skipApproval === true, force: s.tainted }); }
     catch (e) { r = { ok: false, text: e instanceof Error ? e.message : "Tool crashed." }; }
     s.inflight = null;
     if (r.needsApproval && o.autoApprove && autoDecision(name, r.needsApproval.summary, s.tainted, args) === "approve") {
@@ -273,6 +318,9 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       return { status: "maxrounds", text: s.lastText || "I stopped after many steps. Say \"continue\" and I will pick up where I left off." };
     }
 
+    // 2b) the owner redirected the task from the Activity view
+    await applySteer();
+
     // 3) keep the history inside the model's memory
     if (totalTokens(s.messages) > Math.min(o.compact.capTokens, Math.floor(o.compact.windowTokens * o.compact.trigger))) { try { await compact(false); } catch { /* a failed summary is not a reason to stop: the next round tries again */ } }
 
@@ -325,6 +373,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       await deps.save(s);
       continue;
     }
+    if (await applySteer()) continue; // an instruction arrived while the last answer was written
     s.messages = repairToolPairs(s.messages);
     await deps.emit({ kind: "done", text: clip(s.lastText, 1500) });
     await deps.save(s);

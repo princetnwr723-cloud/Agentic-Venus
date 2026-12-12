@@ -13,7 +13,8 @@ export type AgentMsg = { role: "user" | "assistant"; content: Block[] };
 
 export type Usage = { inTok: number; outTok: number; cacheRead: number; cacheWrite: number };
 export type ModelCall = { id: string; name: string; input: Record<string, unknown>; raw?: string; meta?: Record<string, unknown> };
-export type ModelTurn = { text: string; calls: ModelCall[]; stop: "end" | "tool_use" | "max_tokens" | "other"; usage: Usage };
+export type ModelTurn = { text: string; calls: ModelCall[]; stop: "end" | "tool_use" | "max_tokens" | "other"; usage: Usage;
+  /** the model that really answered (routing may use a cheaper one than the run's own); the cost is priced by it */ model?: string };
 
 export type PendingKind = "approve_tool" | "ask_user" | "request_approval" | "request_secret" | "request_takeover";
 /** A card the owner has to answer. The run sleeps until then. */
@@ -26,6 +27,8 @@ export type Pending = {
   question?: string;
   options?: string[];
   secretName?: string;
+  /** set by the auto-review gate: Automatic mode may NOT approve this card, only the owner can */
+  locked?: boolean;
   args?: Record<string, unknown>;
   tainted?: boolean;
   createdAt: number;
@@ -42,7 +45,7 @@ export type Reply =
 
 export type RunStatus = "queued" | "running" | "paused" | "done" | "error" | "stopped" | "budget";
 
-export type AgentEvent = { kind: "start" | "text" | "tool" | "result" | "pause" | "resume" | "compact" | "retry" | "error" | "done" | "latch" | "info"; text: string; data?: Record<string, unknown> };
+export type AgentEvent = { kind: "start" | "text" | "tool" | "result" | "pause" | "resume" | "compact" | "retry" | "error" | "done" | "latch" | "info" | "review"; text: string; data?: Record<string, unknown> };
 
 export type RunState = {
   /** consecutive provider hiccups the run waited out (reset by every good model answer) */

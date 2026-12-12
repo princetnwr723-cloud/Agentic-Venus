@@ -5,10 +5,10 @@ import { resolveValue } from "@/lib/vault";
 import { connect, exec, GONE_PREFIX } from "@/lib/e2b-server";
 import { writeFiles, type Sb } from "@/lib/sandbox-core";
 import { RDIR } from "@/lib/runner-server";
-import { getSkill, listSkills, saveSkillServer } from "@/lib/learning";
+import { getSkill, listSkills, saveSkillServer, type SkillDoc } from "@/lib/learning";
 import { queuePcTask } from "@/lib/pc-start-server";
 import { TEACH_RECORDER_SOURCE, TEACH_RECORDER_VERSION } from "@/lib/teach-recorder-script";
-import { STEPS_FILE, buildReplayTask, compile, fillValues, parseJsonl, parseStepsFile, stepsFile, summarize, type Param } from "@/lib/teach-core";
+import { STEPS_FILE, addProposal, applyFeedback, buildReplayTask, compile, correctionLines, decideProposal, fillValues, parseJsonl, parseStepsFile, readyForRoutine, recordRun, renderInstructions, routineInstructions, stepsFile, summarize, type Param, type StepsDoc } from "@/lib/teach-core";
 import { pickE2bKeyFor } from "@/lib/e2b-key-server";
 
 const db = () => getAdminDb();
@@ -113,7 +113,9 @@ export async function listTaught(uid: string, chatId: string): Promise<string> {
   return mine.map((s) => {
     const doc = parseStepsFile(s.files?.[STEPS_FILE]);
     const inputs = doc?.params.length ? ` · inputs: ${doc.params.map((p) => p.name).join(", ")}` : "";
-    return `• ${s.name} (${doc?.steps.length ?? "?"} steps${inputs}) · ran ${s.uses ?? 0}x, ${s.wins ?? 0} ok, ${s.fails ?? 0} failed`;
+    const L = doc?.learn;
+    const learned = L ? ` · replays ${L.wins}/${L.runs} ok · ${Object.values(L.hints).flat().length + L.notes.length} correction(s)${L.proposals.length ? ` · ${L.proposals.length} proposal(s) waiting (teach.review)` : ""}${doc && readyForRoutine(doc) ? " · READY: offer the owner a schedule (teach.routine)" : ""}` : "";
+    return `• ${s.name} (${doc?.steps.length ?? "?"} steps${inputs}) · ran ${s.uses ?? 0}x, ${s.wins ?? 0} ok, ${s.fails ?? 0} failed${learned}`;
   }).join("\n");
 }
 
@@ -134,5 +136,68 @@ export async function runTaught(uid: string, chatId: string, o: { name: string; 
     };
   }
   const id = await queuePcTask(uid, chatId, buildReplayTask(doc, skill.name, f.values));
-  return { started: true, message: `Started "${skill.name}" on the cloud computer (queue ${id}). Progress and the result come to this chat; anything that sends, pays or deletes asks for approval first.` };
+  return { started: true, message: `Started "${skill.name}" on the cloud computer (queue ${id}). Progress and the result come to this chat; anything that sends, pays or deletes asks for approval first.${doc.learn?.rev ? ` It follows ${doc.learn.rev} correction(s) the owner gave.` : ""}` };
+}
+
+// ---------------------------------------------------------------- learning: corrections, what the replay noticed, a schedule
+async function loadTaught(uid: string, chatId: string, name: string): Promise<{ skill: SkillDoc; doc: StepsDoc }> {
+  const skill = await getSkill(uid, chatId, String(name ?? ""));
+  if (!skill || !skill.tags?.includes("taught")) throw new Error(`No taught task called "${String(name ?? "").slice(0, 60)}". See teach.list.`);
+  const doc = parseStepsFile(skill.files?.[STEPS_FILE]);
+  if (!doc || !doc.steps.length) throw new Error(`The task "${skill.name}" has no usable steps. Teach it again.`);
+  return { skill, doc };
+}
+/** Same skill name = a new version (the old one is kept for rollback); the use / win counters stay. */
+async function saveTaught(uid: string, chatId: string, skill: SkillDoc, doc: StepsDoc): Promise<void> {
+  await saveSkillServer(uid, chatId, { name: skill.name, description: skill.description, instructions: renderInstructions(doc), files: { ...(skill.files ?? {}), [STEPS_FILE]: stepsFile(doc) }, tags: skill.tags, trial: false });
+}
+
+/** The OWNER's correction ("the button is called Create invoice now"). Applied at once; every later run follows it. */
+export async function feedbackTaught(uid: string, chatId: string, o: { name: string; text: string; step?: number }): Promise<string> {
+  const { skill, doc } = await loadTaught(uid, chatId, o.name);
+  const r = applyFeedback(doc, { step: o.step, text: o.text });
+  if (r.error) return `Not saved: ${r.error}`;
+  await saveTaught(uid, chatId, skill, r.doc);
+  return `Saved for "${skill.name}" (revision ${r.doc.learn?.rev}). From the next run on it ${o.step ? `follows this at step ${o.step}` : "follows this note"}.`;
+}
+
+/** The replay reports how it went. It only COUNTS the run and files what the page needed as proposals: nothing changes until the owner says yes. */
+export async function reportTaught(uid: string, chatId: string, o: { name: string; ok: boolean; changed?: Array<{ step?: number; text: string }> }): Promise<string> {
+  const { skill, doc } = await loadTaught(uid, chatId, o.name);
+  let d = recordRun(doc, o.ok === true);
+  let added = 0;
+  for (const c of (o.changed ?? []).slice(0, 5)) { const r = addProposal(d, { step: c.step, text: String(c.text ?? "") }); d = r.doc; if (r.added) added++; }
+  await saveTaught(uid, chatId, skill, d);
+  const L = d.learn!;
+  return `Recorded: ${L.wins} of ${L.runs} replays worked.${added ? ` ${added} change(s) the page needed are waiting for the owner's yes (teach.review).` : ""}${readyForRoutine(d) ? ` It has worked ${L.wins} times: offer the owner to run it on a schedule (teach.routine).` : ""}`;
+}
+
+export async function reviewTaught(uid: string, chatId: string, name: string): Promise<string> {
+  const { skill, doc } = await loadTaught(uid, chatId, name);
+  const L = doc.learn;
+  const fixed = correctionLines(doc);
+  const props = L?.proposals ?? [];
+  return [
+    `"${skill.name}": ${doc.steps.length} steps, revision ${L?.rev ?? 0}, ${L ? `${L.wins} of ${L.runs} replays worked` : "never replayed"}.`,
+    fixed.length ? "Corrections in force:\n" + fixed.join("\n") : "No corrections yet.",
+    props.length ? "Waiting for a yes or no (teach.decide):\n" + props.map((p) => `- ${p.id}${p.step ? ` (step ${p.step})` : ""}: ${p.text}`).join("\n") : "No proposals waiting.",
+  ].join("\n");
+}
+
+export async function decideTaughtProposal(uid: string, chatId: string, o: { name: string; id: string; accept: boolean }): Promise<string> {
+  const { skill, doc } = await loadTaught(uid, chatId, o.name);
+  const r = decideProposal(doc, String(o.id ?? ""), o.accept === true);
+  if (r.error) return `Not done: ${r.error}`;
+  await saveTaught(uid, chatId, skill, r.doc);
+  return o.accept ? `Accepted: it is now part of "${skill.name}" (revision ${r.doc.learn?.rev}).` : "Dropped.";
+}
+
+/** "It worked 3 times, run it every Monday": a routine whose instruction only calls teach.run, so the steps, corrections and approval stops stay in the task. */
+export async function routineFromTaught(uid: string, chatId: string, o: { name: string; schedule: string; values?: Record<string, unknown> }): Promise<string> {
+  const { skill, doc } = await loadTaught(uid, chatId, o.name);
+  const f = fillValues(doc.params, o.values, false);
+  if (f.missing.length || f.errors.length) return `A scheduled run needs fixed values for: ${[...f.missing, ...f.errors].join(", ")}. Ask the owner, then call again with values.`;
+  const { createRoutineServer } = await import("@/lib/routines-server");
+  const made = await createRoutineServer(uid, chatId, { name: `Taught: ${skill.name}`.slice(0, 60), instructions: routineInstructions(skill.name, f.values), schedule: String(o.schedule ?? "").slice(0, 120) });
+  return `Scheduled "${skill.name}" (${String(o.schedule).slice(0, 80)}). Routine id ${made.routine.id}.${made.tzAssumed ? " The time zone was assumed to be UTC: say the owner's time zone to fix it." : ""} Steps that send, pay or delete still ask first.`;
 }

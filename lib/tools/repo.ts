@@ -1,5 +1,5 @@
 import type { Def } from "./plugins";
-import { runClone, runPush, runStatus, runWriteFile } from "@/lib/repo-server";
+import { prProofFinish, prProofStart, runClone, runPush, runStatus, runWriteFile } from "@/lib/repo-server";
 import { OWNER_TOOLS } from "./owner-tools";
 
 const s = (v: unknown, n = 4000) => String(v ?? "").trim().slice(0, n);
@@ -42,6 +42,20 @@ export const REPO_TOOLS: Def[] = [
       const c = need(ctx);
       const r = await runPush(c.uid, c.chatId, { message: s(a.message, 120) || undefined, branch: s(a.branch, 100) || undefined, direct: a.direct === true });
       return `${r.note}\nBranch: ${r.url}${r.compareUrl ? `\nOpen a pull request: ${r.compareUrl}` : ""}`;
+    },
+  },
+  {
+    name: "repo.test_start", risk: "write", params: "test?:string (a plain test command such as \"npm test\" or \"pytest\"; leave out to use the project's own)",
+    description: "Start the project's tests in the BACKGROUND on the coding computer (after you changed files with repo.write_file). It returns at once. Then call repo.pr_proof. The tests run without any GitHub token.",
+    run: async (a, _c, ctx) => { const c = need(ctx); return (await prProofStart(c.uid, c.chatId, { test: s(a.test, 160) || undefined })).message; },
+  },
+  {
+    name: "repo.pr_proof", risk: "write", params: "title:string (the pull request title), summary?:string (what changed and why, for the reviewer), base?:string (default: the repo's main branch), draft?:boolean, branch?:string (a new branch name; default venus/changes-<time>)",
+    description: "Finish a fix as a PULL REQUEST WITH PROOF: collects the test result of repo.test_start (if the tests still run it says so: call it again later), records a short screen recording of the test run, pushes a new branch and opens the pull request with the result and the video link. It never merges and never pushes to the main branch. Order of work: repo.clone, edit files, repo.test_start, repo.pr_proof.",
+    run: async (a, _c, ctx) => {
+      const c = need(ctx);
+      const r = await prProofFinish(c.uid, c.chatId, { title: s(a.title, 200), summary: s(a.summary, 3000) || undefined, base: s(a.base, 100) || undefined, draft: a.draft === true || a.draft === "true", branch: s(a.branch, 100) || undefined });
+      return r.message;
     },
   },
 ];

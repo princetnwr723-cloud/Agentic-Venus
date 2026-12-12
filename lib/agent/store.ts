@@ -37,6 +37,12 @@ export type RunDoc = {
   autoApprove?: boolean;
   /** when a paused-by-limit run goes on by itself (the scheduler and the open panel both wake it) */
   resumeAt?: number | null;
+  /** read-only run (proactive research): only tools that look, search and read are offered, and the gate blocks every write */
+  readOnly?: boolean;
+  /** a new instruction from the owner (Activity view); the loop takes it at the start of the next step and clears it */
+  steer?: string | null;
+  /** how the run was started: "owner" (chat), "research" (proactive read-only), "chief" (a team step) ... shown in the Activity view */
+  source?: string;
 };
 
 export const CHUNK_CHARS = 180_000;

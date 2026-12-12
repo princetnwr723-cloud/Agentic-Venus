@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Archive, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Archive, ShieldCheck, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -313,6 +313,7 @@ export default function Sidebar({
           {([
             { key: "connectors", label: "Connectors", hint: "all apps", icon: <Plug size={17} />, go: () => router.push("/connectors") },
             { key: "runs", label: "Runs", hint: "background", icon: <Activity size={17} />, go: () => router.push("/runs") },
+            { key: "control", label: "Control Center", hint: "live · rules", icon: <ShieldCheck size={17} />, go: () => router.push("/control") },
             { key: "skills", label: "Memory & Skills", hint: "", icon: <Brain size={17} />, go: () => router.push(activeId ? `/skills?chat=${activeId}` : "/skills") },
           ] as const).map((l) => (
             <button

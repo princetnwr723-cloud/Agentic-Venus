@@ -3,6 +3,7 @@
 import type { Def } from "./plugins";
 import { BRIEF_TOOLS } from "./brief";
 import { TEACH_TOOLS } from "./teach";
+import { CHIEF_TOOLS } from "./chief";
 
 const s = (v: unknown, n = 4000) => String(v ?? "").trim().slice(0, n);
 const need = <T,>(ctx: T | undefined): T => { if (!ctx) throw new Error("Routines can only be managed from a chat."); return ctx; };
@@ -110,4 +111,4 @@ const ROUTINE_BASE: Def[] = [
 ];
 
 // Morning brief + self-wake and teach-a-task ride along with the routine tools: one registration point, no change to registry.ts.
-export const ROUTINE_TOOLS: Def[] = [...ROUTINE_BASE, ...BRIEF_TOOLS, ...TEACH_TOOLS];
+export const ROUTINE_TOOLS: Def[] = [...ROUTINE_BASE, ...BRIEF_TOOLS, ...TEACH_TOOLS, ...CHIEF_TOOLS];
