@@ -31,6 +31,7 @@ const MAX_DEPTH = 3;
 const FALLBACK_MODEL: Partial<Record<ProviderId, string>> = {
   anthropic: "claude-haiku-4-5-20251001", openai: "gpt-4o-mini", gemini: "gemini-2.0-flash",
   grok: "grok-4-fast", deepseek: "deepseek-chat", mistral: "mistral-small-latest", groq: "llama-3.3-70b-versatile",
+  opencode: "deepseek-v4-flash",
 };
 // Errors that retrying cannot fix: they are reported at once instead of three more times.
 const PERMANENT = /(No saved key|was deleted|api[ _-]?key|unauthori[sz]ed|\b401\b|\b403\b|insufficient[_ ]quota)/i;

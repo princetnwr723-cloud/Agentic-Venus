@@ -14,6 +14,7 @@ const OPENAI_COMPATIBLE_URLS: Partial<Record<ProviderId, string>> = {
   groq: "https://api.groq.com/openai/v1/chat/completions",
   deepseek: "https://api.deepseek.com/chat/completions",
   apinex: "https://apinex.bond/v1/chat/completions",
+  opencode: "https://opencode.ai/zen/v1/chat/completions",
 };
 
 function openAIStyleContent(m: ChatMsg) {

@@ -11,7 +11,8 @@
 // v10: before a payment is asked for, the runner reads the product from the page (name, price, usual price, rating, small picture) so the chat can show an order card.
 // v11: human-like mouse and typing (a curved mouse path before a click, typing with natural pauses) so sites that block robots let the owner's own agent work. Off with VENUS_HUMAN_INPUT=0.
 // v17: Link wallet (fill_card with a Link entry): a new one-time card per purchase, approved by the user inside Link; shopping rules.
-export const PC_RUNNER_VERSION = "17";
+// v18: OpenCode Zen provider.
+export const PC_RUNNER_VERSION = "18";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -51,7 +52,8 @@ const OPENAI_URLS = {
   openai: "https://api.openai.com/v1/chat/completions", grok: "https://api.x.ai/v1/chat/completions",
   openrouter: "https://openrouter.ai/api/v1/chat/completions", mistral: "https://api.mistral.ai/v1/chat/completions",
   perplexity: "https://api.perplexity.ai/chat/completions", groq: "https://api.groq.com/openai/v1/chat/completions",
-  deepseek: "https://api.deepseek.com/chat/completions", apinex: "https://apinex.bond/v1/chat/completions"
+  deepseek: "https://api.deepseek.com/chat/completions", apinex: "https://apinex.bond/v1/chat/completions",
+  opencode: "https://opencode.ai/zen/v1/chat/completions"
 };
 async function post(url, headers, body) {
   const res = await fetch(url, {method: "POST", headers: Object.assign({"Content-Type": "application/json"}, headers), body: JSON.stringify(body), signal: AbortSignal.timeout(240000)});

@@ -71,7 +71,7 @@ export const SECTIONS_A: Group[] = [
       { t: "Slash commands", table: [["Command", "Does"], ["/code", "Build or change software"], ["/video", "Make a video"], ["/team", "Plan and run a team job"], ["/deploy", "Publish a site"], ["/recipe", "Replay a saved computer recipe"], ["/clone", "Clone a GitHub repo"], ["/push", "Push changes to a new branch"], ["/remember", "Save a memory"], ["/forget", "Remove a memory"]] },
       { t: "Next-step suggestions", p: "After many answers the agent offers short, tappable next steps, so you can continue with one tap." },
       { t: "Model picker", p: "Choose the model per chat. Computer tasks need a model that can see images; coding and writing work with any provider." },
-      { t: "Eleven model providers", p: "Claude, OpenAI, Gemini, Grok, OpenRouter, Mistral, Cohere, Perplexity, Groq, DeepSeek and Apinex. Bring your own keys." },
+      { t: "Twelve model providers", p: "Claude, OpenAI, Gemini, Grok, OpenRouter, Mistral, Cohere, Perplexity, Groq, DeepSeek, Apinex and OpenCode Zen. Bring your own keys." },
       { t: "Fallback and routing", p: "On a rate limit the next provider is tried. Strong models plan, fast models write reports, when your keys allow it." },
       { t: "Files and attachments", p: "Attach documents, images and data. They are available to the agent and stay in the chat for good." },
       { t: "Rich answers", p: "Replies can include cards: maps, lead tables, file cards, calculators and previews of Code, Pro and the computer." },

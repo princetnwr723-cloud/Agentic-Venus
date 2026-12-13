@@ -19,7 +19,7 @@ const convo = [
 ];
 
 test("provider support table", () => {
-  for (const p of ["anthropic", "openai", "gemini", "grok", "openrouter", "mistral", "groq", "deepseek", "apinex"]) assert.ok(supportsNative(p), p);
+  for (const p of ["anthropic", "openai", "gemini", "grok", "openrouter", "mistral", "groq", "deepseek", "apinex", "opencode"]) assert.ok(supportsNative(p), p);
   for (const p of ["cohere", "perplexity"]) assert.ok(!supportsNative(p), p);
 });
 

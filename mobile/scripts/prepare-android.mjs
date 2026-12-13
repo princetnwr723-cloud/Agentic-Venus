@@ -75,7 +75,7 @@ fs.writeFileSync(
   `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M12,2 L14.4,9.6 L22,12 L14.4,14.4 L12,22 L9.6,14.4 L2,12 L9.6,9.6 Z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M12,2 C7.6,2 4,5.6 4,10 L4,22 L6.7,20 L9.3,22 L12,20 L14.7,22 L17.3,20 L20,22 L20,10 C20,5.6 16.4,2 12,2 Z M9,8 L10.6,8 L10.6,12 L9,12 Z M13.4,8 L15,8 L15,12 L13.4,12 Z" />
 </vector>
 `
 );

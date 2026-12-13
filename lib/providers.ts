@@ -1,4 +1,4 @@
-// The 11 providers AgenticVenus supports. Model lists here are convenient
+// The 12 providers AgenticVenus supports. Model lists here are convenient
 // starting points, not a live catalog — providers ship new models often,
 // so the UI also lets a person type any model id directly (see
 // ModelPicker.tsx). Update these arrays whenever you want new defaults.
@@ -15,7 +15,8 @@ export type ProviderId =
   | "perplexity"
   | "groq"
   | "deepseek"
-  | "apinex";
+  | "apinex"
+  | "opencode";
 
 export type ProviderMeta = {
   id: ProviderId;
@@ -111,6 +112,14 @@ export const PROVIDERS: ProviderMeta[] = [
     placeholder: "sk-...",
     keysUrl: "https://apinex.bond",
     models: ["gpt-4o", "gpt-4o-mini"],
+  },
+  {
+    // OpenCode Zen gateway. Only its chat/completions models are offered (see model-catalog-server.ts).
+    id: "opencode",
+    label: "OpenCode Zen",
+    placeholder: "sk-...",
+    keysUrl: "https://opencode.ai/auth",
+    models: ["deepseek-v4-flash", "glm-5.3", "kimi-k3", "big-pickle"],
   },
 ];
 

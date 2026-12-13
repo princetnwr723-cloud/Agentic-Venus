@@ -21,6 +21,7 @@ const PROVIDER_IDS = new Set<ProviderId>([
   "groq",
   "deepseek",
   "apinex",
+  "opencode",
 ]);
 
 function isProviderId(value: unknown): value is ProviderId {

@@ -1,5 +1,3 @@
-import BotAvatar from "@/components/BotAvatar";
-
 export default function Logo({
   size = 22,
   withWordmark = true,
@@ -11,8 +9,7 @@ export default function Logo({
 }) {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      {/* the red mascot, fixed: no animation */}
-      <BotAvatar color="red-calm" size={Math.round(size * 1.6)} animate={false} />
+      <img src="/logo.png" alt={withWordmark ? "" : "AgenticVenus"} width={Math.round(size * 1.6)} height={Math.round(size * 1.6)} />
       {withWordmark && (
         <span className="text-[17px] font-semibold tracking-tight text-ink">
           AgenticVenus

@@ -100,7 +100,11 @@ const OPENAI_COMPATIBLE_MODELS_URL: Partial<
   groq: "https://api.groq.com/openai/v1/models",
   deepseek: "https://api.deepseek.com/models",
   apinex: "https://apinex.bond/v1/models",
+  opencode: "https://opencode.ai/zen/v1/models",
 };
+
+// OpenCode Zen serves these families on other APIs (Responses, Messages, Gemini, SystemOne), so a chat call to them fails.
+const OPENCODE_NOT_CHAT = /^(gpt-|claude-|gemini-|grok-|muse-|jev-|qwen3\.[567]-|qwen3\.8-flash)/;
 
 /*
  * OpenAI-compatible APIs sometimes return different metadata.
@@ -406,7 +410,8 @@ export async function fetchModels(
         Authorization: `Bearer ${apiKey}`,
       });
 
-      return normalizeOpenAIModels(data);
+      const models = normalizeOpenAIModels(data);
+      return provider === "opencode" ? models.filter((m) => !OPENCODE_NOT_CHAT.test(m.id)) : models;
     }
   }
 }

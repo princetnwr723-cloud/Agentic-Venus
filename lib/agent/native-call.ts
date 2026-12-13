@@ -1,7 +1,7 @@
 // Native tool calling for every provider Venus supports. Builders and parsers are pure (tested with fixtures);
 // callNative() is the only function that touches the network.
 //   Anthropic  -> tools + tool_use / tool_result blocks, prompt caching
-//   OpenAI-compatible (OpenAI, Grok, OpenRouter, Mistral, Groq, DeepSeek, Apinex) -> tools + tool_calls
+//   OpenAI-compatible (OpenAI, Grok, OpenRouter, Mistral, Groq, DeepSeek, Apinex, OpenCode Zen) -> tools + tool_calls
 //   Gemini     -> functionDeclarations + functionCall / functionResponse
 //   Cohere, Perplexity -> no reliable tool API: a JSON protocol in the prompt (text mode)
 import type { ProviderId } from "@/lib/providers";
@@ -28,6 +28,7 @@ const OPENAI_URLS: Partial<Record<ProviderId, string>> = {
   openrouter: "https://openrouter.ai/api/v1/chat/completions", mistral: "https://api.mistral.ai/v1/chat/completions",
   groq: "https://api.groq.com/openai/v1/chat/completions", deepseek: "https://api.deepseek.com/chat/completions",
   apinex: "https://apinex.bond/v1/chat/completions",
+  opencode: "https://opencode.ai/zen/v1/chat/completions",
 };
 export const supportsNative = (p: ProviderId) => p === "anthropic" || p === "gemini" || p in OPENAI_URLS;
 
