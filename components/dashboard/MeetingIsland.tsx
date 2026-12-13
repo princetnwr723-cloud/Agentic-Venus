@@ -12,7 +12,7 @@ type Live = {
   botId: string; title: string; platform: string; status: Status; createdAt: number; updatedAt: number; joinedAt?: number;
   botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: "notes" | "speak" | "ask";
   /** proof: what the bot on the cloud computer really reported, and when */
-  runnerAt?: number; runnerStartedAt?: number; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
+  runnerAt?: number; runnerStartedAt?: number; setupStep?: string; setupAt?: number; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
 };
 const ACTIVE: Status[] = ["joining", "waiting", "in_call", "ended", "processing"];
 const PLATFORM: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
@@ -129,7 +129,7 @@ export default function MeetingIsland() {
 
   let head = "", sub = "", tone = "text-gold border-gold/30 bg-goldSoft";
   switch (m.status) {
-    case "joining": head = `Joining ${m.title}`; sub = m.runnerAt ? `${platform} · the bot is connecting` : `${platform} · starting the bot (first time takes a few minutes)`; break;
+    case "joining": head = `Joining ${m.title}`; sub = m.runnerAt ? `${platform} · the bot is opening the meeting` : m.setupStep ? `Setting up: ${m.setupStep}` : `${platform} · starting the bot on the cloud computer`; break;
     case "waiting": head = "Waiting in the lobby"; sub = `Admit “${m.botName}” to let ${m.agentName} in`; tone = "text-amber-400 border-amber-400/40 bg-amber-400/10"; break;
     case "in_call": head = `${m.agentName} is in a meeting`; sub = `${m.title} · ${m.mode === "speak" ? "talking for you and taking notes" : m.mode === "ask" ? "taking notes, waiting for your answer in the chat" : "listening and taking notes"}`; tone = "text-red-400 border-red-400/40 bg-red-400/10"; break;
     case "ended": head = "Meeting ended"; sub = "Getting the transcript"; break;
@@ -141,7 +141,7 @@ export default function MeetingIsland() {
   // the proof the owner asked for: only what the bot really reported, never a guess
   const secs = (t?: number) => Math.max(0, Math.round((now - t!) / 1000));
   const proof = ACTIVE.includes(m.status) && m.status !== "ended" && m.status !== "processing"
-    ? [m.runnerAt ? `Bot last reported ${secs(m.runnerAt)} s ago` : "The bot has not reported yet",
+    ? [m.runnerAt ? `Bot last reported ${secs(m.runnerAt)} s ago` : m.setupAt ? `Setup step "${m.setupStep}" reported ${secs(m.setupAt)} s ago (first time takes 2-4 min)` : "Nothing reported from the cloud computer yet",
        m.status === "in_call" && typeof m.peopleCount === "number" ? `${m.peopleCount} ${m.peopleCount === 1 ? "person" : "people"} in the call` : "",
        m.status === "in_call" ? `captions ${m.capsOn === true ? "on" : m.capsOn === false ? "off" : "not known yet"}` : "",
        m.status === "in_call" ? `${m.segCount ?? 0} lines heard` : ""].filter(Boolean).join(" · ")

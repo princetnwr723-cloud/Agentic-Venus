@@ -62,3 +62,11 @@ The chat model may only say it is in a meeting when `meeting.status` starts with
 - `meeting.leave` also cancels a bot that is still starting or never reported.
 - The status bar at the top of the app shows "Bot last reported N s ago · people · captions · lines heard". It polls every 3 s while a meeting is open, every 12 s otherwise, and at once when a meeting tool runs.
 - A bot that never reports within 6 minutes is shown as "did not start" (not stuck on "joining").
+
+## When the bot never comes (setup reporting + watchdog)
+
+- The cloud computer's setup script now reports each step (`setup` events) to `/api/meetings/bot`; a failure posts the real reason plus the log tail, which appears in chat and the status bar.
+- A watchdog (status bar poll + scheduler tick) fails a meeting that is still "joining" with no sign after 2.5 min, a setup silent for 3 min, or anything past 10 min, and attaches the logs of the cloud computer.
+- "Talk or notes?" is asked only once the bot is really in the call.
+- Without `E2B_TEMPLATE` Chrome is installed on first run (2-4 min). Build `e2b-template/` once and set `E2B_TEMPLATE=agenticvenus-browser` for fast joins.
+- Needed env: `E2B_API_KEY`, public https `NEXT_PUBLIC_APP_URL` (the cloud computer must reach `/api/meetings/bot`), `ROUTINE_RUNNER_SECRET` (>=16 chars).

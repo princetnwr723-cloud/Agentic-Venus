@@ -31,7 +31,7 @@ import { RUNNER_JS, RUNNER_VERSION, SETUP_SH } from "@/lib/meeting-runner";
 import { DEFAULT_SETTINGS, signalsToProposals } from "@/lib/watchers-core";
 import {
   ASK_WAIT_MS, BOT_SILENT_MS, autoKey, botDisplayName, botToken, callNamesFor, chooseJoinMode, cleanAutoSettings, cleanMeetingUrl, cleanRunnerBatch, DEFAULT_AUTO,
-  defaultBriefing, describeMeeting, extractionPrompt, greetingText, isOnline, isOwnerSpeaker, itemsForAgent, itemsToSignals, liveToSegments, mergeCaptions, meetingBrainPrompt,
+  defaultBriefing, describeMeeting, extractionPrompt, stuckReason, greetingText, isOnline, isOwnerSpeaker, itemsForAgent, itemsToSignals, liveToSegments, mergeCaptions, meetingBrainPrompt,
   meetingToolPrompt, MSG, notesMessage, ownerNameVariants, parseBrainReply, parseCalendarMeetings, parseMeetingNotes, parseMode, shouldJoinNow, shouldRespond,
   speakersOf, talkStats, transcriptTail, transcriptToText, verifyBotToken,
   type AutoSettings, type BotCommand, type CapRow, type CapState, type LiveSeg, type MeetingMode, type MeetingNotes, type RunnerEvent, type TalkStat,
@@ -57,7 +57,7 @@ export type MeetingDoc = {
   agentName?: string; ownerName?: string; ownerNames?: string[];
   mode?: MeetingMode; modeWhy?: string; modeAskedAt?: number; modeLocked?: boolean; briefing?: string; ownerPresent?: boolean;
   // the bot on the cloud computer
-  sandboxId?: string; runnerStartedAt?: number; runnerAt?: number; keepAt?: number; audioOk?: boolean; capsOn?: boolean; sttMissing?: boolean; peopleCount?: number;
+  sandboxId?: string; runnerStartedAt?: number; runnerAt?: number; setupStep?: string; setupAt?: number; keepAt?: number; audioOk?: boolean; capsOn?: boolean; sttMissing?: boolean; peopleCount?: number;
   capState?: CapState; segCount?: number; leaveAt?: number;
   // talking
   lastSpokeAt?: number; spokenCount?: number; lastAddressee?: string; brainUntil?: number; outbox?: BotCommand[]; escalations?: string[]; todos?: string[];
@@ -147,7 +147,8 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   const doc: MeetingDoc = {
     botId, uid, chatId, url: m.url, platform: m.platform, title: String(a.title || "").slice(0, 120), botName, status: "joining", createdAt: now, updatedAt: now,
     agentName: agent.name, ownerName: owner.name, ownerNames: owner.names,
-    mode: pick.mode, modeWhy: pick.why, ...(pick.mode === "ask" ? { modeAskedAt: now } : {}), ...(explicit ? { modeLocked: true } : {}),
+    mode: pick.mode, modeWhy: pick.why, ...(explicit ? { modeLocked: true } : {}), // the question "talk or only notes?" is asked when the bot is really in the call
+
     ...(a.briefing ? { briefing: String(a.briefing).slice(0, 1500) } : {}),
     ...(a.auto ? { auto: true } : {}), ...(a.eventId ? { eventId: a.eventId } : {}),
   };
@@ -156,12 +157,7 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   await audit(uid, { kind: "meeting_join", chatId, text: `${m.platform} bot ${botId} (${pick.mode})${a.auto ? " (calendar)" : ""}` }).catch(() => {});
 
   const title = doc.title || PLATFORM_NAME[m.platform] || "the meeting";
-  await say(uid, chatId, `${a.auto ? "🗓 Joining from your calendar:" : "🟢 Joining"} **${title}** (${PLATFORM_NAME[m.platform] || m.platform}) as “${botName}”. If there is a waiting room, please admit it.`);
-  if (pick.mode === "ask") {
-    const q = MSG.ask(title, agent.name);
-    await say(uid, chatId, q);
-    runAfter(notifyOwner(uid, chatId, q));
-  }
+  await say(uid, chatId, `${a.auto ? "🗓 Sending the meeting bot from your calendar to" : "🚀 Starting the meeting bot for"} **${title}** (${PLATFORM_NAME[m.platform] || m.platform}) as “${botName}”. It is NOT in the call yet: the status bar at the top shows each step (the first time it needs 2-4 minutes to set up). If there is a waiting room, please admit “${botName}” when it knocks.`);
   runAfter(startRunner(botId, site));
   return { ...doc, url: "" };
 }
@@ -226,6 +222,34 @@ async function stopRunner(m: MeetingDoc): Promise<void> {
   } catch { /* the computer pauses by itself when it is idle */ }
 }
 
+/** What the cloud computer itself says about this bot: the end of its setup log and its own log. Best effort, short timeout, never throws. */
+async function botLogs(m: MeetingDoc): Promise<string> {
+  if (!m.sandboxId) return "";
+  try {
+    const user = ((await userDoc(m.uid).get()).data() ?? {}) as { e2bKey?: string };
+    const key = await pickE2bKeyFor(m.uid, user.e2bKey ? await resolveValue(m.uid, user.e2bKey) : "");
+    if (isLocalKey(key as never)) return "";
+    const sb = await connect(key, m.sandboxId);
+    const r = await exec(sb, `H="$HOME/.venus-meet"; for f in "$H/${m.botId}.setup.log" "$H/${m.botId}.runner.log"; do [ -f "$f" ] && { echo "== $(basename "$f")"; tail -n 12 "$f" | cut -c1-200; }; done; echo "== now:"; pgrep -fa "runner.mjs|setup.sh" | cut -c1-110 | head -4; command -v google-chrome >/dev/null 2>&1 && echo "chrome: installed" || echo "chrome: NOT installed"`, 8000);
+    return (r.stdout || "").trim().slice(-1600);
+  } catch (e) { return `(could not read the cloud computer: ${String((e as Error)?.message ?? e).slice(0, 120)})`; }
+}
+
+/**
+ * A bot that is still "joining" but stuck for good (it never started, or its setup died): say so with the reason and the cloud computer's own log, and stop it.
+ * Called by the status bar, the status tool and the scheduler, so a bot that never comes is called out after minutes even when no scheduler runs. Safe to call often.
+ */
+async function failIfStuck(m: MeetingDoc): Promise<string> {
+  const why = stuckReason(m, Date.now());
+  if (!why) return "";
+  const logs = await botLogs(m);
+  // the bot may have just come alive between the check and now: only the caller that really ended the meeting reports it
+  if (!(await transition(m.botId, "failed", { note: `${why}${logs ? " Log: " + logs.replace(/\s+/g, " ").slice(-300) : ""}`.slice(0, 600) }))) return "";
+  await say(m.uid, m.chatId, `⚠️ The meeting bot did not get into **${titleOf(m)}**. ${why}${logs ? `\n\n\`\`\`\n${logs.slice(-900)}\n\`\`\`` : ""}\nAsk me to try again. If it keeps happening, check the server setup: E2B_API_KEY, NEXT_PUBLIC_APP_URL (https, public) and E2B_TEMPLATE.`);
+  runAfter(stopRunner(m));
+  return why;
+}
+
 /** After sending the bot, look at what it really did for a few seconds, so the agent never reports "joined" from hope. */
 export async function waitForBot(uid: string, botId: string, maxMs = 12_000): Promise<MeetingDoc | null> {
   const t0 = Date.now();
@@ -243,13 +267,20 @@ export async function meetingStatus(uid: string, a: { id?: string; chatId?: stri
   let m = a.id ? await findMeeting(uid, { id: a.id }) : await findMeeting(uid, { chatId: a.chatId });
   if (!m && !a.id) m = (await listMeetings(uid, 1))[0] ?? null; // nothing open: the newest one, so the agent can say how it ended
   if (!m) return "NOT IN A MEETING. There is no meeting record at all, so the agent never joined one. Do not say it is present. If the owner wants it to join, call meeting.join with the link.";
+  if (m.status === "joining" && (await failIfStuck(m))) m = (await getMeeting(uid, m.botId)) ?? m;
   const truth = describeMeeting({ ...m, speakers: m.speakers }, Date.now());
+  let extra = "";
+  if (truth.state === "starting" && !m.runnerAt && !String(process.env.E2B_TEMPLATE ?? "").trim()) extra += "\nServer note: E2B_TEMPLATE is not set, so every new cloud computer installs Chrome first (2-4 minutes). Building the template once (e2b-template/README.md) makes the bot join in seconds.";
+  if ((truth.state === "not_started" || truth.state === "failed" || truth.state === "silent" || (truth.state === "starting" && !m.runnerAt && Date.now() - (m.runnerStartedAt ?? m.createdAt) > 90_000)) && Date.now() - m.createdAt < 30 * MIN) {
+    const logs = await botLogs(m);
+    if (logs) extra += `\nLog from the cloud computer (the real reason is usually here):\n${logs}`;
+  }
   let tail = "";
   if (truth.inCall && (m.segCount ?? 0) > 0) {
     const lines = (await loadLines(m.botId, 1).catch(() => [])).slice(-8);
     if (lines.length) tail = `\nLast things said:\n${lines.map((l) => `- ${l.speaker}: ${l.text.slice(0, 160)}`).join("\n")}`;
   }
-  return `Meeting id: ${m.botId}\n${truth.text}${tail}`;
+  return `Meeting id: ${m.botId}\n${truth.text}${tail}${extra}`;
 }
 
 export async function listMeetings(uid: string, limit = 20): Promise<MeetingDoc[]> {
@@ -275,7 +306,7 @@ export type LiveMeeting = {
   botId: string; chatId: string; title: string; platform: string; status: MeetingStatus; createdAt: number; updatedAt: number; joinedAt?: number;
   botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: MeetingMode;
   /** the proof: what the bot on the cloud computer really reported, and when */
-  runnerAt?: number; runnerStartedAt?: number; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
+  runnerAt?: number; runnerStartedAt?: number; setupStep?: string; setupAt?: number; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
 };
 const LIVE: MeetingStatus[] = ["joining", "waiting", "in_call", "ended", "processing"];
 
@@ -287,9 +318,15 @@ export async function liveMeetings(uid: string, _site: string, chatId?: string):
   if (!list.length) return [];
   const snaps = await db().getAll(...list.map((id) => meetings().doc(id)));
   const rows = snaps.filter((s) => s.exists).map((s) => s.data() as MeetingDoc).filter((m) => m.uid === uid);
-  const isShown = (m: MeetingDoc) => m.createdAt > now - 8 * HOUR && (LIVE.includes(m.status) || ((m.status === "done" || m.status === "failed") && now - m.updatedAt < 150_000));
+  const isShown = (m: MeetingDoc) => m.createdAt > now - 8 * HOUR && (LIVE.includes(m.status) || ((m.status === "done" && now - m.updatedAt < 150_000) || (m.status === "failed" && now - m.updatedAt < 6 * 60_000)));
   const mineFirst = (m: MeetingDoc) => (chatId && m.chatId === chatId ? 1 : 0);
-  const shown = rows.filter(isShown).sort((x, y) => mineFirst(y) - mineFirst(x) || y.createdAt - x.createdAt).slice(0, 3);
+  let shown = rows.filter(isShown).sort((x, y) => mineFirst(y) - mineFirst(x) || y.createdAt - x.createdAt).slice(0, 3);
+  // the status bar asks every few seconds: this is also the watchdog that ends a bot that never came, with the reason
+  shown = await Promise.all(shown.map(async (m) => {
+    if (m.status !== "joining") return m;
+    const why = await failIfStuck(m).catch(() => "");
+    return why ? { ...m, status: "failed" as const, updatedAt: now, note: why } : m;
+  }));
   const keep = new Set(shown.map((m) => m.botId));
   const stale = list.filter((id) => !keep.has(id) && !rows.some((m) => m.botId === id && isShown(m)));
   if (stale.length) await liveRef(uid).set({ ids: FieldValue.arrayRemove(...stale) }, { merge: true }).catch(() => {});
@@ -298,6 +335,7 @@ export async function liveMeetings(uid: string, _site: string, chatId?: string):
     ...(m.joinedAt ? { joinedAt: m.joinedAt } : {}), botName: m.botName, agentName: m.agentName || "Agent",
     ...(m.auto ? { auto: true } : {}), ...(m.note ? { note: m.note } : {}), mode: modeOf(m),
     ...(m.runnerAt ? { runnerAt: m.runnerAt } : {}), ...(m.runnerStartedAt ? { runnerStartedAt: m.runnerStartedAt } : {}),
+    ...(m.setupStep ? { setupStep: m.setupStep } : {}), ...(m.setupAt ? { setupAt: m.setupAt } : {}),
     ...(typeof m.peopleCount === "number" ? { peopleCount: m.peopleCount } : {}), ...(typeof m.capsOn === "boolean" ? { capsOn: m.capsOn } : {}),
     ...(m.segCount ? { segCount: m.segCount } : {}), verdict: describeMeeting(m, now).verdict,
     ...(m.notes ? { summary: m.notes.summary.slice(0, 220), items: m.notes.items.length } : {}), ...(m.durationSec ? { durationSec: m.durationSec } : {}),
@@ -403,6 +441,8 @@ export async function handleBotRequest(botId: string, token: string, body: unkno
   const now = Date.now();
   const { events } = cleanRunnerBatch(body);
   const patch: Record<string, unknown> = { runnerAt: now };
+  // a report from the setup script is not the bot program: it must not make the meeting look "connected"
+  if (events.length && events.every((x) => x.type === "setup")) delete patch.runnerAt;
   const title = titleOf(m);
   let ended = false, failedNote = "";
   let audioOk = m.audioOk === true;
@@ -425,6 +465,10 @@ export async function handleBotRequest(botId: string, token: string, body: unkno
       case "people": people = { count: e.count, names: e.names }; patch.peopleCount = e.count; break;
       case "caps": patch.capsOn = e.on; break;
       case "audioDev": audioOk = e.ok; patch.audioOk = e.ok; break;
+      case "setup":
+        patch.setupStep = e.step; patch.setupAt = now;
+        if (e.ok === false) failedNote = `Setup on the cloud computer failed: ${e.step}${e.tail ? ` | ${e.tail.split("|").map((x) => x.trim()).filter(Boolean).slice(-5).join(" | ").slice(0, 400)}` : ""}`;
+        break;
       case "spoke": if (!e.ok) patch.lastSpeakError = (e.error || "could not speak").slice(0, 120); break;
     }
   }
@@ -451,7 +495,7 @@ export async function handleBotRequest(botId: string, token: string, body: unkno
     if (modeOf(m) !== "notes") { patch.mode = "notes"; patch.modeWhy = "owner_in_meeting"; m = { ...m, mode: "notes" }; await say(m.uid, m.chatId, MSG.ownerInside(title)); }
   }
   // nobody answered the question in the chat: only notes
-  if (modeOf(m) === "ask" && now - (m.modeAskedAt ?? m.createdAt) > ASK_WAIT_MS) {
+  if (modeOf(m) === "ask" && m.modeAskedAt && now - m.modeAskedAt > ASK_WAIT_MS) {
     patch.mode = "notes"; patch.modeWhy = "timeout"; m = { ...m, mode: "notes" };
     await say(m.uid, m.chatId, MSG.askTimeout(title));
   }
@@ -466,7 +510,12 @@ export async function handleBotRequest(botId: string, token: string, body: unkno
       await say(m.uid, m.chatId, MSG.speaking(title, m.ownerName || ""));
       runAfter(pushSpeech(m, greeting.replace(/ This meeting is being transcribed\.$/, ""), "", { audioOk, count: false }).catch(() => {}));
     } else if (mode === "notes") await say(m.uid, m.chatId, MSG.notesOnly(title));
-    else await say(m.uid, m.chatId, `🎙 I am in **${title}** now and taking notes. Tell me here whether I should talk for you.`);
+    else {
+      const q = MSG.ask(title, m.agentName || "Assistant");
+      patch.modeAskedAt = now; // the 3 minutes to answer start now, not when the bot was sent
+      await say(m.uid, m.chatId, q);
+      runAfter(notifyOwner(m.uid, m.chatId, q));
+    }
   }
 
   // does somebody speak to the agent? Then the agent thinks about an answer (in the background, the bot gets it with the next report)
@@ -762,11 +811,12 @@ export async function tickMeetings(site: string, now = Date.now()): Promise<{ jo
     try {
       if (m.createdAt < now - 8 * HOUR) { await transition(m.botId, "failed", { note: "The meeting took too long; I stopped it." }); runAfter(stopRunner(m)); continue; }
       if (m.status === "ended") { if (now - m.updatedAt > 90_000) runAfter(processNotes(m.botId, site)); continue; }
+      if (m.status === "joining" && (await failIfStuck(m))) continue;
       const beat = m.runnerAt ?? 0;
       const silent = beat ? now - beat > 3 * MIN : now - (m.runnerStartedAt ?? m.createdAt) > 12 * MIN;
       const leaving = Boolean(m.leaveAt) && now - (m.leaveAt ?? 0) > 90_000 && now - beat > 60_000;
       if (silent || leaving) { await finishDead(m, site); continue; }
-      if (modeOf(m) === "ask" && now - (m.modeAskedAt ?? m.createdAt) > ASK_WAIT_MS) {
+      if (modeOf(m) === "ask" && m.modeAskedAt && now - m.modeAskedAt > ASK_WAIT_MS) {
         await patchMeeting(m.botId, { mode: "notes", modeWhy: "timeout" });
         await say(m.uid, m.chatId, MSG.askTimeout(titleOf(m)));
       }

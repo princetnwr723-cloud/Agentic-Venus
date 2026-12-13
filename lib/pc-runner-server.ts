@@ -3,15 +3,26 @@ import { exec } from "@/lib/e2b-server";
 import { writeFiles, type Sb } from "@/lib/sandbox-core";
 import { BusyError, RDIR, runnerStatus } from "@/lib/runner-server";
 import { PC_RUNNER_SOURCE, PC_RUNNER_VERSION } from "@/lib/pc-runner-script";
+import { PC_ENSURE_SOURCE, PC_ENSURE_VERSION, PC_ENSURE_WRAPPER } from "@/lib/pc-ensure-script";
 import { PC_TOOLBELT_PROMPT } from "@/lib/pc-toolbelt";
 import { signJob } from "@/lib/job-token";
 
 const wsId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "");
 
+/** The runner and its tool installer (ensure.mjs) always travel together, so they share one version stamp. */
+const RUNNER_STAMP = `${PC_RUNNER_VERSION}-e${PC_ENSURE_VERSION}`;
+
 async function installPcRunner(sb: Sb) {
   const v = await exec(sb, `cat ${RDIR}/.pcversion 2>/dev/null`, 8_000);
-  if (v.stdout.trim() === PC_RUNNER_VERSION) return;
-  await writeFiles(sb, { [`${RDIR}/pc-runner.mjs`]: PC_RUNNER_SOURCE, [`${RDIR}/.pcversion`]: PC_RUNNER_VERSION });
+  if (v.stdout.trim() === RUNNER_STAMP) return;
+  await writeFiles(sb, {
+    [`${RDIR}/ensure.mjs`]: PC_ENSURE_SOURCE,
+    [`${RDIR}/pc-runner.mjs`]: PC_RUNNER_SOURCE,
+    // "venus-ensure ffmpeg" works in any shell on this computer (the agent's shell, the terminal tab)
+    "/home/user/.local/bin/venus-ensure": PC_ENSURE_WRAPPER,
+    [`${RDIR}/.pcversion`]: RUNNER_STAMP,
+  });
+  await exec(sb, "chmod +x /home/user/.local/bin/venus-ensure; mkdir -p /home/user/.venus", 8_000);
 }
 
 /** The contract is re-built here from plain numbers/words, so nothing odd from the browser reaches the sandbox. */
@@ -47,7 +58,7 @@ export async function startPcJob(
   await writeFiles(sb, {
     [`${dir}/job.json`]: JSON.stringify({
       jobId, instruction: o.task.slice(0, 9000), provider: o.provider, model: o.model, appUrl: o.appUrl,
-      token: signJob(o.uid, o.chatId, jobId), context: (PC_TOOLBELT_PROMPT + "\n\n" + (o.context ?? "")).slice(0, 9000),
+      token: signJob(o.uid, o.chatId, jobId), context: (PC_TOOLBELT_PROMPT + "\n\n" + (o.context ?? "")).slice(0, 9600),
       maxSteps: Math.max(10, o.maxSteps ?? 10000), proof: o.proof === true, // unlimited practically
       session: o.session ?? null, healSnapshot: o.healSnapshot?.slice(0, 6000), startUrl: o.startUrl,
       contract: cleanContract(o.contract),

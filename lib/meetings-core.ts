@@ -447,6 +447,7 @@ export type RunnerEvent =
   | { type: "people"; count: number; names: string[] }
   | { type: "caps"; on: boolean }
   | { type: "audioDev"; ok: boolean }
+  | { type: "setup"; step: string; ok?: boolean; tail?: string }
   | { type: "spoke"; id: string; ok: boolean; via: "voice" | "chat"; error?: string };
 export type BotCommand =
   | { id: string; type: "chat"; text: string }
@@ -486,6 +487,8 @@ export function cleanRunnerBatch(raw: unknown): { events: RunnerEvent[] } {
       case "people": events.push({ type: "people", count: Math.max(0, Math.min(500, Math.floor(Number(x.count) || 0))), names: (Array.isArray(x.names) ? x.names : []).slice(0, 60).map((n: unknown) => collapse(txt(n, 80))).filter(Boolean) }); break;
       case "caps": events.push({ type: "caps", on: x.on === true }); break;
       case "audioDev": events.push({ type: "audioDev", ok: x.ok === true }); break;
+      // the setup script (Chrome, audio ... installed on a fresh cloud computer) reports its own steps, before the bot program even exists
+      case "setup": { const step = collapse(txt(x.step, 90)); if (step) events.push({ type: "setup", step, ...(x.ok === false ? { ok: false } : x.ok === true ? { ok: true } : {}), ...(x.tail ? { tail: txt(x.tail, 1500) } : {}) }); break; }
       case "spoke": events.push({ type: "spoke", id: txt(x.id, 60), ok: x.ok === true, via: x.via === "voice" ? "voice" : "chat", ...(x.error ? { error: txt(x.error, 200) } : {}) }); break;
     }
   }
@@ -569,13 +572,32 @@ export function countdown(ms: number): string {
 // which looks only at what the bot on the cloud computer really reported (status + heartbeat), never at what anyone hoped.
 export type MeetingFacts = {
   status: string; title?: string; platform?: string; botName?: string; mode?: string; note?: string;
-  createdAt: number; joinedAt?: number; runnerStartedAt?: number; runnerAt?: number;
+  createdAt: number; joinedAt?: number; runnerStartedAt?: number; runnerAt?: number; setupStep?: string; setupAt?: number;
   peopleCount?: number; capsOn?: boolean; audioOk?: boolean; segCount?: number; spokenCount?: number; sttMissing?: boolean; speakers?: string[];
 };
 /** The bot reports every second or two; silence for this long means it is gone. */
 export const BOT_SILENT_MS = 90_000;
-/** A bot that never reported once, this long after it was started, did not start (the first run installs Chrome, which takes a few minutes). */
-export const BOT_NEVER_STARTED_MS = 6 * 60_000;
+/**
+ * The setup script reports within seconds of starting. If nothing at all came from the cloud computer this long after the bot was sent, the setup
+ * script did not start or cannot reach the app (wrong NEXT_PUBLIC_APP_URL, a login wall in front of /api/meetings/bot ...).
+ */
+export const BOT_NEVER_STARTED_MS = 150_000;
+/** The setup script reports every ~20 s while it works. Silence this long means the script died. */
+export const BOT_SETUP_SILENT_MS = 3 * 60_000;
+/** Even a script that keeps reporting must have the bot running by now: a first-time install takes 2-4 minutes. */
+export const BOT_SETUP_MAX_MS = 10 * 60_000;
+
+/**
+ * Is a bot that is "joining" stuck for good? Returns the reason in plain words, or "" while it is still fine.
+ * Used by the status tool, the status bar and the scheduler, so a bot that never starts is called out after minutes, not left on "joining".
+ */
+export function stuckReason(m: Pick<MeetingFacts, "status" | "createdAt" | "runnerStartedAt" | "runnerAt" | "setupAt" | "setupStep">, now = Date.now()): string {
+  if (m.status !== "joining" || m.runnerAt) return "";
+  const started = m.runnerStartedAt ?? m.createdAt;
+  if (now - started > BOT_SETUP_MAX_MS) return `The bot did not get into the call within ${Math.round(BOT_SETUP_MAX_MS / 60_000)} minutes${m.setupStep ? ` (it was at: ${m.setupStep})` : ""}.`;
+  if (m.setupAt) return now - m.setupAt > BOT_SETUP_SILENT_MS ? `The setup on the cloud computer stopped reporting${m.setupStep ? ` at: ${m.setupStep}` : ""}.` : "";
+  return now - started > BOT_NEVER_STARTED_MS ? `Nothing was reported from the cloud computer for ${Math.round((now - started) / 60_000 * 10) / 10} minutes: the setup script did not start, or it cannot reach this app (check NEXT_PUBLIC_APP_URL and that /api/meetings/bot is public).` : "";
+}
 const PLATFORM_LABEL: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
 
 export type MeetingTruth = { inCall: boolean; state: "in_call" | "lobby" | "starting" | "not_started" | "silent" | "ended" | "notes" | "done" | "failed"; verdict: string; text: string };
@@ -592,10 +614,13 @@ export function describeMeeting(m: MeetingFacts, now = Date.now()): MeetingTruth
       else { state = "in_call"; verdict = `IN THE CALL. The bot is inside ${where} (last report ${ago(m.runnerAt)}).`; }
       break;
     case "waiting": state = "lobby"; verdict = `NOT IN THE CALL YET. The bot is in the waiting room of ${where}. The host must admit "${m.botName || "the bot"}".`; break;
-    case "joining":
-      if (!m.runnerAt && now - startedAt > BOT_NEVER_STARTED_MS) { state = "not_started"; verdict = `NOT IN THE CALL. The bot was started ${Math.round((now - startedAt) / 60000)} min ago and has never reported, so it most likely did not start. Tell the owner it failed, and offer to try again.`; }
-      else { state = "starting"; verdict = `NOT IN THE CALL YET. The bot is still starting${m.runnerAt ? " and connecting" : " on the cloud computer (the first run installs Chrome and takes a few minutes)"}. Do not say it has joined.`; }
+    case "joining": {
+      const stuck = stuckReason(m, now);
+      if (stuck) { state = "not_started"; verdict = `NOT IN THE CALL. ${stuck} Tell the owner it failed (with the reason), and offer to try again.`; }
+      else if (m.runnerAt) { state = "starting"; verdict = `NOT IN THE CALL YET. The bot program is running and is opening the meeting page. Do not say it has joined.`; }
+      else { state = "starting"; verdict = `NOT IN THE CALL YET. The bot is being set up on the cloud computer${m.setupStep ? ` (now: ${m.setupStep}${m.setupAt ? `, ${Math.max(0, Math.round((now - m.setupAt) / 1000))} s ago` : ""})` : ""}. The first time this takes 2-4 minutes. Do not say it has joined.`; }
       break;
+    }
     case "ended": case "processing": state = "ended"; verdict = `The call is over. The bot has left and the notes are being written.`; break;
     case "done": state = "done"; verdict = `The call is over and the notes are ready.`; break;
     case "failed": state = "failed"; verdict = `NOT IN THE CALL. The bot could not join${m.note ? `: ${m.note}` : "."}`; break;
@@ -604,6 +629,7 @@ export function describeMeeting(m: MeetingFacts, now = Date.now()): MeetingTruth
   const facts: string[] = [`Status: ${m.status}`, `Platform: ${PLATFORM_LABEL[m.platform ?? ""] || m.platform || "?"}`];
   if (m.botName) facts.push(`Name in the call: ${m.botName}`);
   if (m.status === "in_call" || m.status === "waiting" || m.status === "joining") facts.push(`Last report from the bot: ${ago(m.runnerAt)}`);
+  if (m.status === "joining" && !m.runnerAt) facts.push(`Setup step: ${m.setupStep || "not reported yet"}${m.setupAt ? ` (${ago(m.setupAt)})` : ""}`);
   if (m.joinedAt) facts.push(`In the call since: ${fmtDuration(Math.max(0, Math.round((now - m.joinedAt) / 1000)))}`);
   if (m.status === "in_call") {
     if (typeof m.peopleCount === "number") facts.push(`People in the call: ${m.peopleCount}`);

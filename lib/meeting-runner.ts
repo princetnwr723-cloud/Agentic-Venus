@@ -3,7 +3,7 @@
 // speaks with a virtual microphone or writes in the meeting chat, and reports everything to /api/meetings/bot. It has no secrets of its own:
 // only a key that works for this one meeting. The text below is written to the cloud computer as a file, so it must not contain a backtick
 // or a dollar-brace pair (lib/meeting-bot test checks that).
-export const RUNNER_VERSION = "1";
+export const RUNNER_VERSION = "2";
 
 export const RUNNER_JS = String.raw`
 import fs from "node:fs";
@@ -603,42 +603,100 @@ async function run() {
 run().catch((e) => { log("fatal: " + (e && e.stack)); return finish("failed", "The meeting bot failed: " + String((e && e.message) || e).slice(0, 160)); });
 `;
 
-/** Run once per meeting on the cloud computer: installs what is missing (Chrome, audio, ffmpeg, Node, the browser driver), then starts the bot. Safe to run again. */
+/**
+ * Run once per meeting on the cloud computer: installs what is missing (Chrome, audio, ffmpeg, Node, the browser driver), then starts the bot. Safe to run again.
+ * It reports every step to the app itself (type "setup"), because until the bot program runs nobody else can: a failed install used to leave the meeting on
+ * "joining" for ever. On any failure it sends the tail of its own log, so the owner reads the real reason ("could not download Google Chrome ...").
+ * Written to the computer as a file: no backtick and no dollar-brace pair in this text (lib/meeting-bot test checks that).
+ */
 export const SETUP_SH = String.raw`#!/bin/bash
 # usage: setup.sh <botId>
 H="$HOME/.venus-meet"
 mkdir -p "$H"
 cd "$H" || exit 1
 BOT="$1"
-exec >>"$H/$BOT.setup.log" 2>&1
+LOG="$H/$BOT.setup.log"
+exec >>"$LOG" 2>&1
 export DEBIAN_FRONTEND=noninteractive
+SUDO="sudo"
+SUDOE="sudo -E"
+if [ "$(id -u)" = "0" ]; then SUDO=""; SUDOE=""; fi
+CFGF="$H/$BOT.json"
+EP=$(sed -n 's/.*"endpoint":"\([^"]*\)".*/\1/p' "$CFGF" | head -1)
+TK=$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$CFGF" | head -1)
+
+# post <step> [true|false]: tell the app what the setup is doing (a failure also sends the end of the log)
+post() {
+  local okpart="" tailpart="" t=""
+  if [ "$2" = "false" ]; then
+    okpart=',"ok":false'
+    t=$(tail -n 14 "$LOG" 2>/dev/null | tr -d '"\\\r\t' | tr '\n' '|' | cut -c1-1400)
+    tailpart=",\"tail\":\"$t\""
+  fi
+  [ -n "$EP" ] && curl -sS -m 15 -X POST -H "content-type: application/json" -H "x-venus-meeting: $TK" \
+    --data "$(printf '{"botId":"%s","v":"2","events":[{"type":"setup","step":"%s"%s%s}]}' "$BOT" "$1" "$okpart" "$tailpart")" "$EP" >/dev/null 2>&1
+  return 0
+}
+step() { echo "$1" > "$H/$BOT.step"; echo "== $1"; post "$1"; }
+HB=""
+fail() { echo "FAILED: $1"; [ -n "$HB" ] && kill "$HB" 2>/dev/null; post "$1" false; exit 1; }
+
+step "starting the setup"
+# while a long install runs, say every 20 s that the script is alive
+( while true; do sleep 20; post "$(cat "$H/$BOT.step" 2>/dev/null)"; done ) &
+HB=$!
+
 need=""
 command -v google-chrome >/dev/null 2>&1 || need="$need chrome"
-command -v pactl >/dev/null 2>&1 || need="$need pulse"
-command -v paplay >/dev/null 2>&1 || need="$need pulse"
+{ command -v pactl >/dev/null 2>&1 && command -v paplay >/dev/null 2>&1; } || need="$need pulse"
 command -v ffmpeg >/dev/null 2>&1 || need="$need ffmpeg"
 command -v Xvfb >/dev/null 2>&1 || need="$need xvfb"
 command -v node >/dev/null 2>&1 || need="$need node"
 if [ -n "$need" ]; then
-  echo "installing:$need"
-  echo 'DPkg::Lock::Timeout "900";' | sudo tee /etc/apt/apt.conf.d/99locktimeout >/dev/null
-  sudo apt-get update -y
+  step "installing:$need (first time only, 2-4 minutes)"
+  echo 'DPkg::Lock::Timeout "900";' | $SUDO tee /etc/apt/apt.conf.d/99locktimeout >/dev/null
+  $SUDO apt-get update -y || echo "apt-get update had errors, going on"
   case "$need" in *chrome*)
-    curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo apt-get install -y /tmp/chrome.deb || sudo apt-get -f install -y ;;
-  esac
-  case "$need" in *pulse*) sudo apt-get install -y pulseaudio pulseaudio-utils ;; esac
-  case "$need" in *ffmpeg*) sudo apt-get install -y ffmpeg ;; esac
-  case "$need" in *xvfb*) sudo apt-get install -y xvfb ;; esac
-  case "$need" in *node*) curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs ;; esac
+    step "downloading Google Chrome"
+    curl -fsSL --retry 3 -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb || fail "could not download Google Chrome (no internet to dl.google.com?)"
+    step "installing Google Chrome"
+    $SUDO apt-get install -y /tmp/chrome.deb || $SUDO apt-get -f install -y
+    command -v google-chrome >/dev/null 2>&1 || fail "Google Chrome did not install"
+  ;; esac
+  case "$need" in *xvfb*)
+    step "installing the virtual screen"
+    $SUDO apt-get install -y xvfb
+    command -v Xvfb >/dev/null 2>&1 || fail "the virtual screen (xvfb) did not install"
+  ;; esac
+  case "$need" in *node*)
+    step "installing Node"
+    curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDOE bash - && $SUDO apt-get install -y nodejs
+    command -v node >/dev/null 2>&1 || fail "Node did not install"
+  ;; esac
+  # audio is optional: without it the bot still joins, reads the captions and writes in the meeting chat
+  case "$need" in *pulse*) step "installing audio"; $SUDO apt-get install -y pulseaudio pulseaudio-utils || echo "audio did not install (continuing without voice)" ;; esac
+  case "$need" in *ffmpeg*) step "installing ffmpeg"; $SUDO apt-get install -y ffmpeg || echo "ffmpeg did not install (continuing)" ;; esac
 fi
 if [ ! -d "$H/node_modules/playwright-core" ]; then
   if [ -d /home/user/runner/node_modules/playwright-core ]; then
     ln -sfn /home/user/runner/node_modules "$H/node_modules"
   else
+    step "installing the browser driver"
     [ -f package.json ] || echo '{"name":"venus-meet","private":true,"type":"module"}' > package.json
-    npm i playwright-core@1.49.1 --no-audit --no-fund --silent
+    npm i playwright-core@1.49.1 --no-audit --no-fund --silent || fail "could not install the browser driver (npm)"
   fi
 fi
-echo "setup done"
+[ -d "$H/node_modules/playwright-core" ] || fail "the browser driver (playwright-core) is missing"
+
+step "starting the bot program"
 nohup node "$H/runner.mjs" "$H/$BOT.json" >>"$H/$BOT.runner.log" 2>&1 &
+RP=$!
+sleep 10
+if ! kill -0 "$RP" 2>/dev/null; then
+  echo "--- the bot program ended within 10 seconds, its log:"
+  tail -n 12 "$H/$BOT.runner.log" 2>/dev/null
+  fail "the bot program stopped right after it started"
+fi
+kill "$HB" 2>/dev/null
+echo "setup done"
 `;
