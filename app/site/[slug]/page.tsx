@@ -1,5 +1,5 @@
 "use client";
-// A published website (https://<name>.mystore.agenticvenus.xyz). Anyone with the link sees it; each visit is counted (no cookies).
+// A published website (https://<name>.agenticvnus.xyz). Anyone with the link sees it; each visit is counted (no cookies).
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -41,7 +41,7 @@ export default function PublishedSite() {
   return (
     <main className="fixed inset-0 bg-black">
       <Frame doc={doc} title={s.title} backend={{ slug: String(slug), supabaseUrl: s.settings.supabaseUrl, supabaseKey: s.settings.supabaseKey }} />
-      <a href="https://agenticvenus.xyz" className="fixed bottom-3 right-3 rounded-full bg-black/60 px-3 py-1 text-[11px] text-white/80 backdrop-blur hover:text-white">Made with AgenticVenus</a>
+      <a href={`https://${process.env.NEXT_PUBLIC_SITES_DOMAIN || "agenticvnus.xyz"}`} className="fixed bottom-3 right-3 rounded-full bg-black/60 px-3 py-1 text-[11px] text-white/80 backdrop-blur hover:text-white">Made with AgenticVenus</a>
     </main>
   );
 }

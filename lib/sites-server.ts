@@ -1,4 +1,4 @@
-// Server-only. "Publish" puts an artifact online at  https://<name>.<SITES_DOMAIN>  (default mystore.agenticvenus.xyz).
+// Server-only. "Publish" puts an artifact online at  https://<name>.<SITES_DOMAIN>  (default agenticvnus.xyz).
 // Collections (written only by this server; firestore.rules denies every client):
 //   sites/{slug}                 the page + its settings (title, description, icon, optional own Supabase)
 //   siteStats/{slug}             visit counters (total, per day, referrers, devices, countries)
@@ -14,7 +14,7 @@ const sites = () => db().collection("sites");
 const stats = () => db().collection("siteStats");
 const data = () => db().collection("siteData");
 
-export const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "mystore.agenticvenus.xyz").replace(/^\.+|\.+$/g, "").toLowerCase();
+export const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "agenticvnus.xyz").replace(/^\.+|\.+$/g, "").toLowerCase();
 export const MAX_SITE_CHARS = 380_000;
 const MAX_SITES_PER_USER = 100;
 const RESERVED = new Set(["www", "app", "api", "admin", "mail", "ftp", "static", "assets", "cdn", "dashboard", "login", "account", "support", "help", "blog", "docs", "status"]);

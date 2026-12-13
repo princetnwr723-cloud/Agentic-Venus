@@ -1,5 +1,5 @@
 "use client";
-// Publish an artifact as a website on <name>.mystore.agenticvenus.xyz, plus its Website settings (title, icon, own Supabase) and Analytics.
+// Publish an artifact as a website on <name>.agenticvnus.xyz, plus its Website settings (title, icon, own Supabase) and Analytics.
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Check, Copy, ExternalLink, Globe, Loader2, Settings, Upload, X } from "lucide-react";
 import type { Artifact } from "@/lib/artifacts";
@@ -30,7 +30,7 @@ function Bars({ rows }: { rows: Array<{ name: string; count: number }> }) {
 export default function SitePanel({ artifact, chatId, tab: start, onClose }: { artifact: Artifact; chatId: string | null; tab: SiteTab; onClose: () => void }) {
   const [tab, setTab] = useState<SiteTab>(start);
   const [site, setSite] = useState<Site | null>(null);
-  const [domain, setDomain] = useState("mystore.agenticvenus.xyz");
+  const [domain, setDomain] = useState("agenticvnus.xyz");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");

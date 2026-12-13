@@ -9,13 +9,15 @@ import { clientIp, ipRuleFor, rateLimitOn, retryAfterSeconds, sharedLimiter } fr
 export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };
 
 // Published websites: https://<name>.<SITES_DOMAIN> shows the page of that name (the same page is also at /site/<name>).
-const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "mystore.agenticvenus.xyz").toLowerCase();
+const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "agenticvnus.xyz").toLowerCase();
+// These names are never websites: they stay the normal app (e.g. app.agenticvnus.xyz, www.agenticvnus.xyz). Keep in sync with RESERVED in lib/sites-server.ts.
+const RESERVED_SUBS = new Set(["www", "app", "api", "admin", "mail", "ftp", "static", "assets", "cdn", "dashboard", "login", "account", "support", "help", "blog", "docs", "status"]);
 
 export function middleware(req: NextRequest) {
   const host = (req.headers.get("host") || "").toLowerCase().split(":")[0];
   if (host.endsWith("." + SITES_DOMAIN) && !req.nextUrl.pathname.startsWith("/api/") && !req.nextUrl.pathname.startsWith("/_next/")) {
     const sub = host.slice(0, -(SITES_DOMAIN.length + 1));
-    if (/^[a-z0-9-]{3,40}$/.test(sub) && sub !== "www") {
+    if (/^[a-z0-9-]{3,40}$/.test(sub) && !RESERVED_SUBS.has(sub)) {
       const url = req.nextUrl.clone();
       url.pathname = `/site/${sub}`;
       return NextResponse.rewrite(url);

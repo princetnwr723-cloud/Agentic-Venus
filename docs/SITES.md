@@ -1,14 +1,27 @@
-# Published websites (mystore.agenticvenus.xyz)
+# Published websites (name.agenticvnus.xyz)
 
 The **Publish** button in the artifact window (right side) puts a page, app or deck online at
-`https://<name>.mystore.agenticvenus.xyz`. The same page also works at `https://<your app>/site/<name>`.
+`https://<name>.agenticvnus.xyz`. The same page also works at `https://<your app>/site/<name>`.
 
 ## One-time setup (Vercel + DNS)
-1. Vercel -> Project -> Settings -> Domains: add `mystore.agenticvenus.xyz` **and** the wildcard `*.mystore.agenticvenus.xyz`.
-2. DNS (where agenticvenus.xyz is managed): `CNAME  *.mystore  ->  cname.vercel-dns.com` and `CNAME  mystore  ->  cname.vercel-dns.com`.
-   For a wildcard domain Vercel needs its nameservers (or the `_acme-challenge` TXT record it shows you) to issue the certificate.
-3. Env (optional): `SITES_DOMAIN=mystore.agenticvenus.xyz` (this is the default), `SITES_STATS_TZ_MIN=330` for India days.
-4. Redeploy. `middleware.ts` rewrites `<name>.mystore.agenticvenus.xyz` to `/site/<name>`.
+1. **Nameservers (easiest, needed for the wildcard SSL).** At the registrar where you bought agenticvnus.xyz, set the nameservers to
+   `ns1.vercel-dns.com` and `ns2.vercel-dns.com`. (Wait 5 min to a few hours.)
+2. Vercel -> Project -> Settings -> Domains: add all three
+   - `agenticvnus.xyz` (main site, optional but recommended)
+   - `www.agenticvnus.xyz` (redirect to the main one, optional)
+   - `*.agenticvnus.xyz` (every published website)
+   Vercel then creates the DNS records and the wildcard certificate by itself (because it manages the nameservers).
+   If you keep your registrar's DNS instead: `A  @  -> 76.76.21.21`, `CNAME  *  -> cname.vercel-dns.com`, and add the `_acme-challenge` TXT record Vercel shows you for the wildcard.
+3. Env (Vercel -> Settings -> Environment Variables): `SITES_DOMAIN=agenticvnus.xyz` (this is the default), `SITES_STATS_TZ_MIN=330` for India days.
+   If the main app moves to the new domain also set `NEXT_PUBLIC_APP_URL=https://agenticvnus.xyz`.
+4. Redeploy. `middleware.ts` rewrites `<name>.agenticvnus.xyz` to `/site/<name>`.
+   These names are reserved and always stay the normal app: `www, app, api, admin, mail, ftp, static, assets, cdn, dashboard, login, account, support, help, blog, docs, status`.
+
+## If the main app also moves to the new domain
+- Firebase -> Authentication -> Settings -> Authorized domains: add `agenticvnus.xyz` and `www.agenticvnus.xyz`.
+- Paddle: webhook `https://agenticvnus.xyz/api/billing/paddle`, default payment link `https://agenticvnus.xyz/checkout`, approve the domain.
+- Google / other OAuth and Composio redirect URLs: add the new domain.
+- `desktop/config.json` -> `appUrl`.
 
 ## Website settings (button in the artifact window)
 Title, description, icon, "count visits", and **your own Supabase**: paste the project URL and the *anon / publishable* key
