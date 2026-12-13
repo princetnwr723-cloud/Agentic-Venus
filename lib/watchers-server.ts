@@ -40,9 +40,9 @@ export async function listProposals(uid: string, limit = 30): Promise<Proposal[]
 
 // ---------------------------------------------------------------- collecting signals (every source is optional and failure-tolerant)
 type Agent = Awaited<ReturnType<typeof loadAgent>>;
-export async function collectSignals(uid: string, s: Settings, now: number): Promise<{ signals: Signal[]; chatId: string | null }> {
+export async function collectSignals(uid: string, s: Settings, now: number, from?: string): Promise<{ signals: Signal[]; chatId: string | null }> {
   let agent: Agent;
-  try { agent = await loadAgent(uid); } catch { return { signals: [], chatId: null }; }
+  try { agent = await loadAgent(uid, from); } catch { return { signals: [], chatId: null }; }
   const ctx = makeCtx(uid, agent.chatId);
   const call = async (name: string, args: Record<string, unknown>) => {
     try { const r = await callTool(agent.connectors, name, args, false, { ctx }); return r.ok ? r.text : null; } catch { return null; }

@@ -9,6 +9,8 @@ import { brainContext } from "@/lib/learning";
 import { notifyOwner } from "@/lib/channels";
 import { audit } from "@/lib/audit";
 import { withNext } from "@/lib/suggest";
+import { autoPatch, connectedSources, freshSince, nextCheckAt, pickDue, renderExtras, suggestTools } from "@/lib/brief-plus-core";
+import { bestAgent, hasAppDevice, readExtras } from "@/lib/brief-extras-server";
 import { collectSignals, listProposals } from "@/lib/watchers-server";
 import { DEFAULT_SETTINGS } from "@/lib/watchers-core";
 import {
@@ -41,7 +43,7 @@ export async function saveBriefSettings(uid: string, patch: Record<string, unkno
   const { lastDay: _a, lastAt: _b, lastResult: _c, ...base } = cur;
   const next = cleanBrief({ ...base, ...patch });
   await settingsRef(uid).set(clean(next), { merge: true });
-  await index().doc(uid).set({ enabled: next.enabled, updatedAt: Date.now() }, { merge: true });
+  await index().doc(uid).set({ enabled: next.enabled, nextAt: 0, updatedAt: Date.now() }, { merge: true });
   return next;
 }
 
@@ -72,35 +74,47 @@ export async function runBriefForUser(uid: string, now = Date.now(), o: { force?
 
   try {
     const watch = { ...DEFAULT_SETTINGS, enabled: true, sources: s.sources, leadHours: 36, tzOffsetMin: tzOffsetMin(now, s.tz) };
-    const { signals, chatId: found } = await collectSignals(uid, watch, now);
-    const chatId = o.chatId || found;
-    if (!chatId) { await undo(); return { sent: false, why: "no chat yet" }; }
+    const best = await bestAgent(uid);
+    const chatId = o.chatId || best?.chatId;
+    if (!best || !chatId) { await undo(); return { sent: false, why: "no chat yet" }; }
+    const connected = connectedSources(best.connectors);
+    watch.sources = s.sources.filter((x) => connected.includes(x));
+    const { signals } = await collectSignals(uid, watch, now, best.chatId);
 
-    const pending = (await listProposals(uid, 60).catch(() => [])).filter((p) => p.status === "pending").length;
+    const open = (await listProposals(uid, 60).catch(() => [])).filter((p) => p.status === "pending");
+    for (const p of open) if (p.source === "meeting") signals.push({ source: "meeting", id: p.id, title: p.title.replace(/^Do:\s*/i, "") });
+    const pending = open.filter((p) => p.source !== "meeting").length;
     const data = buildBrief(signals, now, s, pending);
-    if (isEmptyBrief(data) && !o.force) {
+    const found = await readExtras(uid, best, signals);
+    const titles = [...data.reply, ...data.code, ...data.actions, ...data.broken].map((x) => x.title);
+    const prev = await userDoc(uid).collection("briefs").orderBy("at", "desc").limit(1).get().catch(() => null);
+    const suggest = suggestTools(best.connectors, await hasAppDevice(uid))[0];
+    const extras = { ...found, fresh: freshSince(titles, prev?.docs[0]?.data().titles as string[] | undefined), suggest };
+    const quiet = isEmptyBrief(data) && !found.failed.length && !found.promises.length;
+    if (quiet && !o.force) {
       await settingsRef(uid).set({ lastResult: "nothing to report", lastAt: now }, { merge: true });
       return { sent: false, why: "nothing to report" };
     }
 
-    const plain = renderBrief(data, now, s);
+    const more = renderExtras(extras);
+    const plain = [renderBrief(data, now, s), more].filter(Boolean).join("\n");
     let text = plain, next: string[] = [], mode: "ai" | "plain" = "plain";
     try {
-      const agent = await loadAgent(uid, chatId);
+      const agent = await loadAgent(uid, best.chatId);
       const ctx = await brainContext(uid, chatId, "daily priorities, work, clients, deadlines").catch(() => ({ role: "", mem: "" }));
       const raw = await withTimeout(callProvider({
         provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 700,
-        messages: [{ role: "user", content: briefPrompt(data, { name: agent.name, role: ctx.role, profile: ctx.mem, now, tz: s.tz, lang: s.lang }) }],
+        messages: [{ role: "user", content: briefPrompt(data, { extra: more, name: agent.name, role: ctx.role, profile: ctx.mem, now, tz: s.tz, lang: s.lang }) }],
       }), 30_000);
       const r = parseBriefReply(raw);
       if (r && looksGrounded(r.message, plain)) { text = r.message.startsWith("☀") ? r.message : `☀️ ${r.message}`; next = r.next; mode = "ai"; }
     } catch { /* the plain brief is already good */ }
 
-    if (o.force && signals.length === 0) text += "\n\nTip: connect Gmail, Google Calendar or GitHub (Connectors) and this brief fills with your real day.";
+    if (mode === "ai" && found.failed.length) text += `\n⚠️ Could not read: ${found.failed.join(", ")}`;
     const chat = userDoc(uid).collection("chats").doc(chatId);
     await chat.update({ messages: FieldValue.arrayUnion({ role: "assistant", content: withNext(text, next), at: Date.now() }) }).catch(() => {});
     await notifyOwner(uid, chatId, text).catch(() => {});
-    await userDoc(uid).collection("briefs").doc(due.day).set(clean({ text, at: now, mode, items: data.today.length + data.reply.length + data.code.length + data.broken.length + data.actions.length })).catch(() => {});
+    await userDoc(uid).collection("briefs").doc(due.day).set(clean({ text, titles, at: now, mode, items: data.today.length + data.reply.length + data.code.length + data.broken.length + data.actions.length })).catch(() => {});
     await settingsRef(uid).set({ lastResult: `sent (${mode})`, lastAt: now }, { merge: true }).catch(() => {});
     await audit(uid, { kind: "morning_brief", chatId, text: `${mode} brief sent` }).catch(() => {});
     return { sent: true, why: "sent", text, mode };
@@ -113,14 +127,37 @@ export async function runBriefForUser(uid: string, now = Date.now(), o: { force?
 /** Called by the scheduler every few minutes: sends the brief to everyone whose hour has come. */
 export async function tickBriefs(now = Date.now(), maxUsers = 25, budgetMs = 45_000): Promise<{ checked: number; sent: number }> {
   const t0 = Date.now();
-  const q = await index().where("enabled", "==", true).limit(150).get().catch(() => null);
+  const q = await index().where("enabled", "==", true).limit(1000).get().catch(() => null);
+  const rows: { id: string; nextAt?: number }[] = (q?.docs ?? []).map((d: { id: string; data(): { nextAt?: unknown } }) => ({ id: d.id, nextAt: d.data().nextAt as number | undefined }));
   let checked = 0, sent = 0;
-  for (const d of q?.docs ?? []) {
-    if (checked >= maxUsers || Date.now() - t0 > budgetMs) break;
+  for (const row of pickDue(rows, now, maxUsers)) {
+    if (Date.now() - t0 > budgetMs) break;
     checked++;
-    try { if ((await runBriefForUser(d.id, now)).sent) sent++; } catch { /* one owner never blocks the others */ }
+    let why = "failed";
+    try { const r = await runBriefForUser(row.id, now); why = r.why; if (r.sent) sent++; } catch { /* one owner never blocks the others */ }
+    const nextAt = nextCheckAt(why, await getBriefSettings(row.id), now);
+    await index().doc(row.id).set({ nextAt }, { merge: true }).catch(() => {});
   }
   return { checked, sent };
+}
+
+/** What the website and the app call when opened: auto setup, catch-up of a due brief, and the current state. */
+export async function openBrief(uid: string, action: "sync" | "save" | "now", body: Record<string, unknown>) {
+  const exists = (await settingsRef(uid).get()).exists;
+  const auto = autoPatch(exists ? await getBriefSettings(uid) : null, body);
+  if (auto) await saveBriefSettings(uid, auto);
+  if (action === "save") {
+    const patch: Record<string, unknown> = {};
+    for (const k of ["enabled", "hour", "minute"]) if (body[k] !== undefined) patch[k] = body[k];
+    await saveBriefSettings(uid, patch);
+  } else {
+    const run = runBriefForUser(uid, Date.now(), { force: action === "now" });
+    if (action === "now") await run; else await run.catch(() => {}); // a failed catch-up never hides the panel
+  }
+  const last = await userDoc(uid).collection("briefs").orderBy("at", "desc").limit(1).get();
+  const d = last.docs[0]?.data() as { text: string; at: number } | undefined;
+  const agent = await bestAgent(uid);
+  return { settings: await getBriefSettings(uid), brief: d ? { text: d.text, at: d.at } : null, suggestions: suggestTools(agent?.connectors ?? {}, await hasAppDevice(uid)) };
 }
 
 export async function briefStatus(uid: string, now = Date.now()): Promise<string> {

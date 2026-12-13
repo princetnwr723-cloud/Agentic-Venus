@@ -30,6 +30,10 @@ export const BRIEF_TOOLS: Def[] = [
       if (a.max_items !== undefined) patch.maxItems = a.max_items;
       if (a.self_wake !== undefined) patch.selfWake = optBool(a.self_wake);
       await saveBriefSettings(c.uid, patch);
+      if (a.timezone !== undefined) {
+        const { getAdminDb } = await import("@/lib/firebase-admin");
+        await getAdminDb().collection("users").doc(c.uid).collection("brief").doc("settings").set({ tzManual: true }, { merge: true });
+      }
       return `Saved.\n${await briefStatus(c.uid)}${a.timezone === undefined ? "\nNOTE: no timezone was given, so the saved one is used. Ask the owner for theirs and fix it with brief.setup (timezone)." : ""}`;
     },
   },
