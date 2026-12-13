@@ -6,6 +6,7 @@ import { semanticRank } from "@/lib/semantic-server";
 import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent, type Agent } from "@/lib/voice-calls";
 import { categoriesOf, rankSkillList, scoreSkills, skillsPromptBlock, SKILL_FULL_MIN } from "@/lib/skills-core";
+import { libraryPromptBlock } from "@/lib/skill-library";
 import { MEMORY_CAP, SOUL_CAP, addLogLine, agentFilesPrompt, defaultMemory, defaultSoul } from "@/lib/agent-files";
 import { INJECTION_PATTERNS } from "@/lib/shield";
 import { verifyResult } from "@/lib/critic";
@@ -374,6 +375,7 @@ export async function brainContext(uid: string, chatId: string, query = ""): Pro
   if (profile.length) parts.push("WHAT YOU KNOW ABOUT YOUR OWNER (use it naturally, never recite it):\n" + (await pick(uid, chatId, profile, query, 30)).map((m) => `- ${m.text}`).join("\n"));
   if (shown.length) parts.push(shown.map((m) => `- ${m.kind === "lesson" ? "(lesson) " : ""}${m.text}`).join("\n"));
   parts.push(...skillsPromptBlock(skills, query, { full: 2, fullChars: 3000 }));
+  parts.push(...libraryPromptBlock(query));
   return { role, mem: parts.join("\n\n") };
 }
 

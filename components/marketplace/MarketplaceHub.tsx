@@ -66,6 +66,7 @@ export default function MarketplaceHub() {
     return () => { live = false; };
   }, [user]);
 
+  const [limit, setLimit] = useState(60);
   const all = useMemo(() => [...BUILTIN, ...community], [community]);
   const cats = useMemo(() => categoriesOf(filterListings(all, { kind: tab, source: src })), [all, tab, src]);
   const catNow = cats.includes(cat) ? cat : "all";
@@ -172,9 +173,10 @@ export default function MarketplaceHub() {
           <p className="mt-16 text-center text-sm text-muted">Nothing matches. Try another word, or share your own.</p>
         ) : (
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((l) => <Card key={l.id} l={l} onOpen={() => openListing(l)} />)}
+            {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => openListing(l)} />)}
           </div>
         )}
+        {shown.length > limit && <button onClick={() => setLimit(limit + 60)} className={`${btnGhost} mx-auto mt-4 block`}>Show more ({shown.length - limit} left)</button>}
       </div>
 
       {open && (

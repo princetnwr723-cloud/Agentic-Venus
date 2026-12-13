@@ -1,3 +1,4 @@
+import { LIBRARY } from "@/lib/skill-library";
 // The built-in (official) marketplace catalog. Plain data: add a row and it shows up, no other change needed.
 // Agents come from the existing team catalog (lib/team-catalog.ts) plus a few flagship agents that ship with their own skills.
 import { CATALOG, personaOf } from "@/lib/team-catalog";
@@ -204,5 +205,10 @@ const AUTOMATIONS: Listing[] = [
     "Write 3 LinkedIn post drafts about {{topic}} in a clear, personal voice (one story, one lesson, one opinion). Add the best day and time to post each. Drafts only, never post.", { mode: "lite", tags: ["linkedin"] }),
 ];
 
-export const BUILTIN: Listing[] = [...FLAGSHIPS, ...AGENTS_FROM_TEAM, ...SKILLS, ...AUTOMATIONS];
+const GALLERY: Listing[] = LIBRARY.map((s) => ({
+  id: s.id, kind: "skill", name: s.name, tagline: s.description, category: s.category, tags: s.tags,
+  author: "AgenticVenus", official: true, skill: { name: s.name, description: s.description, instructions: s.instructions },
+}));
+
+export const BUILTIN: Listing[] = [...FLAGSHIPS, ...AGENTS_FROM_TEAM, ...SKILLS, ...AUTOMATIONS, ...GALLERY];
 export const BUILTIN_BY_ID = new Map(BUILTIN.map((l) => [l.id, l]));

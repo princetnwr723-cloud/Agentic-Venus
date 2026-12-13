@@ -292,7 +292,7 @@ const SPECS: Spec[] = [
     verify: ["The saved line is short and factual"],
   },
   {
-    id: "skill.install", label: "Learn or install a skill", tools: ["skill.install", "skill.list", "skill.read", "skill.save"],
+    id: "skill.install", label: "Learn or install a skill", tools: ["skill.install", "skill.list", "skill.search", "skill.read", "skill.save"],
     kw: [r`\bskills?\b`, r`\binstall\b.{0,20}\b(this|a)\b.{0,10}\bskill\b`, r`\bnpx\b.{0,30}\bskills?\b`, r`\bteach (yourself|you)\b`],
     t: ["Install this skill: {a}", "ye skill install karo: {a}", "learn how to {a} and save it as a skill", "list my skills and load the one for {a}"],
     a: ["a GitHub skill repo link", "pasted markdown instructions", "an npx skill command", "how to write weekly reports", "our brand voice guide"],

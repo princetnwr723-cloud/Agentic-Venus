@@ -1,6 +1,7 @@
 import { auth } from "@/lib/firebase";
 import { hybrid } from "@/lib/bm25";
 import { parseSkillMarkdown as parseSkillMd, rankSkillList, skillsPromptBlock } from "@/lib/skills-core";
+import { libraryPromptBlock } from "@/lib/skill-library";
 import { agentFilesPrompt } from "@/lib/agent-files";
 import { parseJsonLoose, slugOf, stepCountOf } from "@/lib/learn-utils";
 import type { ProviderId } from "@/lib/providers";
@@ -141,6 +142,7 @@ export function brainPrompt(brain: Brain, text: string, opts: { noSkills?: boole
   const mems = all.length > 12 ? pickMem(all, text, 20) : all;
   if (mems.length) parts.push("## What you remember in THIS chat\n" + mems.map((m) => `- ${m.kind === "lesson" ? "(lesson) " : ""}${m.text}`).join("\n"));
   parts.push(...skillsPromptBlock(brain.skills, text, opts.noSkills ? { full: 2, fullChars: 2500, index: false } : { full: 2, fullChars: 3000 }));
+  parts.push(...libraryPromptBlock(text));
   return parts.length ? "\n\n" + parts.join("\n\n") : "";
 }
 

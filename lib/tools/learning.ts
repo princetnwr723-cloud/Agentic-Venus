@@ -1,3 +1,4 @@
+import { findLibrarySkill, searchLibrary } from "@/lib/skill-library";
 import type { Def } from "./plugins";
 import { getAdminDb } from "@/lib/firebase-admin";
 import {
@@ -172,6 +173,11 @@ export const LEARNING_TOOLS: Def[] = [
     },
   },
   {
+    name: "skill.search", risk: "read", params: "query:string",
+    description: "Search the 1000 built-in professional skills (marketing, code, sales, design, finance and more). Then load one with skill.read.",
+    run: async (args) => searchLibrary(s(args.query, 300), 8).map((k) => `- ${k.name}: ${k.description}`).join("\n") || "No built-in skill matches. Try the field and the job, for example 'instagram calendar'.",
+  },
+  {
     name: "skill.list", risk: "read", params: "",
     description: "List the skills you have learned or installed (name, type, what it is for, track record).",
     run: async (_a, _c, ctx) => {
@@ -188,7 +194,10 @@ export const LEARNING_TOOLS: Def[] = [
     run: async (a, _c, ctx) => {
       const c = need(ctx);
       const k = await getSkill(c.uid, c.chatId, s(a.name, 80));
-      if (!k) return `No skill named "${s(a.name, 80)}". Use skill.list to see the names.`;
+      if (!k) {
+        const lib = findLibrarySkill(s(a.name, 80));
+        return lib ? `# Skill: ${lib.name} (built-in)\n${lib.instructions}` : `No skill named "${s(a.name, 80)}". Use skill.list or skill.search.`;
+      }
       const files = Object.keys(k.files ?? {});
       return `# Skill: ${k.name} (v${k.version ?? 1}${k.trial ? ", on trial" : ""})\n${k.instructions.slice(0, 12000)}${files.length ? `\n\nFiles (load one with skill.file): ${files.join(", ")}` : ""}`;
     },

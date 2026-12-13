@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Brain as BrainIcon, Lightbulb, Plus, Search, Share2, ShieldAlert, Sparkles, Trash2, UserRound } from "lucide-react";
+import SkillGallery from "@/components/skills/SkillGallery";
 import BotAvatar from "@/components/BotAvatar";
 import { avatarFor } from "@/lib/avatar-activity";
 import { useAuth } from "@/lib/auth-context";
@@ -595,6 +596,7 @@ export default function SkillsPage() {
             </div>
           </>
         )}
+        <SkillGallery />
       </div>
     </div>
   );
