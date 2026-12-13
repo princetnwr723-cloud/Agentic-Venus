@@ -1,6 +1,5 @@
 // Server-only. The extra reading the brief does, only from tools the owner has connected.
 import { getAdminDb } from "@/lib/firebase-admin";
-import { loadAgent } from "@/lib/voice-calls";
 import { callTool } from "@/lib/tools/registry";
 import { makeCtx } from "@/lib/tools/connectors";
 import { parseGmailRows, type Signal } from "@/lib/watchers-core";
@@ -8,23 +7,12 @@ import { findPromises } from "@/lib/brief-plus-core";
 
 const user = (uid: string) => getAdminDb().collection("users").doc(uid);
 
-/** Connectors are saved per chat: use the recent chat that has the most of them. */
-export async function bestAgent(uid: string) {
-  const q = await user(uid).collection("chats").orderBy("createdAt", "desc").limit(8).get();
-  let best: Awaited<ReturnType<typeof loadAgent>> | null = null;
-  for (const d of q.docs) {
-    const a = await loadAgent(uid, d.id).catch(() => null);
-    if (a && (!best || Object.keys(a.connectors).length > Object.keys(best.connectors).length)) best = a;
-  }
-  return best;
-}
-
 export async function hasAppDevice(uid: string): Promise<boolean> {
   const q = await user(uid).collection("devices").limit(1).get().catch(() => null);
   return Boolean(q && !q.empty);
 }
 
-export async function readExtras(uid: string, agent: NonNullable<Awaited<ReturnType<typeof bestAgent>>>, signals: Signal[]) {
+export async function readExtras(uid: string, agent: { chatId: string; connectors: Record<string, string> }, signals: Signal[]) {
   const ctx = makeCtx(uid, agent.chatId);
   const failed: string[] = [];
   const call = async (label: string, name: string, args: Record<string, unknown>) => {

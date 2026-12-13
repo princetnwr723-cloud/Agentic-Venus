@@ -13,6 +13,7 @@ import AboutModal from "@/components/dashboard/AboutModal";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import type { SettingsSection } from "@/components/dashboard/SettingsModal";
 import { useInbox } from "@/lib/inbox";
+import { useBrief } from "@/components/BriefCenter";
 import { useShortcuts } from "@/lib/shortcuts";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
@@ -75,6 +76,10 @@ export default function Sidebar({
   const chats = useMemo(() => allChats.filter((c) => !c.archived), [allChats]);
   const searchRef = useRef<HTMLInputElement>(null);
   const inbox = useInbox(chats, activeId);
+  const brief = useBrief();
+  const inboxCount = inbox.count + (brief.unread ? 1 : 0);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("inbox") === "1") setInboxOpen(true); }, []);
+  useEffect(() => { if (inboxOpen) brief.markRead(); }, [inboxOpen, brief.markRead, brief.data?.brief?.at]);
   const { profile } = useProfile();
   const [theme, setTheme] = useTheme();
   // the sidebar shows the owner's NAME (never the email)
@@ -308,7 +313,7 @@ export default function Sidebar({
           >
             <Inbox size={17} className="shrink-0" />
             Inbox
-            {inbox.count > 0 && <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{inbox.count}</span>}
+            {inboxCount > 0 && <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{inboxCount}</span>}
           </button>
           {([
             { key: "connectors", label: "Connectors", hint: "all apps", icon: <Plug size={17} />, go: () => router.push("/connectors") },
@@ -478,6 +483,7 @@ export default function Sidebar({
         open={inboxOpen}
         onClose={() => setInboxOpen(false)}
         items={inbox.items}
+        brief={brief}
         onOpenChat={(id) => { inbox.mark([id]); setInboxOpen(false); onSelect(id); }}
         onMarkAll={inbox.markAll}
       />

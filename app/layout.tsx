@@ -4,7 +4,6 @@ import { AuthProvider } from "@/lib/auth-context";
 import { KeysProvider } from "@/lib/keys-context";
 import LimitModal from "@/components/LimitModal";
 import NativeBridge from "@/components/NativeBridge";
-import BriefCenter from "@/components/BriefCenter";
 import RunKeeper from "@/components/agent/RunKeeper";
 import ThemeProvider from "@/components/ThemeProvider";
 import I18nEngine from "@/components/I18nEngine";
@@ -54,7 +53,6 @@ export default function RootLayout({
           <LimitModal />
           <NativeBridge />
           <RunKeeper />
-          <BriefCenter />
           <ThemeProvider />
           <I18nEngine />
         </AuthProvider>

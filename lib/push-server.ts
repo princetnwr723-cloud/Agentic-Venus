@@ -71,13 +71,13 @@ function shape(text: string) {
 }
 
 /** Sends a push to every phone of the owner. Returns how many were delivered to FCM. Bad tokens are removed. */
-export async function pushToOwner(uid: string, chatId: string, text: string): Promise<number> {
+export async function pushToOwner(uid: string, chatId: string, text: string, link?: string): Promise<number> {
   const docs = (await devicesOf(uid).get()).docs.filter((d) => Boolean((d.data() as Partial<Device>).token));
   if (!docs.length) return 0;
 
   const { title, body } = shape(text);
   const kind = /^(⏸️|🔐)|approv|payment/i.test(text) ? "needs_you" : "update";
-  const url = `/dashboard?chat=${encodeURIComponent(chatId)}`;
+  const url = link ?? `/dashboard?chat=${encodeURIComponent(chatId)}`;
 
   getAdminDb(); // makes sure the admin app exists
   const res = await getMessaging().sendEach(

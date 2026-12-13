@@ -6,6 +6,7 @@ import BotAvatar from "@/components/BotAvatar";
 import { avatarFor } from "@/lib/avatar-activity";
 import type { InboxItem } from "@/lib/inbox";
 import { splitSuggestions } from "@/lib/suggest";
+import BriefCard, { type Brief } from "@/components/BriefCenter";
 
 function ago(at: number): string {
   const m = Math.max(0, Math.round((Date.now() - at) / 60_000));
@@ -16,13 +17,14 @@ function ago(at: number): string {
 }
 
 export default function InboxPanel({
-  open, onClose, items, onOpenChat, onMarkAll,
+  open, onClose, items, onOpenChat, onMarkAll, brief,
 }: {
   open: boolean;
   onClose: () => void;
   items: InboxItem[];
   onOpenChat: (id: string) => void;
   onMarkAll: () => void;
+  brief: Brief;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -50,6 +52,7 @@ export default function InboxPanel({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <BriefCard brief={brief} />
           {items.length === 0 ? (
             <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
               <BotAvatar color="bd.cw-mint:#1fb99a" size={72} />

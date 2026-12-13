@@ -1,6 +1,6 @@
 "use client";
+// The daily brief inside the Inbox: the card, and the hook that sets it up, catches up a missed one and tracks "unread".
 import { useCallback, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 
 type State = {
@@ -8,17 +8,15 @@ type State = {
   brief: { text: string; at: number } | null;
   suggestions: { id: string; label: string; why: string }[];
 };
+const SEEN = "av:brief:seen";
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** Sets the brief up by itself, catches up a missed one when the site or app is opened, and shows it. */
-export default function BriefCenter() {
+export function useBrief() {
   const { user } = useAuth();
-  const path = usePathname();
   const [data, setData] = useState<State | null>(null);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const show = Boolean(user) && path?.startsWith("/dashboard");
+  const [seen, setSeen] = useState(0);
 
   const send = useCallback(async (action: string, extra: Record<string, unknown> = {}) => {
     if (!user) return;
@@ -33,41 +31,47 @@ export default function BriefCenter() {
   }, [user]);
 
   useEffect(() => {
-    if (!show) return;
+    try { setSeen(Number(localStorage.getItem(SEEN)) || 0); } catch { /* private mode */ }
     let last = 0;
-    const sync = () => { if (document.visibilityState === "visible" && Date.now() - last > 15 * 60_000) { last = Date.now(); void send("sync"); } };
+    const sync = () => { if (document.visibilityState === "visible" && Date.now() - last > 5 * 60_000) { last = Date.now(); void send("sync"); } };
     sync();
     const t = setInterval(sync, 60_000);
     document.addEventListener("visibilitychange", sync);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", sync); };
-  }, [show, send]);
+  }, [send]);
 
-  if (!show) return null;
+  const at = data?.brief?.at ?? 0;
+  const markRead = useCallback(() => {
+    if (!at) return;
+    setSeen(at);
+    try { localStorage.setItem(SEEN, String(at)); } catch { /* private mode */ }
+  }, [at]);
+
+  return { data, busy, error, send, unread: at > seen, markRead };
+}
+
+export type Brief = ReturnType<typeof useBrief>;
+
+export default function BriefCard({ brief }: { brief: Brief }) {
+  const { data, busy, error, send } = brief;
   const s = data?.settings;
   return (
-    <>
-      <button onClick={() => setOpen(!open)} aria-label="Daily brief" className="fixed right-3 bottom-28 z-40 h-10 w-10 rounded-full border border-white/10 bg-neutral-900 text-lg shadow-lg">☀️</button>
-      {open && (
-        <div role="dialog" aria-label="Daily brief" className="fixed right-3 bottom-40 z-40 max-h-[65vh] w-[min(92vw,380px)] overflow-y-auto rounded-2xl border border-white/10 bg-neutral-900 p-4 text-sm text-neutral-100 shadow-2xl">
-          <div className="mb-3 flex items-center justify-between">
-            <b>Daily brief</b>
-            <button onClick={() => setOpen(false)} aria-label="Close">✕</button>
-          </div>
-          {s && (
-            <div className="mb-3 flex items-center gap-2">
-              <input type="checkbox" aria-label="Brief on" checked={s.enabled} onChange={(e) => send("save", { enabled: e.target.checked })} />
-              <input type="time" aria-label="Brief time" value={`${two(s.hour)}:${two(s.minute)}`} onChange={(e) => { const [hour, minute] = e.target.value.split(":").map(Number); if (e.target.value) void send("save", { hour, minute }); }} className="rounded bg-neutral-800 px-2 py-1" />
-              <span className="truncate text-neutral-400">{s.tz}</span>
-            </div>
-          )}
-          <button disabled={busy} onClick={() => send("now")} className="mb-3 rounded-lg bg-white px-3 py-1.5 text-black disabled:opacity-50">{busy ? "Working…" : "Send now"}</button>
-          {error && <p className="mb-2 text-red-400">{error}</p>}
-          <div className="whitespace-pre-wrap">{data?.brief?.text ?? "No brief yet."}</div>
-          {data?.suggestions.map((t) => (
-            <a key={t.id} href="/connectors" className="mt-2 block rounded-lg border border-white/10 p-2">+ {t.label}<span className="block text-neutral-400">{t.why}</span></a>
-          ))}
-        </div>
-      )}
-    </>
+    <section aria-label="Daily brief" className="mb-2 rounded-2xl border border-line p-3 text-[13px] text-ink">
+      <div className="flex flex-wrap items-center gap-2">
+        <b className="mr-auto">☀️ Daily brief</b>
+        {s && (
+          <>
+            <input type="checkbox" aria-label="Brief on" checked={s.enabled} onChange={(e) => send("save", { enabled: e.target.checked })} />
+            <input type="time" aria-label="Brief time" title={s.tz} value={`${two(s.hour)}:${two(s.minute)}`} onChange={(e) => { const [hour, minute] = e.target.value.split(":").map(Number); if (e.target.value) void send("save", { hour, minute }); }} className="rounded-lg bg-panel2 px-2 py-1" />
+          </>
+        )}
+        <button type="button" disabled={busy} onClick={() => send("now")} className="press rounded-full border border-line px-3 py-1 disabled:opacity-50">{busy ? "Working…" : "Send now"}</button>
+      </div>
+      {error && <p className="mt-2 text-red-400">{error}</p>}
+      <div className="mt-2 whitespace-pre-wrap break-words leading-relaxed">{data?.brief?.text ?? (s ? `Your first brief arrives at ${two(s.hour)}:${two(s.minute)} (${s.tz}).` : "Loading…")}</div>
+      {data?.suggestions.map((t) => (
+        <a key={t.id} href="/connectors" className="mt-2 block rounded-xl border border-line p-2">+ {t.label}<span className="block text-muted">{t.why}</span></a>
+      ))}
+    </section>
   );
 }
