@@ -3,9 +3,13 @@ import type { AvatarColor } from "@/lib/bots";
 export type Tool = "pc" | "code" | "video" | "research" | "think" | "email";
 export type Member = { id: string; name: string; title: string; cat: string; tool: Tool; color: AvatarColor; skill: string };
 
-const COLORS: AvatarColor[] = ["teal", "amber", "violet", "sky", "coral", "sage"];
+// the new cube buddies, so every teammate looks different
+const COLORS: AvatarColor[] = [
+  "bd.cw-violet:#7c4dff", "bd.cw-orange:#f5a524", "bd.cw-blue:#2f6df6", "bd.cw-mint:#1fb99a", "bd.cw-pink:#e6338f", "bd.cw-sky:#38bdf8", "bd.cw-indigo:#4f46e5",
+  "bd.cw-red:#ef4444", "bd.cw-tower:#6366f1", "bd.cw-visor:#14b8a6", "bd.cw-slab-teal:#14b8a6", "bd.cw-slab-orange:#fb923c", "bd.cw-slab-violet:#8b5cf6",
+];
 let n = 0;
-const m = (id: string, name: string, title: string, cat: string, tool: Tool, skill: string): Member => ({ id, name, title, cat, tool, color: COLORS[n++ % 6], skill });
+const m = (id: string, name: string, title: string, cat: string, tool: Tool, skill: string): Member => ({ id, name, title, cat, tool, color: COLORS[n++ % COLORS.length], skill });
 
 export const CATALOG: Member[] = [
   m("chief", "Chief", "Chief of staff", "Leadership", "think", "Turns big goals into a plan, picks the right specialists, tracks progress and reports back in one clear message."),
@@ -72,6 +76,7 @@ export const CATALOG: Member[] = [
   m("screen", "Screen", "Resume screener", "Finance & People", "think", "Scores resumes against a role and explains the ranking."),
   m("tutor", "Tutor", "Learning coach", "Finance & People", "think", "Teaches any topic step by step with examples and quizzes."),
 ];
+CATALOG[0].color = "bd.cw-orb:#7c6cff"; // Chief looks the same as the Chief coworker
 
 export const byId = (id: string) => CATALOG.find((x) => x.id === id);
 export const CATEGORIES = Array.from(new Set(CATALOG.map((x) => x.cat)));

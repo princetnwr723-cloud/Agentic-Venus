@@ -357,8 +357,8 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     return await runSliceCore({
       S, run, uid, runId, startedAt, state, deps, opts, emit, finish, cleanup,
       io: {
-        postToChat: async (text, at) => { await chatRef(uid, run.chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: text, at }) }).catch(() => {}); },
-        notify: (text) => runAfter(notifyOwner(uid, run.chatId, plainRich(text))),
+        postToChat: async (text, at) => { if (run.source?.startsWith("team:")) return; await chatRef(uid, run.chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: text, at }) }).catch(() => {}); },
+        notify: (text) => { if (run.source?.startsWith("team:") && text.startsWith("Done:")) return; runAfter(notifyOwner(uid, run.chatId, plainRich(text))); },
         kick: () => kick(uid, runId, run.chatId, o.origin),
         afterDone: () => runAfter(sweepMemories(uid, run.chatId)),
         link: `${o.origin}/dashboard`,

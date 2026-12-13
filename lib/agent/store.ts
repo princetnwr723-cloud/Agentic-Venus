@@ -26,6 +26,8 @@ export type RunDoc = {
   status: RunStatus; round: number; createdAt: number; updatedAt: number; endedAt?: number;
   lease: { owner: string; until: number } | null;
   stopRequested?: boolean;
+  /** the run hit its round limit, so the answer may be unfinished */
+  incomplete?: boolean;
   pending: Pending | null; reply: Reply | null; takeover?: Takeover | null;
   usage: Usage; costMicros: number; calls: number; compactions: number; tainted: boolean;
   stateVer: number; stateChunks: number;

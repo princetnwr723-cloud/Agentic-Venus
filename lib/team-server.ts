@@ -12,7 +12,8 @@ import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
 import { notifyOwner } from "@/lib/channels";
 import { byId, CATALOG, personaOf, type Member } from "@/lib/team-catalog";
-import { canHandOver, handOverNote, handOverTask, pickBackup } from "@/lib/chief-core";
+import { canHandOver, handOverNote, handOverTask, parseReview, pickBackup, REVIEW_SYSTEM, reviewPrompt, teamBudgetMicros } from "@/lib/chief-core";
+import type { TeamMark } from "@/lib/chats";
 import { parseReply } from "@/lib/group-core";
 import { memoryFor, saveNotes } from "@/lib/group-memory";
 import { remember } from "@/lib/team-memory-server";
@@ -61,14 +62,14 @@ export async function loadChatModel(uid: string, chatId: string, runId: string) 
 }
 
 /** The planner: the chat's own model splits the goal into steps for the roster. Falls back to one step for the lead. */
-async function plan(provider: ProviderId, model: string, apiKey: string, goal: string, roster: string[]): Promise<ReturnType<typeof sanitizePlan>> {
+async function plan(provider: ProviderId, model: string, apiKey: string, goal: string, roster: string[], preferred: string[]): Promise<ReturnType<typeof sanitizePlan>> {
   const lines = roster.map((id) => byId(id)).filter(Boolean).map((m) => `${m!.id}: ${m!.name}, ${m!.title}. ${m!.skill}`).join("\n");
   try {
     const text = await callProvider({
       provider, apiKey, model, maxTokens: 1200,
       messages: [
-        { role: "system", content: "You are Chief, the lead of an AI team. Split the goal into 1 to 5 steps. Give each step to the best teammate from the roster. A step may use the results of earlier steps (list their numbers, starting at 0, in \"after\"). Steps that do not depend on each other run in parallel. Answer with JSON only: {\"steps\":[{\"member\":\"<id>\",\"task\":\"<complete instructions>\",\"after\":[]}]}" },
-        { role: "user", content: `ROSTER\n${lines}\n\nGOAL\n${clip(goal, 1500)}` },
+        { role: "system", content: "You are Chief, the lead of an AI team. Split the goal into 1 to 5 steps. Give each step to the best teammate from the roster. A step may use the results of earlier steps (list their numbers, starting at 0, in \"after\"). Steps that do not depend on each other run in parallel. Use a specialist for each different kind of work instead of doing it all yourself. For each step also give \"expect\": one sentence saying exactly what it must hand back. Answer with JSON only: {\"steps\":[{\"member\":\"<id>\",\"task\":\"<complete instructions>\",\"after\":[]}]}" },
+        { role: "user", content: `ROSTER\n${lines}${preferred.length ? `\n\nAlready in this team (prefer them; bring in someone else only if none fits): ${preferred.join(", ")}` : ""}\n\nGOAL\n${clip(goal, 1500)}` },
       ],
     });
     return sanitizePlan(parseJson(text), goal, roster);
@@ -99,16 +100,34 @@ async function mutate(id: string, fn: (j: TeamJob) => boolean): Promise<TeamJob 
   if (out) await mirror(out);
   return out;
 }
-const say = (uid: string, chatId: string, text: string) =>
-  userDoc(uid).collection("chats").doc(chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: text, at: Date.now() }) }).catch(() => {});
+const say = (uid: string, chatId: string, text: string, team?: TeamMark) =>
+  userDoc(uid).collection("chats").doc(chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: text, at: Date.now(), ...(team ? { team } : {}) }) }).catch(() => {});
 
 const stepTask = (j: TeamJob, i: number, mem: string): string => {
   const s = j.steps[i], m = byId(s.member) ?? CATALOG[0];
-  const deps = s.after.map((k, n) => `RESULT OF EARLIER STEP ${n + 1} (${j.steps[k].name}):\n${clip(j.steps[k].result ?? "", 1800)}`).join("\n\n");
+  const deps = s.after.map((k, n) => `RESULT OF EARLIER STEP ${n + 1} (${j.steps[k].name}):\n${clip(j.steps[k].result ?? "", 5000)}`).join("\n\n");
   const tool = m.tool === "pc" ? "Real websites, lists, logins or downloads: use browser.run (the background browser)." : m.tool === "video" ? "A video: write it as an artifact in your reply." : m.tool === "research" ? "Use web search and cite links." : "";
   const apps = "Connected apps (Gmail, Sheets, Slack, Notion, GitHub, Firecrawl ...): composio.search {\"query\":\"...\"} finds the tool, composio.run runs it; composio.connect {\"app\":\"...\"} shows the owner a Connect button when an app is missing. Never say something was done unless the tool result says so.";
-  return clip(`${personaOf(m)}\n\nTHE TEAM'S OVERALL GOAL\n${clip(j.goal, 600)}\n\nYOUR STEP (step ${i + 1})\n${clip(s.task, 1800)}\n${`\n${apps}${tool ? " " + tool : ""}\n`}${deps ? `\n${deps}\n` : ""}${mem ? `\n${mem}\n` : ""}\nRULES: Never invent facts, names or contact details. Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Optional, on its own line at the very end: NOTE: <one lasting fact about the owner or the project that you will want next time; never a password or key>. Also optional: MEM: <fact|preference|decision|contact|lesson> | <what the whole team should remember>.`, 7800);
+  return clip(`${personaOf(m)}\n\nTHE TEAM'S OVERALL GOAL\n${clip(j.goal, 600)}\n\nYOUR STEP (step ${i + 1})\n${clip(s.task, 1800)}\n${s.expect ? `HAND BACK: ${s.expect}\n` : ""}${`\n${apps}${tool ? " " + tool : ""}\n`}${deps ? `\n${deps}\n` : ""}${mem ? `\n${mem}\n` : ""}\nRULES: Never invent facts, names or contact details. Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Optional, on its own line at the very end: NOTE: <one lasting fact about the owner or the project that you will want next time; never a password or key>. Also optional: MEM: <fact|preference|decision|contact|lesson> | <what the whole team should remember>.`, 20_000);
 };
+
+// ---------------------------------------------------------------- quality check and report
+async function ask(j: TeamJob, system: string, content: string, maxTokens: number): Promise<string> {
+  return callProvider({ provider: j.provider as ProviderId, model: j.model, apiKey: await resolveValue(j.uid, j.keyRef), maxTokens, messages: [{ role: "system", content: system }, { role: "user", content }] });
+}
+/** "" = accepted (or the reviewer could not be asked), otherwise what is wrong with the result. */
+async function review(j: TeamJob, s: JobStep, result: string): Promise<string> {
+  if (!result.trim()) return "It returned nothing.";
+  const v = parseReview(await ask(j, REVIEW_SYSTEM, reviewPrompt(s.task, s.expect, result), 200).catch(() => ""));
+  return v && !v.ok ? `The check failed: ${v.reason}` : "";
+}
+/** The Chief writes the report from the real results; the plain list is the fallback. The first line is decided by code. */
+async function finalReport(j: TeamJob): Promise<string> {
+  const plain = reportText(j.goal, j.steps, nameOf, "The full results are in the messages above.");
+  const facts = j.steps.map((x) => `${nameOf(x.member)} [${x.status}]\n${clip(x.result ?? "", 2500)}${x.status === "done" ? "" : `\nPROBLEM: ${x.note ?? "unknown"}`}`).join("\n\n");
+  const body = await ask(j, "You are Chief. Write a short final report in markdown, in the language of the goal. Use only the results given: the concrete findings, links and files, then what is still missing or needs the owner. Never present a failed or skipped step as done. No headline and no greeting.", `GOAL\n${clip(j.goal, 600)}\n\n${facts}`, 1200).catch(() => "");
+  return body.trim() ? `${plain.split("\n")[0]}\n\n${body.trim()}` : plain;
+}
 
 // ---------------------------------------------------------------- start / advance / stop
 export async function launchTeamRun(uid: string, a: { chatId: string; goal: string; origin: string }): Promise<string> {
@@ -122,15 +141,17 @@ export async function launchTeamRun(uid: string, a: { chatId: string; goal: stri
   const runId = now.toString(36) + Math.random().toString(36).slice(2, 5);
   const m = await loadChatModel(uid, a.chatId, runId);
   const team = (await userDoc(uid).collection("teams").doc(a.chatId).get()).data() as { members?: string[] } | undefined;
-  const roster = Array.from(new Set(["chief", ...(team?.members ?? [])])).filter((id) => byId(id));
-  const steps = await plan(m.provider, m.model, m.plainKey, goal, roster);
+  const preferred = (team?.members ?? []).filter((id) => id !== "chief" && byId(id));
+  const steps = await plan(m.provider, m.model, m.plainKey, goal, CATALOG.map((x) => x.id), preferred);
+  // whoever got a step joins the team, so the Team panel shows them
+  await userDoc(uid).collection("teams").doc(a.chatId).set({ members: FieldValue.arrayUnion("chief", ...steps.map((p) => p.member)) }, { merge: true });
   const job: TeamJob = {
     uid, runId, chatId: a.chatId, goal, status: "running", provider: m.provider, model: m.model, keyRef: m.keyRef, fallbacks: m.fallbacks, tempKeys: m.temps, origin: a.origin, createdAt: now, updatedAt: now,
-    steps: steps.map((p, i) => ({ i, member: p.member, name: nameOf(p.member), task: p.task, after: p.after, status: "queued" as const })),
+    steps: steps.map((p, i) => ({ i, member: p.member, name: nameOf(p.member), task: p.task, after: p.after, ...(p.expect ? { expect: p.expect } : {}), status: "queued" as const })),
   };
   await jobs().doc(jobId(uid, runId)).set(clean(job));
   await mirror(job);
-  await say(uid, a.chatId, `👥 Team plan (${job.steps.length} step${job.steps.length > 1 ? "s" : ""}), running on the server — you can close the app:\n${job.steps.map((s, i) => `${i + 1}. **${s.name}**: ${oneLine(s.task, 150)}${s.after.length ? ` _(after step${s.after.length > 1 ? "s" : ""} ${s.after.map((k) => k + 1).join(", ")})_` : ""}`).join("\n")}`);
+  await say(uid, a.chatId, `👥 Team plan (${job.steps.length} step${job.steps.length > 1 ? "s" : ""}), running on the server — you can close the app:\n${job.steps.map((s, i) => `${i + 1}. **${s.name}**: ${oneLine(s.task, 150)}${s.after.length ? ` _(after step${s.after.length > 1 ? "s" : ""} ${s.after.map((k) => k + 1).join(", ")})_` : ""}`).join("\n")}`, { member: "chief", kind: "report" });
   await advanceTeamRun(jobId(uid, runId), a.origin);
   return runId;
 }
@@ -162,11 +183,11 @@ async function handOver(id: string, i: number, note: string, stopped: boolean): 
     from = y.name;
     y.attempts = (y.attempts ?? 1) + 1;
     y.task = handOverTask(y.task, from, to.name, note);
-    y.member = to.id; y.name = to.name; y.status = "queued"; y.note = `Handed over from ${from}.`;
+    y.member = to.id; y.name = to.name; y.status = "queued"; delete y.reviewingAt; y.note = `Handed over from ${from}.`;
     delete y.runId; delete y.startedAt; delete y.pendingNoted;
     return true;
   });
-  if (done) await say(j.uid, j.chatId, handOverNote(from, to.name, i + 1));
+  if (done) await say(j.uid, j.chatId, handOverNote(from, to.name, i + 1), { member: to.id, kind: "handoff" });
   return Boolean(done);
 }
 
@@ -184,23 +205,33 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
     const r = await S.getRun(j.uid, s.runId).catch(() => null);
     if (!r) await finishStep(id, s.i, "failed", { note: "The background run could not be found." });
     else if (r.status === "done") {
+      // one pass only may review and post this result (ticks can overlap); a claim older than 2 minutes is retried
+      const claimed = await mutate(id, (x) => { const y = x.steps[s.i]; if (!y || y.status !== "running" || Date.now() - (y.reviewingAt ?? 0) < 120_000) return false; y.reviewingAt = Date.now(); y.costMicros = (y.costMicros ?? 0) + (r.costMicros ?? 0); return true; });
+      if (!claimed) continue;
       // lasting notes the member wrote are kept for next time (not when the run read untrusted web or mail content); control lines never reach the report
       const p = parseReply(String(r.result ?? ""), [], s.member);
-      if (p.notes.length && !(r as { tainted?: boolean }).tainted) await saveNotes(j.uid, j.chatId, s.member, p.notes);
-      await finishStep(id, s.i, "done", { result: p.text });
+      await say(j.uid, j.chatId, p.text, { member: s.member, kind: "result" });
+      const problem = r.incomplete ? "It hit its step limit before finishing." : await review(j, s, p.text);
+      if (problem) {
+        if (!(await handOver(id, s.i, problem, false))) await finishStep(id, s.i, "failed", { result: p.text, note: problem });
+        continue;
+      }
       const tainted = Boolean((r as { tainted?: boolean }).tainted);
+      if (p.notes.length && !tainted) await saveNotes(j.uid, j.chatId, s.member, p.notes);
+      await finishStep(id, s.i, "done", { result: p.text });
       await remember(j.uid, j.chatId, [
         { text: episodeLine(s.name, s.task, tainted ? null : p.text), kind: "episode", who: s.member, src: "auto", weight: 2 },
         ...(tainted ? [] : [...p.notes.map((text) => ({ text, who: s.member, src: "agent" as const })), ...p.mems.map((m) => ({ text: m.text, kind: m.kind as MemKind | undefined, who: "team", src: "agent" as const, weight: 3 }))]),
       ]);
     }
+    else if (r.status === "budget") await finishStep(id, s.i, "failed", { note: r.error?.message || "Stopped by the spending limit." });
     else if (r.status === "error" || r.status === "stopped") {
       const note = r.error?.message || (r.status === "stopped" ? "Stopped." : "The agent stopped with an error.");
       if (!(await handOver(id, s.i, note, r.status === "stopped"))) await finishStep(id, s.i, "failed", { note });
     }
     else if (r.status === "paused" && r.pending && !(s as { pendingNoted?: boolean }).pendingNoted) {
       const won = await mutate(id, (x) => { const y = x.steps[s.i] as JobStep & { name: string }; if (!y || y.pendingNoted) return false; y.pendingNoted = true; return true; });
-      if (won) await say(j.uid, j.chatId, `⏸ **${s.name}** is waiting for you: ${oneLine(r.pending.summary || r.pending.question || r.pending.name, 220)}. Answer it in the task panel.`);
+      if (won) await say(j.uid, j.chatId, `⏸ **${s.name}** is waiting for you: ${oneLine(r.pending.summary || r.pending.question || r.pending.name, 220)}. Answer it in the task panel.`, { member: s.member, kind: "wait" });
     }
   }
 
@@ -209,7 +240,10 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
   if (j.status !== "running") return;
   const act = nextActions(j.steps);
   for (const i of act.skip) await mutate(id, (x) => { const s = x.steps[i]; if (!s || s.status !== "queued") return false; s.status = "skipped"; s.note = "A step it depends on did not finish."; s.endedAt = Date.now(); return true; });
-  if (act.start.length && !(await latchReason(j.uid))) {
+  const spent = j.steps.reduce((n, x) => n + (x.costMicros ?? 0), 0);
+  if (act.start.length && spent >= teamBudgetMicros(process.env.TEAM_BUDGET_USD) && !(await isOwner(j.uid))) {
+    for (const i of act.start) await mutate(id, (x) => { const s = x.steps[i]; if (!s || s.status !== "queued") return false; s.status = "skipped"; s.note = "The team's spending limit for this goal was reached."; s.endedAt = Date.now(); return true; });
+  } else if (act.start.length && !(await latchReason(j.uid))) {
     const cap = (await isOwner(j.uid)) ? 12 : 3;
     let active = (await S.listRuns(j.uid, 30)).filter((r) => r.status === "queued" || r.status === "running").length;
     for (const i of act.start) {
@@ -218,7 +252,8 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
       if (!claimed) continue;
       active++;
       try {
-        const runId = await startRun(claimed.uid, { chatId: claimed.chatId, task: stepTask(claimed, i, await memoryFor(claimed.uid, claimed.chatId, claimed.steps[i].member, `${claimed.steps[i].task}\n${claimed.goal}`).catch(() => "")), provider: claimed.provider as ProviderId, model: claimed.model, keyRef: claimed.keyRef, fallbacks: claimed.fallbacks, origin: claimed.origin || site, maxRounds: 40 });
+        await say(claimed.uid, claimed.chatId, oneLine(claimed.steps[i].task, 400), { member: claimed.steps[i].member, kind: "task" });
+        const runId = await startRun(claimed.uid, { source: `team:${claimed.steps[i].member}`, chatId: claimed.chatId, task: stepTask(claimed, i, await memoryFor(claimed.uid, claimed.chatId, claimed.steps[i].member, `${claimed.steps[i].task}\n${claimed.goal}`).catch(() => "")), provider: claimed.provider as ProviderId, model: claimed.model, keyRef: claimed.keyRef, fallbacks: claimed.fallbacks, origin: claimed.origin || site, maxRounds: 40 });
         await mutate(id, (x) => { const s = x.steps[i]; if (!s) return false; s.runId = runId; return true; });
       } catch (e) { await finishStep(id, i, "failed", { note: `Could not start: ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}` }); }
     }
@@ -229,8 +264,8 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
   if (j.status === "running" && jobOutcome(j.steps) !== "running") {
     const fin = await mutate(id, (x) => { if (x.status !== "running") return false; const o = jobOutcome(x.steps); if (o === "running") return false; x.status = o; x.endedAt = Date.now(); return true; });
     if (fin) {
-      const text = reportText(fin.goal, fin.steps, nameOf);
-      await say(fin.uid, fin.chatId, text);
+      const text = await finalReport(fin);
+      await say(fin.uid, fin.chatId, text, { member: "chief", kind: "report" });
       await notifyOwner(fin.uid, fin.chatId, text.slice(0, 1500)).catch(() => {});
       for (const t of fin.tempKeys ?? []) await vaultDelete(fin.uid, t).catch(() => {});
     }

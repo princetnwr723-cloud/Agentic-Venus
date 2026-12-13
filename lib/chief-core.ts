@@ -47,3 +47,19 @@ export function handOverTask(task: string, fromName: string, toName: string, pro
 
 /** One line for the chat when a step is handed over. */
 export const handOverNote = (fromName: string, toName: string, stepNo: number): string => `🔁 Step ${stepNo}: ${fromName} got stuck, so Chief handed it to ${toName}.`;
+
+/** Spending limit for one whole team goal, in micro-dollars (TEAM_BUDGET_USD, default 2 dollars). */
+export const teamBudgetMicros = (env: string | undefined): number => (Number(env) > 0 ? Number(env) : 2) * 1_000_000;
+
+export const REVIEW_SYSTEM = "You check a teammate's work. Fail it ONLY when it clearly does not deliver what the step asked: missing, unrelated, only a plan or a promise, or it says it could not do it. Reply with JSON only: {\"ok\":true|false,\"reason\":\"one short sentence\"}";
+
+export const reviewPrompt = (task: string, expect: string | undefined, result: string): string =>
+  `STEP\n${clip(task, 1800)}\n\nEXPECTED OUTPUT\n${expect || "what the step asks for"}\n\nRESULT\n${clip(result, 6000)}`;
+
+/** null = the reviewer gave no usable answer, so the step is not judged either way. */
+export function parseReview(raw: string): { ok: boolean; reason: string } | null {
+  try {
+    const j = JSON.parse(/\{[\s\S]*\}/.exec(raw)?.[0] ?? "") as { ok?: unknown; reason?: unknown };
+    return typeof j.ok === "boolean" ? { ok: j.ok, reason: clip(String(j.reason ?? ""), 200) } : null;
+  } catch { return null; }
+}

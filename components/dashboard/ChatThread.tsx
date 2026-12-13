@@ -21,6 +21,7 @@ import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCar
 import PayCards from "@/components/dashboard/PayCard";
 import { FixItButton } from "@/components/autorepair/AutoRepair";
 import BotAvatar from "@/components/BotAvatar";
+import { FromDivider, memberOf, TeamNote, TeamWorking } from "@/components/dashboard/TeamEvents";
 import { avatarFor, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
 
@@ -204,6 +205,12 @@ export default function ChatThread({
             </div>
           );
         }
+        // the Chief writing to a teammate, a hand-over, or a teammate waiting: a compact card instead of a bubble
+        const mark = isAssistant ? m.team : undefined;
+        if (mark && (mark.kind === "task" || mark.kind === "handoff" || mark.kind === "wait")) {
+          return <div key={i} data-msg={i} className="sm:ml-11"><TeamNote mark={mark} content={m.content} /></div>;
+        }
+        const from = mark ? memberOf(mark.member) : null;
         const active = replyingAt != null && replyingAt === m.at;
         // The agent asked to connect a service: show the logo card with a Connect button instead of text.
         const card = isAssistant ? parseConnectCard(m.content) : null;
@@ -214,11 +221,12 @@ export default function ChatThread({
         const cardCount = work ? work.files.length + (work.replay ? 1 : 0) : 0;
         const showBubble = Boolean(card) || Boolean(shownText.trim()) || cardCount === 0;
         const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
-        const sameSpeaker = i > 0 && messages[i - 1].role === "assistant";
+        const sameSpeaker = !from && i > 0 && messages[i - 1].role === "assistant" && !messages[i - 1].team;
         // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
         const segs = !card && isAssistant && hasRich(shownText) ? splitRich(shownText) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+            {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
             {m.role === "user" ? (
               <div className="flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[80%]">
                 {m.replyTo && (
@@ -267,10 +275,10 @@ export default function ChatThread({
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
                 <div className="mt-0.5 w-8 shrink-0">
-                  {!sameSpeaker && agentColor && <BotAvatar color={avatarFor(chatId ?? null, agentColor)} size={32} animate="hover" />}
+                  {from ? <BotAvatar color={from.color} size={32} animate="hover" /> : !sameSpeaker && agentColor && <BotAvatar color={avatarFor(chatId ?? null, agentColor)} size={32} animate="hover" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                {agentName && !sameSpeaker && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{agentName}</p>}
+                {(from || (agentName && !sameSpeaker)) && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{from ? from.name : agentName}</p>}
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">
                 {segs ? (
                   <div className="w-full min-w-0 space-y-2.5">
@@ -382,6 +390,8 @@ export default function ChatThread({
           </div>
         </div>
       )}
+
+      {chatId && <TeamWorking chatId={chatId} />}
 
       {/* The browser is only shown in the browser panel, never in the chat. */}
 

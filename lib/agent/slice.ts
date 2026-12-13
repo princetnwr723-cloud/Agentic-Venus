@@ -62,7 +62,7 @@ export async function runSliceCore(a: Common & { state: RunState; deps: LoopDeps
   switch (res.status) {
     case "done":
     case "maxrounds": {
-      await a.finish({ ...common, status: "done", result: res.text.slice(0, 20_000), endedAt: now, pending: null, reply: null, error: null }, null);
+      await a.finish({ ...common, status: "done", ...(res.status === "maxrounds" ? { incomplete: true } : {}), result: res.text.slice(0, 20_000), endedAt: now, pending: null, reply: null, error: null }, null);
       await io.postToChat(res.text.slice(0, 20_000), now);
       if (run.slices > 1 || now - run.createdAt > 60_000) io.notify(`Done: ${res.text.slice(0, 600)}`);
       await a.cleanup();

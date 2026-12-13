@@ -34,20 +34,20 @@ export type BizTool = "think" | "research" | "leads" | "agent";
 export type BizMember = { id: string; name: string; title: string; color: AvatarColor; tool: BizTool; skill: string; drafts?: boolean; focus?: string };
 
 export const BIZ_TEAM: BizMember[] = [
-  { id: "chief", name: "Chief", title: "Team lead", color: "amber", tool: "think", skill: "Understands the business, splits goals into steps, hands work to the right teammate and reports back in one clear message." },
-  { id: "scout", name: "Scout", title: "Leads finder", color: "teal", tool: "leads", skill: "Searches the web for companies and people that fit the ideal customer and lists each one with its source link." },
-  { id: "lens", name: "Lens", title: "Market & competitor analyst", color: "sky", tool: "research", skill: "Researches the market, competitors, prices and demand and writes findings with source links." },
-  { id: "closer", name: "Closer", title: "Outreach writer", color: "coral", tool: "think", drafts: true, skill: "Writes short, personal first messages, follow-ups and proposals. Drafts only: nothing is sent without the owner's OK." },
-  { id: "care", name: "Care", title: "Customer support", color: "sage", tool: "think", drafts: true, skill: "Writes accurate, friendly replies and FAQs from the business details, and says so when an answer is not known." },
-  { id: "quill", name: "Quill", title: "Content & social", color: "violet", tool: "think", drafts: true, skill: "Plans content calendars and writes posts, captions and page copy in the brand tone." },
-  { id: "spark", name: "Spark", title: "Campaigns & ads", color: "teal", tool: "think", drafts: true, skill: "Designs campaigns with audience, message, channels, budget split and success numbers, and writes ad variations." },
-  { id: "ledger", name: "Ledger", title: "Pricing & offers", color: "amber", tool: "think", skill: "Reviews prices, margins and offers and suggests packages and discounts with clear assumptions." },
-  { id: "atlas", name: "Atlas", title: "Operations", color: "violet", tool: "think", skill: "Turns work into checklists, SOPs, schedules and follow-up routines the business can repeat." },
-  { id: "lingo", name: "Lingo", title: "Translator", color: "sky", tool: "think", drafts: true, skill: "Translates and localises messages and pages naturally, keeping tone and meaning." },
-  { id: "hunter", name: "Hunter", title: "Computer operator", color: "teal", tool: "agent", skill: "Works in a real Chrome browser: finds contacts in directories, fills forms, logs in with your saved logins, downloads files and collects data into sheets.", focus: "Use the Browser (computer tools) for this job." },
-  { id: "forge", name: "Forge", title: "Website & app builder", color: "amber", tool: "agent", skill: "Builds and changes websites and apps with the coding tools (the workspace) and reports the link or the files.", focus: "Use the coding and repository tools to build or change the site or app, then report the link or the files." },
-  { id: "frame", name: "Frame", title: "Video producer", color: "violet", tool: "agent", skill: "Makes motion-graphics and short videos with the video maker and returns the finished video link.", focus: "Use the Venus video tools to make the video, then return the link." },
-  { id: "clock", name: "Clock", title: "Scheduler (routines)", color: "sage", tool: "agent", skill: "Sets up recurring work with routines (cron): weekly lead hunts, daily reports, follow-up reminders.", focus: "Use the routine tools to create or change the recurring routines for this chat, then list what is now scheduled." },
+  { id: "chief", name: "Chief", title: "Team lead", color: "bd.cw-orb:#7c6cff", tool: "think", skill: "Understands the business, splits goals into steps, hands work to the right teammate and reports back in one clear message." },
+  { id: "scout", name: "Scout", title: "Leads finder", color: "bd.cw-mint:#1fb99a", tool: "leads", skill: "Searches the web for companies and people that fit the ideal customer and lists each one with its source link." },
+  { id: "lens", name: "Lens", title: "Market & competitor analyst", color: "bd.cw-sky:#38bdf8", tool: "research", skill: "Researches the market, competitors, prices and demand and writes findings with source links." },
+  { id: "closer", name: "Closer", title: "Outreach writer", color: "bd.cw-pink:#e6338f", tool: "think", drafts: true, skill: "Writes short, personal first messages, follow-ups and proposals. Drafts only: nothing is sent without the owner's OK." },
+  { id: "care", name: "Care", title: "Customer support", color: "bd.cw-slab-teal:#14b8a6", tool: "think", drafts: true, skill: "Writes accurate, friendly replies and FAQs from the business details, and says so when an answer is not known." },
+  { id: "quill", name: "Quill", title: "Content & social", color: "bd.cw-violet:#7c4dff", tool: "think", drafts: true, skill: "Plans content calendars and writes posts, captions and page copy in the brand tone." },
+  { id: "spark", name: "Spark", title: "Campaigns & ads", color: "bd.cw-mint:#1fb99a", tool: "think", drafts: true, skill: "Designs campaigns with audience, message, channels, budget split and success numbers, and writes ad variations." },
+  { id: "ledger", name: "Ledger", title: "Pricing & offers", color: "bd.cw-orange:#f5a524", tool: "think", skill: "Reviews prices, margins and offers and suggests packages and discounts with clear assumptions." },
+  { id: "atlas", name: "Atlas", title: "Operations", color: "bd.cw-violet:#7c4dff", tool: "think", skill: "Turns work into checklists, SOPs, schedules and follow-up routines the business can repeat." },
+  { id: "lingo", name: "Lingo", title: "Translator", color: "bd.cw-sky:#38bdf8", tool: "think", drafts: true, skill: "Translates and localises messages and pages naturally, keeping tone and meaning." },
+  { id: "hunter", name: "Hunter", title: "Computer operator", color: "bd.cw-mint:#1fb99a", tool: "agent", skill: "Works in a real Chrome browser: finds contacts in directories, fills forms, logs in with your saved logins, downloads files and collects data into sheets.", focus: "Use the Browser (computer tools) for this job." },
+  { id: "forge", name: "Forge", title: "Website & app builder", color: "bd.cw-orange:#f5a524", tool: "agent", skill: "Builds and changes websites and apps with the coding tools (the workspace) and reports the link or the files.", focus: "Use the coding and repository tools to build or change the site or app, then report the link or the files." },
+  { id: "frame", name: "Frame", title: "Video producer", color: "bd.cw-violet:#7c4dff", tool: "agent", skill: "Makes motion-graphics and short videos with the video maker and returns the finished video link.", focus: "Use the Venus video tools to make the video, then return the link." },
+  { id: "clock", name: "Clock", title: "Scheduler (routines)", color: "bd.cw-slab-teal:#14b8a6", tool: "agent", skill: "Sets up recurring work with routines (cron): weekly lead hunts, daily reports, follow-up reminders.", focus: "Use the routine tools to create or change the recurring routines for this chat, then list what is now scheduled." },
 ];
 export const memberById = (id: unknown): BizMember | undefined => BIZ_TEAM.find((m) => m.id === id);
 export const DEFAULT_ROSTER = ["chief", "scout", "closer", "lens", "care", "quill"];
@@ -70,7 +70,7 @@ export type BizRun = { id: string; goal: string; status: "planning" | "running" 
 export type BizDoc = { profile: BizProfile; team: string[]; msgs: Msg[]; working: Record<string, string>; leads: Lead[]; run?: BizRun; /** the dashboard chat the background agents work in (connectors, Browser, results) */ chatId?: string; updatedAt: number };
 /** What the SERVER writes while the team works in the background (a second document, so the browser and the server never overwrite each other). */
 export type BgDoc = { msgs: Msg[]; run?: BizRun; updatedAt: number };
-export type PlanStep = { member: string; task: string; after: number[] };
+export type PlanStep = { member: string; task: string; after: number[]; expect?: string };
 
 // ---------- small text helpers ----------
 
@@ -150,11 +150,12 @@ export function sanitizeRoster(raw: unknown): string[] {
 export function sanitizePlan(raw: unknown, goal: string, teamIds: string[]): PlanStep[] {
   const list = raw && typeof raw === "object" && Array.isArray((raw as { steps?: unknown }).steps) ? (raw as { steps: unknown[] }).steps : [];
   const steps: PlanStep[] = list.slice(0, 5).map((s, i) => {
-    const o = (s && typeof s === "object" ? s : {}) as { member?: unknown; task?: unknown; after?: unknown };
+    const o = (s && typeof s === "object" ? s : {}) as { member?: unknown; task?: unknown; after?: unknown; expect?: unknown };
     const member = teamIds.includes(String(o.member)) ? String(o.member) : "chief";
     const task = String(o.task ?? "").trim().slice(0, 1800) || goal;
     const after = (Array.isArray(o.after) ? o.after : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < i);
-    return { member, task, after: Array.from(new Set(after)) };
+    const expect = String(o.expect ?? "").trim().slice(0, 300);
+    return { member, task, after: Array.from(new Set(after)), ...(expect ? { expect } : {}) };
   });
   return steps.length ? steps : [{ member: "chief", task: goal, after: [] }];
 }
@@ -210,6 +211,7 @@ export const leadsCsv = (leads: Lead[]) =>
 export type JobStepStatus = "queued" | "running" | "done" | "failed" | "skipped";
 export type JobStep = {
   i: number; member: string; task: string; after: number[]; status: JobStepStatus;
+  /** what the step must hand back (team runs) */ expect?: string; costMicros?: number; reviewingAt?: number;
   runId?: string; result?: string; note?: string; startedAt?: number; endedAt?: number; pendingNoted?: boolean;
   /** how many teammates tried this step (the Chief hands a failed step over once, see chief-core.ts) */ attempts?: number;
 };
@@ -260,11 +262,11 @@ export function stepTask(m: BizMember, step: JobStep, a: { goal: string; profile
   );
 }
 
-export function reportText(goal: string, steps: JobStep[], nameOf: (id: string) => string): string {
+export function reportText(goal: string, steps: JobStep[], nameOf: (id: string) => string, foot = "The full results are in the messages above and in the Business Hub chat in your dashboard."): string {
   const out = jobOutcome(steps);
   const head = out === "done" ? "✅ Done" : out === "failed" ? "❌ Failed" : "⚠️ Partly done";
   const lines = steps.map((x) => `- **${nameOf(x.member)}** (${x.status}): ${oneLine(x.status === "done" ? x.result ?? "" : x.note ?? "", 200) || "no result text"}`);
-  return `${head}: ${steps.filter((x) => x.status === "done").length} of ${steps.length} steps finished for “${oneLine(goal, 120)}”.\n\n${lines.join("\n")}\n\nThe full results are in the messages above and in the Business Hub chat in your dashboard.`;
+  return `${head}: ${steps.filter((x) => x.status === "done").length} of ${steps.length} steps finished for “${oneLine(goal, 120)}”.\n\n${lines.join("\n")}\n\n${foot}`;
 }
 
 // ---------- asking for the Hub from the normal chat ----------
