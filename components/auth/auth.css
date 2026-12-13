@@ -1,0 +1,43 @@
+/* One login look for the website, the phone app and the PC app. Always dark, on purpose. */
+.au { min-height: 100vh; min-height: 100dvh; display: flex; padding: calc(var(--sat, 0px) + 12px) 12px calc(var(--sab, 0px) + 12px); background: #000; color: #f4f4f8; }
+.au-frame { position: relative; flex: 1; display: grid; grid-template-columns: 1fr; border: 1px solid #2a2a33; border-radius: 28px; background: #0a0a0d; padding: 16px; max-width: 1280px; margin: 0 auto; }
+.au-lang { position: absolute; top: 14px; right: 14px; z-index: 5; }
+.au-show { display: none; }
+.au-main { display: flex; align-items: center; justify-content: center; padding: 48px 6px 24px; }
+.au-box { width: 100%; max-width: 360px; text-align: center; }
+.au-box > .au-mark { display: flex; justify-content: center; margin-bottom: 18px; }
+.au h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.au-sub { margin-top: 6px; color: #9292a0; font-size: 15px; }
+.au-btn { display: flex; width: 100%; min-height: 50px; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; font-size: 15px; font-weight: 600; transition: filter .15s; }
+.au-btn:hover { filter: brightness(1.12); }
+.au-btn:disabled { opacity: .55; }
+.au-btn:focus-visible, .au a:focus-visible, .au-link:focus-visible { outline: 2px solid #8b7cff; outline-offset: 2px; }
+.au-google { margin-top: 28px; background: #1b1b21; color: #f4f4f8; }
+.au-primary { margin-top: 12px; background: #5b4cf5; color: #fff; }
+.au-or { display: flex; align-items: center; gap: 14px; margin: 22px 0 16px; color: #9292a0; font-size: 13px; }
+.au-or::before, .au-or::after { content: ""; flex: 1; height: 1px; background: #26262e; }
+.au-label { display: block; margin: 12px 0 6px; text-align: left; font-size: 14px; font-weight: 600; }
+.au-input { width: 100%; min-height: 50px; border-radius: 14px; border: 1px solid #2a2a33; background: #0d0d11; padding: 0 16px; font-size: 16px; color: #f4f4f8; }
+.au-input:focus { outline: none; border-color: #8b7cff; }
+.au-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.au-link { color: #b4aaff; font-size: 13px; }
+.au-note { margin-top: 12px; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5; text-align: left; background: #16161c; color: #c9c9d4; }
+.au-note.bad { background: #2a1113; color: #ffb4b4; }
+.au-legal { margin-top: 22px; color: #9292a0; font-size: 13px; line-height: 1.7; }
+.au-legal a { color: #f4f4f8; font-weight: 600; }
+
+@media (min-width: 900px) {
+  .au { padding: 28px; }
+  .au-frame { grid-template-columns: 1fr 1fr; }
+  .au-show { display: flex; flex-direction: column; justify-content: space-between; gap: 28px; border: 1px solid #222229; border-radius: 20px; background: #121217; padding: 36px; }
+  .au-brand { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 700; }
+  .au-task { align-self: center; width: 100%; max-width: 380px; border-radius: 20px; background: #f6f5ff; color: #1c1843; padding: 16px; }
+  .au-task b { display: block; font-size: 15px; }
+  .au-task ul { margin-top: 12px; display: grid; gap: 8px; }
+  .au-task li { display: flex; align-items: center; gap: 10px; border-radius: 12px; background: #e9e6fd; padding: 9px 12px; font-size: 13px; }
+  .au-task li::before { content: "✓"; color: #12945f; font-weight: 800; }
+  .au-team { display: flex; justify-content: center; gap: 22px; font-size: 12px; color: #c9c9d4; }
+  .au-team span { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .au-show h2 { font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+  .au-show p { margin-top: 12px; color: #9292a0; line-height: 1.7; max-width: 42ch; }
+}

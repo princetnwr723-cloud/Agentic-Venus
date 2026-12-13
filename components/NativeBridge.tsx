@@ -8,7 +8,7 @@ import { auth, db } from "@/lib/firebase";
 import { disableThisDevice, enablePush, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
 import { clearScheduler, resyncScheduler, setupScheduler } from "@/lib/native-scheduler";
 
-const OPEN = ["/app-login", "/native-login"];
+const OPEN = ["/app-login", "/native-login", "/terms", "/privacy"];
 
 /** Mounted once in the layout. On the website it only wakes due routines while the site is open; inside the Android app it wires login, push, the runner and the phone's own scheduler. */
 export default function NativeBridge() {

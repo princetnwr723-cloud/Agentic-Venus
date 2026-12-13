@@ -37,4 +37,23 @@ if (!plist.includes("<string>agenticvenus</string>")) {
   }
   fs.writeFileSync(plistPath, plist);
 }
+// app icon and splash screen
+const xc = path.join(root, "ios", "App", "App", "Assets.xcassets");
+for (const [set, file] of [["AppIcon.appiconset", "icon.png"], ["Splash.imageset", "splash.png"]]) {
+  for (const f of fs.readdirSync(path.join(xc, set)).filter((n) => n.endsWith(".png"))) {
+    fs.copyFileSync(path.join(root, "assets", file), path.join(xc, set, f));
+  }
+}
+
+// no custom encryption (only HTTPS): skips the export question on every upload
+const info = fs.readFileSync(plistPath, "utf8");
+if (!info.includes("ITSAppUsesNonExemptEncryption")) {
+  fs.writeFileSync(plistPath, info.replace(/<\/dict>\s*<\/plist>\s*$/, "\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<false/>\n</dict>\n</plist>\n"));
+}
+
+// the offline screen needs the website address for its "Try again" button
+const offline = path.join(root, "www", "index.html");
+const appUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+if (appUrl) fs.writeFileSync(offline, fs.readFileSync(offline, "utf8").replace("__APP_URL__", appUrl + "/app-login"));
+
 console.log("iOS project prepared (login link added).");

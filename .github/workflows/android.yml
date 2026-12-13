@@ -8,6 +8,10 @@ name: Android APK
 #   APP_URL               REQUIRED. Your website, e.g. https://your-app.vercel.app
 #   GOOGLE_SERVICES_JSON  optional. The text of google-services.json from Firebase (Android app: com.agenticvenus.app).
 #                         Without it the app still builds and works, only push notifications are off.
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#                         optional. With all four, a signed Play Store bundle (.aab) is built too.
+#                         Make the key once: keytool -genkeypair -v -keystore release.jks -alias venus -keyalg RSA -keysize 2048 -validity 10000
+#                         then: base64 -w0 release.jks   (keep release.jks and its password safe, never commit them)
 on:
   workflow_dispatch:
     inputs:
@@ -31,6 +35,10 @@ jobs:
     env:
       APP_URL: ${{ secrets.APP_URL }}
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     defaults:
       run:
         working-directory: mobile
@@ -97,6 +105,25 @@ jobs:
             echo "::warning::Build failed (attempt $n of 3). Waiting 45 seconds, then trying again."
             sleep 45
           done
+
+      # Play Store file (.aab). Runs only when the four ANDROID_* signing secrets are set.
+      - name: Build signed release bundle
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+        working-directory: mobile/android
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          ./gradlew bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+        with:
+          name: venus-android-playstore
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
 
       - name: Save Gradle downloads
         if: ${{ always() }}

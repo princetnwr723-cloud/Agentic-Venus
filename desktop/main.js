@@ -117,6 +117,7 @@ async function ensureServices() {
 // ---- messages from the website window (only from our own website) and from the panel ----
 const fromApp = (e) => isApp(e.senderFrame ? e.senderFrame.url : "");
 ipcMain.on("venus:localKey", (e) => { e.returnValue = fromApp(e) && relay ? relay.localKey : (fromApp(e) && state.get().deviceId ? "venus-local:" + state.get().deviceId : null); });
+ipcMain.handle("venus:startLogin", async (e) => { if (!fromApp(e)) return; await ensureServices(); startLogin(); });
 ipcMain.handle("venus:takeLoginToken", (e) => { if (!fromApp(e)) return null; const t = loginToken; loginToken = null; return t; });
 // "Sign in with ChatGPT": the website gives us OpenAI's sign-in address, we open it in the real browser and catch the
 // redirect on 127.0.0.1:1455 ourselves, so the person never has to copy an address. The website then finishes the sign-in.

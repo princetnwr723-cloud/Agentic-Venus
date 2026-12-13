@@ -107,4 +107,24 @@ public class MainActivity extends BridgeActivity {
 if (!fs.existsSync(path.join(root, "android", "app", "google-services.json"))) {
   console.warn("WARNING: android/app/google-services.json is missing, push notifications will not work.");
 }
+// 6. app icon and splash screen (ready-made files in mobile/assets)
+const res = path.join(main, "res");
+for (const d of fs.readdirSync(res)) {
+  if (d.startsWith("drawable")) fs.rmSync(path.join(res, d, "splash.png"), { force: true });
+}
+fs.cpSync(path.join(root, "assets", "android"), res, { recursive: true });
+
+// 7. version: the name comes from package.json, the number goes up with every workflow run (Play Store needs that)
+const gradlePath = path.join(root, "android", "app", "build.gradle");
+const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+const gradle = fs.readFileSync(gradlePath, "utf8")
+  .replace(/versionCode \d+/, `versionCode ${Number(process.env.GITHUB_RUN_NUMBER) || 1}`)
+  .replace(/versionName "[^"]*"/, `versionName "${version}"`);
+fs.writeFileSync(gradlePath, gradle);
+
+// the offline screen needs the website address for its "Try again" button
+const offline = path.join(root, "www", "index.html");
+const appUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+if (appUrl) fs.writeFileSync(offline, fs.readFileSync(offline, "utf8").replace("__APP_URL__", appUrl + "/app-login"));
+
 console.log("Android project prepared (scheduler installed).");

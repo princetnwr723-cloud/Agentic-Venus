@@ -10,6 +10,8 @@ module.exports = {
   server: {
     url: url + "/app-login",
     androidScheme: "https",
+    // shown when the website cannot be reached (no internet)
+    errorPath: "index.html",
     allowNavigation: [new URL(url).hostname],
   },
   android: {

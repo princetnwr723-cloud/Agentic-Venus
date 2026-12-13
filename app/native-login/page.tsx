@@ -6,6 +6,7 @@ import {
   type AuthError, type User,
 } from "firebase/auth";
 import Logo from "@/components/Logo";
+import AuthShell from "@/components/auth/AuthShell";
 import { auth } from "@/lib/firebase";
 
 const KEY = "venus_native_challenge";
@@ -66,33 +67,28 @@ export default function NativeLogin() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-ink">
-      <div className="w-full max-w-sm rounded-xl2 border border-line bg-panel p-6 text-center shadow-2xl">
-        <div className="mb-3 flex justify-center"><Logo size={26} /></div>
-        <p className="mb-5 text-sm leading-relaxed text-muted">Sign in, then you will return to the app.</p>
+    <AuthShell>
+      <div className="au-box">
+        <div className="au-mark"><Logo size={44} withWordmark={false} /></div>
+        <h1>Welcome to AgenticVenus</h1>
+        <p className="au-sub">Sign in, then you will return to the app.</p>
 
         {user && (
-          <button
-            onClick={() => void finish(user)} disabled={busy}
-            className="mb-3 w-full rounded-lg bg-white py-2.5 text-sm font-medium text-bg disabled:opacity-50"
-          >
+          <button onClick={() => void finish(user)} disabled={busy} className="au-btn au-primary">
             Continue as {user.email || "this account"}
           </button>
         )}
-        <button
-          onClick={() => void google()} disabled={busy}
-          className="w-full rounded-lg border border-line bg-panel2 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-line disabled:opacity-50"
-        >
+        <button onClick={() => void google()} disabled={busy} className="au-btn au-google">
           {user ? "Use another Google account" : "Continue with Google"}
         </button>
 
-        {msg && <p className="mt-4 text-xs leading-relaxed text-red-300">{msg}</p>}
+        {msg && <p role="alert" className="au-note bad">{msg}</p>}
         {back && (
-          <a href={back} className="mt-4 block text-xs text-muted underline">
+          <a href={back} className="au-link mt-4 block underline">
             If the app does not open by itself, tap here
           </a>
         )}
       </div>
-    </main>
+    </AuthShell>
   );
 }

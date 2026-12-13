@@ -104,7 +104,7 @@ async function saveToken(token: string) {
   const m = /Android [^;)]+;\s*([^;)]+)/.exec(navigator.userAgent);
   await fetch("/api/devices", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, name: m?.[1]?.trim() || "Android phone", appVersion: "1" }),
+    body: JSON.stringify({ token, name: m?.[1]?.trim() || (Capacitor.getPlatform() === "ios" ? "iPhone / iPad" : "Android phone"), appVersion: "1" }),
   }).catch(() => {});
 }
 
@@ -119,7 +119,8 @@ export async function enablePush(): Promise<boolean> {
       if (t) await saveToken(t); else await push.register();
       return true;
     }
-    await push.createChannel({ id: "venus_alerts", name: "Agent alerts", description: "Task finished, approvals and questions", importance: 5, visibility: 1, vibration: true });
+    // channels exist only on Android; on iPhone this call is rejected and must not stop the permission request
+    await push.createChannel({ id: "venus_alerts", name: "Agent alerts", description: "Task finished, approvals and questions", importance: 5, visibility: 1, vibration: true }).catch(() => {});
     let perm = await push.checkPermissions();
     if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") perm = await push.requestPermissions();
     if (perm.receive !== "granted") return false;

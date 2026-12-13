@@ -1,11 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import Logo from "@/components/Logo";
-import AuthModal from "@/components/AuthModal";
 import { useAuth } from "@/lib/auth-context";
 import "@/components/landing/landing.css";
 import { useBrandColor } from "@/components/landing/useBrandColor";
@@ -20,19 +19,21 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useAccess } from "@/lib/billing-client";
 
 export default function LandingPage() {
-  const [authOpen, setAuthOpen] = useState(false);
-  const [authTab, setAuthTab] = useState<"signin" | "signup">("signup");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const router = useRouter();
   const brand = useBrandColor();
   const access = useAccess();
 
   function openAuth(tab: "signin" | "signup") {
-    setAuthTab(tab);
-    setAuthOpen(true);
     setMenuOpen(false);
+    router.push(`/login?mode=${tab}`);
   }
+
+  // the PC app has no use for the marketing page: signed out, it starts at the login page
+  useEffect(() => {
+    if (!loading && !user && "venusDesktop" in window) router.replace("/login");
+  }, [user, loading, router]);
 
   function primary() {
     if (user) router.push("/dashboard");
@@ -176,7 +177,6 @@ export default function LandingPage() {
         </div>
       </footer>
 
-      <AuthModal open={authOpen} initialTab={authTab} onClose={() => setAuthOpen(false)} />
     </main>
   );
 }

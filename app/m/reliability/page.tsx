@@ -143,6 +143,12 @@ export default function Reliability() {
       <button onClick={() => { void auth.signOut().then(() => router.replace(isNativeApp() ? "/app-login" : "/")); }} className="press mt-8 flex w-full items-center justify-center gap-2 rounded-2xl border border-line py-3 text-[14px] text-muted">
         <LogOut size={16} />Sign out
       </button>
+      {/* app stores require account deletion and the privacy policy to be reachable inside the app */}
+      <p className="mt-4 flex justify-center gap-5 text-[13px] text-muted">
+        <a href="/account" className="underline">Export or delete account</a>
+        <a href="/privacy" className="underline">Privacy</a>
+        <a href="/terms" className="underline">Terms</a>
+      </p>
     </main>
   );
 }
