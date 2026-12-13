@@ -82,15 +82,27 @@ export const MEETING_TOOLS: Def[] = [
   },
   {
     name: "meeting.join", risk: "write", params: "url:string (a Zoom, Google Meet or Microsoft Teams link), title?:string, mode?:string (\"speak\" = talk for the owner, \"notes\" = only listen and write notes; leave it out unless the owner said which), briefing?:string (what the agent may say and must not say in the call)",
-    description: "Send the agent into a video meeting, with the name of THIS chat's agent, as an AI assistant (everyone in the call can see that it is an AI). Without a mode the system decides: if the owner is away the agent talks for the owner, if the owner is online it asks the owner in this chat whether to talk or only take notes (do not ask that yourself). When the call ends, the notes (summary, decisions, action items, open questions, risks, talk time) arrive in this chat and each action item becomes a proposal.",
+    description: "THE ONLY WAY to put the agent into a Zoom / Google Meet / Microsoft Teams call (\"meeting join karo\", \"join this meeting\", \"is link pe aao\"). Starts our own meeting bot on the agent's cloud computer, with the name of THIS chat's agent, as an AI assistant (everyone in the call can see that it is an AI). Never use the Google Meet / Zoom / Teams app from Composio for this: those apps only read Google's records and can never put the agent in a call. Without a mode the system decides: if the owner is away the agent talks for the owner, if the owner is online it asks the owner in this chat whether to talk or only take notes (do not ask that yourself). The result is the REAL state of the bot after a few seconds: repeat that state, never say more than it says. When the call ends, the notes (summary, decisions, action items, open questions, risks, talk time) arrive in this chat and each action item becomes a proposal.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Meetings can only be started from a chat.");
-      const { joinMeeting } = await import("@/lib/meetings-server");
+      const { joinMeeting, waitForBot } = await import("@/lib/meetings-server");
+      const { describeMeeting } = await import("@/lib/meetings-core");
       const m = await joinMeeting(ctx.uid, { url: String(a.url ?? ""), chatId: ctx.chatId, title: String(a.title ?? ""), mode: a.mode, briefing: typeof a.briefing === "string" ? a.briefing : undefined });
-      const how = m.mode === "speak" ? "It will talk for the owner (the owner is away) and write the notes."
-        : m.mode === "ask" ? "The owner is online, so the question \"talk or only notes?\" was posted in this chat. The agent takes notes until the owner answers (3 minutes), then only notes."
-        : "It only listens and writes the notes.";
-      return `The agent (${m.botName}) is joining the ${m.platform} meeting. If the room has a waiting room, the host must admit it. ${how} Notes arrive here when the call ends. Meeting id: ${m.botId}.`;
+      const how = m.mode === "speak" ? "Mode: it will talk for the owner (the owner is away) and write the notes."
+        : m.mode === "ask" ? "Mode: the owner is online, so the question \"talk or only notes?\" was posted in this chat. The agent takes notes until the owner answers (3 minutes), then only notes."
+        : "Mode: it only listens and writes the notes.";
+      const live = (await waitForBot(ctx.uid, m.botId)) ?? m; // what the bot really did in the first seconds
+      const truth = describeMeeting(live, Date.now());
+      return `The meeting bot "${m.botName}" was sent to the ${m.platform} meeting. Meeting id: ${m.botId}.\n${truth.text}\n${how}\nThe owner sees a live status bar at the top of the app and a message in this chat. Tell the owner this exact state in your own words (for example "the bot is starting, I will check again"), offer meeting.status to check again, and if there is a waiting room ask the owner to admit "${m.botName}". Notes arrive here when the call ends.`;
+    },
+  },
+  {
+    name: "meeting.status", risk: "read", params: "id?:string (from meeting.list; without it the meeting of this chat)",
+    description: "The REAL state of the agent's meeting: is it really in the call, still starting, in the waiting room, failed or finished; since when; how many people; are captions on; how many lines it heard; the last things said. Use it for \"meeting status\", \"are you in the meeting\", \"participants list\", \"who is in the call\", \"is it transcribing\", \"check active transcription\". Always use this (not the Google Meet / Zoom / Teams app of Composio) for the meeting the agent was sent to, and say only what it returns: if it says NOT IN THE CALL, never say the agent is present.",
+    run: async (a, _cred, ctx) => {
+      if (!ctx) throw new Error("Not available here.");
+      const { meetingStatus } = await import("@/lib/meetings-server");
+      return meetingStatus(ctx.uid, { id: typeof a.id === "string" && a.id ? a.id : undefined, chatId: ctx.chatId });
     },
   },
   {
@@ -113,15 +125,15 @@ export const MEETING_TOOLS: Def[] = [
   },
   {
     name: "meeting.leave", risk: "read", params: "id?:string (from meeting.list)",
-    description: "Make the agent leave the meeting it is in right now. The notes are still written from what it heard. Only when the owner asks for it.",
+    description: "Make the agent leave (cut / end) the meeting it is in right now (\"meeting cut kar do\", \"meeting se nikal jao\", \"leave\"). It also stops a bot that is still starting or waiting in the lobby. The notes are still written from what it heard. Only when the owner asks for it. Not the Composio Google Meet app.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Not available here.");
-      const { leaveMeeting, listMeetings } = await import("@/lib/meetings-server");
+      const { leaveMeeting, listMeetings, meetingStatus } = await import("@/lib/meetings-server");
       let id = typeof a.id === "string" ? a.id : "";
       if (!id) id = (await listMeetings(ctx.uid, 8)).find((m) => m.status === "joining" || m.status === "waiting" || m.status === "in_call")?.botId ?? "";
-      if (!id) return "The agent is not in a meeting right now.";
+      if (!id) return `The agent is not in a meeting right now, so there is nothing to leave.\n${await meetingStatus(ctx.uid, { chatId: ctx.chatId })}`;
       await leaveMeeting(ctx.uid, id);
-      return "The agent is leaving the meeting. The notes will arrive here.";
+      return "The leave command was sent to the bot. It leaves within a few seconds, the status bar then shows \"Meeting ended\" and the notes arrive here. Call meeting.status to confirm that it has left before you say it has.";
     },
   },
   {

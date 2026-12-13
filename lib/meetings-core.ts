@@ -563,3 +563,57 @@ export function countdown(ms: number): string {
   const h = Math.floor(m / 60), r = m % 60;
   return h >= 24 ? `in ${Math.round(h / 24)}d` : `in ${h}h${r ? ` ${String(r).padStart(2, "0")}m` : ""}`;
 }
+
+// ---------------------------------------------------------------- the truth about a meeting (what the agent may claim)
+// The chat model used to say "I am in the meeting" from nothing. Everything it may say about a meeting now comes from this one function,
+// which looks only at what the bot on the cloud computer really reported (status + heartbeat), never at what anyone hoped.
+export type MeetingFacts = {
+  status: string; title?: string; platform?: string; botName?: string; mode?: string; note?: string;
+  createdAt: number; joinedAt?: number; runnerStartedAt?: number; runnerAt?: number;
+  peopleCount?: number; capsOn?: boolean; audioOk?: boolean; segCount?: number; spokenCount?: number; sttMissing?: boolean; speakers?: string[];
+};
+/** The bot reports every second or two; silence for this long means it is gone. */
+export const BOT_SILENT_MS = 90_000;
+/** A bot that never reported once, this long after it was started, did not start (the first run installs Chrome, which takes a few minutes). */
+export const BOT_NEVER_STARTED_MS = 6 * 60_000;
+const PLATFORM_LABEL: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
+
+export type MeetingTruth = { inCall: boolean; state: "in_call" | "lobby" | "starting" | "not_started" | "silent" | "ended" | "notes" | "done" | "failed"; verdict: string; text: string };
+
+export function describeMeeting(m: MeetingFacts, now = Date.now()): MeetingTruth {
+  const ago = (t?: number) => (t ? `${Math.max(0, Math.round((now - t) / 1000))} s ago` : "never");
+  const where = `${PLATFORM_LABEL[m.platform ?? ""] || "the meeting"}${m.title ? ` "${m.title}"` : ""}`;
+  const startedAt = m.runnerStartedAt ?? m.createdAt;
+  const silentFor = m.runnerAt ? now - m.runnerAt : now - startedAt;
+  let state: MeetingTruth["state"], verdict: string;
+  switch (m.status) {
+    case "in_call":
+      if (m.runnerAt && silentFor > BOT_SILENT_MS) { state = "silent"; verdict = `UNSURE. The bot said it was in ${where} but has not reported for ${Math.round(silentFor / 1000)} s. Do not say it is still there; say its state is unknown.`; }
+      else { state = "in_call"; verdict = `IN THE CALL. The bot is inside ${where} (last report ${ago(m.runnerAt)}).`; }
+      break;
+    case "waiting": state = "lobby"; verdict = `NOT IN THE CALL YET. The bot is in the waiting room of ${where}. The host must admit "${m.botName || "the bot"}".`; break;
+    case "joining":
+      if (!m.runnerAt && now - startedAt > BOT_NEVER_STARTED_MS) { state = "not_started"; verdict = `NOT IN THE CALL. The bot was started ${Math.round((now - startedAt) / 60000)} min ago and has never reported, so it most likely did not start. Tell the owner it failed, and offer to try again.`; }
+      else { state = "starting"; verdict = `NOT IN THE CALL YET. The bot is still starting${m.runnerAt ? " and connecting" : " on the cloud computer (the first run installs Chrome and takes a few minutes)"}. Do not say it has joined.`; }
+      break;
+    case "ended": case "processing": state = "ended"; verdict = `The call is over. The bot has left and the notes are being written.`; break;
+    case "done": state = "done"; verdict = `The call is over and the notes are ready.`; break;
+    case "failed": state = "failed"; verdict = `NOT IN THE CALL. The bot could not join${m.note ? `: ${m.note}` : "."}`; break;
+    default: state = "notes"; verdict = `Status: ${m.status}.`;
+  }
+  const facts: string[] = [`Status: ${m.status}`, `Platform: ${PLATFORM_LABEL[m.platform ?? ""] || m.platform || "?"}`];
+  if (m.botName) facts.push(`Name in the call: ${m.botName}`);
+  if (m.status === "in_call" || m.status === "waiting" || m.status === "joining") facts.push(`Last report from the bot: ${ago(m.runnerAt)}`);
+  if (m.joinedAt) facts.push(`In the call since: ${fmtDuration(Math.max(0, Math.round((now - m.joinedAt) / 1000)))}`);
+  if (m.status === "in_call") {
+    if (typeof m.peopleCount === "number") facts.push(`People in the call: ${m.peopleCount}`);
+    facts.push(`Captions: ${m.capsOn === true ? "on" : m.capsOn === false ? "off" : "not known yet"}`);
+    facts.push(`Lines heard so far: ${m.segCount ?? 0}`);
+    facts.push(`Mode: ${m.mode === "speak" ? "talks for the owner" : m.mode === "ask" ? "notes, waiting for the owner's answer" : "only notes"}`);
+    if (m.sttMissing) facts.push("Warning: no captions and no OpenAI key, so nothing can be written down.");
+    if (m.speakers?.length) facts.push(`Speakers heard: ${m.speakers.slice(0, 12).join(", ")}`);
+  }
+  if (m.note && m.status !== "failed") facts.push(`Note: ${m.note}`);
+  const inCall = state === "in_call";
+  return { inCall, state, verdict, text: `${verdict}\n${facts.join("\n")}\nRule: say the agent is in the meeting ONLY when the first line starts with "IN THE CALL". Never guess people, captions or transcript: use only the facts above.` };
+}

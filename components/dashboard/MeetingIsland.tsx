@@ -11,6 +11,8 @@ type Status = "joining" | "waiting" | "in_call" | "ended" | "processing" | "done
 type Live = {
   botId: string; title: string; platform: string; status: Status; createdAt: number; updatedAt: number; joinedAt?: number;
   botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: "notes" | "speak" | "ask";
+  /** proof: what the bot on the cloud computer really reported, and when */
+  runnerAt?: number; runnerStartedAt?: number; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
 };
 const ACTIVE: Status[] = ["joining", "waiting", "in_call", "ended", "processing"];
 const PLATFORM: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
@@ -84,24 +86,28 @@ export default function MeetingIsland() {
     } catch { return null; }
   }, [call]);
 
-  // polls every few seconds while the agent is in a meeting, once a minute otherwise (and not at all while the tab is hidden)
+  // polls every few seconds while the agent is in a meeting, every 12 s otherwise (and not at all while the tab is hidden).
+  // The chat also fires "venus-meeting" the moment a meeting tool ran, so the bar shows up at once instead of up to a minute later.
   useEffect(() => {
     if (!user) return;
     let stop = false;
     let timer: number | undefined;
+    let burstUntil = 0;
     const loop = async () => {
       if (stop) return;
-      let wait = 60_000;
+      let wait = 12_000;
       if (document.visibilityState === "visible") {
         const r = (await refresh()) ?? liveRef.current;
-        wait = r.some((m) => ACTIVE.includes(m.status)) ? 4000 : 60_000;
+        wait = r.some((m) => ACTIVE.includes(m.status)) || Date.now() < burstUntil ? 3000 : 12_000;
       }
       if (!stop) timer = window.setTimeout(loop, wait);
     };
     void loop();
     const onVis = () => { if (document.visibilityState === "visible") { window.clearTimeout(timer); void loop(); } };
+    const onMeeting = () => { burstUntil = Date.now() + 40_000; window.clearTimeout(timer); void loop(); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { stop = true; window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); };
+    window.addEventListener("venus-meeting", onMeeting);
+    return () => { stop = true; window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("venus-meeting", onMeeting); };
   }, [user, refresh]);
 
   const shownList = live.filter((m) => !hidden[m.botId]);
@@ -123,7 +129,7 @@ export default function MeetingIsland() {
 
   let head = "", sub = "", tone = "text-gold border-gold/30 bg-goldSoft";
   switch (m.status) {
-    case "joining": head = `Joining ${m.title}`; sub = `${platform} · connecting`; break;
+    case "joining": head = `Joining ${m.title}`; sub = m.runnerAt ? `${platform} · the bot is connecting` : `${platform} · starting the bot (first time takes a few minutes)`; break;
     case "waiting": head = "Waiting in the lobby"; sub = `Admit “${m.botName}” to let ${m.agentName} in`; tone = "text-amber-400 border-amber-400/40 bg-amber-400/10"; break;
     case "in_call": head = `${m.agentName} is in a meeting`; sub = `${m.title} · ${m.mode === "speak" ? "talking for you and taking notes" : m.mode === "ask" ? "taking notes, waiting for your answer in the chat" : "listening and taking notes"}`; tone = "text-red-400 border-red-400/40 bg-red-400/10"; break;
     case "ended": head = "Meeting ended"; sub = "Getting the transcript"; break;
@@ -131,6 +137,15 @@ export default function MeetingIsland() {
     case "done": head = "Notes are ready"; sub = m.items ? `${m.items} action item${m.items === 1 ? "" : "s"} · ${m.title}` : m.title; tone = "text-emerald-400 border-emerald-400/40 bg-emerald-400/10"; break;
     default: head = "Could not finish the meeting"; sub = m.note || `${m.title}`; tone = "text-red-400 border-red-400/40 bg-red-400/10";
   }
+
+  // the proof the owner asked for: only what the bot really reported, never a guess
+  const secs = (t?: number) => Math.max(0, Math.round((now - t!) / 1000));
+  const proof = ACTIVE.includes(m.status) && m.status !== "ended" && m.status !== "processing"
+    ? [m.runnerAt ? `Bot last reported ${secs(m.runnerAt)} s ago` : "The bot has not reported yet",
+       m.status === "in_call" && typeof m.peopleCount === "number" ? `${m.peopleCount} ${m.peopleCount === 1 ? "person" : "people"} in the call` : "",
+       m.status === "in_call" ? `captions ${m.capsOn === true ? "on" : m.capsOn === false ? "off" : "not known yet"}` : "",
+       m.status === "in_call" ? `${m.segCount ?? 0} lines heard` : ""].filter(Boolean).join(" · ")
+    : "";
 
   const Icon = m.status === "in_call" ? Mic : m.status === "waiting" ? Clock : m.status === "done" ? Check : m.status === "failed" ? AlertTriangle : m.status === "processing" || m.status === "ended" ? Sparkles : Video;
 
@@ -199,6 +214,7 @@ export default function MeetingIsland() {
               <span>Bot name: {m.botName}</span>
               {m.durationSec ? <span>{Math.max(1, Math.round(m.durationSec / 60))} min</span> : null}
             </div>
+            {proof && <p className="rounded-lg bg-panel2 px-2.5 py-1.5 text-[11px] leading-relaxed text-muted" data-testid="meeting-proof">{proof}</p>}
             {m.summary && <p className="text-ink/90">{m.summary}</p>}
             {m.status === "failed" && m.note && <p className="text-red-400">{m.note}</p>}
             {m.status === "done" && <p className="text-muted">The full notes are in this chat.</p>}

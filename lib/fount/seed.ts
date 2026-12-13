@@ -464,6 +464,16 @@ const SPECS: Spec[] = [
     verify: ["Every point is in the source"],
   },
   {
+    id: "meeting.join", label: "Join, watch or leave a video meeting", tools: ["meeting.join", "meeting.status", "meeting.leave", "meeting.say", "meeting.notes"],
+    kw: [r`\b(join|attend|enter|aao|aa jao|ghus|ghuso)\b.{0,30}\b(meet|meeting|zoom|teams|call)\b`, r`\bmeet\.google\.com\b`, r`\bzoom\.us\b`, r`\bteams\.(microsoft|live)\.com\b`, r`\bmeeting\b.{0,20}\b(status|leave|cut|end|khatam|nikal)\b`, r`\b(participants?|transcri\w*)\b.{0,25}\bmeeting\b`, r`\bmeeting (join|status|cut)\b`],
+    t: ["join this meeting: {a}", "{a} meeting join karo", "meeting status check karo", "meeting {b}", "participant list dikhao meeting ki", "check active transcription"],
+    a: ["https://meet.google.com/abc-defg-hij", "https://zoom.us/j/123456789", "the Teams link", "this Meet link"],
+    b: ["cut kar do", "se nikal jao", "ka status batao", "me kaun kaun hai"],
+    steps: ["Use the meeting.* tools only: meeting.join with the link, never the Composio Google Meet / Zoom app (it cannot put you in a call).", "After joining, call meeting.status and repeat exactly what it says; claim you are in the call only when it starts with IN THE CALL.", "To leave or cut the meeting use meeting.leave, then confirm with meeting.status."],
+    pitfalls: ["using the Google Meet connector and saying you joined", "saying you are present without meeting.status", "inventing participants or a transcript"],
+    verify: ["meeting.status was called and its first line is quoted"],
+  },
+  {
     id: "calendar.events", label: "Calendar and meetings", tools: ["oauth_google.request", "oauth_microsoft.request"],
     kw: [r`\bcalendar\b`, r`\bmeeting\b.{0,20}\b(schedule|book|set|fix)\b`, r`\b(schedule|book|set up)\b.{0,15}\b(a )?(meeting|call|appointment)\b`, r`\bfree slot\b`, r`\bmeeting (rakho|set karo)\b`],
     t: ["Schedule a meeting with {a} for {b}", "{a} ke saath {b} ki meeting set karo", "what is on my calendar {b}?", "find a free slot {b} for a call with {a}"],

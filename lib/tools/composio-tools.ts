@@ -30,6 +30,12 @@ const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("took too long")), ms))]);
 
 /** The tools of every enabled app that is signed in. Only the most useful ones are listed per app; composio.search reaches the rest. */
+/** A video-call app of Composio only reads that service's records. It never puts the agent into a call, so its result proves nothing about a meeting. */
+function meetNote<T extends { text?: string }>(app: string, r: T): T {
+  if (!/meet|zoom|teams|webex/i.test(app) || typeof r?.text !== "string") return r;
+  return { ...r, text: `${r.text}\n\nNOTE: this app only reads ${app}'s own records. It did NOT put the agent into any call and says nothing about whether the agent is in a meeting. To join a call use meeting.join, to know the real state use meeting.status.` };
+}
+
 export async function composioSpecs(c: Conn, uid?: string): Promise<{ specs: ToolSpec[]; errors: string[] }> {
   const specs: ToolSpec[] = [...META_SPECS];
   const errors: string[] = [];
@@ -152,14 +158,14 @@ export async function runComposio(name: string, args: Record<string, unknown>, c
         const apps = enabledApps(c);
         const guess = apps.find((a) => tool.toLowerCase().startsWith(a.replace(/[^a-z0-9]/g, "") ) || tool.toLowerCase().startsWith(a.replace(/-/g, "_") + "_"));
         const order = guess ? [guess, ...apps.filter((a) => a !== guess)] : apps;
-        for (const a of order) if (await toolInfo(a, tool)) return await runOne(a, tool, inner, c, ctx, o.approved, o.force);
+        for (const a of order) if (await toolInfo(a, tool)) return meetNote(a, await runOne(a, tool, inner, c, ctx, o.approved, o.force));
         return fail(`No switched-on app has a tool "${tool}". Use composio.search to find the exact name.`);
       }
       default: {
         const dot = name.indexOf(".");
         const app = appOfSrc(c, name.slice(0, dot));
         if (!app) return fail("That app is not switched on for this chat. Use composio.connect.");
-        return await runOne(app, name.slice(dot + 1), args, c, ctx, o.approved, o.force);
+        return meetNote(app, await runOne(app, name.slice(dot + 1), args, c, ctx, o.approved, o.force));
       }
     }
   } catch (e) {

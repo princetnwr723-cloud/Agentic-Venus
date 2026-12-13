@@ -52,3 +52,13 @@ The first meeting on a new cloud computer installs Chrome, audio and the browser
 - Recording or transcribing a meeting may need the consent of the people in it where you live: the agent announces itself, but the host decides.
 
 Tests: `node --test scripts/tests/meeting-bot.test.mjs scripts/tests/meetings.test.mjs` (the bot program is also run against a pretend meeting).
+
+## Proof that the agent is really in the call
+
+The chat model may only say it is in a meeting when `meeting.status` starts with **IN THE CALL**. That text comes from `describeMeeting()` in `lib/meetings-core.ts`, which reads only what the bot on the cloud computer reported (status, last heartbeat, people, captions, lines heard).
+
+- `meeting.join` starts our own bot, waits a few seconds and returns the real state ("starting", "lobby", ...), never "joined" from hope.
+- `meeting.status` answers "status", "participants", "is it transcribing" from the bot's own data. Use it instead of the Composio Google Meet / Zoom / Teams app, which only reads that service's records and cannot put the agent in a call (its results now carry a note saying so).
+- `meeting.leave` also cancels a bot that is still starting or never reported.
+- The status bar at the top of the app shows "Bot last reported N s ago · people · captions · lines heard". It polls every 3 s while a meeting is open, every 12 s otherwise, and at once when a meeting tool runs.
+- A bot that never reports within 6 minutes is shown as "did not start" (not stuck on "joining").

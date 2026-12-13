@@ -30,8 +30,8 @@ import { lastSeenAt } from "@/lib/presence";
 import { RUNNER_JS, RUNNER_VERSION, SETUP_SH } from "@/lib/meeting-runner";
 import { DEFAULT_SETTINGS, signalsToProposals } from "@/lib/watchers-core";
 import {
-  ASK_WAIT_MS, autoKey, botDisplayName, botToken, callNamesFor, chooseJoinMode, cleanAutoSettings, cleanMeetingUrl, cleanRunnerBatch, DEFAULT_AUTO,
-  defaultBriefing, extractionPrompt, greetingText, isOnline, isOwnerSpeaker, itemsForAgent, itemsToSignals, liveToSegments, mergeCaptions, meetingBrainPrompt,
+  ASK_WAIT_MS, BOT_SILENT_MS, autoKey, botDisplayName, botToken, callNamesFor, chooseJoinMode, cleanAutoSettings, cleanMeetingUrl, cleanRunnerBatch, DEFAULT_AUTO,
+  defaultBriefing, describeMeeting, extractionPrompt, greetingText, isOnline, isOwnerSpeaker, itemsForAgent, itemsToSignals, liveToSegments, mergeCaptions, meetingBrainPrompt,
   meetingToolPrompt, MSG, notesMessage, ownerNameVariants, parseBrainReply, parseCalendarMeetings, parseMeetingNotes, parseMode, shouldJoinNow, shouldRespond,
   speakersOf, talkStats, transcriptTail, transcriptToText, verifyBotToken,
   type AutoSettings, type BotCommand, type CapRow, type CapState, type LiveSeg, type MeetingMode, type MeetingNotes, type RunnerEvent, type TalkStat,
@@ -226,6 +226,32 @@ async function stopRunner(m: MeetingDoc): Promise<void> {
   } catch { /* the computer pauses by itself when it is idle */ }
 }
 
+/** After sending the bot, look at what it really did for a few seconds, so the agent never reports "joined" from hope. */
+export async function waitForBot(uid: string, botId: string, maxMs = 12_000): Promise<MeetingDoc | null> {
+  const t0 = Date.now();
+  let m: MeetingDoc | null = null;
+  while (Date.now() - t0 < maxMs) {
+    m = await getMeeting(uid, botId);
+    if (!m || m.status !== "joining" || m.runnerAt) break;
+    await sleep(2000);
+  }
+  return m ?? (await getMeeting(uid, botId));
+}
+
+/** The real state of a meeting, for the agent to read: verdict + facts + the last lines that were said. Never invents anything. */
+export async function meetingStatus(uid: string, a: { id?: string; chatId?: string }): Promise<string> {
+  let m = a.id ? await findMeeting(uid, { id: a.id }) : await findMeeting(uid, { chatId: a.chatId });
+  if (!m && !a.id) m = (await listMeetings(uid, 1))[0] ?? null; // nothing open: the newest one, so the agent can say how it ended
+  if (!m) return "NOT IN A MEETING. There is no meeting record at all, so the agent never joined one. Do not say it is present. If the owner wants it to join, call meeting.join with the link.";
+  const truth = describeMeeting({ ...m, speakers: m.speakers }, Date.now());
+  let tail = "";
+  if (truth.inCall && (m.segCount ?? 0) > 0) {
+    const lines = (await loadLines(m.botId, 1).catch(() => [])).slice(-8);
+    if (lines.length) tail = `\nLast things said:\n${lines.map((l) => `- ${l.speaker}: ${l.text.slice(0, 160)}`).join("\n")}`;
+  }
+  return `Meeting id: ${m.botId}\n${truth.text}${tail}`;
+}
+
 export async function listMeetings(uid: string, limit = 20): Promise<MeetingDoc[]> {
   const q = await meetings().where("uid", "==", uid).limit(60).get();
   return q.docs.map((d) => d.data() as MeetingDoc).sort((x, y) => y.createdAt - x.createdAt).slice(0, limit).map((d) => ({ ...d, url: "", capState: undefined, outbox: undefined }));
@@ -248,6 +274,8 @@ export async function getTranscript(uid: string, botId: string): Promise<string 
 export type LiveMeeting = {
   botId: string; chatId: string; title: string; platform: string; status: MeetingStatus; createdAt: number; updatedAt: number; joinedAt?: number;
   botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: MeetingMode;
+  /** the proof: what the bot on the cloud computer really reported, and when */
+  runnerAt?: number; runnerStartedAt?: number; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
 };
 const LIVE: MeetingStatus[] = ["joining", "waiting", "in_call", "ended", "processing"];
 
@@ -269,6 +297,9 @@ export async function liveMeetings(uid: string, _site: string, chatId?: string):
     botId: m.botId, chatId: m.chatId, title: m.title || PLATFORM_NAME[m.platform] || "Meeting", platform: m.platform, status: m.status, createdAt: m.createdAt, updatedAt: m.updatedAt,
     ...(m.joinedAt ? { joinedAt: m.joinedAt } : {}), botName: m.botName, agentName: m.agentName || "Agent",
     ...(m.auto ? { auto: true } : {}), ...(m.note ? { note: m.note } : {}), mode: modeOf(m),
+    ...(m.runnerAt ? { runnerAt: m.runnerAt } : {}), ...(m.runnerStartedAt ? { runnerStartedAt: m.runnerStartedAt } : {}),
+    ...(typeof m.peopleCount === "number" ? { peopleCount: m.peopleCount } : {}), ...(typeof m.capsOn === "boolean" ? { capsOn: m.capsOn } : {}),
+    ...(m.segCount ? { segCount: m.segCount } : {}), verdict: describeMeeting(m, now).verdict,
     ...(m.notes ? { summary: m.notes.summary.slice(0, 220), items: m.notes.items.length } : {}), ...(m.durationSec ? { durationSec: m.durationSec } : {}),
   }));
 }
@@ -609,6 +640,15 @@ export async function leaveMeeting(uid: string, botId: string): Promise<void> {
   const m = await findMeeting(uid, { id: botId });
   if (!m) throw fail("Meeting not found.", 404);
   if (!OPEN.includes(m.status)) throw fail("The agent is not in a meeting right now.");
+  // a bot that never reported (still starting, or it never started) cannot read a "leave" command: stop it from our side, at once
+  const gone = !m.runnerAt || (!m.segCount && Date.now() - m.runnerAt > BOT_SILENT_MS);
+  if (gone) {
+    if (await transition(botId, "failed", { note: "Cancelled by the owner before the bot was in the call.", leaveAt: Date.now() })) {
+      await say(uid, m.chatId, "👋 Cancelled: the meeting bot was stopped. It was not inside the call yet.");
+    }
+    runAfter(stopRunner(m));
+    return;
+  }
   await pushCommands(botId, [{ id: cmdId(), type: "leave", why: "the owner asked" }]);
   await patchMeeting(botId, { leaveAt: Date.now() });
   await say(uid, m.chatId, "👋 Leaving the meeting now. I will write the notes from what I heard.");

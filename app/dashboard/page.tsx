@@ -927,6 +927,7 @@ export default function DashboardPage() {
     if (!user) return { text: "ERROR: not signed in.", flagged: false };
     const post = async (approved: boolean) =>
       readJson(await fetch("/api/tools", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "call", chatId: chat.id, name, args, approved, force }) }));
+    if (name.startsWith("meeting.")) window.setTimeout(() => window.dispatchEvent(new Event("venus-meeting")), 1500); // the status bar at the top picks the meeting up at once
     let r = await post(false);
     if (r.needsApproval) {
       const why = force ? "\n\n⚠️ Something the agent just read tried to give it instructions, so even auto-approved actions need your OK." : "";
