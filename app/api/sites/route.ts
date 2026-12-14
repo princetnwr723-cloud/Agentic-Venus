@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus } from "@/lib/request";
-import { analyticsFor, cleanSiteInput, getSettings, listSites, publishSite, removeSite, saveSettings, siteForArtifact, SITES_DOMAIN } from "@/lib/sites-server";
+import { addCustomDomain, analyticsFor, checkCustomDomain, cleanSiteInput, getSettings, isProUser, listSites, publishSite, removeCustomDomain, removeSite, saveSettings, siteForArtifact, SITES_DOMAIN } from "@/lib/sites-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -19,7 +19,10 @@ export async function POST(req: Request) {
         if (!a) return fail("There is nothing to publish.");
         return NextResponse.json({ site: await publishSite(uid, chatId, a, body.slug ? slug : undefined), domain: SITES_DOMAIN });
       }
-      case "for": return NextResponse.json({ site: await siteForArtifact(uid, chatId, String(body.artId || "")), domain: SITES_DOMAIN });
+      case "for": return NextResponse.json({ site: await siteForArtifact(uid, chatId, String(body.artId || "")), domain: SITES_DOMAIN, pro: await isProUser(uid) });
+      case "domain-add": return NextResponse.json(await addCustomDomain(uid, slug, String(body.domain || "")));
+      case "domain-check": return NextResponse.json(await checkCustomDomain(uid, slug));
+      case "domain-remove": return NextResponse.json(await removeCustomDomain(uid, slug));
       case "settings": return NextResponse.json({ site: await getSettings(uid, slug), domain: SITES_DOMAIN });
       case "save": return NextResponse.json({ site: await saveSettings(uid, slug, body.settings) });
       case "analytics": return NextResponse.json(await analyticsFor(uid, slug, Math.min(30, Math.max(7, Number(body.days) || 14))));

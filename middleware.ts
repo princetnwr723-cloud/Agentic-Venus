@@ -13,8 +13,23 @@ const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_
 // These names are never websites: they stay the normal app (e.g. app.agenticvnus.xyz, www.agenticvnus.xyz). Keep in sync with RESERVED in lib/sites-server.ts.
 const RESERVED_SUBS = new Set(["www", "app", "api", "admin", "mail", "ftp", "static", "assets", "cdn", "dashboard", "login", "account", "support", "help", "blog", "docs", "status"]);
 
+// Custom domains (Pro): set APP_HOSTS=agenticvnus.xyz,www.agenticvnus.xyz,app.agenticvnus.xyz (every host of the app itself).
+// Any OTHER host that reaches this deployment is a customer domain and shows the website connected to it (/site/__domain).
+const APP_HOSTS = new Set(String(process.env.APP_HOSTS || process.env.NEXT_PUBLIC_APP_HOSTS || "").toLowerCase().split(/[\s,;]+/).filter(Boolean));
+function isCustomHost(host: string): boolean {
+  if (!APP_HOSTS.size || APP_HOSTS.has(host)) return false;
+  if (host === SITES_DOMAIN || host.endsWith("." + SITES_DOMAIN)) return false;
+  return !(host === "localhost" || host.endsWith(".vercel.app") || /^[\d.]+$/.test(host) || !host.includes("."));
+}
+
 export function middleware(req: NextRequest) {
   const host = (req.headers.get("host") || "").toLowerCase().split(":")[0];
+  const p0 = req.nextUrl.pathname;
+  if (isCustomHost(host) && !p0.startsWith("/api/") && !p0.startsWith("/_next/") && !/\.[a-z0-9]{1,6}$/i.test(p0)) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/site/__domain";
+    return NextResponse.rewrite(url);
+  }
   if (host.endsWith("." + SITES_DOMAIN) && !req.nextUrl.pathname.startsWith("/api/") && !req.nextUrl.pathname.startsWith("/_next/")) {
     const sub = host.slice(0, -(SITES_DOMAIN.length + 1));
     if (/^[a-z0-9-]{3,40}$/.test(sub) && !RESERVED_SUBS.has(sub)) {

@@ -9,7 +9,7 @@ import { parseDotEnv } from "@/lib/artifact-env-client";
 const inp = "h-9 w-full rounded-lg border border-line bg-bg px-3 font-mono text-[12.5px] text-ink outline-none focus:border-avatar-teal";
 const btn = "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition disabled:opacity-50";
 
-export default function EnvPanel({ names, values, onSave, onClose }: { names: string[]; values: EnvValues; onSave: (v: EnvValues) => void; onClose: () => void }) {
+export default function EnvPanel({ names, values, onSave, onClose, embedded }: { names: string[]; values: EnvValues; onSave: (v: EnvValues) => void; onClose: () => void; embedded?: boolean }) {
   const [draft, setDraft] = useState<EnvValues>(values);
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [newName, setNewName] = useState("");
@@ -30,8 +30,8 @@ export default function EnvPanel({ names, values, onSave, onClose }: { names: st
   const save = () => { onSave(draft); setSaved(true); };
 
   return (
-    <div className="absolute inset-y-0 right-0 z-30 flex w-full max-w-[430px] flex-col border-l border-line bg-bg shadow-2xl">
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2">
+    <div className={embedded ? "flex h-full w-full flex-col bg-bg" : "absolute inset-y-0 right-0 z-30 flex w-full max-w-[430px] flex-col border-l border-line bg-bg shadow-2xl"}>
+      <div className={`flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 ${embedded ? "hidden" : ""}`}>
         <KeyRound size={16} className="text-avatar-teal" />
         <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold text-ink">Env · keys of this website</div><div className="truncate text-[11px] text-faint">{names.length ? (missing.length ? `${missing.length} of ${names.length} still to add` : "all keys added") : "no keys needed yet"}</div></div>
         <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"><X size={16} /></button>
