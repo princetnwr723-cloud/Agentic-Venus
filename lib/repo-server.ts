@@ -1,5 +1,6 @@
 // Server-only. Clone a GitHub repository into the chat's Venus Apps workspace, edit files there, push all changes back.
 // The GitHub token is only passed to git for a single command (http.extraheader): it is never written into .git/config.
+import { inspectScript, type InspectArgs, type InspectOp } from "@/lib/repo-inspect";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { connect, createSandbox, exec, GONE_PREFIX } from "@/lib/e2b-server";
 import { writeBinary } from "@/lib/sandbox-core";
@@ -159,6 +160,14 @@ git status --porcelain | head -n 15`, 25_000);
     cloned: true as const, repo: `${info.owner}/${info.name}`, branch: kv(r.stdout, "BRANCH"), dirty: Number(kv(r.stdout, "DIRTY")) || 0,
     files: Number(kv(r.stdout, "FILES")) || 0, last: kv(r.stdout, "LAST"), changes: (r.stdout.split("@@LIST\n")[1] ?? "").trim(),
   };
+}
+
+// ---------------- exact questions about the cloned repo ----------------
+export async function runInspect(uid: string, chatId: string, op: InspectOp, args: InspectArgs): Promise<string> {
+  await requireRepo(uid, chatId);
+  const { sb } = await codeSandboxFor(uid, chatId);
+  const r = await bash(sb, inspectScript(wsRoot(chatId), op, args), 50_000);
+  return r.stdout.trim() || `Could not read the repository. ${r.stderr.trim().slice(-300)}`;
 }
 
 // ---------------- write one file into the cloned repo ----------------

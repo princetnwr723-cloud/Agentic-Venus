@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { inspectScript } from "../../lib/repo-inspect.ts";
+
+test("repo tools give exact answers on a real repository", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "it's repo "));
+  const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+  put("src/a.ts", "const a = 1;\n\n// TODO: x\n");
+  put("src/b.tsx", "export default 1;\n");
+  put("main.js", "1\n2\n");
+  put("package-lock.json", "{\n}\n");
+  put("key.txt", "AKIAABCDEFGHIJKLMNOP\n");
+  put("img.bin", "\0\0");
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const run = (op, a = {}) => execFileSync("bash", ["-c", inspectScript(dir, op, a)], { encoding: "utf8" });
+  const count = run("count_lines");
+  assert.match(count, /7 lines \(6 not blank\) in 4 text files/);
+  assert.match(count, /\.ts \| 1 \| 3 \| 2/);
+  assert.match(count, /2 lines of lock files/);
+  assert.match(run("count_lines", { path: "src" }), /4 lines .* in 2 text files/);
+  assert.match(run("search", { query: "const a" }), /src\/a\.ts:1: const a = 1;/);
+  assert.match(run("todos"), /src\/a\.ts:3/);
+  const secrets = run("find_secrets");
+  assert.match(secrets, /key\.txt:1: AWS key/);
+  assert.doesNotMatch(secrets, /AKIA/);
+  assert.match(run("read_file", { path: "../../etc/passwd" }), /Nothing found|exact path/);
+  assert.match(run("read_file", { path: "main.js", from: 2 }), /2\| 2/);
+  assert.match(run("read_file", { path: "src" }), /exact path/);
+  assert.match(run("search", { query: "'; echo hacked; '" }), /^0 matching/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

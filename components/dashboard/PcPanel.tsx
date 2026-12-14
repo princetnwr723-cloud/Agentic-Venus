@@ -27,7 +27,7 @@ import BrowserBar from "@/components/dashboard/pc/BrowserBar";
 import ChangesTab from "@/components/dashboard/pc/ChangesTab";
 import FilesTab from "@/components/dashboard/pc/FilesTab";
 import NotReady from "@/components/dashboard/pc/NotReady";
-import TerminalTab from "@/components/dashboard/pc/TerminalTab";
+import TerminalSwitch from "@/components/dashboard/pc/TerminalSwitch";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import BotAvatar from "@/components/BotAvatar";
 import BrowserTools from "@/components/dashboard/BrowserTools";
@@ -264,6 +264,7 @@ function TaskConsole({
 }
 
 export default function PcPanel({
+  chatId,
   hasComputer,
   agentName,
   agentColor,
@@ -288,6 +289,7 @@ export default function PcPanel({
   onReply,
   onToggleFullscreen,
 }: {
+  chatId: string;
   hasComputer: boolean;
   agentName?: string;
   agentColor?: AvatarColor;
@@ -653,7 +655,7 @@ export default function PcPanel({
         {/* ---------- Terminal: the person and the agent can run commands; not connected to the browser ---------- */}
         {visited.has("terminal") && (
           <div className={show("terminal") ? "min-h-0 flex-1" : "hidden"}>
-            {ready ? <TerminalTab key={sandboxId} apiKey={apiKey as string} sandboxId={sandboxId as string} /> : <NotReady busy={busy} onStart={onStart} what="The terminal" />}
+            <TerminalSwitch key={chatId} chatId={chatId} apiKey={ready ? apiKey : undefined} sandboxId={ready ? sandboxId : undefined} />
           </div>
         )}
 

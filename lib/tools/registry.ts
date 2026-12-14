@@ -71,6 +71,7 @@ const brief = (it: unknown): string => {
 
 /** What the owner sees in the approval question. Batches list every recipient / file, not just the first 400 characters. */
 function summarize(name: string, args: Record<string, unknown>): string {
+  if (name === "terminal.run") return `Run this command on the cloud computer:\n${String(args.command ?? "").slice(0, 1000)}`;
   if (name.startsWith("social.")) {
     const where = Array.isArray(args.platforms) ? args.platforms.join(", ") : String(args.platforms ?? args.platform ?? "");
     const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);

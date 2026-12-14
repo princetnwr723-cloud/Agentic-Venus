@@ -112,7 +112,26 @@ const isInside = (r: string, o: RiskInput): boolean => {
 
 const words = (s: string) => s.replace(/[._\-:/]+/g, " ");
 
+// Commands that delete, leave the computer or change who is in charge. Automatic mode never runs these by itself.
+const RISKY_COMMAND: Array<[string, RegExp]> = [
+  ["deletes or wipes files", /\b(rm|rmdir|shred|truncate|unlink|mkfs\w*|dd)\b|\s-delete\b|\bgit\s+(clean|reset\s+--hard|checkout\s+--|restore)\b|rmtree|os\.remove|fs\.rm/i],
+  ["sends data to or from the internet", /\b(curl|wget|nc|ncat|netcat|ssh|scp|sftp|rsync|ftp|telnet|socat)\b|\/dev\/(tcp|udp)\/|https?:\/\/|\bgit\b[^\n;|&]*\b(push|remote)\b/i],
+  ["publishes a package or deploys", /\b(npm|pnpm|yarn|cargo|twine|gem)\s+(publish|upload)\b|\b(vercel|netlify|firebase|wrangler|flyctl|gcloud|aws|kubectl)\b/i],
+  ["changes the system", /\b(sudo|su|kill|pkill|killall|shutdown|reboot|crontab)\b/i],
+  ["hides what it really runs", /\bbase64\b[^\n]*(-d|--decode)|\beval\b|\|\s*(ba|z)?sh\b/i],
+];
+
 export function classifyAction(input: RiskInput): RiskResult {
+  if (input.name === "terminal.run") {
+    const command = String(input.args?.command ?? "");
+    const findings = scanSensitive(command);
+    const reasons = [
+      ...(input.tainted ? ["the agent read text from outside that tried to give it orders"] : []),
+      ...(!command ? ["the command could not be read"] : RISKY_COMMAND.filter(([, re]) => re.test(command)).map(([why]) => `the command ${why}`)),
+      ...(findings.some((f) => f.secret) ? ["the command contains a key or password"] : []),
+    ];
+    return { level: reasons.length ? "high" : "low", decision: reasons.length ? "ask" : "approve", reasons, findings, outside: [], outbound: false };
+  }
   const name = words(input.name || "");
   const summary = String(input.summary ?? "");
   const outbound = OUTBOUND_NAME.test(name);

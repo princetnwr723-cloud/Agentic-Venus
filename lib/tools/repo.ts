@@ -1,13 +1,33 @@
 import type { Def } from "./plugins";
-import { prProofFinish, prProofStart, runClone, runPush, runStatus, runWriteFile } from "@/lib/repo-server";
+import { prProofFinish, prProofStart, runClone, runInspect, runPush, runStatus, runWriteFile } from "@/lib/repo-server";
+import type { InspectArgs, InspectOp } from "@/lib/repo-inspect";
 import { OWNER_TOOLS } from "./owner-tools";
+import { TERMINAL_TOOLS } from "./terminal";
 
 const s = (v: unknown, n = 4000) => String(v ?? "").trim().slice(0, n);
 const need = <T,>(ctx: T | undefined): T => { if (!ctx) throw new Error("This tool only works from a chat."); return ctx; };
 
+const inspect = (op: InspectOp, params: string, description: string): Def => ({
+  name: `repo.${op}`, risk: "read", params, description: `${description} Needs repo.clone first.`,
+  run: async (a, _c, ctx) => {
+    const c = need(ctx);
+    return runInspect(c.uid, c.chatId, op, a as InspectArgs);
+  },
+});
+
 // REPO_TOOLS is already part of every chat's free tool list, so the profile.* and dashboard.* tools ride along with it.
 export const REPO_TOOLS: Def[] = [
   ...OWNER_TOOLS,
+  ...TERMINAL_TOOLS,
+  inspect("count_lines", "path?:folder or file", "Exact line count of the cloned repo by file type (ts, tsx, js, css...). ALWAYS use this for any question about lines of code; never count by hand."),
+  inspect("tree", "path?:folder, limit?:number (depth 1-5)", "All folders and files of the repo."),
+  inspect("search", "query:string, path?:folder, regex?:boolean, limit?:number", "Find text in every file, with file and line number."),
+  inspect("read_file", "path:string, from?:number, to?:number", "Read one file with line numbers, up to 300 lines at a time."),
+  inspect("largest_files", "path?:folder, limit?:number", "The biggest files."),
+  inspect("todos", "path?:folder, limit?:number", "Every TODO, FIXME and HACK comment."),
+  inspect("find_secrets", "path?:folder", "Look for API keys and private keys committed in the code. Shows file and line, never the key."),
+  inspect("dependencies", "path?:folder", "Packages listed in package.json and requirements.txt."),
+  inspect("history", "path?:file or folder, limit?:number", "Recent commits."),
   {
     name: "repo.status", risk: "read", params: "",
     description: "Is a GitHub repository cloned in this chat's workspace? Shows the repo, branch and how many files are changed. Check it before touching repo files.",

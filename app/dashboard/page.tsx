@@ -1737,7 +1737,7 @@ export default function DashboardPage() {
         )}
         {pcOpen && !teamOpen && activeChat && (
           <PcPanel
-            key={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} apiKey={e2bKey ?? undefined} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
+            key={activeChat.id} chatId={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} apiKey={e2bKey ?? undefined} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
             steps={session.steps} running={session.running} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
             onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
             onStart={() => void createPc(activeChat.id)}

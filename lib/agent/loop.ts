@@ -225,7 +225,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       // a gate that crashed must never mean "no gate": the action waits for the owner
       if (!g) {
         const note = "Auto-review could not run, so the owner decides.";
-        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), 240)}\n${note}`, deps.now(), s.tainted);
+        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), name === "terminal.run" ? 1100 : 240)}\n${note}`, deps.now(), s.tainted);
         return { ...p, locked: true };
       }
       await deps.emit({ kind: "review", text: gateNote(g), data: { name, decision: g.decision, by: g.by, category: g.category, ...(g.ruleId ? { ruleId: g.ruleId } : {}) } });
@@ -236,7 +236,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
         return null;
       }
       if (g.decision === "ask") {
-        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), 240)}\n${gateNote(g)}`, deps.now(), s.tainted);
+        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), name === "terminal.run" ? 1100 : 240)}\n${gateNote(g)}`, deps.now(), s.tainted);
         return { ...p, locked: true };
       }
     }
