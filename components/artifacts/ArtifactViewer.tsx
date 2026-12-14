@@ -243,8 +243,8 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
       <div ref={box} className={inner}>
         {pop && <div className="fixed inset-0 z-40" onClick={() => setPop(null)} aria-hidden="true" />}
 
-        {/* top bar: name, upgrade, share, publish */}
-        <div className="relative z-50 flex shrink-0 items-center gap-1.5 px-2.5 pt-2.5">
+        {/* top bar: name, upgrade, share, publish (above the row below, so its menu is never covered) */}
+        <div className="relative z-[60] flex shrink-0 items-center gap-1.5 px-2.5 pt-2.5">
           <button type="button" onClick={onClose} aria-label="Close" className={tool}><X size={18} /></button>
           <span className="shrink-0"><KindIcon kind={a.kind} size={16} /></span>
           <div className="min-w-0 flex-1">
