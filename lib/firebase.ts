@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp, type FirebaseOptions } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { browserLocalPersistence, browserPopupRedirectResolver, browserSessionPersistence, getAuth, indexedDBLocalPersistence, initializeAuth, type Auth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 // All values come from env vars so real keys never live in the repo.
@@ -18,5 +18,18 @@ export const firebaseApp = getApps().length
   ? getApp()
   : initializeApp(firebaseConfig);
 
-export const auth = getAuth(firebaseApp);
+// Safari (iPad, iPhone, private tabs) can hang on IndexedDB, and then sign-in never reports back and every page stays on "Loading".
+// So try IndexedDB first, then localStorage, then the tab's session storage.
+function makeAuth(): Auth {
+  if (typeof window === "undefined") return getAuth(firebaseApp);
+  try {
+    return initializeAuth(firebaseApp, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(firebaseApp); // already initialised (hot reload)
+  }
+}
+export const auth = makeAuth();
 export const db = getFirestore(firebaseApp);

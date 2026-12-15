@@ -20,11 +20,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // if the browser never answers (a stuck IndexedDB, a blocked network), stop waiting after 10 s
+    // instead of showing "Loading" for ever; a late answer still arrives and fixes the state
+    const giveUp = setTimeout(() => setLoading(false), 10_000);
     const unsubscribe = onAuthStateChanged(auth, (u) => {
+      clearTimeout(giveUp);
       setUser(u);
       setLoading(false);
     });
-    return unsubscribe;
+    return () => { clearTimeout(giveUp); unsubscribe(); };
   }, []);
 
   return (
