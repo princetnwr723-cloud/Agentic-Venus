@@ -13,6 +13,8 @@ export async function writeFiles(sb: Sb, files: Record<string, string>) {
   let cur = "";
   for (const [path, content] of Object.entries(files)) {
     const b64 = Buffer.from(content, "utf8").toString("base64");
+    // Linux refuses a single command above 128 KB, so a big file is sent in parts
+    if (b64.length > 60_000) { await writeBinary(sb, path, Buffer.from(content, "utf8")); continue; }
     const piece = `mkdir -p "$(dirname '${path}')" && echo ${b64} | base64 -d > '${path}'\n`;
     if (cur && cur.length + piece.length > 70_000) { batches.push(cur); cur = ""; }
     cur += piece;
@@ -27,7 +29,10 @@ export async function writeFiles(sb: Sb, files: Record<string, string>) {
 export async function writeBinary(sb: Sb, path: string, bytes: Buffer) {
   const b64 = bytes.toString("base64");
   await exec(sb, `mkdir -p "$(dirname '${path}')" && : > '${path}.b64'`, 10_000);
-  for (let i = 0; i < b64.length; i += 60_000) await exec(sb, `echo ${b64.slice(i, i + 60_000)} >> '${path}.b64'`, 15_000);
+  for (let i = 0; i < b64.length; i += 60_000) {
+    const part = await exec(sb, `echo ${b64.slice(i, i + 60_000)} >> '${path}.b64'`, 15_000);
+    if (part.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+  }
   const r = await exec(sb, `base64 -d '${path}.b64' > '${path}' && rm -f '${path}.b64'`, 15_000);
   if (r.exitCode !== 0) throw new Error("Could not save the file in the computer.");
 }

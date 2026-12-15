@@ -5,7 +5,7 @@ import { readBody, requestStatus, RequestError } from "@/lib/request";
 import { verifyJobToken } from "@/lib/job-token";
 import { appBaseUrl } from "@/lib/voice-server";
 import { runAfter } from "@/lib/channels";
-import { launchTeamRun, stopTeamRun } from "@/lib/team-server";
+import { launchTeamRun, stopTeamRun, wakeTeam } from "@/lib/team-server";
 import { advanceGroupTurn, postGroupMessage, postGroupMsg, stopGroupTurn } from "@/lib/group-server";
 import { savePins } from "@/lib/group-memory";
 import { oneLine } from "@/lib/group-core";
@@ -17,6 +17,7 @@ const origin = (req: Request) => { try { return appBaseUrl(req); } catch { retur
 
 // Team runs and the group chat. The dashboard hands work to the server; the browser may close right after this call returns.
 //   start / stop          the planned team goal (Chief splits it into steps)
+//   advance               the open chat asks the server to move its team goal forward
 //   group_post            a message in the group chat (mentions, @everyone or the router decide who answers)
 //   group_advance         move a turn forward (the open panel, the scheduler and the turn itself call this; a job token may call ONLY this)
 //   group_stop            stop a running turn
@@ -38,6 +39,11 @@ export async function POST(req: Request) {
       const goal = String(body.goal || "").trim();
       if (!chatId || !goal) throw new RequestError("chatId and goal are required.", 400);
       return NextResponse.json({ ok: true, runId: await launchTeamRun(uid, { chatId, goal, origin: origin(req) }) });
+    }
+    if (action === "advance") {
+      if (!chatId) throw new RequestError("chatId is required.", 400);
+      runAfter(wakeTeam(uid, chatId, origin(req)));
+      return NextResponse.json({ ok: true });
     }
     if (action === "stop") return NextResponse.json({ ok: await stopTeamRun(uid, String(body.runId || "")) });
 

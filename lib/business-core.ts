@@ -211,7 +211,7 @@ export const leadsCsv = (leads: Lead[]) =>
 export type JobStepStatus = "queued" | "running" | "done" | "failed" | "skipped";
 export type JobStep = {
   i: number; member: string; task: string; after: number[]; status: JobStepStatus;
-  /** what the step must hand back (team runs) */ expect?: string; costMicros?: number; reviewingAt?: number;
+  /** what the step must hand back (team runs) */ expect?: string; costMicros?: number; reviewingAt?: number; posted?: boolean;
   runId?: string; result?: string; note?: string; startedAt?: number; endedAt?: number; pendingNoted?: boolean;
   /** how many teammates tried this step (the Chief hands a failed step over once, see chief-core.ts) */ attempts?: number;
 };

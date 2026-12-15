@@ -172,6 +172,8 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     await S.release(uid, runId, patch, wake);
   };
   const cleanup = async () => { if (run.tempKey) await vaultDelete(uid, run.tempKey).catch(() => {}); };
+  // a team step tells its team at once that it ended or paused; the scheduler is only the fallback
+  const wake = () => { if (run.source?.startsWith("team:")) runAfter(import("@/lib/team-server").then((m) => m.wakeTeam(uid, run.chatId, o.origin)).catch((e) => console.error("team wake failed", e))); };
 
   try {
     // the OWNER is never held back: a leftover plan / cost latch is removed, and the slice and cost limits do not apply
@@ -181,7 +183,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       if (held && held.kind !== "provider") await S.clearLatch(uid).catch(() => {});
     }
     const stop = await preflight({ S, run, uid, runId, startedAt, emit, finish, cleanup, maxSlices: ownerRun ? 5000 : MAX_SLICES });
-    if (stop) return stop;
+    if (stop) { wake(); return stop; }
 
     // keys: only references are stored; the real keys are opened here, for this slice only
     const cands: Cand[] = [];
@@ -354,7 +356,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       compact: { ...DEFAULT_COMPACT, windowTokens: window }, fromNative: names.fromNative,
     };
 
-    return await runSliceCore({
+    const ended = await runSliceCore({
       S, run, uid, runId, startedAt, state, deps, opts, emit, finish, cleanup,
       io: {
         postToChat: async (text, at) => { if (run.source?.startsWith("team:")) return; await chatRef(uid, run.chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: text, at }) }).catch(() => {}); },
@@ -364,6 +366,8 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
         link: `${o.origin}/dashboard`,
       },
     });
+    if (ended.status !== "queued") wake();
+    return ended;
   } catch (e) {
     const c = classifyError(e);
     const message = e instanceof Error ? e.message.slice(0, 300) : "The run failed.";
@@ -372,6 +376,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     await emit({ kind: "error", text: c.code === "unknown" ? message : userMessage(c) });
     // a crash before the loop started: the run is over, but never silently
     await finish({ status: "error", endedAt: Date.now(), error: { code: c.code, message } }, null).catch(() => {});
+    wake();
     await cleanup();
     return { status: "error" };
   }

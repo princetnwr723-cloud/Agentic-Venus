@@ -78,6 +78,15 @@ export function TeamWorking({ chatId }: { chatId: string }) {
     if (!user) return;
     return onSnapshot(doc(db, "users", user.uid, "teams", chatId), (s) => setRun((s.data()?.run as TeamRunDoc | undefined) ?? null), () => setRun(null));
   }, [user, chatId]);
+  // while a team goal is open, the open chat also moves it forward, so it never depends on the scheduler alone
+  const open = run?.status === "running" && Date.now() - run.createdAt < 24 * 3600_000;
+  useEffect(() => {
+    if (!open) return;
+    const ask = () => { void fetch("/api/team/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", chatId }) }).catch(() => {}); };
+    ask();
+    const t = setInterval(ask, 10_000);
+    return () => clearInterval(t);
+  }, [open, chatId]);
   // an old run that never closed (server gone) must not look busy forever
   if (!run || run.status !== "running" || Date.now() - run.updatedAt > 30 * 60_000) return null;
   return <WorkingList steps={run.steps} />;

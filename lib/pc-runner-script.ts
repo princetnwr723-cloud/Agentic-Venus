@@ -13,7 +13,8 @@
 // v17: Link wallet (fill_card with a Link entry): a new one-time card per purchase, approved by the user inside Link; shopping rules.
 // v18: OpenCode Zen provider.
 // v19: UNIVERSAL AGENT. A missing tool is never a reason to refuse: the new "ensure" action installs it (apt, pip, npm, cargo, go, GitHub release, download, source build) with NO time limit, tools the task will probably need are installed in the background at the start, installed tools are remembered across computers, and an answer that says "I cannot / not installed" is sent back to install and try (see ensure.mjs).
-export const PC_RUNNER_VERSION = "19";
+// v20: commands only for tasks that need files or code.
+export const PC_RUNNER_VERSION = "20";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -1228,8 +1229,8 @@ function systemPrompt(w, h, tools) {
     '{"type":"browse","url":"https://...","ops":[{"op":"click","id":5},{"op":"type","id":3,"text":"..."},{"op":"secret","id":3,"field":"email"},{"op":"press","key":"Enter"},{"op":"scroll","dir":"down"}]}   the REAL Chrome window on the screen. Returns a NUMBERED list of buttons/links/inputs; act by number. Omit url to stay on the page. Do a whole form in ONE call. For a web search open https://duckduckgo.com/?q=...',
     '{"type":"page_text","selector":"body"}   read the full text and links of the current page (use it to scrape, selector optional).',
     '{"type":"save_file","path":"~/Documents/result.csv","content":"..."}   save collected data as a file on this computer.',
-    '{"type":"shell","command":"...","timeout":120}   run a command in the background shell (non-interactive: -y, CI=1); it is for files, data, code and conversions, never for web pages. {"type":"shell_check","job":"j1"} waits for one that is still running.',
-    '{"type":"ensure","tools":["ffmpeg","yt-dlp"]}   put any missing program, library or command-line tool on this computer: apt, pip, npm, cargo, go, a GitHub release, a download and a source build are tried one after the other, with NO time limit (it waits until the tool is ready). Hints for ONE tool: {"type":"ensure","tools":["mytool"],"apt":["pkg"],"pip":["pkg"],"npm":["pkg"],"github":"owner/repo","url":"https://...","source":"https://github.com/owner/repo","script":"install command","check":"command that succeeds once it works"}. Call it the moment a tool, library or command is missing, BEFORE you ever say a task is impossible.',
+    SHELL_OK ? '{"type":"shell","command":"...","timeout":120}   run a command in the background shell (non-interactive: -y, CI=1); it is for files, data, code and conversions, never for web pages. {"type":"shell_check","job":"j1"} waits for one that is still running.' : "",
+    SHELL_OK ? '{"type":"ensure","tools":["ffmpeg","yt-dlp"]}   put any missing program, library or command-line tool on this computer: apt, pip, npm, cargo, go, a GitHub release, a download and a source build are tried one after the other, with NO time limit (it waits until the tool is ready). Hints for ONE tool: {"type":"ensure","tools":["mytool"],"apt":["pkg"],"pip":["pkg"],"npm":["pkg"],"github":"owner/repo","url":"https://...","source":"https://github.com/owner/repo","script":"install command","check":"command that succeeds once it works"}. Call it the moment a tool, library or command is missing, BEFORE you ever say a task is impossible.' : "",
     '{"type":"note","text":"..."}   save a short finding for the whole task',
     vl ? '{"type":"login_with","entry":"<id or label>","user_id":N,"pass_id":N,"totp_id":N}   fill a saved vPassword login on the CURRENT page. N = element numbers from the last browse. Leave out ids you do not need (for example only totp_id on a 2FA page). Then click sign-in with browse. {"type":"fill_card","entry":"<id or label>","amount":"499.00","note":"what is being bought","fields":{"number":N,"exp":N,"cvc":N,"name":N,"zip":N}}   amount = the TOTAL the page shows. pitch = ONE short friendly sentence in the language the user writes in, shown in the chat above the order card: what you found, why it fits what they asked, the price and the usual price if the page shows one, and a question, for example "Found a travel stroller for Luca, perfect for your trip. The Glide Pro is $80 (usually $320). Shall I order it?". product (optional, the page is read automatically) = {"name":"..","variant":"Navy","price":80,"was":320,"currency":"USD","rating":4.8,"reviews":128,"qty":1}. Never invent a price, a rating or a discount: leave it out if the page does not show it. The USER sees the order card in the chat and approves it, the system checks the budget and limits, then the card is filled for exactly that amount and you may submit. A refusal or a decline is final.' : "",
     'Screen actions (ONLY for what browse cannot reach: Chrome extension popups, browser dialogs, native file pickers): {"type":"click","x":N,"y":N} {"type":"double_click","x":N,"y":N} {"type":"right_click","x":N,"y":N} {"type":"type","text":"..."} {"type":"key","keys":"Return"} {"type":"scroll","x":N,"y":N,"direction":"down","amount":3} {"type":"wait","seconds":2} {"type":"open_url","url":"https://..."}',
@@ -1239,6 +1240,7 @@ function systemPrompt(w, h, tools) {
     vl ? "VPASSWORD ENTRIES YOU MAY USE (you only know their names; you can never see the values):\n" + vl + "\nSaved sessions are restored automatically when you open their site, so you may already be signed in." : "No vPassword entries are allowed for this chat.",
     idState.addr ? "YOUR OWN EMAIL ADDRESS: " + idState.addr + " . Use it (never the user's email) when a site needs an email; read the verification mail with identity.wait_for_mail." : "You have no email of your own yet.",
     "RULES",
+    SHELL_OK ? "" : "NO COMMANDS IN THIS TASK: it is a browsing task. Do everything with browse, page_text and save_file. shell, shell_check and ensure are switched off.",
     "0. BROWSER FIRST: everything on a website is done with browse (numbered elements). The shell is only for files, data and code. Screen clicks are a last resort. Use the tools listed here; any other program or library you need is installed with ensure and then run with shell. To search, read, log in or fill anything online: browse with click and type on the numbered elements, like a person at a keyboard and mouse; if a site ignores that, use the screen actions (real mouse click, real typing).",
     "1. TOOL FIRST: if a connected tool can do the job (GitHub, Telegram, Notion, an MCP server, an API, your inbox), USE THE TOOL instead of the browser. Never claim you lack access to something that is in the tool list.",
     "2. Anything about a website (scraping, forms, logins, checking a page, downloads) is done in the visible Chrome with browse / page_text. Terminal work is done with shell: write and run scripts, convert files, process data, build small tools; whatever the shell needs and does not have is installed with ensure first. A big software project (a whole app or website with many files) belongs in Venus Code: say so in done.",
@@ -1254,6 +1256,11 @@ function systemPrompt(w, h, tools) {
     ensureLines()
   ].filter(Boolean).join("\n");
 }
+// Commands are for tasks that need files or code. A plain browsing task is done in the browser only.
+function needsCommands(task) {
+  return /\b(files?|folders?|csv|excel|xlsx?|spreadsheet|pdf|docx?|pptx?|zip|code|coding|script|terminal|shell|command|repo|git|clone|build|compile|install|python|node|npm|convert|compress|resize|merge|ffmpeg|video|audio|image|photo|transcribe|ocr|database|sql|json)\b|फ़ाइल|फाइल|वीडियो|कमांड|टर्मिनल/i.test(String(task || ""));
+}
+let SHELL_OK = false;
 const ALLOWED = ["ensure", "tool", "browse", "page_text", "save_file", "shell", "shell_check", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "open_url", "launch", "note", "need_login", "ask_user", "login_with", "fill_card", "done"];
 function parseStep(text) {
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
@@ -1293,6 +1300,7 @@ async function finishUp(status, summary) {
 }
 
 async function main() {
+  SHELL_OK = needsCommands(job.instruction);
   emit("info", "Browser agent started. Watch the browser - everything happens there.");
   if (contract) { recOk = false; emit("info", "Contract: " + contract.quota + " verified " + contract.item + "s required. The system verifies them independently."); }
   const need = (job.proof ? ["xdotool", "scrot", "ffmpeg"] : ["xdotool", "scrot"]).filter((b) => spawnSync("bash", ["-lc", "command -v " + b]).status !== 0);
@@ -1415,6 +1423,10 @@ async function main() {
           text = "ensure " + pe.specs.map((x) => x.name).join(", ") + " -> " + res.map((x) => (x.ok ? "ready" : "failed")).join(", ");
         }
         recOk = false;
+      }
+      else if (!SHELL_OK && (a.type === "shell" || a.type === "shell_check" || a.type === "ensure")) {
+        out = "BLOCKED: commands are switched off for this browsing task. Use browse, page_text or save_file instead.";
+        text = a.type + " is off for a browsing task"; recOk = false;
       }
       else if (a.type === "shell" || a.type === "shell_check") {
         const r = await doShell(a, a.type === "shell_check");

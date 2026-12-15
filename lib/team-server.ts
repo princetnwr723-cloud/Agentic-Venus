@@ -113,7 +113,9 @@ const stepTask = (j: TeamJob, i: number, mem: string): string => {
 
 // ---------------------------------------------------------------- quality check and report
 async function ask(j: TeamJob, system: string, content: string, maxTokens: number): Promise<string> {
-  return callProvider({ provider: j.provider as ProviderId, model: j.model, apiKey: await resolveValue(j.uid, j.keyRef), maxTokens, messages: [{ role: "system", content: system }, { role: "user", content }] });
+  const call = callProvider({ provider: j.provider as ProviderId, model: j.model, apiKey: await resolveValue(j.uid, j.keyRef), maxTokens, messages: [{ role: "system", content: system }, { role: "user", content }] });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([call, new Promise<string>((_, no) => { timer = setTimeout(() => no(new Error("The model did not answer in time.")), 20_000); })]).finally(() => clearTimeout(timer));
 }
 /** "" = accepted (or the reviewer could not be asked), otherwise what is wrong with the result. */
 async function review(j: TeamJob, s: JobStep, result: string): Promise<string> {
@@ -127,6 +129,12 @@ async function finalReport(j: TeamJob): Promise<string> {
   const facts = j.steps.map((x) => `${nameOf(x.member)} [${x.status}]\n${clip(x.result ?? "", 2500)}${x.status === "done" ? "" : `\nPROBLEM: ${x.note ?? "unknown"}`}`).join("\n\n");
   const body = await ask(j, "You are Chief. Write a short final report in markdown, in the language of the goal. Use only the results given: the concrete findings, links and files, then what is still missing or needs the owner. Never present a failed or skipped step as done. No headline and no greeting.", `GOAL\n${clip(j.goal, 600)}\n\n${facts}`, 1200).catch(() => "");
   return body.trim() ? `${plain.split("\n")[0]}\n\n${body.trim()}` : plain;
+}
+
+/** Moves this chat's running team goal forward now (a step's run just ended, or the open chat asks). */
+export async function wakeTeam(uid: string, chatId: string, site: string): Promise<void> {
+  const runId = ((await userDoc(uid).collection("teams").doc(chatId).get()).data() as { run?: { id?: string } } | undefined)?.run?.id;
+  if (runId) await advanceTeamRun(jobId(uid, runId), site);
 }
 
 // ---------------------------------------------------------------- start / advance / stop
@@ -183,7 +191,7 @@ async function handOver(id: string, i: number, note: string, stopped: boolean): 
     from = y.name;
     y.attempts = (y.attempts ?? 1) + 1;
     y.task = handOverTask(y.task, from, to.name, note);
-    y.member = to.id; y.name = to.name; y.status = "queued"; delete y.reviewingAt; y.note = `Handed over from ${from}.`;
+    y.member = to.id; y.name = to.name; y.status = "queued"; delete y.reviewingAt; delete y.posted; y.note = `Handed over from ${from}.`;
     delete y.runId; delete y.startedAt; delete y.pendingNoted;
     return true;
   });
@@ -210,7 +218,10 @@ export async function advanceTeamRun(id: string, site: string): Promise<void> {
       if (!claimed) continue;
       // lasting notes the member wrote are kept for next time (not when the run read untrusted web or mail content); control lines never reach the report
       const p = parseReply(String(r.result ?? ""), [], s.member);
-      await say(j.uid, j.chatId, p.text, { member: s.member, kind: "result" });
+      if (!s.posted) {
+        await say(j.uid, j.chatId, p.text, { member: s.member, kind: "result" });
+        await mutate(id, (x) => { const y = x.steps[s.i]; if (!y) return false; y.posted = true; return true; });
+      }
       const problem = r.incomplete ? "It hit its step limit before finishing." : await review(j, s, p.text);
       if (problem) {
         if (!(await handOver(id, s.i, problem, false))) await finishStep(id, s.i, "failed", { result: p.text, note: problem });

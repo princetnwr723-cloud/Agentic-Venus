@@ -93,9 +93,12 @@ test("a Paddle transaction that costs nothing never gives access", () => {
   assert.match(read("app/api/billing/paddle/route.ts"), /if \(isFreeTransaction\(d\)\)/);
 });
 
-test("pricing shows on the landing page, /pricing, the plan page and Settings with one shared component", () => {
-  assert.match(read("app/page.tsx"), /<PricingSection/);
-  assert.match(read("app/page.tsx"), /id="pricing"/);
+test("pricing shows on the landing page, /pricing, the plan page and Settings from one price list", () => {
+  // the redesigned landing page has its own pricing layout; prices still come from lib/plans.ts only
+  assert.match(read("app/page.tsx"), /<Landing2/);
+  assert.match(read("components/landing2/Landing2.tsx"), /<Pricing/);
+  assert.match(read("components/landing2/Lower.tsx"), /id="pricing"/);
+  assert.match(read("components/landing2/Lower.tsx"), /from "@\/lib\/plans"/);
   assert.ok(existsSync(new URL("../../app/pricing/page.tsx", import.meta.url)));
   assert.match(read("app/choose-plan/page.tsx"), /<PricingSection/);
   assert.match(read("components/dashboard/PlansPanel.tsx"), /<PlanCards/);
