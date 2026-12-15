@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, Film, Globe2, Monitor, Presentation } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
+import TemplateGallery from "@/components/dashboard/TemplateGallery";
+import type { TplKind } from "@/components/dashboard/templates";
 import { useAuth } from "@/lib/auth-context";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
@@ -18,12 +20,12 @@ function partOfDay(d = new Date()): string {
   return "Night";
 }
 
-const IDEAS: Array<{ label: string; text: string; icon: React.ReactNode }> = [
-  { label: "Build a website", text: "Build me a landing page for ", icon: <Code2 size={15} /> },
+const IDEAS: Array<{ label: string; text: string; icon: React.ReactNode; kind?: TplKind }> = [
+  { label: "Build a website", text: "Build me a landing page for ", icon: <Code2 size={15} />, kind: "website" },
   { label: "Research", text: "Research this and write a short report with sources: ", icon: <Globe2 size={15} /> },
   { label: "Use the browser", text: "Open the browser and ", icon: <Monitor size={15} /> },
-  { label: "Make a video", text: "Make a 30 second video about ", icon: <Film size={15} /> },
-  { label: "Presentation", text: "/deck ", icon: <Presentation size={15} /> },
+  { label: "Make a video", text: "Make a 30 second video about ", icon: <Film size={15} />, kind: "video" },
+  { label: "Presentation", text: "/deck ", icon: <Presentation size={15} />, kind: "deck" },
 ];
 
 export default function NewChatScreen({
@@ -50,6 +52,9 @@ export default function NewChatScreen({
   useAvatarStore();
   const shown = avatarFor(getActiveChat(), color);
   const wrap = useRef<HTMLDivElement>(null);
+  const gal = useRef<HTMLDivElement>(null);
+  // which template row is open under the message box (websites by default)
+  const [cat, setCat] = useState<TplKind>("website");
 
   // computed after the first paint so the greeting always matches the clock of this device
   const [part, setPart] = useState("Hello");
@@ -70,10 +75,16 @@ export default function NewChatScreen({
     });
   };
 
+  // a template was tapped: its prompt goes into the message box, which scrolls back into view
+  const pickTemplate = (text: string) => {
+    wrap.current?.scrollTo({ top: 0, behavior: "smooth" });
+    fill(text);
+  };
+
   return (
-    <div ref={wrap} className="vw-hero flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain md:justify-center">
+    <div ref={wrap} className="vw-hero flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <div className="vw-glow" aria-hidden="true" />
-      <div className="flex flex-1 flex-col items-center justify-center px-6 pb-4 pt-6 text-center md:flex-none md:pb-6">
+      <div className="flex flex-col items-center justify-center px-6 pb-4 pt-6 text-center md:pb-6 md:pt-[7vh]">
         <div className="rise float-y mb-5 drop-shadow-[0_8px_24px_rgba(139,124,255,0.28)]">
           <BotAvatar color={shown} size={76} working={busy} />
         </div>
@@ -110,8 +121,12 @@ export default function NewChatScreen({
               key={i.label}
               type="button"
               role="listitem"
-              onClick={() => fill(i.text)}
-              className="vw-idea press"
+              onClick={() => {
+                if (i.kind) { setCat(i.kind); window.requestAnimationFrame(() => gal.current?.scrollIntoView({ behavior: "smooth", block: "start" })); }
+                else fill(i.text);
+              }}
+              aria-pressed={i.kind ? cat === i.kind : undefined}
+              className={`vw-idea press ${i.kind && cat === i.kind ? "on" : ""}`}
             >
               <span className="text-gold">{i.icon}</span>
               {i.label}
@@ -121,6 +136,10 @@ export default function NewChatScreen({
       </div>
 
       {children}
+
+      <div ref={gal} className="scroll-mt-4">
+        <TemplateGallery kind={cat} onKind={setCat} onPick={(t) => pickTemplate(t.prompt)} />
+      </div>
     </div>
   );
 }

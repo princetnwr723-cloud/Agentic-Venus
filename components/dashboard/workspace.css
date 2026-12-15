@@ -99,3 +99,14 @@ html[data-theme="light"] .vw-glow::before { opacity: 0.22; }
 @keyframes vw-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes vw-drift { from { transform: translateX(-35%) rotate(-14deg); } to { transform: translateX(-22%) rotate(-8deg) scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { .vw-glow::before, .vw-hub, .vs-more { animation: none; } .vw-card { transition: none; } }
+
+/* ---------------- template gallery (new chat screen) ---------------- */
+.vw-idea.on { color: #fff; border-color: transparent; background: rgb(var(--c-accent2)); }
+.vw-rail { display: flex; gap: 16px; overflow-x: auto; padding: 4px 2px 14px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.vw-rail::-webkit-scrollbar { display: none; }
+.vw-tpl { flex: 0 0 min(320px, 78vw); scroll-snap-align: start; overflow: hidden; border-radius: 28px; border: 1px solid var(--vw-hair); background: rgb(var(--c-panel)); transition: border-color 0.2s, transform 0.2s; }
+.vw-tpl:hover, .vw-tpl:focus-visible { border-color: rgb(var(--c-gold) / 0.6); transform: translateY(-2px); }
+.vw-tpl .vw-thumb { aspect-ratio: 16 / 10; }
+.vw-tpl.is-video .vw-thumb { aspect-ratio: 16 / 9; }
+.vw-pill svg { flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { .vw-tpl { transition: none; } }
