@@ -31,8 +31,9 @@ import type { AvatarColor } from "@/lib/bots";
 import { openDrawer, useDashFlag, useIsMobile } from "@/lib/mobile-ui";
 import { useHeaderButtons } from "@/lib/header-prefs";
 
-/** Below this header width the less-used buttons are only reachable through the three dots, so nothing ever overlaps the avatar. */
-const COMPACT_BELOW = 720;
+/** Buttons in the order they appear on the header; whatever does not fit the width goes into the three dots, so nothing ever overlaps the name. */
+const PRIORITY = ["pc", "artifacts", "team", "focus", "vmaps", "runs", "routines", "autopilot", "skills", "connectors", "vpassword", "profile"];
+const BTN_W = 38;
 
 type Def = {
   key: string;
@@ -58,11 +59,11 @@ function IconBtn({ d }: { d: Def }) {
       title={d.label}
       aria-label={d.label}
       aria-pressed={d.active}
-      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
+      className={`relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/[0.07] hover:text-ink active:scale-95 ${
         d.active ? "bg-goldSoft text-gold" : "text-muted"
       }`}
     >
-      {d.icon(16)}
+      {d.icon(18)}
       {d.dot && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold" />}
     </button>
   );
@@ -123,7 +124,7 @@ export default function ChatHeader({
 
   const headerRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
+  const [hw, setHw] = useState(1000);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
@@ -138,7 +139,7 @@ export default function ChatHeader({
   useEffect(() => {
     const el = headerRef.current;
     if (!el) return;
-    const apply = (w: number) => setCompact(w < COMPACT_BELOW);
+    const apply = (w: number) => setHw(w);
     apply(el.getBoundingClientRect().width);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => apply(entries[0]?.contentRect.width ?? el.getBoundingClientRect().width));
@@ -203,11 +204,15 @@ export default function ChatHeader({
     groupOf("Agent", ["profile", "focus"]),
   ].filter((g) => g.items.length > 0);
 
-  // the owner picks the header buttons in About → "Header buttons"; every tool is always in the three dots too
-  const always = (d: Def) => d.key === "pc" || d.key === "artifacts";
-  const onHeader = (d: Def) => (always(d) || shownKeys.includes(d.key)) && (!compact || d.pinned) && (!d.desktopOnly || !mobile);
-  const visible = defs.filter((d) => d.key !== "pc" && onHeader(d));
-  const hiddenDot = defs.some((d) => d.key !== "pc" && !visible.includes(d) && d.dot);
+  // computer: as many buttons as fit are on the header (the owner's picks from About → "Header buttons" come first), the rest are in the three dots
+  const order = Array.from(new Set(["pc", "artifacts", ...shownKeys, ...PRIORITY]));
+  const ranked = order.map((k) => byKey.get(k)).filter((d): d is Def => Boolean(d) && (!d!.desktopOnly || !mobile));
+  const pillW = Math.min(380, 130 + name.length * 11);
+  const fit = Math.floor(((hw - pillW - 56) / 2 - 44) / BTN_W);
+  const visible = ranked.slice(0, Math.max(3, Math.min(ranked.length, fit)));
+  const hiddenDot = mobile
+    ? defs.some((d) => d.key !== "pc" && d.key !== "artifacts" && d.dot)
+    : ranked.some((d) => !visible.includes(d) && d.dot);
 
   const pcDef = byKey.get("pc") as Def;
 
@@ -230,7 +235,7 @@ export default function ChatHeader({
   );
 
   // flat header with no border (like the reference): menu on the left, the name pill in the middle, buttons on the right
-  const shellCls = `vw-chathead relative z-30 grid items-center gap-2 bg-bg px-3 pb-2 pt-[calc(var(--sat)+0.75rem)] sm:px-4 sm:pb-2.5 ${
+  const shellCls = `vw-chathead relative z-30 grid items-center gap-2 bg-transparent px-3 pb-2 pt-[calc(var(--sat)+0.75rem)] sm:px-4 sm:pb-2.5 ${
     mobile ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[1fr_auto_1fr]"
   }`;
 
@@ -258,7 +263,7 @@ export default function ChatHeader({
           onClick={onIdentity}
           aria-label={`Open ${name}'s profile`}
           title={`${name} · ${working ? "working" : "online"} · profile`}
-          className="press group flex min-w-0 max-w-full items-center gap-2.5 justify-self-center rounded-full bg-panel2 py-1.5 pl-2 pr-5 text-left transition-colors hover:bg-panel2/80"
+          className="press group flex min-w-0 max-w-full items-center gap-2.5 justify-self-center rounded-full bg-transparent py-1.5 pl-1.5 pr-4 text-left transition-colors hover:bg-white/[0.04]"
         >
           <span className="flex h-9 w-9 shrink-0 items-center justify-center">
             <BotAvatar color={shown} size={36} working={working} />
@@ -268,7 +273,7 @@ export default function ChatHeader({
         </button>
 
         {/* right: browser, artifacts preview, team, focus, and the three dots with every tool */}
-        <div className="flex min-w-0 shrink-0 items-center justify-end gap-0.5">
+        <div className="flex min-w-0 shrink-0 items-center justify-end gap-0">
           {mobile ? (
             <>
               {!minimal && (
@@ -310,7 +315,6 @@ export default function ChatHeader({
           ) : (
             <>
               {visible.map((d) => <IconBtn key={d.key} d={d} />)}
-              <IconBtn d={pcDef} />
 
               <div ref={menuRef} className="relative">
                 <button
