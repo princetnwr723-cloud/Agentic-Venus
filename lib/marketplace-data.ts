@@ -2,6 +2,7 @@ import { LIBRARY } from "@/lib/skill-library";
 // The built-in (official) marketplace catalog. Plain data: add a row and it shows up, no other change needed.
 // Agents come from the existing team catalog (lib/team-catalog.ts) plus a few flagship agents that ship with their own skills.
 import { CATALOG, personaOf } from "@/lib/team-catalog";
+import { NEW_COWORKERS, NEW_SKILLS } from "@/lib/marketplace-extra";
 import { extractFields, humanize, type Field, type Listing, type RoutineSpec, type SkillSpec, type ToolKind } from "@/lib/marketplace-core";
 
 const OFFICIAL = "AgenticVenus";
@@ -80,10 +81,12 @@ const SKILLS: Listing[] = [
 ];
 
 // ---------------- agents ----------------
+// Team members that work through a connected mailbox or calendar are trained on those apps: they wait until the app is connected.
+const TEAM_REQUIRES: Record<string, string[]> = { inbox: ["google|microsoft"], calendar: ["google|microsoft"], mailer: ["google|microsoft"] };
 const AGENTS_FROM_TEAM: Listing[] = CATALOG.map((m) => ({
   id: `b-agent-${m.id}`, kind: "agent" as const, name: m.name, tagline: `${m.title}. ${m.skill}`.slice(0, 160), category: m.cat,
   tags: [m.title.toLowerCase(), m.tool], author: OFFICIAL, official: true, color: m.color,
-  agent: { role: personaOf(m).slice(0, 400), tool: m.tool, skills: [] as SkillSpec[] },
+  agent: { role: personaOf(m).slice(0, 400), tool: m.tool, skills: [] as SkillSpec[], ...(TEAM_REQUIRES[m.id] ? { requires: TEAM_REQUIRES[m.id] } : {}) },
 }));
 
 const fa = (id: string, name: string, color: string, category: string, tool: ToolKind, tagline: string, role: string, skills: SkillSpec[]): Listing => ({
@@ -210,5 +213,10 @@ const GALLERY: Listing[] = LIBRARY.map((s) => ({
   author: "AgenticVenus", official: true, skill: { name: s.name, description: s.description, instructions: s.instructions },
 }));
 
-export const BUILTIN: Listing[] = [...FLAGSHIPS, ...AGENTS_FROM_TEAM, ...SKILLS, ...AUTOMATIONS, ...GALLERY];
+const fresh = (l: Listing): Listing => ({ ...l, fresh: true });
+// New listings come first so they are the first thing people see; the older catalog follows.
+export const BUILTIN: Listing[] = [
+  ...NEW_SKILLS.map(fresh), ...NEW_COWORKERS.map(fresh),
+  ...FLAGSHIPS, ...AGENTS_FROM_TEAM, ...SKILLS, ...AUTOMATIONS, ...GALLERY,
+];
 export const BUILTIN_BY_ID = new Map(BUILTIN.map((l) => [l.id, l]));

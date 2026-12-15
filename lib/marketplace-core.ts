@@ -25,12 +25,15 @@ export type Listing = {
   official: boolean;
   color?: string;
   skill?: SkillSpec;
-  agent?: { role: string; tool: ToolKind; skills: SkillSpec[] };
+  /** `requires` = app ids (see CONNECTORS) that must be connected before this coworker works at all. Enforced on the server (lib/coworker-gate.ts). */
+  agent?: { role: string; tool: ToolKind; skills: SkillSpec[]; requires?: string[] };
   routine?: RoutineSpec;
   needs?: string[];
   fields?: Field[];
   installs?: number;
   createdAt?: number;
+  /** Official listing added recently: shown first under "Newest" and with a New badge. */
+  fresh?: boolean;
 };
 export type PublishValue = Pick<Listing, "kind" | "name" | "tagline" | "category" | "tags" | "skill" | "agent" | "routine" | "needs" | "fields">;
 
@@ -49,10 +52,10 @@ export const TOOL_TEXT: Record<ToolKind, string> = {
 export const CONNECTORS: Record<string, string> = {
   google: "Google Workspace", microsoft: "Microsoft 365", slack: "Slack", github_oauth: "GitHub", notion_oauth: "Notion",
   linear: "Linear", dropbox: "Dropbox", hubspot: "HubSpot", asana: "Asana", zoom: "Zoom", figma: "Figma", webflow: "Webflow",
-  shopify: "Shopify", youtube: "YouTube", x: "X (Twitter)", linkedin: "LinkedIn", meta: "Facebook + Instagram", threads: "Threads",
+  shopify: "Shopify", canva: "Canva", youtube: "YouTube", x: "X (Twitter)", linkedin: "LinkedIn", meta: "Facebook + Instagram", threads: "Threads",
   tiktok: "TikTok", pinterest: "Pinterest", reddit: "Reddit",
 };
-export const connectorLabel = (id: string) => CONNECTORS[id] ?? id;
+export const connectorLabel = (id: string) => { const a = id.split("|").map((x) => CONNECTORS[x] ?? x); return a.length > 1 ? `either ${a.join(" or ")}` : a[0]; };
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const CRON_RE = /^[\d*/,-]+( [\d*/,\-A-Za-z]+){4}$/;
@@ -80,8 +83,10 @@ export function permsOf(l: Listing): string[] {
   if (l.kind === "skill") return ["Adds written instructions only. It has no tools, no network and no account access of its own."];
   if (l.kind === "agent") {
     const n = l.agent?.skills.length ?? 0;
+    const req = l.agent?.requires ?? [];
     return [
       TOOL_TEXT[l.agent?.tool ?? "think"],
+      ...(req.length ? [`Works only after ${req.map(connectorLabel).join(" and ")} ${req.length === 1 ? "is" : "are"} connected. Until then it waits and tells you what to connect.`] : []),
       `Creates a NEW agent chat with its own role${n ? ` and ${n} skill${n === 1 ? "" : "s"}` : ""}. Your other chats are not touched.`,
     ];
   }
@@ -160,7 +165,8 @@ export function validatePublish(raw: unknown): { ok: true; value: PublishValue }
       const n = oneLine(s?.name, 60);
       return { name: n, description: oneLine(s?.description, 160) || n, instructions: clean(s?.instructions, 6000) };
     }).filter((s: SkillSpec) => s.name.length >= 3 && s.instructions.length >= 40);
-    return { ok: true, value: { ...base, agent: { role, tool, skills } } };
+    const requires = (Array.isArray(r.agent?.requires) ? r.agent.requires : []).filter((x: unknown) => typeof x === "string" && x.split("|").every((a) => a in CONNECTORS)).slice(0, 4) as string[];
+    return { ok: true, value: { ...base, agent: { role, tool, skills, ...(requires.length ? { requires } : {}) } } };
   }
 
   const instructions = clean(r.routine?.instructions, 4000);

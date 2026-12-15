@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bot, Check, Flag, Github, Plus, Search, ShieldCheck, Sparkles, Trash2, X, Zap } from "lucide-react";
+import { ArrowLeft, Bot, Check, Flag, Github, Plug, Plus, Search, ShieldCheck, Sparkles, Trash2, X, Zap } from "lucide-react";
+import BotAvatar from "@/components/BotAvatar";
+import { gradientArt } from "@/lib/gradient-art";
+import { altsOf } from "@/lib/coworker-gate";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys } from "@/lib/keys-context";
 import { createChat, deleteChat, listChats, type Chat } from "@/lib/chats";
@@ -20,7 +23,12 @@ const inputCls = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm t
 const btnGold = "rounded-lg bg-gold px-4 py-2 text-sm font-medium text-black hover:opacity-90 disabled:opacity-50";
 const btnGhost = "rounded-lg border border-line px-3 py-2 text-sm text-ink hover:bg-panel2 disabled:opacity-50";
 const ICON = { skill: Sparkles, agent: Bot, automation: Zap } as const;
-const TABS: Array<[ListingKind | "all", string]> = [["all", "All"], ["skill", "Skills"], ["agent", "Agents"], ["automation", "Automations"]];
+type Tab = "apps" | "bots" | "skills" | "routines";
+const TABS: Array<[Tab, string]> = [["apps", "Apps"], ["bots", "Coworkers"], ["skills", "Skills"], ["routines", "Routines"]];
+const KIND_OF: Record<Exclude<Tab, "apps">, ListingKind> = { bots: "agent", skills: "skill", routines: "automation" };
+const LOGO_SLUG: Record<string, string> = { google: "gmail", microsoft: "outlook", github_oauth: "github", notion_oauth: "notion", x: "twitter", meta: "facebook" };
+const logoOf = (id: string) => `https://logos.composio.dev/api/${LOGO_SLUG[id] ?? id}`;
+type Sort = "new" | "most";
 const SOURCES: Array<["all" | "official" | "community", string]> = [["all", "Everyone"], ["official", "Official"], ["community", "Community"]];
 
 async function api<T = any>(uid: string, body: Record<string, unknown>): Promise<T> {
@@ -38,7 +46,9 @@ export default function MarketplaceHub() {
   const [community, setCommunity] = useState<Listing[]>([]);
   const [chats, setChats] = useState<Chat[]>([]);
   const [target, setTarget] = useState("");
-  const [tab, setTab] = useState<ListingKind | "all">("all");
+  const [tab, setTab] = useState<Tab>("bots");
+  const [sort, setSort] = useState<Sort>("new");
+  const [appF, setAppF] = useState("");
   const [src, setSrc] = useState<"all" | "official" | "community">("all");
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
@@ -59,6 +69,15 @@ export default function MarketplaceHub() {
   }
   useEffect(() => { void refreshCommunity(); }, []);
 
+  // links from the landing page: /marketplace?tab=skills&cat=Design&q=Taste
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get("tab");
+    if (t === "apps" || t === "bots" || t === "skills" || t === "routines") setTab(t);
+    const c = sp.get("cat"); if (c) setCat(c);
+    const w = sp.get("q"); if (w) setQ(w.slice(0, 80));
+  }, []);
+
   useEffect(() => {
     if (!user) { setChats([]); return; }
     let live = true;
@@ -68,9 +87,18 @@ export default function MarketplaceHub() {
 
   const [limit, setLimit] = useState(60);
   const all = useMemo(() => [...BUILTIN, ...community], [community]);
-  const cats = useMemo(() => categoriesOf(filterListings(all, { kind: tab, source: src })), [all, tab, src]);
+  const kind: ListingKind | "all" = tab === "apps" ? "agent" : KIND_OF[tab];
+  const cats = useMemo(() => categoriesOf(filterListings(all, { kind, source: src })), [all, kind, src]);
   const catNow = cats.includes(cat) ? cat : "all";
-  const shown = useMemo(() => filterListings(all, { q, kind: tab, category: catNow, source: src }), [all, q, tab, catNow, src]);
+  const shown = useMemo(() => {
+    let list = filterListings(all, { q, kind, category: catNow, source: src });
+    if (tab === "bots" && appF) list = list.filter((l) => l.agent?.requires?.some((r) => altsOf(r).includes(appF)));
+    if (sort === "most") return [...list].sort((a, b) => (b.installs ?? 0) - (a.installs ?? 0));
+    const key = (l: Listing) => (l.fresh ? 4e15 : l.createdAt ?? 0);
+    return [...list].sort((a, b) => key(b) - key(a)); // stable: the rest keep their order
+  }, [all, q, kind, catNow, src, sort, tab, appF]);
+  const appsShown = useMemo(() => Object.entries(CONNECTORS).filter(([id, n]) => !q.trim() || n.toLowerCase().includes(q.trim().toLowerCase()) || id.includes(q.trim().toLowerCase())), [q]);
+  const botCount = (id: string) => all.filter((l) => l.agent?.requires?.some((r) => altsOf(r).includes(id))).length;
   const targetChat = chats.find((c) => c.id === target);
 
   function pickModel() {
@@ -101,9 +129,9 @@ export default function MarketplaceHub() {
         const p = pickModel();
         made = await createChat(user.uid, { agentName: l.name, agentColor: (l.color as AvatarColor) || "teal", provider: p.provider, model: p.model });
         await api(user.uid, { action: "install", id: l.id, chatId: made.id });
-        say(`${l.name} is ready. Opening your agents…`);
+        say(l.agent?.requires?.length ? `${l.name} is added. It starts once you connect: ${l.agent.requires.map(connectorLabel).join(", ")}.` : `${l.name} is ready. Opening your agents…`);
         setOpen(null);
-        window.setTimeout(() => router.push("/dashboard"), 900);
+        window.setTimeout(() => router.push("/dashboard"), 1400);
         return;
       }
       const chatId = await ensureChat();
@@ -135,48 +163,76 @@ export default function MarketplaceHub() {
 
   return (
     <div className="min-h-screen bg-bg">
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <button onClick={() => router.push("/dashboard")} className="mb-4 flex items-center gap-1.5 text-xs text-muted hover:text-ink"><ArrowLeft size={14} /> Dashboard</button>
-
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold text-ink">Marketplace</h1>
-            <p className="mt-1 max-w-xl text-sm text-muted">Skills, agents and automations you can add in one tap. Everything is free. {BUILTIN.length} official and {community.length} community listings.</p>
+      <div className="relative overflow-hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-40 h-[520px] opacity-60 blur-3xl" style={{ background: "conic-gradient(from 200deg at 50% 60%, #5b4cf5, #c04cff, #ff6fae, #ffa95c, #8b7cff, #5b4cf5)" }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-bg/60 to-bg" />
+        <div className="relative mx-auto max-w-6xl px-4 pb-4 pt-6 sm:px-6">
+          <div className="flex items-center justify-between gap-3">
+            <button onClick={() => router.push(user ? "/dashboard" : "/")} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> {user ? "Dashboard" : "Home"}</button>
+            <div className="flex gap-2">
+              <button onClick={() => setImp(true)} className={`${btnGhost} flex items-center gap-1.5 rounded-full`}><Github size={14} /> Import skills</button>
+              <button onClick={() => (user ? setShare(true) : router.push("/"))} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><Plus size={14} /> Share yours</button>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setImp(true)} className={`${btnGhost} flex items-center gap-1.5`}><Github size={14} /> Import skills</button>
-            <button onClick={() => (user ? setShare(true) : router.push("/"))} className={`${btnGold} flex items-center gap-1.5`}><Plus size={14} /> Share yours</button>
-          </div>
-        </div>
+          <h1 className="mt-14 text-5xl font-semibold tracking-tight text-ink sm:text-7xl">Marketplace</h1>
+          <p className="mt-4 max-w-2xl text-base text-ink/70 sm:text-lg">Coworkers trained on your apps, skills that make every teammate sharper, and routines that run on a schedule. All free. {BUILTIN.length} official and {community.length} community listings.</p>
 
-        <div className="relative mt-5">
-          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search skills, agents and automations…" className={`${inputCls} pl-9`} />
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex rounded-full border border-line bg-panel2 p-1 text-xs">
-            {TABS.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`rounded-full px-3.5 py-1.5 ${tab === k ? "bg-white font-medium text-bg" : "text-muted"}`}>{l}</button>)}
-          </div>
-          <div className="flex rounded-full border border-line bg-panel2 p-1 text-xs">
-            {SOURCES.map(([k, l]) => <button key={k} onClick={() => setSrc(k)} className={`rounded-full px-3 py-1.5 ${src === k ? "bg-white font-medium text-bg" : "text-muted"}`}>{l}</button>)}
+          <div className="mt-8 inline-flex flex-wrap rounded-full border border-white/15 bg-white/5 p-1 backdrop-blur">
+            {TABS.map(([k, l]) => (
+              <button key={k} onClick={() => { setTab(k); setCat("all"); if (k !== "bots") setAppF(""); }} className={`rounded-full px-5 py-2 text-sm ${tab === k ? "bg-white font-medium text-bg" : "text-muted hover:text-ink"}`}>{l}</button>
+            ))}
           </div>
         </div>
+      </div>
 
-        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-          {["all", ...cats].map((c) => (
-            <button key={c} onClick={() => setCat(c)} className={`shrink-0 rounded-full border px-3 py-1 text-xs ${catNow === c ? "border-gold text-gold" : "border-line text-muted hover:text-ink"}`}>{c === "all" ? "All categories" : c}</button>
-          ))}
+      <div className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tab === "apps" ? "Search apps" : `Search ${TABS.find((t) => t[0] === tab)?.[1].toLowerCase()}`} className="w-full rounded-full border border-line bg-panel px-11 py-3 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none" />
+          </div>
+          {tab !== "apps" && (
+            <>
+              <div className="flex rounded-full border border-line bg-panel p-1 text-xs">
+                {([["new", "Newest"], ["most", "Most added"]] as const).map(([k, l]) => <button key={k} onClick={() => setSort(k)} className={`rounded-full px-4 py-2 ${sort === k ? "bg-white font-medium text-bg" : "text-muted"}`}>{l}</button>)}
+              </div>
+              <div className="flex rounded-full border border-line bg-panel p-1 text-xs">
+                {SOURCES.map(([k, l]) => <button key={k} onClick={() => setSrc(k)} className={`rounded-full px-3 py-2 ${src === k ? "bg-white font-medium text-bg" : "text-muted"}`}>{l}</button>)}
+              </div>
+            </>
+          )}
         </div>
 
-        {shown.length === 0 ? (
+        {tab !== "apps" && (
+          <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+            {["all", ...cats].map((c) => (
+              <button key={c} onClick={() => setCat(c)} className={`shrink-0 rounded-full border px-4 py-1.5 text-sm ${catNow === c ? "border-white bg-white text-bg" : "border-line text-muted hover:text-ink"}`}>{c === "all" ? "All" : c}</button>
+            ))}
+          </div>
+        )}
+        {tab === "bots" && appF && (
+          <div className="mt-3 flex items-center gap-2 text-sm text-muted">
+            Coworkers that need <b className="text-ink">{CONNECTORS[appF] ?? appF}</b>
+            <button onClick={() => setAppF("")} className="rounded-full border border-line px-3 py-1 text-xs text-ink hover:bg-panel2">Clear</button>
+          </div>
+        )}
+
+        {tab === "apps" ? (
+          <>
+            <p className="mt-6 text-sm text-muted">Connect an app in a chat and every coworker trained on it starts working. Pick an app to see who needs it.</p>
+            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              {appsShown.map(([id, n]) => <AppCard key={id} id={id} name={n} count={botCount(id)} onPick={() => { setAppF(id); setTab("bots"); setCat("all"); setQ(""); }} />)}
+            </div>
+            {appsShown.length === 0 && <p className="mt-16 text-center text-sm text-muted">No app by that name.</p>}
+          </>
+        ) : shown.length === 0 ? (
           <p className="mt-16 text-center text-sm text-muted">Nothing matches. Try another word, or share your own.</p>
         ) : (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4">
             {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => openListing(l)} />)}
           </div>
         )}
-        {shown.length > limit && <button onClick={() => setLimit(limit + 60)} className={`${btnGhost} mx-auto mt-4 block`}>Show more ({shown.length - limit} left)</button>}
+        {tab !== "apps" && shown.length > limit && <button onClick={() => setLimit(limit + 60)} className={`${btnGhost} mx-auto mt-8 block rounded-full`}>Show more ({shown.length - limit} left)</button>}
       </div>
 
       {open && (
@@ -199,20 +255,38 @@ export default function MarketplaceHub() {
 
 function Card({ l, onOpen }: { l: Listing; onOpen: () => void }) {
   const Icon = ICON[l.kind];
+  const gated = l.kind === "agent" && !!l.agent?.requires?.length;
   return (
-    <button onClick={onOpen} className="flex flex-col rounded-xl2 border border-line bg-panel p-4 text-left transition-colors hover:border-gold/60">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-faint"><Icon size={13} /> {KIND_LABEL[l.kind]}</span>
-        {l.official
-          ? <span className="flex items-center gap-1 text-[11px] text-avatar-teal"><ShieldCheck size={12} /> Official</span>
-          : <span className="truncate text-[11px] text-muted">Community · {l.installs ?? 0} installs</span>}
+    <button onClick={onOpen} className="group text-left">
+      <div className="relative flex aspect-[1/0.95] items-center justify-center overflow-hidden rounded-3xl transition-transform duration-200 group-hover:-translate-y-1" style={{ background: gradientArt(l.name) }}>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-40 mix-blend-overlay" style={{ backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")" }} />
+        {l.kind === "agent"
+          ? <div className="relative flex flex-col items-center gap-2 px-3 text-center"><BotAvatar color={((l.color as AvatarColor) || "teal") as AvatarColor} size={64} /><span className="text-lg font-semibold text-white drop-shadow">{l.name}</span></div>
+          : <span className="relative px-4 text-center text-xl font-semibold leading-tight text-white drop-shadow sm:text-2xl">{l.name}</span>}
+        {l.fresh && <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-bg">New</span>}
+        <span className="absolute bottom-3 right-3 rounded-full bg-black/35 px-3 py-1.5 text-xs font-medium text-white backdrop-blur">{l.category}</span>
+        {gated && <span className="absolute bottom-3 left-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur" title="Needs apps connected"><Plug size={14} /></span>}
       </div>
-      <h3 className="mt-2 text-sm font-medium text-ink">{l.name}</h3>
-      <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted">{l.tagline}</p>
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">{l.category}</span>
-        {l.kind === "automation" && l.needs?.slice(0, 2).map((n) => <span key={n} className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">{connectorLabel(n)}</span>)}
+      <div className="mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-faint"><Icon size={12} /> {KIND_LABEL[l.kind]}{l.official ? <span className="flex items-center gap-1 normal-case tracking-normal text-avatar-teal"><ShieldCheck size={11} /> Official</span> : <span className="normal-case tracking-normal">Community</span>}</div>
+      <p className="mt-1 line-clamp-2 text-sm text-muted">{gated ? `Needs ${l.agent!.requires!.map(connectorLabel).join(", ")}. ` : ""}{l.tagline}</p>
+    </button>
+  );
+}
+
+function AppCard({ id, name, count, onPick }: { id: string; name: string; count: number; onPick: () => void }) {
+  const [bad, setBad] = useState(false);
+  return (
+    <button onClick={onPick} className="group text-left">
+      <div className="relative flex aspect-[1/0.8] items-center justify-center overflow-hidden rounded-3xl transition-transform duration-200 group-hover:-translate-y-1" style={{ background: gradientArt(`app-${id}`) }}>
+        <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white shadow-lg">
+          {bad
+            ? <span className="text-2xl font-bold text-black">{name[0]}</span>
+            // eslint-disable-next-line @next/next/no-img-element
+            : <img src={logoOf(id)} alt="" className="h-10 w-10 object-contain" loading="lazy" onError={() => setBad(true)} />}
+        </span>
       </div>
+      <p className="mt-3 text-sm font-medium text-ink">{name}</p>
+      <p className="text-xs text-muted">{count ? `${count} coworker${count === 1 ? "" : "s"} use it` : "Connect in any chat"}</p>
     </button>
   );
 }
@@ -253,6 +327,14 @@ function Detail(p: {
           </div>
         )}
 
+        {l.kind === "agent" && !!l.agent?.requires?.length && (
+          <div className="mt-4 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-ink"><Plug size={13} /> Trained on these apps</p>
+            <p className="mt-1 text-xs text-muted">It does nothing until they are connected, and tells you what is missing.</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">{l.agent.requires.map((r) => <span key={r} className="rounded-full border border-amber-400/50 px-2.5 py-1 text-[11px] text-ink">{connectorLabel(r)}</span>)}</div>
+          </div>
+        )}
+
         {!!l.fields?.length && (
           <div className="mt-4 space-y-2.5">
             {l.fields.map((f) => (
@@ -284,7 +366,7 @@ function Detail(p: {
         <div className="mt-5 flex items-center justify-between gap-3">
           {!l.official ? <button onClick={p.onReport} className="flex items-center gap-1.5 text-xs text-muted hover:text-ink"><Flag size={13} /> Report</button> : <span />}
           <button disabled={p.busy || missing} onClick={p.onInstall} className={btnGold}>
-            {p.busy ? "Working…" : l.kind === "agent" ? "Create this agent" : l.kind === "automation" ? "Set up automation" : "Add skill"}
+            {p.busy ? "Working…" : l.kind === "agent" ? "Add this coworker" : l.kind === "automation" ? "Set up automation" : "Add skill"}
           </button>
         </div>
       </div>

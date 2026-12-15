@@ -34,6 +34,8 @@ export type Chat = {
   /** The GitHub repository that is cloned in this chat's Venus Apps workspace (set by the server on /clone). */
   repo?: { owner: string; name: string; branch: string; at: number } | null;
   connectors?: Record<string, string>;
+  /** Apps this coworker is trained on (set by the Marketplace on the server). It does not work until all of them are connected. */
+  requires?: string[];
   /** The workspace this coworker lives in. Missing = the default workspace. */
   workspace?: string;
   /** Archived coworkers are hidden from the sidebar (Settings → Archived brings them back). Nothing is deleted. */

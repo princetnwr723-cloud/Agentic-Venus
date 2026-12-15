@@ -3,6 +3,7 @@ import { callWithFallback, type ChatMsg, type Fallback } from "@/lib/ai-provider
 import { readBody, requestStatus } from "@/lib/request";
 import { addTokens, assertCanRun, assertTokens, estTokens } from "@/lib/billing-server";
 import { appendNote, mailGuardNote } from "@/lib/mail-guard";
+import { assertTools } from "@/lib/coworker-gate-server";
 import type { ProviderId } from "@/lib/providers";
 
 export const runtime = "nodejs";
@@ -21,6 +22,8 @@ export async function POST(req: Request) {
     // plan limit: blocks with HTTP 402 and a clear message when the window's tokens are used up
     await assertTokens(String(body.uid));
     if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // every plan may run (Free runs on its own keys)
+    // a Marketplace coworker works only after the apps it is trained on are connected
+    if (typeof body.chatId === "string" && body.chatId) await assertTools(String(body.uid), body.chatId);
 
     const fallbacks: Fallback[] = (Array.isArray(body.fallbacks) ? body.fallbacks : [])
       .filter((f: Fallback) => f && typeof f.provider === "string" && typeof f.apiKey === "string" && typeof f.model === "string")

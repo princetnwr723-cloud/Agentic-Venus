@@ -7,6 +7,7 @@ import { touchPresence } from "@/lib/presence";
 import { kick, startRun, store } from "@/lib/agent/worker";
 import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
+import { assertTools } from "@/lib/coworker-gate-server";
 import { summarizeRuns } from "@/lib/agent/budget";
 import { autoDecision } from "@/lib/agent/autopilot";
 import { beat, handBack, nextCheck, startTakeover, takeoverSeconds, decline } from "@/lib/agent/takeover";
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
       const provider = str(body.provider, 40);
       if (!chatId || !task) throw new RequestError("chatId and task are required.", 400);
       if (!PROVIDER_IDS.has(provider) || !model) throw new RequestError("Pick a provider and a model for this chat.", 400);
+      await assertTools(uid, chatId); // a Marketplace coworker starts only after the apps it is trained on are connected
       await touchPresence(uid); // the owner just wrote in the chat: they are around
       const l = await latchReason(uid);
       if (l) return NextResponse.json({ ok: false, latched: true, until: l.until, error: l.text }, { status: 429 });

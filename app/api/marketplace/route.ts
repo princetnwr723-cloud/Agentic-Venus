@@ -85,6 +85,8 @@ export async function POST(req: Request) {
         names.push(s.name);
       } else if (l.kind === "agent" && l.agent) {
         await setRoleServer(uid, chatId, l.agent.role);
+        // the tool gate: this coworker works only after these apps are connected (checked on the server before every reply)
+        await chat.ref.update({ requires: l.agent.requires ?? [] });
         for (const k of l.agent.skills) names.push((await saveSkillServer(uid, chatId, { ...k, source, tags: l.tags.slice(0, 6) })).name);
       } else if (l.kind === "automation" && l.routine) {
         const values = strMap(b.fields);

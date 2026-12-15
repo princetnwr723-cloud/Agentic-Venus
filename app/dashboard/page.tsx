@@ -67,6 +67,7 @@ import { getPref } from "@/lib/prefs";
 import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import TeamPanel from "@/components/dashboard/TeamPanel";
+import GateBanner from "@/components/coworker/GateBanner";
 import ConnectorsModal from "@/components/connectors/ConnectorsModal";
 import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import { DOCK_EVENT, type DockDetail } from "@/lib/artifact-dock";
@@ -128,6 +129,10 @@ export default function DashboardPage() {
   const [streaming, setStreaming] = useState(false);
   const [attach, setAttach] = useState<Attachment[]>([]);
   useEffect(() => { setAttach((cur) => { cur.forEach(revokePreview); return []; }); }, [activeId]);
+  // a prompt typed on the landing page is waiting: put it in the message box once (never sent by itself)
+  useEffect(() => {
+    try { const t = sessionStorage.getItem("av:landing-prompt"); if (t) { sessionStorage.removeItem("av:landing-prompt"); setDraft((d) => d || t.slice(0, 2000)); } } catch { /* storage blocked */ }
+  }, []);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectorsOpen, setConnectorsOpen] = useState(false);
@@ -1695,6 +1700,7 @@ export default function DashboardPage() {
                 <>
                   <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
                     <div className="mx-auto max-w-2xl">
+                      <GateBanner uid={user!.uid} chatId={activeChat.id} name={activeChat.agentName} refreshKey={connectorsOpen} onConnect={() => setConnectorsOpen(true)} />
                       <ChatThread
                         chatId={activeChat.id}
                         messages={viewMessages}
