@@ -118,5 +118,5 @@ test("wiring: the question 'talk or notes?' is asked when the bot is really in t
   assert.match(server, /shown = await Promise\.all\(shown\.map/);           // the status bar polls it: the watchdog works without any scheduler
   assert.match(server, /case "setup":/);
   assert.match(server, /events\.every\(\(x\) => x\.type === "setup"\)\) delete patch\.runnerAt/);
-  assert.match(read("lib/meeting-runner.ts"), /RUNNER_VERSION = "2"/);
+  assert.match(read("lib/meeting-runner.ts"), /RUNNER_VERSION = "3"/);
 });

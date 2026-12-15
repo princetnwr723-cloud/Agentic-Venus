@@ -3,7 +3,7 @@
 // speaks with a virtual microphone or writes in the meeting chat, and reports everything to /api/meetings/bot. It has no secrets of its own:
 // only a key that works for this one meeting. The text below is written to the cloud computer as a file, so it must not contain a backtick
 // or a dollar-brace pair (lib/meeting-bot test checks that).
-export const RUNNER_VERSION = "2";
+export const RUNNER_VERSION = "3";
 
 export const RUNNER_JS = String.raw`
 import fs from "node:fs";
@@ -63,13 +63,21 @@ async function drain() {
 // ---------------------------------------------------------------- display and audio
 const sh = (cmd, ms) => spawnSync("bash", ["-lc", cmd], { encoding: "utf8", timeout: ms || 15000 });
 let audioOk = false;
+function xRunning(n) {
+  // [X]vfb: the pattern must not match the command line of the shell that runs it (the old check matched itself, always said "running", so the screen was never started)
+  return fs.existsSync("/tmp/.X11-unix/X" + n) && (sh("pgrep -x Xvfb >/dev/null && echo y").stdout || "").includes("y");
+}
 function setupDisplay() {
-  const d = ":" + (CFG.display || 90);
-  if (!(sh("pgrep -f 'Xvfb " + d + "' >/dev/null && echo y").stdout || "").includes("y")) {
-    spawn("Xvfb", [d, "-screen", "0", "1280x800x24", "-nolisten", "tcp"], { detached: true, stdio: "ignore" }).unref();
+  const n = CFG.display || 90;
+  process.env.DISPLAY = ":" + n;
+  for (let k = 0; k < 3 && !xRunning(n); k++) {
+    sh("pkill -x Xvfb 2>/dev/null; rm -f /tmp/.X" + n + "-lock /tmp/.X11-unix/X" + n + "; true", 8000);
+    try { spawn("Xvfb", [":" + n, "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-ac"], { detached: true, stdio: "ignore" }).unref(); }
+    catch (e) { log("could not start the virtual screen: " + e); }
+    sh("for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X" + n + " ] && exit 0; sleep 0.2; done; exit 1", 12000);
   }
-  sh("for i in $(seq 1 40); do [ -S /tmp/.X11-unix/X" + (CFG.display || 90) + " ] && exit 0; sleep 0.2; done; exit 1", 12000);
-  process.env.DISPLAY = d;
+  log("virtual screen " + (xRunning(n) ? "is running" : "did NOT start (will use headless Chrome)"));
+  return xRunning(n);
 }
 function setupAudio() {
   const script = [
@@ -490,24 +498,58 @@ async function handle(c) {
   if (c.type === "stt") { if (c.on) startStt(); else stopStt(); return; }
   if (c.type === "caps") { const on = await A.captions(); emit({ type: "caps", on: on }); }
 }
+async function closeBrowser() {
+  try { if (ctx) await Promise.race([ctx.close(), sleep(8000)]); } catch (e) { /* already gone */ }
+  ctx = null; page = null;
+  sh("pkill -f '[u]ser-data-dir=" + path.join(WORK, "profile") + "' 2>/dev/null; true", 8000);
+}
 async function launch() {
   const { chromium } = await import("playwright-core");
   const exe = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"].find((p) => fs.existsSync(p));
   if (!exe) throw new Error("Google Chrome is not installed on the computer.");
-  ctx = await chromium.launchPersistentContext(path.join(WORK, "profile"), {
-    executablePath: exe,
-    headless: false,
-    viewport: { width: 1280, height: 720 },
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
-      "--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check", "--disable-infobars", "--window-size=1280,800", "--lang=en-US"],
-    ignoreDefaultArgs: ["--enable-automation", "--mute-audio"],
-    locale: "en-US",
-    permissions: ["microphone", "camera"],
-    env: process.env,
-  });
-  page = ctx.pages()[0] || (await ctx.newPage());
-  await page.addInitScript(() => { try { Object.defineProperty(navigator, "webdriver", { get: () => undefined }); } catch (e) { /* ignore */ } });
-  return CFG.platform === "zoom" ? zoom : CFG.platform === "teams" ? teams : meet;
+  const profile = path.join(WORK, "profile");
+  const base = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
+    "--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check", "--disable-infobars", "--window-size=1280,800", "--lang=en-US"];
+  // three ways to start Chrome, from the best to the safest: on the virtual screen, again on a fresh profile, and finally without any screen (headless)
+  const modes = [
+    { name: "screen", args: base },
+    { name: "screen, fresh profile", args: base.concat(["--disable-software-rasterizer"]) },
+    { name: "headless", args: base.concat(["--headless=new"]) },
+  ];
+  let lastErr = null;
+  for (let k = 0; k < modes.length; k++) {
+    const m = modes[k];
+    try {
+      sh("pkill -f '[u]ser-data-dir=" + profile + "' 2>/dev/null; true", 8000);
+      if (k > 0) {
+        log("starting Chrome again (" + m.name + "): " + String((lastErr && lastErr.message) || lastErr).slice(0, 120));
+        fs.rmSync(profile, { recursive: true, force: true });
+        if (k === 1 && CFG.driver !== "fake") setupDisplay();
+        await sleep(1500);
+      }
+      for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) { try { fs.rmSync(path.join(profile, f), { force: true }); } catch (e) { /* none */ } }
+      ctx = await chromium.launchPersistentContext(profile, {
+        executablePath: exe,
+        headless: false,
+        viewport: { width: 1280, height: 720 },
+        args: m.args,
+        ignoreDefaultArgs: ["--enable-automation", "--mute-audio"],
+        locale: "en-US",
+        permissions: ["microphone", "camera"],
+        env: process.env,
+        timeout: 60000,
+      });
+      page = ctx.pages()[0] || (await ctx.newPage());
+      await page.addInitScript(() => { try { Object.defineProperty(navigator, "webdriver", { get: () => undefined }); } catch (e) { /* ignore */ } });
+      log("Chrome started (" + m.name + ")");
+      return CFG.platform === "zoom" ? zoom : CFG.platform === "teams" ? teams : meet;
+    } catch (e) {
+      lastErr = e;
+      try { if (ctx) await ctx.close(); } catch (e2) { /* ignore */ }
+      ctx = null; page = null;
+    }
+  }
+  throw lastErr || new Error("Chrome did not start");
 }
 async function shot() { try { if (page) await page.screenshot({ path: path.join(WORK, "last.png") }); } catch (e) { /* ignore */ } }
 async function finish(status, note) {
@@ -530,14 +572,22 @@ async function run() {
   emit({ type: "status", status: "joining" });
   if (CFG.driver !== "fake") { setupDisplay(); setupAudio(); }
   emit({ type: "audioDev", ok: audioOk });
-  try { A = CFG.driver === "fake" ? fakeAdapter() : await launch(); }
-  catch (e) { return finish("failed", "Could not start the browser: " + String((e && e.message) || e).slice(0, 200)); }
-
-  try { await A.open(); } catch (e) { return finish("failed", "Could not open the meeting page: " + String((e && e.message) || e).slice(0, 160)); }
-  let r = await A.prejoin();
-  if (String(r).startsWith("fail:")) return finish("failed", String(r).slice(5));
-  r = await A.join();
-  if (String(r).startsWith("fail:")) return finish("failed", String(r).slice(5));
+  // The bot must get in every time: when Chrome, the page or the join click fails, it closes everything and tries again from the start (up to 3 times).
+  const tries = CFG.driver === "fake" ? 1 : 3;
+  let failNote = "";
+  for (let k = 1; k <= tries; k++) {
+    if (k > 1) { log("trying again, attempt " + k + " of " + tries + ": " + failNote); await closeBrowser(); await sleep(3000); if (CFG.driver !== "fake") setupDisplay(); }
+    failNote = "";
+    try { A = CFG.driver === "fake" ? fakeAdapter() : await launch(); }
+    catch (e) { failNote = "Could not start the browser: " + String((e && e.message) || e).slice(0, 200); continue; }
+    try { await A.open(); } catch (e) { failNote = "Could not open the meeting page: " + String((e && e.message) || e).slice(0, 160); continue; }
+    let r = await A.prejoin();
+    if (String(r).startsWith("fail:")) { failNote = String(r).slice(5); continue; }
+    r = await A.join();
+    if (String(r).startsWith("fail:")) { failNote = String(r).slice(5); continue; }
+    break;
+  }
+  if (failNote) return finish("failed", failNote);
 
   // waiting for somebody to let the bot in
   const deadline = now() + (CFG.waitMin || 12) * 60000;

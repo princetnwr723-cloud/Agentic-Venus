@@ -17,8 +17,8 @@ import FountFeedback from "@/components/fount/FountFeedback";
 import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
-import { hasShop, splitShop } from "@/lib/shop";
-import { hasRich, splitRich } from "@/lib/rich-feed";
+import { hasShop, splitShop, type ShopPiece } from "@/lib/shop";
+import { hasRich, splitRich, type Seg } from "@/lib/rich-feed";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
 import { FixItButton } from "@/components/autorepair/AutoRepair";
@@ -227,7 +227,7 @@ export default function ChatThread({
         // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
         // shopping cards (vshop) sit under the prose the same way; a block still being written shows a skeleton
         const baseSegs = !card && isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
-        const segs = baseSegs ? baseSegs.flatMap((sg) => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
+        const segs: Array<Seg | ShopPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece> => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
             {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
