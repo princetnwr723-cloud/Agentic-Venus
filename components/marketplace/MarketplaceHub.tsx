@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Bot, Check, Flag, Github, Plug, Plus, Search, ShieldCheck, Sparkles, Trash2, X, Zap } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
@@ -69,6 +69,11 @@ export default function MarketplaceHub() {
   }
   useEffect(() => { void refreshCommunity(); }, []);
 
+  // "Add to AgenticVenus" on a listing page comes back here as /marketplace?add=<id>: open the add dialog for it
+  const wantAdd = useRef<string | null>(null);
+  useEffect(() => { wantAdd.current = new URLSearchParams(window.location.search).get("add"); }, []);
+  // (the effect that opens it runs after `all` is known, further down)
+
   // links from the landing page: /marketplace?tab=skills&cat=Design&q=Taste
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -119,6 +124,16 @@ export default function MarketplaceHub() {
   }
 
   function openListing(l: Listing) { setVals({}); setOpen(l); }
+  useEffect(() => {
+    const id = wantAdd.current;
+    if (!id) return;
+    const l = all.find((x) => x.id === id);
+    if (!l) return; // community listings arrive a moment later
+    wantAdd.current = null;
+    try { window.history.replaceState(null, "", window.location.pathname); } catch { /* ignore */ }
+    openListing(l);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all]);
 
   async function install(l: Listing) {
     if (!user) { router.push("/"); return; }
@@ -229,7 +244,7 @@ export default function MarketplaceHub() {
           <p className="mt-16 text-center text-sm text-muted">Nothing matches. Try another word, or share your own.</p>
         ) : (
           <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4">
-            {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => openListing(l)} />)}
+            {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => router.push(`/marketplace/${encodeURIComponent(l.id)}`)} />)}
           </div>
         )}
         {tab !== "apps" && shown.length > limit && <button onClick={() => setLimit(limit + 24)} className={`${btnGhost} mx-auto mt-8 block rounded-full`}>Show more ({shown.length - limit} left)</button>}
