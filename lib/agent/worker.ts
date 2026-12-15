@@ -18,6 +18,7 @@ import { relayKick } from "@/lib/kick-relay";
 import { audit } from "@/lib/audit";
 import { ARTIFACT_PROMPT } from "@/lib/artifact-prompt";
 import { FEED_PROMPT, plainRich } from "@/lib/rich-feed";
+import { SHOP_PROMPT } from "@/lib/shop";
 import { captureError } from "@/lib/monitor";
 import { notifyOwner, runAfter } from "@/lib/channels";
 import { callProvider } from "@/lib/ai-providers-server";
@@ -215,7 +216,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
 
     // system prompt: stable (persona, rules, memory: cached) and volatile (clock, broken connectors)
     const brain = await brainContext(uid, run.chatId, run.task).catch(() => ({ role: "", mem: "" }));
-    const stable = [SYSTEM_RULES + ARTIFACT_PROMPT + FEED_PROMPT, run.autoApprove ? AUTO_NOTE : "", run.readOnly ? READONLY_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
+    const stable = [SYSTEM_RULES + ARTIFACT_PROMPT + FEED_PROMPT + SHOP_PROMPT, run.autoApprove ? AUTO_NOTE : "", run.readOnly ? READONLY_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
     const volatile = [`Now: ${new Date().toISOString()} (UTC).`, broken.length ? `Saved logins that cannot be read right now: ${broken.join(", ")}. Tell the owner to reconnect them if you need them.` : "", cat.errors.length ? `Tool catalog notes: ${cat.errors.slice(0, 5).join(" | ")}` : ""].filter(Boolean).join("\n");
 
     // recall counts as use: memories that match this task stay alive (see decay.ts)

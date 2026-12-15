@@ -97,6 +97,7 @@ export function toolPrompt(specs: ToolSpec[]): string {
   const when =
     `\n\nWHICH TOOL FOR WHAT: ` +
     `maps, places, nearby, directions, local business leads (phone / WhatsApp / email) → vmaps.find (one call), never the browser; ` +
+    `buy, compare or find a product to purchase (headphones, phone, shoes ...) → shop.search then shop.show (cards in the chat with photo, price and an Order now button), the browser only to order or when a store blocks shop.search; ` +
     `join / leave / status / participants / transcript of a Zoom, Meet or Teams call → the meeting.* tools (meeting.join, meeting.status, meeting.leave), NEVER the Composio Google Meet app; `+
     `send email, calendar, docs, sheets, CRM, chat apps, social media → the connected Composio app (composio.search, then composio.run); `+
     `current facts/news/prices → the cloud browser (browser.run); ` +

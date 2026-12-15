@@ -14,6 +14,7 @@ import { PLAN_TOOLS } from "./plan";
 import { VIDEO_TOOLS } from "./video";
 import { REVERSE_TOOLS } from "./reverse";
 import { ATTACHMENT_TOOLS } from "./attachments";
+import { SHOP_TOOLS } from "./shop";
 import { cut } from "./net";
 import { unpack } from "./catalog";
 import { META_SPECS, composioSpecs, runComposio } from "./composio-tools";
@@ -28,7 +29,7 @@ const ALL: Record<string, Def[]> = {
   identity: IDENTITY_TOOLS,
   ...CHANNEL_TOOLS,
 };
-const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...VIDEO_TOOLS, ...(META_TOOLS as unknown as Def[])];
+const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...VIDEO_TOOLS, ...SHOP_TOOLS, ...(META_TOOLS as unknown as Def[])];
 /** "Unknown tool" with the closest real names, so the model fixes the name instead of giving up. */
 const unknownTool = (name: string): ToolResult => {
   const near = suggest(name, 5);
@@ -56,8 +57,8 @@ export async function buildCatalog(c: Conn, ctx?: ToolCtx): Promise<{ specs: Too
  */
 function good(text: string, source: string, risk: Risk, ok = true): ToolResult {
   if (source.startsWith("verify.")) return { ok, text: cut(text, 20000), flagged: [], risk };
-  // Vmaps answers end with a card block (up to ~9000 characters): a cut in the middle would break the card
-  const w = wrapUntrusted(cut(text, source.startsWith("vmaps.") ? 12000 : 6000), source);
+  // Vmaps and shop.show answers end with a card block (up to ~9000 characters): a cut in the middle would break the card
+  const w = wrapUntrusted(cut(text, /^(vmaps|shop)\./.test(source) ? 12000 : 6000), source);
   return { ok, text: w.text, flagged: w.flagged, risk };
 }
 

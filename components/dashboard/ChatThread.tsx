@@ -16,6 +16,8 @@ import { ReplayCard } from "@/components/dashboard/WorkCards";
 import FountFeedback from "@/components/fount/FountFeedback";
 import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
+import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
+import { hasShop, splitShop } from "@/lib/shop";
 import { hasRich, splitRich } from "@/lib/rich-feed";
 import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
 import PayCards from "@/components/dashboard/PayCard";
@@ -223,7 +225,9 @@ export default function ChatThread({
         const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
         const sameSpeaker = !from && i > 0 && messages[i - 1].role === "assistant" && !messages[i - 1].team;
         // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
-        const segs = !card && isAssistant && hasRich(shownText) ? splitRich(shownText) : null;
+        // shopping cards (vshop) sit under the prose the same way; a block still being written shows a skeleton
+        const baseSegs = !card && isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
+        const segs = baseSegs ? baseSegs.flatMap((sg) => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
             {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
@@ -285,6 +289,8 @@ export default function ChatThread({
                     {segs.map((sg, k) => {
                       if (sg.kind === "vrun") return <div key={k}><VRunCard code={sg.code} fallback={null} /></div>;
                       if (sg.kind === "vfeed") return <VFeedCard key={k} code={sg.code} fallback={null} />;
+                      if (sg.kind === "vshop") return <VShopCard key={k} code={sg.code} fallback={null} />;
+                      if (sg.kind === "shoploading") return <VShopSkeleton key={k} />;
                       if (sg.kind === "loading") return <div key={k} className="vrun-skel h-24 w-72 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
                       return (
                         <div key={k} className="flex">

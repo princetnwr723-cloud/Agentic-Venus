@@ -85,6 +85,24 @@ export function appIntent(t: string): boolean {
   return APP_BIZ.test(text) && APP_OBJ.test(text) && APP_ACT.test(text);
 }
 
+// ---------- Shopping: "find Sony headphones under $400 on walmart and bestbuy", "order this" is answered in the chat by shop.search + shop.show (cards), never by a team ----------
+const SHOP_VERB = /\b(buy|purchase|order|shop(?:ping)?|compare|cheapest|best|kharid\w*|khareed\w*|le\s?do|lena|dikha\w*|dekh\w*|dhund\w*|find|suggest|recommend)\b/i;
+const SHOP_STORE = /\b(walmart|best ?buy|amazon|flipkart|ebay|target|myntra|croma|reliance digital|meesho|aliexpress|newegg)\b/i;
+const SHOP_BUDGET = /(?:under|below|within|max|budget|upto|up to|tak|se kam|ke andar|andar)\s*(?:of\s*)?(?:rs\.?|inr|usd|\$|₹|€|£)?\s*\d/i;
+const SHOP_PURCHASE = /\b(buy|purchase|order|kharid\w*|khareed\w*|le\s?do|find|suggest|recommend|dhund\w*)\b/i;
+const SHOP_THING = /\b(headphones?|earbuds?|earphones?|phones?|mobile|laptops?|mouse|keyboards?|watch|shoes?|sneakers?|tvs?|cameras?|speakers?|chargers?|bags?|backpacks?|jackets?|t-?shirts?|monitors?|tablets?|ssd|routers?|fridge|chairs?|desks?|gifts?|trimmers?|vacuum)\b/i;
+/** A request to find, compare or buy a product. The owner's tap on "Order now" starts with "Order this now:". */
+export function shopIntent(t: string): boolean {
+  const text = String(t ?? "").trim();
+  if (!text || text.length > 600 || text.startsWith("/")) return false;
+  if (/^order this now:/i.test(text)) return true;
+  if (CODE_RE.test(text) || SITE_WORD.test(text) || appIntent(text) || deckIntent(text)) return false;
+  if (stepCount(text) >= 3) return false;
+  const store = SHOP_STORE.test(text), thing = SHOP_THING.test(text), verb = SHOP_VERB.test(text), budget = SHOP_BUDGET.test(text);
+  if (/^\s*(what|kya|how|why|explain|kaise|kyu|kyun)\b/i.test(text)) return false;
+  return (store && (thing || verb)) || (thing && verb && (budget || store)) || (thing && budget) || (thing && SHOP_PURCHASE.test(text));
+}
+
 // ---------- Vmaps: "dentists in Hisar ke leads nikalo", "Hisar se Delhi tak" is ONE tool call on the server (vmaps.find), never the computer ----------
 // Leads from a named website or social network (LinkedIn, Justdial, scraping ...) still need the computer.
 const MAP_WEB = /\b(linkedin|instagram|facebook|justdial|indiamart|sulekha|twitter|youtube|reddit|crunchbase|apollo|scrape|scraping|crawl|crawler|login|log in|download)\b/i;
@@ -93,6 +111,7 @@ export function mapsIntent(t: string): boolean {
   const text = String(t ?? "").trim();
   if (!text || text.length > 600 || text.startsWith("/")) return false;
   if (CODE_RE.test(text) || SITE_WORD.test(text) || MAP_WEB.test(text) || appIntent(text) || deckIntent(text)) return false;
+  if (shopIntent(text) && !/\b(near me|nearby|nearest|paas|aas ?paas)\b/i.test(text)) return false; // a product to buy, not a local business
   if (stepCount(text) >= 2) return false; // several steps: the team plans them (each step still uses vmaps.*)
   return localSearchIntent(text);
 }
@@ -117,7 +136,7 @@ export function needsTeam(t: string, _tools: string[] = []): boolean {
   if (!text || text.startsWith("/") || text.length > 4000) return false;
   if (repoFileIntent(text)) return false;
   if (appIntent(text)) return false;
-  if (mapsIntent(text)) return false;
+  if (mapsIntent(text) || shopIntent(text)) return false;
   if (deckIntent(text) && !D_VIDEO.test(text) && !D_PC.test(text)) return false;
   if (D_QUESTION.test(text) && /\?\s*$/.test(text)) return false;
   if (!D_ACTION.test(text)) return false;
@@ -135,6 +154,7 @@ export function forcePc(t: string, tools: string[] = []): boolean {
   if (CODE_RE.test(t)) return false;
   if (repoFileIntent(t)) return false;
   if (mapsIntent(t)) return false; // local leads / places / routes: vmaps.* tools in the chat
+  if (shopIntent(t)) return false; // products to buy: shop.* tools in the chat
   const messageTool = tools.some((n) => /^(mail|gmail|email|oauth_google|oauth_microsoft|whatsapp|sms|telegram|slackbot)\b/.test(n));
   if (messageTool && MAILY.test(t) && MAIL_ACT.test(t) && !FINDY.test(t)) return false;
   if (QUOTA.test(t) && VERB_RE.test(t)) return true;
@@ -151,6 +171,7 @@ function heuristic(text: string, hasComputer: boolean): Understanding | null {
   if (deckIntent(text)) return null; // plain chat: the agent writes the presentation
   if (appIntent(text)) return null; // plain chat: the agent writes the business app
   if (mapsIntent(text)) return null; // plain chat: the vmaps.* tools answer it
+  if (shopIntent(text)) return null; // plain chat: the shop.* tools answer it
   if (SET_ROLE.test(text) && !CODE_RE.test(text)) {
     const then: Then[] = [];
     if (READ_REPO.test(text) || forcePc(text)) then.push("pc");
@@ -174,6 +195,8 @@ export async function understand(
   if (!forced && (appIntent(a.text) || CODE_RE.test(a.text) || SITE_WORD.test(a.text) || deckIntent(a.text) || D_VIDEO.test(a.text)) && !(a.hasComputer && needsTeam(a.text, a.tools))) return { intent: "chat", task: "", reply: "", role: "", why: "made in the chat as an artifact", facts: [], then: [] };
   // Local places, routes and business leads: the vmaps.* tools answer in the chat. Never the computer (that is what made "dentists in Hisar" open the PC).
   if (!forced && mapsIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Vmaps: local leads / places / route answered by the vmaps.* tools", facts: [], then: [] };
+  // Products to find, compare or order: the shop.* tools draw the cards in the chat (ordering uses the cloud browser from inside the chat).
+  if (!forced && shopIntent(a.text)) return { intent: "chat", task: "", reply: "", role: "", why: "Shop: product search / order answered by the shop.* tools", facts: [], then: [] };
   const socialJob = !forced && socialToolIntent(a.text, a.tools, a.recent.map((m) => m.content).join("\n"));
   const fallback: Understanding = heuristic(a.text, a.hasComputer) ?? { intent: "chat", task: "", reply: "", role: "", why: "fallback", facts: [], then: [] };
   try {

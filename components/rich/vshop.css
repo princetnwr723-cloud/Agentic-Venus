@@ -1,0 +1,14 @@
+/* Shopping cards (vshop): product tiles, preview sheet. The row animation (vrun-row) comes from vrun.css. */
+.vshop-card { transition: border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease; }
+.vshop-card:hover { transform: translateY(-2px); border-color: rgb(var(--c-gold) / 0.5); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25); }
+.vshop-photo { background: #fff; }
+.vshop-order:active:not(:disabled) { transform: scale(0.98); }
+@keyframes vshop-sheet-in {
+  from { opacity: 0; transform: translateY(24px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.vshop-preview { animation: vshop-sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .vshop-card, .vshop-card:hover { transition: none; transform: none; }
+  .vshop-preview { animation: none; }
+}

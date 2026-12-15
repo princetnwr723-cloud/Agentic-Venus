@@ -7,6 +7,7 @@ import { Collage, RICH_LANGS, RICH_LOADING, RichFence } from "@/components/rich/
 import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
+import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
 import VCalendarCard from "@/components/rich/VCalendarCard";
 import ArtifactCard from "@/components/artifacts/ArtifactCard";
 import { artifactFenceEnd, artifactFenceStart, plainFenceArtifact, projectFromFences } from "@/lib/artifacts";
@@ -438,6 +439,10 @@ function FenceBlock({ lang, code, closed }: { lang: string; code: string; closed
   if (lang === "vleads") {
     if (!closed) return <VMapSkeleton kind="leads" />;
     return <VLeadsCard code={code} fallback={<CodeBlock code={code} lang="vleads (could not draw)" />} />;
+  }
+  if (lang === "vshop") {
+    if (!closed) return <VShopSkeleton />;
+    return <VShopCard code={code} fallback={<CodeBlock code={code} lang="vshop (could not draw)" />} />;
   }
   if (lang === "vcal") {
     if (!closed) return <Drawing what="Building calendar…" />;
