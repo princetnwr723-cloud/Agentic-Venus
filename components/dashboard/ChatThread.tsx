@@ -244,7 +244,7 @@ export default function ChatThread({
                           {sent.files.map((f, k) => <AttachCard key={k} name={f.name} kind={f.kind as AttachKind} preview={f.id ? previewFor(f.id) : undefined} />)}
                         </div>
                       )}
-                      {(sent.text.trim() || sent.files.length === 0) && <div className="whitespace-pre-wrap break-words rounded-[22px] bg-accent px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-[0_6px_18px_rgba(91,76,245,0.28)]">{sent.text}</div>}
+                      {(sent.text.trim() || sent.files.length === 0) && <div className="vw-me whitespace-pre-wrap break-words rounded-[22px] bg-accent px-4 py-2.5 text-[15px] leading-relaxed text-white shadow-[0_6px_18px_rgba(91,76,245,0.28)]">{sent.text}</div>}
                     </>
                   );
                 })()}

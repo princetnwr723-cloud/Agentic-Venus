@@ -114,7 +114,7 @@ function SendButton({ canSend, uploading, overall, sending }: { canSend: boolean
       title={label}
       disabled={!canSend}
       className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all duration-200 sm:h-9 sm:w-9 ${
-        canSend ? "bg-accent text-white shadow-[0_4px_16px_rgba(91,76,245,.45)] hover:scale-105 active:scale-95" : "bg-panel2 text-faint"
+        canSend ? "bg-[linear-gradient(135deg,#8b7cff,#ff6fae_62%,#ffa95c)] text-white shadow-[0_6px_20px_-6px_rgba(255,111,174,.75)] hover:scale-105 active:scale-95" : "bg-panel2 text-faint"
       }`}
     >
       {uploading ? (
@@ -420,7 +420,7 @@ export default function ChatComposer({
 
         {/* the message box: files + their progress, the text, and a bottom row with + / model / mic / send */}
         <div
-          className={`glass-m relative overflow-hidden rounded-[26px] border bg-panel shadow-[0_10px_40px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow] duration-200 ${
+          className={`vw-box glass-m relative overflow-hidden rounded-[26px] border bg-panel shadow-[0_10px_40px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow] duration-200 ${
             dragging ? "border-gold shadow-[0_0_0_3px_rgba(139,124,255,.18)]" : "border-line focus-within:border-gold/50 focus-within:shadow-[0_0_0_3px_rgba(139,124,255,.07)]"
           }`}
         >

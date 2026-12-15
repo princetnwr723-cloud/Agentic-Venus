@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Archive, ShieldCheck, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Sun, User, X } from "lucide-react";
+import { Activity, Archive, ShieldCheck, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
+import "@/components/dashboard/workspace.css";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
@@ -11,6 +12,7 @@ import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/
 import { closeDrawer, openDrawer, useDashFlag, useDrawer } from "@/lib/mobile-ui";
 import AboutModal from "@/components/dashboard/AboutModal";
 import InboxPanel from "@/components/dashboard/InboxPanel";
+import ArtifactsHub from "@/components/artifacts/ArtifactsHub";
 import type { SettingsSection } from "@/components/dashboard/SettingsModal";
 import { useInbox } from "@/lib/inbox";
 import { useBrief } from "@/components/BriefCenter";
@@ -69,6 +71,8 @@ export default function Sidebar({
   const [aboutOpen, setAboutOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [wsNew, setWsNew] = useState("");
   const [wsRename, setWsRename] = useState<string | null>(null);
@@ -163,7 +167,7 @@ export default function Sidebar({
           if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
-        className={`glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:z-auto md:h-screen md:w-[320px] md:max-w-none md:shrink-0 md:translate-x-0 md:border-r md:border-line md:bg-panel ${
+        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:z-auto md:h-screen md:w-[320px] md:max-w-none md:shrink-0 md:translate-x-0 md:border-r md:border-line ${
           drawer ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -175,10 +179,10 @@ export default function Sidebar({
               onClick={() => setWsOpen((v) => !v)}
               aria-haspopup="menu"
               aria-expanded={wsOpen}
-              className="press flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-bg/70 py-1.5 pl-1.5 pr-3 shadow-panel transition-colors hover:bg-panel2"
+              className="vs-ws press"
             >
               <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-[13px] font-semibold text-white" style={{ background: `hsl(${curWs.hue} 62% 52%)` }}>{curWs.initial}</span>
-              <span className="truncate text-[15px] font-medium text-ink">{curWs.label}</span>
+              <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">{curWs.label}</span>
               <ChevronsUpDown size={13} className="shrink-0 text-faint" />
             </button>
             {wsOpen && (
@@ -279,9 +283,9 @@ export default function Sidebar({
               aria-label="New chat"
               title="New chat"
               onClick={onNewChat}
-              className="press flex h-9 w-9 items-center justify-center rounded-full text-muted transition-colors hover:bg-panel2 hover:text-ink"
+              className="vs-new press"
             >
-              <Plus size={19} />
+              <Plus size={20} />
             </button>
             <button
               aria-label="Close"
@@ -293,45 +297,60 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* search + quick links */}
-        <div className="space-y-0.5 px-3 pb-2">
-          <label className="flex items-center gap-3 rounded-xl px-3 py-2 text-muted transition-colors focus-within:bg-panel2 hover:bg-panel2/70">
+        {/* search + the main buttons: Inbox, Marketplace, Connectors, Runs, and More (Artifacts and the rest) */}
+        <div className="space-y-1 px-3 pb-2">
+          <label className="vs-search">
             <Search size={17} className="shrink-0" />
             <input
               ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search"
+              placeholder="Search chats"
               aria-label="Search chats and messages"
-              className="w-full bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
             />
+            <kbd className="hidden md:inline">Ctrl K</kbd>
           </label>
-          <button
-            type="button"
-            onClick={() => { setInboxOpen(true); closeDrawer(); }}
-            className="press flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[15px] text-muted transition-colors hover:bg-panel2/70 hover:text-ink"
-          >
-            <Inbox size={17} className="shrink-0" />
-            Inbox
-            {inboxCount > 0 && <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{inboxCount}</span>}
-          </button>
-          {([
-            { key: "connectors", label: "Connectors", hint: "all apps", icon: <Plug size={17} />, go: () => router.push("/connectors") },
-            { key: "runs", label: "Runs", hint: "background", icon: <Activity size={17} />, go: () => router.push("/runs") },
-            { key: "control", label: "Control Center", hint: "live · rules", icon: <ShieldCheck size={17} />, go: () => router.push("/control") },
-            { key: "skills", label: "Memory & Skills", hint: "", icon: <Brain size={17} />, go: () => router.push(activeId ? `/skills?chat=${activeId}` : "/skills") },
-          ] as const).map((l) => (
-            <button
-              key={l.key}
-              type="button"
-              onClick={() => { closeDrawer(); l.go(); }}
-              className="press flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-[15px] text-muted transition-colors hover:bg-panel2/70 hover:text-ink"
-            >
-              <span className="shrink-0">{l.icon}</span>
-              {l.label}
-              {l.hint && <span className="ml-auto text-[11px] text-faint">{l.hint}</span>}
+          <div className="space-y-0.5 pt-1">
+            <button type="button" onClick={() => { setInboxOpen(true); closeDrawer(); }} className="vs-nav press">
+              <span className="vs-ic"><Inbox size={16} /></span>
+              Inbox
+              {inboxCount > 0 && <span className="vs-badge">{inboxCount}</span>}
             </button>
-          ))}
+            {([
+              { key: "marketplace", label: "Marketplace", icon: <Store size={16} />, go: () => router.push("/marketplace") },
+              { key: "connectors", label: "Connectors", icon: <Plug size={16} />, go: () => router.push("/connectors") },
+              { key: "runs", label: "Runs", icon: <Activity size={16} />, go: () => router.push("/runs") },
+            ] as const).map((l) => (
+              <button key={l.key} type="button" onClick={() => { closeDrawer(); l.go(); }} className="vs-nav press">
+                <span className="vs-ic">{l.icon}</span>
+                {l.label}
+              </button>
+            ))}
+            <div className="relative">
+              <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-haspopup="menu" aria-expanded={moreOpen} className="vs-nav press">
+                <span className="vs-ic"><MoreHorizontal size={16} /></span>
+                More
+                <ChevronDown size={14} className={`ml-auto transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+              </button>
+              {moreOpen && (
+                <>
+                  <div className="fixed inset-0 z-20" onClick={() => setMoreOpen(false)} />
+                  <div role="menu" className="vs-more">
+                    {([
+                      { key: "artifacts", label: "Artifacts", hint: "Websites and apps from all chats", icon: <LayoutGrid size={16} />, first: true, go: () => setHubOpen(true) },
+                      { key: "skills", label: "Memory & Skills", hint: "What your coworker knows", icon: <Brain size={16} />, first: false, go: () => router.push(activeId ? `/skills?chat=${activeId}` : "/skills") },
+                      { key: "control", label: "Control Center", hint: "Live view and rules", icon: <ShieldCheck size={16} />, first: false, go: () => router.push("/control") },
+                    ] as const).map((m) => (
+                      <button key={m.key} type="button" role="menuitem" className={m.first ? "first" : ""} onClick={() => { setMoreOpen(false); closeDrawer(); m.go(); }}>
+                        <span className="vs-ic">{m.icon}</span>
+                        <span className="min-w-0"><b>{m.label}</b><small>{m.hint}</small></span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* coworkers */}
@@ -487,6 +506,7 @@ export default function Sidebar({
         onOpenChat={(id) => { inbox.mark([id]); setInboxOpen(false); onSelect(id); }}
         onMarkAll={inbox.markAll}
       />
+      <ArtifactsHub open={hubOpen} onClose={() => setHubOpen(false)} chats={chats} onOpenChat={onSelect} />
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
   );

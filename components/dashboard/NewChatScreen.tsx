@@ -71,20 +71,21 @@ export default function NewChatScreen({
   };
 
   return (
-    <div ref={wrap} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain md:justify-center">
+    <div ref={wrap} className="vw-hero flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain md:justify-center">
+      <div className="vw-glow" aria-hidden="true" />
       <div className="flex flex-1 flex-col items-center justify-center px-6 pb-4 pt-6 text-center md:flex-none md:pb-6">
         <div className="rise float-y mb-5 drop-shadow-[0_8px_24px_rgba(139,124,255,0.28)]">
           <BotAvatar color={shown} size={76} working={busy} />
         </div>
 
-        <h1 className="av-serif rise text-[34px] font-medium leading-tight text-ink sm:text-[40px]" style={{ animationDelay: "80ms" }}>
+        <h1 className="vw-hero-h rise text-ink" style={{ animationDelay: "80ms" }}>
           {greeting}
         </h1>
 
         <button
           type="button"
           onClick={onIdentity}
-          className="rise press mt-6 flex max-w-full items-center gap-2 rounded-full bg-panel2 px-5 py-3 text-[15px] text-muted transition-colors hover:text-ink"
+          className="vw-status rise press mt-6"
           style={{ animationDelay: "160ms" }}
           title="Open profile"
         >
@@ -110,7 +111,7 @@ export default function NewChatScreen({
               type="button"
               role="listitem"
               onClick={() => fill(i.text)}
-              className="press flex shrink-0 items-center gap-2 rounded-full border border-line bg-panel/70 px-3.5 py-2 text-[13px] text-muted transition-colors hover:border-gold/50 hover:text-ink"
+              className="vw-idea press"
             >
               <span className="text-gold">{i.icon}</span>
               {i.label}

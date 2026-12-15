@@ -230,7 +230,7 @@ export default function ChatHeader({
   );
 
   const shellCls =
-    "glass-m relative z-30 flex items-center justify-between gap-2 border-b border-line bg-panel/80 px-3 pb-2 pt-[calc(var(--sat)+0.5rem)] backdrop-blur sm:px-4 sm:pb-2.5 sm:pt-[calc(var(--sat)+0.625rem)]";
+    "vw-head glass-m relative z-30 flex items-center justify-between gap-2 border-b border-line bg-panel/80 px-3 pb-2 pt-[calc(var(--sat)+0.5rem)] backdrop-blur sm:px-4 sm:pb-2.5 sm:pt-[calc(var(--sat)+0.625rem)]";
 
   return (
     <>
