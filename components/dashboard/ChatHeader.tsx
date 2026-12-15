@@ -6,6 +6,7 @@ import {
   Activity,
   Bell,
   Brain,
+  ChevronDown,
   Clock,
   KeyRound,
   LayoutDashboard,
@@ -31,9 +32,8 @@ import type { AvatarColor } from "@/lib/bots";
 import { openDrawer, useDashFlag, useIsMobile } from "@/lib/mobile-ui";
 import { useHeaderButtons } from "@/lib/header-prefs";
 
-/** Buttons in the order they appear on the header; whatever does not fit the width goes into the three dots, so nothing ever overlaps the name. */
-const PRIORITY = ["pc", "artifacts", "team", "focus", "vmaps", "runs", "routines", "autopilot", "skills", "connectors", "vpassword", "profile"];
-const BTN_W = 38;
+/** Below this header width the less-used buttons are only reachable through the three dots, so nothing ever overlaps the avatar. */
+const COMPACT_BELOW = 720;
 
 type Def = {
   key: string;
@@ -59,11 +59,11 @@ function IconBtn({ d }: { d: Def }) {
       title={d.label}
       aria-label={d.label}
       aria-pressed={d.active}
-      className={`relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/[0.07] hover:text-ink active:scale-95 ${
+      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
         d.active ? "bg-goldSoft text-gold" : "text-muted"
       }`}
     >
-      {d.icon(18)}
+      {d.icon(16)}
       {d.dot && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold" />}
     </button>
   );
@@ -124,7 +124,7 @@ export default function ChatHeader({
 
   const headerRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [hw, setHw] = useState(1000);
+  const [compact, setCompact] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
@@ -139,7 +139,7 @@ export default function ChatHeader({
   useEffect(() => {
     const el = headerRef.current;
     if (!el) return;
-    const apply = (w: number) => setHw(w);
+    const apply = (w: number) => setCompact(w < COMPACT_BELOW);
     apply(el.getBoundingClientRect().width);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => apply(entries[0]?.contentRect.width ?? el.getBoundingClientRect().width));
@@ -204,15 +204,10 @@ export default function ChatHeader({
     groupOf("Agent", ["profile", "focus"]),
   ].filter((g) => g.items.length > 0);
 
-  // computer: as many buttons as fit are on the header (the owner's picks from About → "Header buttons" come first), the rest are in the three dots
-  const order = Array.from(new Set(["pc", "artifacts", ...shownKeys, ...PRIORITY]));
-  const ranked = order.map((k) => byKey.get(k)).filter((d): d is Def => Boolean(d) && (!d!.desktopOnly || !mobile));
-  const pillW = Math.min(380, 130 + name.length * 11);
-  const fit = Math.floor(((hw - pillW - 56) / 2 - 44) / BTN_W);
-  const visible = ranked.slice(0, Math.max(3, Math.min(ranked.length, fit)));
-  const hiddenDot = mobile
-    ? defs.some((d) => d.key !== "pc" && d.key !== "artifacts" && d.dot)
-    : ranked.some((d) => !visible.includes(d) && d.dot);
+  // the owner picks the header buttons in About → "Header buttons"; every tool is always in the three dots too
+  const onHeader = (d: Def) => (d.key === "apps" || shownKeys.includes(d.key)) && (!compact || d.pinned) && (!d.desktopOnly || !mobile);
+  const visible = defs.filter((d) => d.key !== "pc" && onHeader(d));
+  const hiddenDot = defs.some((d) => d.key !== "pc" && !visible.includes(d) && d.dot);
 
   const pcDef = byKey.get("pc") as Def;
 
@@ -234,116 +229,131 @@ export default function ChatHeader({
     </button>
   );
 
-  // flat header with no border (like the reference): menu on the left, the name pill in the middle, buttons on the right
-  const shellCls = `vw-chathead relative z-30 grid items-center gap-2 bg-transparent px-3 pb-2 pt-[calc(var(--sat)+0.75rem)] sm:px-4 sm:pb-2.5 ${
-    mobile ? "grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[1fr_auto_1fr]"
-  }`;
+  const shellCls =
+    "vw-head glass-m relative z-30 flex items-center justify-between gap-2 border-b border-line bg-panel/80 px-3 pb-2 pt-[calc(var(--sat)+0.5rem)] backdrop-blur sm:px-4 sm:pb-2.5 sm:pt-[calc(var(--sat)+0.625rem)]";
 
   return (
     <>
       <PaymentApprovals />
       <header ref={headerRef} className={shellCls}>
-        {/* left: the chats menu on a phone, empty on a computer (keeps the pill centred) */}
-        <div className="flex min-w-0 items-center">
-          {mobile && (
+        {mobile && (
+          <button
+            type="button"
+            onClick={openDrawer}
+            aria-label="Chats"
+            className="press -ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink"
+          >
+            <Menu size={22} />
+          </button>
+        )}
+
+        {mobile && minimal ? (
+          <>
+            <span className="min-w-0 flex-1" />
             <button
               type="button"
-              onClick={openDrawer}
-              aria-label="Chats"
-              className="press -ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink"
+              onClick={onIdentity}
+              aria-label={`Open ${name}'s profile`}
+              title={`${name} · profile`}
+              className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
             >
-              <Menu size={22} />
+              <BotAvatar color={shown} size={32} working={working} />
             </button>
-          )}
-        </div>
+          </>
+        ) : (
+          <>
+            {/* the avatar never shrinks, so the buttons can never slide over it */}
+            <button
+              type="button"
+              onClick={onIdentity}
+              title="Open profile · change avatar"
+              className="group flex min-w-0 items-center gap-2.5 rounded-full py-1 pl-1.5 pr-3 text-left transition-colors hover:bg-panel2"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center">
+                <BotAvatar color={shown} size={36} working={working} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[15px] font-medium leading-tight text-ink">{name}</span>
+                <span className="flex items-center gap-1.5 text-[11px] leading-tight text-muted">
+                  <span className={`h-1.5 w-1.5 rounded-full ${working ? "animate-pulse bg-gold" : "bg-avatar-teal"}`} />
+                  {working ? "Working…" : "Online"}
+                </span>
+              </span>
+              <ChevronDown size={14} className="shrink-0 text-faint transition-colors group-hover:text-ink" />
+            </button>
+            <span className="min-w-0 flex-1" />
 
-        {/* middle: the agent pill, avatar + name. Tap = profile */}
-        <button
-          type="button"
-          onClick={onIdentity}
-          aria-label={`Open ${name}'s profile`}
-          title={`${name} · ${working ? "working" : "online"} · profile`}
-          className="press group flex min-w-0 max-w-full items-center gap-2.5 justify-self-center rounded-full bg-transparent py-1.5 pl-1.5 pr-4 text-left transition-colors hover:bg-white/[0.04]"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center">
-            <BotAvatar color={shown} size={36} working={working} />
-          </span>
-          <span className="min-w-0 truncate text-[17px] font-medium leading-tight text-ink sm:text-[19px]">{name}</span>
-          {working && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-gold" />}
-        </button>
-
-        {/* right: browser, artifacts preview, team, focus, and the three dots with every tool */}
-        <div className="flex min-w-0 shrink-0 items-center justify-end gap-0">
-          {mobile ? (
-            <>
-              {!minimal && (
-                <>
-                  <button
-                    type="button"
-                    onClick={pcDef.onClick}
-                    aria-label={pcDef.label}
-                    title={pcDef.label}
-                    aria-pressed={pcDef.active}
-                    className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${pcDef.active ? "bg-white/15 text-ink" : "text-muted"}`}
-                  >
-                    <Globe size={20} />
-                    {pcDef.dot && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(139,124,255,0.9)]" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setArtifactsOpen(true)}
-                    aria-label="Artifacts"
-                    title="Artifacts · preview"
-                    aria-pressed={artifactsOpen}
-                    className={`press flex h-10 w-10 items-center justify-center rounded-full ${artifactsOpen ? "bg-white/15 text-ink" : "text-muted"}`}
-                  >
-                    <LayoutDashboard size={20} />
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setSheet(true)}
-                aria-label="All tools"
-                title="All tools"
-                className="press relative flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-ink"
-              >
-                <MoreHorizontal size={21} />
-                {hiddenDot && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold" />}
-              </button>
-            </>
-          ) : (
-            <>
-              {visible.map((d) => <IconBtn key={d.key} d={d} />)}
-
-              <div ref={menuRef} className="relative">
+            {mobile ? (
+              /* phone: the computer button and the three dots, nothing else */
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setMenuOpen((v) => !v)}
-                  title="All tools"
-                  aria-label="All tools"
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
-                    menuOpen ? "bg-panel2 text-ink" : "text-muted"
+                  onClick={pcDef.onClick}
+                  aria-label={pcDef.label}
+                  title={pcDef.label}
+                  className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${
+                    pcDef.active ? "bg-white/15 text-ink" : "text-muted"
                   }`}
                 >
-                  <MoreHorizontal size={18} />
-                  {hiddenDot && !menuOpen && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold" />}
+                  <Globe size={20} />
+                  {pcDef.dot && (
+                    <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(139,124,255,0.9)]" />
+                  )}
                 </button>
-
-                {menuOpen && (
-                  <div
-                    role="menu"
-                    className="cc-in absolute right-0 top-full z-50 mt-2 max-h-[min(78vh,640px)] w-[360px] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-3xl border border-line bg-panel p-3 shadow-2xl"
-                  >
-                    <ToolsMenu groups={groups} onPick={pick} footer={customize} compact />
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setArtifactsOpen(true)}
+                  aria-label="Artifacts"
+                  title="Artifacts"
+                  className={`press flex h-10 w-10 items-center justify-center rounded-full ${artifactsOpen ? "bg-white/15 text-ink" : "text-muted"}`}
+                >
+                  <LayoutDashboard size={20} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSheet(true)}
+                  aria-label="All tools"
+                  title="All tools"
+                  className="press relative flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-ink"
+                >
+                  <MoreHorizontal size={21} />
+                  {hiddenDot && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold" />}
+                </button>
               </div>
-            </>
-          )}
-        </div>
+            ) : (
+              <div className="flex shrink-0 items-center justify-end gap-0.5">
+                {visible.map((d) => <IconBtn key={d.key} d={d} />)}
+                <IconBtn d={pcDef} />
+
+                <div ref={menuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen((v) => !v)}
+                    title="All tools"
+                    aria-label="All tools"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-panel2 hover:text-ink active:scale-95 ${
+                      menuOpen ? "bg-panel2 text-ink" : "text-muted"
+                    }`}
+                  >
+                    <MoreHorizontal size={18} />
+                    {hiddenDot && !menuOpen && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-gold" />}
+                  </button>
+
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      className="cc-in absolute right-0 top-full z-50 mt-2 max-h-[min(78vh,640px)] w-[360px] max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-3xl border border-line bg-panel p-3 shadow-2xl"
+                    >
+                      <ToolsMenu groups={groups} onPick={pick} footer={customize} compact />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </header>
 
       <GlassSheet open={sheet} onClose={() => setSheet(false)} title="Tools">
