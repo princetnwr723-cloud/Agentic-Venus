@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useAccess } from "@/lib/billing-client";
@@ -17,6 +17,20 @@ export default function Landing2() {
   const router = useRouter();
   const brand = useBrandColor();
   const access = useAccess();
+  const root = useRef<HTMLElement>(null);
+
+  // old or slow devices: no endless animation, no blur layers (see .l2.lite in landing2.css)
+  useEffect(() => {
+    const el = root.current; if (!el) return;
+    const n = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+    const slow = (n.hardwareConcurrency || 8) <= 4 || (n.deviceMemory ?? 8) <= 4 || !!n.connection?.saveData;
+    if (slow) el.classList.add("lite");
+    // sections that are off screen stop animating, so only what you see costs anything
+    if (!("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("off", !e.isIntersecting)), { rootMargin: "120px" });
+    el.querySelectorAll("section").forEach((x) => io.observe(x));
+    return () => io.disconnect();
+  }, []);
 
   // the PC app has no use for the marketing page: signed out, it starts at the login page
   useEffect(() => {
@@ -34,7 +48,7 @@ export default function Landing2() {
   }
 
   return (
-    <main className="l2" style={{ "--brand": brand } as React.CSSProperties}>
+    <main ref={root} className="l2" style={{ "--brand": brand } as React.CSSProperties}>
       <Nav signedIn={!!user} onDownload={download} onSignin={signin} onPrimary={primary} />
       <Hero onRun={run} />
       <Duo />

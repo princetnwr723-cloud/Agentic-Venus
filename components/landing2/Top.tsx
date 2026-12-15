@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUp, ChevronRight, Menu, Plus, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
@@ -109,10 +109,7 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
   return (
     <section className="l2-hero" id="top">
       <div className="l2-hero-glow" aria-hidden="true" />
-      <div className="l2-roam" style={{ left: "5%", top: 130, ["--d" as string]: "9s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-violet:#7c4dff")} size={74} /></div>
-      <div className="l2-roam" style={{ right: "6%", top: 90, ["--d" as string]: "11s", ["--dl" as string]: "-3s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={64} /></div>
-      <div className="l2-roam" style={{ left: "9%", top: 470, ["--d" as string]: "10s", ["--dl" as string]: "-6s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-orange:#f5a524")} size={58} /></div>
-      <div className="l2-roam" style={{ right: "8%", top: 500, ["--d" as string]: "12s", ["--dl" as string]: "-1s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-mint:#1fb99a")} size={68} /></div>
+      <Roamers />
       <div className="l2-wrap">
         <span className="l2-badge"><b>NEW</b> Coworkers that start only when their tools are connected</span>
         <h1 className="l2-h1">AI teammates that <em>actually</em> get it done.</h1>
@@ -140,7 +137,7 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
         </div>
         <p className="l2-works">Works with Claude, ChatGPT, Gemini, Grok and DeepSeek. Free to start.</p>
 
-        <AppWindow />
+        <AppWindowM />
       </div>
     </section>
   );
@@ -153,6 +150,17 @@ const SIDE: { n: string; s: string; c: string }[] = [
   { n: "Social Media", s: "4 posts queued for the week.", c: "bd.cw-pink:#e6338f" },
   { n: "QA Tester", s: "2 regressions, screenshots attached.", c: "bd.cw-mint:#1fb99a" },
 ];
+
+const Roamers = memo(function Roamers() {
+  return (
+    <>
+      <div className="l2-roam" style={{ left: "5%", top: 130, ["--d" as string]: "9s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-violet:#7c4dff")} size={74} /></div>
+      <div className="l2-roam" style={{ right: "6%", top: 90, ["--d" as string]: "11s", ["--dl" as string]: "-3s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={64} /></div>
+      <div className="l2-roam" style={{ left: "9%", top: 470, ["--d" as string]: "10s", ["--dl" as string]: "-6s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-orange:#f5a524")} size={58} /></div>
+      <div className="l2-roam" style={{ right: "8%", top: 500, ["--d" as string]: "12s", ["--dl" as string]: "-1s" }} aria-hidden="true"><BotAvatar color={av("bd.cw-mint:#1fb99a")} size={68} /></div>
+    </>
+  );
+});
 
 function AppWindow() {
   return (
@@ -185,3 +193,5 @@ function AppWindow() {
     </div>
   );
 }
+
+const AppWindowM = memo(AppWindow);

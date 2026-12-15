@@ -85,7 +85,7 @@ export default function MarketplaceHub() {
     return () => { live = false; };
   }, [user]);
 
-  const [limit, setLimit] = useState(60);
+  const [limit, setLimit] = useState(24);
   const all = useMemo(() => [...BUILTIN, ...community], [community]);
   const kind: ListingKind | "all" = tab === "apps" ? "agent" : KIND_OF[tab];
   const cats = useMemo(() => categoriesOf(filterListings(all, { kind, source: src })), [all, kind, src]);
@@ -164,7 +164,7 @@ export default function MarketplaceHub() {
   return (
     <div className="min-h-screen bg-bg">
       <div className="relative overflow-hidden">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-40 h-[520px] opacity-60 blur-3xl" style={{ background: "conic-gradient(from 200deg at 50% 60%, #5b4cf5, #c04cff, #ff6fae, #ffa95c, #8b7cff, #5b4cf5)" }} />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-10 h-[460px] opacity-60" style={{ background: "radial-gradient(40% 55% at 25% 40%, #5b4cf5aa, transparent 70%), radial-gradient(40% 55% at 60% 30%, #c04cffaa, transparent 70%), radial-gradient(35% 50% at 85% 55%, #ffa95caa, transparent 70%)" }} />
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-bg/60 to-bg" />
         <div className="relative mx-auto max-w-6xl px-4 pb-4 pt-6 sm:px-6">
           <div className="flex items-center justify-between gap-3">
@@ -177,7 +177,7 @@ export default function MarketplaceHub() {
           <h1 className="mt-14 text-5xl font-semibold tracking-tight text-ink sm:text-7xl">Marketplace</h1>
           <p className="mt-4 max-w-2xl text-base text-ink/70 sm:text-lg">Coworkers trained on your apps, skills that make every teammate sharper, and routines that run on a schedule. All free. {BUILTIN.length} official and {community.length} community listings.</p>
 
-          <div className="mt-8 inline-flex flex-wrap rounded-full border border-white/15 bg-white/5 p-1 backdrop-blur">
+          <div className="mt-8 inline-flex flex-wrap rounded-full border border-white/15 bg-white/5 p-1">
             {TABS.map(([k, l]) => (
               <button key={k} onClick={() => { setTab(k); setCat("all"); if (k !== "bots") setAppF(""); }} className={`rounded-full px-5 py-2 text-sm ${tab === k ? "bg-white font-medium text-bg" : "text-muted hover:text-ink"}`}>{l}</button>
             ))}
@@ -232,7 +232,7 @@ export default function MarketplaceHub() {
             {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => openListing(l)} />)}
           </div>
         )}
-        {tab !== "apps" && shown.length > limit && <button onClick={() => setLimit(limit + 60)} className={`${btnGhost} mx-auto mt-8 block rounded-full`}>Show more ({shown.length - limit} left)</button>}
+        {tab !== "apps" && shown.length > limit && <button onClick={() => setLimit(limit + 24)} className={`${btnGhost} mx-auto mt-8 block rounded-full`}>Show more ({shown.length - limit} left)</button>}
       </div>
 
       {open && (
@@ -257,15 +257,15 @@ function Card({ l, onOpen }: { l: Listing; onOpen: () => void }) {
   const Icon = ICON[l.kind];
   const gated = l.kind === "agent" && !!l.agent?.requires?.length;
   return (
-    <button onClick={onOpen} className="group text-left">
-      <div className="relative flex aspect-[1/0.95] items-center justify-center overflow-hidden rounded-3xl transition-transform duration-200 group-hover:-translate-y-1" style={{ background: gradientArt(l.name) }}>
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-40 mix-blend-overlay" style={{ backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")" }} />
+    <button onClick={onOpen} className="group text-left" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 260px" }}>
+      <div className="relative flex aspect-[1/0.95] items-center justify-center overflow-hidden rounded-3xl transition-transform duration-200 group-hover:-translate-y-1" style={{ background: gradientArt(l.name), contain: "paint" }}>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.18]" style={{ backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")" }} />
         {l.kind === "agent"
           ? <div className="relative flex flex-col items-center gap-2 px-3 text-center"><BotAvatar color={((l.color as AvatarColor) || "teal") as AvatarColor} size={64} /><span className="text-lg font-semibold text-white drop-shadow">{l.name}</span></div>
           : <span className="relative px-4 text-center text-xl font-semibold leading-tight text-white drop-shadow sm:text-2xl">{l.name}</span>}
         {l.fresh && <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-bg">New</span>}
-        <span className="absolute bottom-3 right-3 rounded-full bg-black/35 px-3 py-1.5 text-xs font-medium text-white backdrop-blur">{l.category}</span>
-        {gated && <span className="absolute bottom-3 left-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur" title="Needs apps connected"><Plug size={14} /></span>}
+        <span className="absolute bottom-3 right-3 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium text-white">{l.category}</span>
+        {gated && <span className="absolute bottom-3 left-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white" title="Needs apps connected"><Plug size={14} /></span>}
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-faint"><Icon size={12} /> {KIND_LABEL[l.kind]}{l.official ? <span className="flex items-center gap-1 normal-case tracking-normal text-avatar-teal"><ShieldCheck size={11} /> Official</span> : <span className="normal-case tracking-normal">Community</span>}</div>
       <p className="mt-1 line-clamp-2 text-sm text-muted">{gated ? `Needs ${l.agent!.requires!.map(connectorLabel).join(", ")}. ` : ""}{l.tagline}</p>
