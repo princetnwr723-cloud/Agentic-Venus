@@ -1656,7 +1656,7 @@ export default function DashboardPage() {
       {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />}
 
       <div className="flex min-w-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
           {activeChat && (
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor} focusMode={focusMode} onToggleFocus={() => setFocusMode((v) => !v)}
@@ -1666,29 +1666,30 @@ export default function DashboardPage() {
               onRoutines={() => setRoutinesOpen(true)} hasRoutines={routines.some((r) => r.enabled)}
               onTeam={handleTeamClick} teamOpen={teamOpen} teamRunning={Boolean(teamRun)}
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
-              minimal={viewMessages.length === 0}
             />
           )}
           {activeChat && (activeChat.messages.length > 0 || threadList.length > 1) && (
-            <ThreadBar
-              threads={threadList}
-              active={activeThread}
-              working={work[activeChat.id] ? turnThread.current[activeChat.id] ?? activeThread : null}
-              onSelect={selectThread}
-              onNew={startThread}
-              onRename={renameThread}
-              onDelete={(id) => void deleteThread(id)}
-            />
+            <div className="absolute inset-x-0 top-[calc(var(--sat)+6.5rem)] z-20">
+              <ThreadBar
+                threads={threadList}
+                active={activeThread}
+                working={work[activeChat.id] ? turnThread.current[activeChat.id] ?? activeThread : null}
+                onSelect={selectThread}
+                onNew={startThread}
+                onRename={renameThread}
+                onDelete={(id) => void deleteThread(id)}
+              />
+            </div>
           )}
 
-          {pcMessage && <div className="flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
+          {pcMessage && <div className={`relative z-20 flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted ${activeChat && (activeChat.messages.length > 0 || threadList.length > 1) ? "mt-[calc(var(--sat)+9.5rem)]" : "mt-[calc(var(--sat)+6.5rem)]"}`}>{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
 
           {!chatsLoaded ? (
-            <div className="flex flex-1 items-center justify-center text-sm text-muted">Loading your chats…</div>
+            <div className="flex flex-1 items-center justify-center pt-[calc(var(--sat)+6.5rem)] text-sm text-muted">Loading your chats…</div>
           ) : !hasAnyKey && !keysLoading ? (
             <FirstKeyGate />
           ) : !activeChat ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-[calc(var(--sat)+6.5rem)] text-center">
               <p className="text-sm text-ink">Pick a chat, or start a new one.</p>
               <button onClick={() => setNewChatOpen(true)} className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><Plus size={16} /> New chat</button>
             </div>
@@ -1696,7 +1697,7 @@ export default function DashboardPage() {
             <>
               {viewMessages.length === 0 ? (
                 /* a brand-new chat: the start screen with the big message box (like Claude's new chat) */
-                <>
+                <div className={`flex min-h-0 flex-1 flex-col ${pcMessage ? "" : threadList.length > 1 ? "pt-[calc(var(--sat)+9.5rem)]" : "pt-[calc(var(--sat)+6.5rem)]"}`}>
                   <NewChatScreen
                     agentName={activeChat.agentName} color={activeChat.agentColor}
                     role={roleOf(activeChat.id) || PRESET_AGENTS.find((a) => a.name === activeChat.agentName)?.role}
@@ -1713,10 +1714,10 @@ export default function DashboardPage() {
                       modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} power={power} onPowerChange={handlePowerChange} />}
                     />
                   </NewChatScreen>
-                </>
+                </div>
               ) : (
                 <>
-                  <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+                  <div className={`flex-1 overflow-y-auto px-4 pb-6 sm:px-6 ${pcMessage ? "pt-6" : "pt-[calc(var(--sat)+10.75rem)]"}`}>
                     <div className="mx-auto max-w-2xl">
                       <GateBanner uid={user!.uid} chatId={activeChat.id} name={activeChat.agentName} refreshKey={connectorsOpen} onConnect={() => setConnectorsOpen(true)} />
                       <ChatThread
