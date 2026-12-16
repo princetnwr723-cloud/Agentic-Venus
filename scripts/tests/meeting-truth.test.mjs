@@ -65,3 +65,15 @@ test("wiring: the question 'talk or notes?' is asked when MeetingBaaS says the b
   assert.match(server, /export async function handleBaasCallback/);
   assert.doesNotMatch(server, /e2b|sandbox/i, "no own bot on a cloud computer any more");
 });
+
+test("wiring: a requested bot is never reported as joined; the agent waits for the real state; the chat hears about it without the app open", () => {
+  const server = read("lib/meetings-server.ts"), tools = read("lib/tools/meetings.ts");
+  assert.match(server, /maxMs = 30_000/);                               // a real join takes 20-60 s: wait for lobby / call / failure
+  assert.match(server, /async function followBot/);                     // the chat is told about lobby / arrival / failure by a background follow-up
+  assert.match(server, /runAfter\(followBot\(/);
+  assert.match(server, /runAfter\(syncBaas\(m, site \|\| siteNow\(\), true\)/);  // the open stream of the bot triggers a look at the real state
+  assert.match(tools, /Requesting it is NOT joining/);
+  assert.match(tools, /ONLY if the REAL STATE line starts with "IN THE CALL"/);
+  assert.doesNotMatch(server, /Set NEXT_PUBLIC_APP_URL to your https domain, so MeetingBaaS/, "a missing public address no longer stops the bot from being sent");
+  assert.match(server, /agentic-venus-meeting-secret-v1/);               // no extra secret needed to join
+});

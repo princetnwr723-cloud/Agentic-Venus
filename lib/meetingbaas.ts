@@ -15,15 +15,22 @@ export function bridgeBase(): string {
 }
 
 // ---------------------------------------------------------------- the request
+/** Microsoft Teams guests: at most 50 characters and no special characters; otherwise Teams may refuse the bot at the door. */
+export function botNameFor(platform: string | undefined, name: string): string {
+  if (platform !== "teams") return name.slice(0, 255);
+  return name.replace(/[^\p{L}\p{N} .'-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 50) || "AI assistant";
+}
 export type CreateArgs = {
-  meetingUrl: string; botName: string; entryMessage: string; botId: string; token: string; callbackUrl: string;
+  meetingUrl: string; botName: string; entryMessage: string; botId: string; token: string;
+  /** where MeetingBaaS reports "finished / failed" (https). Empty: no callback, the app follows the bot by asking for its state. */
+  callbackUrl: string; platform?: string;
   /** the bridge (live transcript + voice) is wanted and configured */
   live: boolean; bridge: string;
 };
 /** The body of POST /v2/bots. With `live` the bot streams its transcript to the bridge and reads the agent's voice from it; otherwise it only records and transcribes afterwards. */
 export function buildCreateBody(a: CreateArgs): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    bot_name: a.botName.slice(0, 255),
+    bot_name: botNameFor(a.platform, a.botName),
     meeting_url: a.meetingUrl,
     recording_mode: "audio_only",
     allow_multiple_bots: true,
@@ -31,8 +38,10 @@ export function buildCreateBody(a: CreateArgs): Record<string, unknown> {
     // one meeting, one key: the id of OUR meeting travels with the bot and comes back in every callback
     extra: { meeting: a.botId },
     timeout_config: { waiting_room_timeout: 720, no_one_joined_timeout: 600, everyone_left_timeout: 120, silence_timeout: 3600, max_recording_duration: 14_400 },
-    callback_enabled: true,
-    callback_config: { url: a.callbackUrl, method: "POST", secret: a.token },
+    // a guest bot: if a sign-in is not possible the bot joins as an anonymous guest instead of failing at the door
+    meet_config: { fallback: "anonymous" },
+    teams_config: { fallback: "anonymous" },
+    ...(/^https:\/\//.test(a.callbackUrl) ? { callback_enabled: true, callback_config: { url: a.callbackUrl, method: "POST", secret: a.token } } : { callback_enabled: false }),
   };
   if (a.live && a.bridge) {
     body.streaming_enabled = true;

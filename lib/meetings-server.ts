@@ -7,7 +7,7 @@
 //
 // How the pieces talk:  we -> MeetingBaaS (send, status, leave)   MeetingBaaS -> /api/meetings/baas (the bot finished or failed)
 //                       bridge -> /api/meetings/bot every second or two (lines said, and in the answer: what the agent says next)
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
@@ -58,8 +58,10 @@ export type MeetingDoc = {
 };
 
 /** The secret that makes the key of each bot. Set MEETING_BOT_SECRET, or (default) the same ROUTINE_RUNNER_SECRET the calls use. */
-const botSecret = () => String(process.env.MEETING_BOT_SECRET || process.env.ROUTINE_RUNNER_SECRET || "").trim();
-/** The bot needs a MeetingBaaS key and a signing secret. The voice and the live transcript also need the bridge (MEETING_BRIDGE_URL). */
+const explicitSecret = () => String(process.env.MEETING_BOT_SECRET || process.env.ROUTINE_RUNNER_SECRET || "").trim();
+/** The key of each meeting is signed with this. Without a secret of its own it is derived from the MeetingBaaS key, so joining never fails for a missing setting. */
+const botSecret = () => explicitSecret().length >= 16 ? explicitSecret() : meetingBaasKey() ? createHmac("sha256", "agentic-venus-meeting-secret-v1").update(meetingBaasKey()).digest("hex") : "";
+/** The bot needs a MeetingBaaS key. The voice and the live transcript also need the bridge (MEETING_BRIDGE_URL) and a secret of its own (the bridge must know it). */
 export const meetingsConfigured = () => Boolean(meetingBaasKey()) && botSecret().length >= 16;
 const siteNow = () => { try { return appBaseUrl(); } catch { return ""; } };
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -117,11 +119,12 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   const m = cleanMeetingUrl(a.url);
   if (!m) throw fail("That is not a Zoom, Google Meet, Microsoft Teams or Webex meeting link.");
   if (m.platform === "webex") throw fail("The meeting bot supports Google Meet, Zoom and Microsoft Teams links.");
-  if (!meetingsConfigured()) throw fail("The meeting bot is not set up on this server: the owner must add MEETINGBAAS_API_KEY and ROUTINE_RUNNER_SECRET (or MEETING_BOT_SECRET) to the server environment.", 503);
+  if (!meetingsConfigured()) throw fail("The meeting bot is not set up on this server: the owner must add MEETINGBAAS_API_KEY to the server environment (Vercel > Settings > Environment Variables) and redeploy.", 503);
 
+  // the https address MeetingBaaS reports to. Without it the bot is still sent: the app then follows it by asking MeetingBaaS for its state
   let site = "";
   try { site = a.site || appBaseUrl(); } catch { site = ""; }
-  if (!/^https:\/\//.test(site)) throw fail("Set NEXT_PUBLIC_APP_URL to your https domain, so MeetingBaaS can report back when the meeting ends.", 503);
+  if (!/^https:\/\//.test(site)) site = "";
 
   let chatId = a.chatId || "";
   if (!chatId) chatId = (await loadAgent(uid)).chatId;
@@ -129,8 +132,10 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
 
   // the same link twice in a row is the same meeting: never two bots in one call
   const recent = (await meetings().where("uid", "==", uid).limit(30).get()).docs.map((d) => d.data() as MeetingDoc);
-  const dup = recent.find((r) => r.url === m.url && OPEN.includes(r.status) && r.createdAt > Date.now() - 6 * HOUR);
+  // a record that never reached MeetingBaaS (no bot id) is not a bot in the call: it must not block a new try
+  const dup = recent.find((r) => r.url === m.url && OPEN.includes(r.status) && r.createdAt > Date.now() - 6 * HOUR && (r.baasBotId || Date.now() - r.createdAt < 45_000));
   if (dup) return { ...dup, url: "" };
+  for (const r of recent) if (r.url === m.url && OPEN.includes(r.status) && !r.baasBotId) await transition(r.botId, "failed", { note: "The bot was never sent to MeetingBaaS." }).catch(() => false);
 
   const owner = await ownerInfo(uid);
   const botName = botDisplayName(agent.name, owner.name);
@@ -138,7 +143,7 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   const ownerOnline = isOnline(await lastSeenAt(uid));
   let pick: { mode: MeetingMode; why: string } = chooseJoinMode({ explicit, ownerOnline });
   // the voice and the live transcript run through the bridge: without it the bot can only listen and write the notes afterwards
-  const live = Boolean(bridgeBase());
+  const live = Boolean(bridgeBase()) && explicitSecret().length >= 16;
   const wantedVoice = pick.mode !== "notes";
   if (!live && wantedVoice) pick = { mode: "notes", why: "no_voice" };
   const now = Date.now();
@@ -156,7 +161,7 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   await audit(uid, { kind: "meeting_join", chatId, text: `${m.platform} bot ${botId} (${pick.mode})${a.auto ? " (calendar)" : ""}` }).catch(() => {});
 
   const title = doc.title || PLATFORM_NAME[m.platform] || "the meeting";
-  await say(uid, chatId, `${a.auto ? "🗓 Sending the meeting bot from your calendar to" : "🚀 Sending the meeting bot to"} **${title}** (${PLATFORM_NAME[m.platform] || m.platform}) as “${botName}”. It is NOT in the call yet: the status bar at the top shows each step. If there is a waiting room, please admit “${botName}” when it knocks.${wantedVoice && !live ? "\n⚠️ The voice of the agent is not set up on this server (MEETING_BRIDGE_URL), so it will only listen and write the notes." : ""}`);
+  await say(uid, chatId, `${a.auto ? "🗓 Sending the meeting bot from your calendar to" : "🚀 Sending the meeting bot to"} **${title}** (${PLATFORM_NAME[m.platform] || m.platform}) as “${botName}”. It is NOT in the call yet: the status bar at the top shows each step. If there is a waiting room, please admit “${botName}” when it knocks.${wantedVoice && !live ? "\n⚠️ The voice of the agent is not set up on this server (it needs MEETING_BRIDGE_URL and MEETING_BOT_SECRET), so it will only listen and write the notes." : ""}${site ? "" : "\n⚠️ NEXT_PUBLIC_APP_URL is not an https address, so MeetingBaaS cannot report back: I follow the bot while this app is open."}`);
   await startBot(botId, site);
   return { ...doc, url: "" };
 }
@@ -169,19 +174,31 @@ async function startBot(botId: string, site: string): Promise<void> {
     if (!m) return;
     const bridge = bridgeBase();
     const entryMessage = greetingText({ agent: m.agentName || "Assistant", owner: m.ownerName || "", mode: modeOf(m) }); // the written hello: everyone must see that this is an AI
-    const made = await createBot({ meetingUrl: m.url, botName: m.botName, entryMessage, botId, token: botToken(botSecret(), botId), callbackUrl: `${site}/api/meetings/baas`, live: m.live === true, bridge });
+    const made = await createBot({ meetingUrl: m.url, platform: m.platform, botName: m.botName, entryMessage, botId, token: botToken(botSecret(), botId), callbackUrl: site ? `${site}/api/meetings/baas` : "", live: m.live === true, bridge });
     const patch: Record<string, unknown> = { baasBotId: made.baasBotId, live: made.live, runnerAt: Date.now(), baasStatus: "queued" };
     if (m.live && !made.live) { // MeetingBaaS did not accept the live stream settings: the bot comes as a recorder, so it cannot talk
       patch.mode = "notes"; patch.modeWhy = "no_voice";
       await say(m.uid, m.chatId, `⚠️ MeetingBaaS did not accept the live voice settings, so I join **${titleOf(m)}** only to listen: the notes are written after the call.`);
     }
     await patchMeeting(botId, patch);
+    runAfter(followBot(botId, site).catch(() => {})); // posts "lobby / in the call / failed" in the chat when it really happens, also when nobody has the app open
   } catch (e) {
     const why = e instanceof Error ? e.message.slice(0, 220) : "unknown error";
     const m = (await ref.get().catch(() => null))?.data() as MeetingDoc | undefined;
     if (await transition(botId, "failed", { note: `The meeting bot could not start: ${why}` })) {
       if (m) await say(m.uid, m.chatId, `⚠️ The meeting bot could not start: ${why}`);
     }
+  }
+}
+
+/** For the first minute after sending the bot, ask MeetingBaaS every few seconds, so the chat hears about the lobby, the arrival or a failure at once. */
+async function followBot(botId: string, site: string): Promise<void> {
+  const until = Date.now() + 45_000;
+  while (Date.now() < until) {
+    await sleep(4000);
+    const m = (await meetings().doc(botId).get()).data() as MeetingDoc | undefined;
+    if (!m || !OPEN.includes(m.status) || m.status === "in_call") return;
+    if (m.baasBotId) await syncBaas(m, site || siteNow(), true).catch(() => {});
   }
 }
 
@@ -247,7 +264,7 @@ async function failIfStuck(m: MeetingDoc): Promise<string> {
 }
 
 /** After sending the bot, look at what MeetingBaaS really says for a few seconds, so the agent never reports "joined" from hope. */
-export async function waitForBot(uid: string, botId: string, maxMs = 12_000): Promise<MeetingDoc | null> {
+export async function waitForBot(uid: string, botId: string, maxMs = 30_000): Promise<MeetingDoc | null> {
   const t0 = Date.now();
   let m: MeetingDoc | null = null;
   while (Date.now() - t0 < maxMs) {
@@ -255,8 +272,8 @@ export async function waitForBot(uid: string, botId: string, maxMs = 12_000): Pr
     if (!raw || raw.uid !== uid) break;
     const cur = raw.baasBotId ? await syncBaas(raw, siteNow(), true) : raw;
     m = { ...cur, url: "", outbox: undefined } as MeetingDoc;
-    if (cur.status !== "joining" || (cur.baasStatus && cur.baasStatus !== "queued")) break;
-    await sleep(2000);
+    if (cur.status !== "joining") break; // in the lobby, in the call, failed or over: that is the real answer
+    await sleep(2500);
   }
   return m ?? (await getMeeting(uid, botId));
 }
@@ -415,7 +432,6 @@ async function askOwner(m: MeetingDoc, what: string): Promise<void> {
 // ---------------------------------------------------------------- the bridge reports (POST /api/meetings/bot)
 /** One batch from the meeting bridge: the lines that were said in the call. Returns what the agent has to say next. */
 export async function handleBotRequest(botId: string, token: string, body: unknown, site: string): Promise<{ status: number; json: Record<string, unknown> }> {
-  void site;
   if (!botSecret() || !verifyBotToken(botSecret(), botId, token)) return { status: 403, json: { ok: false, error: "Forbidden." } };
   const ref = meetings().doc(botId);
   const snap = await ref.get();
@@ -458,6 +474,8 @@ export async function handleBotRequest(botId: string, token: string, body: unkno
   }
 
   await rawPatch(botId, patch);
+  // the stream of the bot is open: the bot is in the call, so look at its real state now instead of waiting for the next poll
+  if ((m.status === "joining" || m.status === "waiting") && m.baasBotId) runAfter(syncBaas(m, site || siteNow(), true).catch(() => m));
   const commands: BotCommand[] = m.outbox?.length ? await takeOutbox(botId) : [];
   return { status: 200, json: { ok: true, commands } };
 }

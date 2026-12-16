@@ -30,8 +30,8 @@ Things the agent could not decide in the call arrive as questions for you ("Wait
 ## Setup (server environment)
 
 - `MEETINGBAAS_API_KEY`: your MeetingBaaS key. Without it nothing joins.
-- `NEXT_PUBLIC_APP_URL`: your https domain. MeetingBaaS calls `POST /api/meetings/baas` when a bot finished or failed.
-- `ROUTINE_RUNNER_SECRET` (at least 16 characters, already used by the routines) or `MEETING_BOT_SECRET`: the secret that makes the key of each meeting. A key works for one meeting only.
+- `NEXT_PUBLIC_APP_URL` (recommended): your https domain. MeetingBaaS calls `POST /api/meetings/baas` when a bot finished or failed. Without it the bot is still sent and the app follows it by asking MeetingBaaS.
+- `ROUTINE_RUNNER_SECRET` (at least 16 characters, already used by the routines) or `MEETING_BOT_SECRET`: the secret that makes the key of each meeting (one meeting, one key). Needed for the bridge (the bridge must know the same value); for joining alone it is derived from the MeetingBaaS key when missing.
 - `MEETING_BRIDGE_URL` (`wss://...`): the meeting bridge, for the **live transcript and the voice**. See `services/meeting-bridge/README.md`. Without it the bot joins and writes the notes (MeetingBaaS transcribes after the call) but never talks, and the agent says so in the chat.
 - A voice for speaking: Settings > Voice (ElevenLabs, OpenAI, local ...). Without a working voice the agent stays silent in the call and tells you in the chat.
 
@@ -62,3 +62,11 @@ The chat model may only say it is in a meeting when `meeting.status` starts with
 - The status bar at the top of the app shows "MeetingBaaS confirmed N s ago · people · live transcript · lines heard". It polls every 3 s while a meeting is open.
 - A bot that is not in the call 15 minutes after it was sent is shown as "did not start" and told to leave. MeetingBaaS itself gives up on a bot that nobody admits after 12 minutes.
 - "Talk or notes?" is asked only once the bot is really in the call.
+
+## "It said it joined, but it did not" (what was fixed)
+
+- Requesting a bot is not joining. `meeting.join` now waits up to 30 s for MeetingBaaS's real answer (lobby, in the call, failed + reason) and its result says "Requesting it is NOT joining".
+- For the first minute a background follow-up asks MeetingBaaS every 4 s and posts the lobby / arrival / failure in the chat, also when the app is not open. The open stream of the bot triggers the same check.
+- A missing `NEXT_PUBLIC_APP_URL` or secret no longer stops the bot from being sent; a record that never reached MeetingBaaS no longer blocks a second try with the same link.
+- Teams guest names are cut to 50 plain characters; Meet and Teams fall back to an anonymous guest join.
+- If MeetingBaaS reports a failure (`bot_rejected`, `MEET_LOGIN_REQUIRED`, `invalid_meeting_url`, out of credits ...), the chat shows that reason.

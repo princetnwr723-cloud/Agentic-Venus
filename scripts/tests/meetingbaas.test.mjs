@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
-import { buildCreateBody, mapStatus, failureReason, safeFileUrl, bridgeBase, createBot, botStatus, leaveBot, AUDIO_HZ } from "../../lib/meetingbaas.ts";
+import { buildCreateBody, botNameFor, mapStatus, failureReason, safeFileUrl, bridgeBase, createBot, botStatus, leaveBot, AUDIO_HZ } from "../../lib/meetingbaas.ts";
 import { botToken } from "../../lib/meetings-core.ts";
 
 const read = (f) => readFileSync(new URL("../../" + f, import.meta.url), "utf8");
@@ -32,6 +32,33 @@ test("the request without the bridge: a recorder that is transcribed afterwards,
   assert.ok(b.transcription_config.provider);
   assert.equal(b.callback_enabled, true);
 });
+test("the request follows the MeetingBaaS limits: timeouts inside their ranges, anonymous guest fallback, Teams name of at most 50 plain characters", () => {
+  const b = buildCreateBody(args);
+  const t = b.timeout_config;
+  assert.ok(t.waiting_room_timeout >= 120 && t.waiting_room_timeout <= 1800);
+  assert.ok(t.no_one_joined_timeout >= 120 && t.no_one_joined_timeout <= 1800);
+  assert.ok(t.silence_timeout >= 300 && t.silence_timeout <= 3600);
+  assert.ok(t.everyone_left_timeout >= 10 && t.everyone_left_timeout <= 1800);
+  assert.ok(t.max_recording_duration >= 7200 && t.max_recording_duration <= 43200);
+  assert.ok(b.entry_message.length <= 4096);
+  assert.deepEqual(b.meet_config, { fallback: "anonymous" });
+  assert.deepEqual(b.teams_config, { fallback: "anonymous" });
+  const long = "Venus (AI assistant of Rahul Kumar Sharma-Verma, Esq.) <b>";
+  assert.equal(botNameFor("meet", long), long);
+  const teams = botNameFor("teams", long);
+  assert.ok(teams.length <= 50 && !/[()<>,]/.test(teams), teams);
+  assert.equal(buildCreateBody({ ...args, platform: "teams", botName: long }).bot_name, teams);
+  assert.equal(botNameFor("teams", "!!!"), "AI assistant");
+});
+test("no https address for the callback: the bot is still sent, without a callback", () => {
+  for (const url of ["", "http://app.test/api/meetings/baas"]) {
+    const b = buildCreateBody({ ...args, callbackUrl: url });
+    assert.equal(b.callback_enabled, false);
+    assert.equal(b.callback_config, undefined);
+    assert.equal(b.meeting_url, args.meetingUrl);
+  }
+});
+
 test("the bridge address must be a wss:// address", () => {
   const was = process.env.MEETING_BRIDGE_URL;
   try {
