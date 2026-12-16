@@ -70,3 +70,9 @@ The chat model may only say it is in a meeting when `meeting.status` starts with
 - A missing `NEXT_PUBLIC_APP_URL` or secret no longer stops the bot from being sent; a record that never reached MeetingBaaS no longer blocks a second try with the same link.
 - Teams guest names are cut to 50 plain characters; Meet and Teams fall back to an anonymous guest join.
 - If MeetingBaaS reports a failure (`bot_rejected`, `MEET_LOGIN_REQUIRED`, `invalid_meeting_url`, out of credits ...), the chat shows that reason.
+
+## "I asked it to join and it opened the cloud browser for 5 minutes" (what was fixed)
+
+A model-based "understand" step used to classify "Join the meeting <link>" as a computer task, and the agent then opened the link in the cloud browser (which cannot join a call).
+Now a meeting link with an order to join (or just the link) is routed in code, before computer mode and before that step: `meetingJoinRequest()` (lib/meetings-core.ts) -> `POST /api/meetings {action:"join"}` -> MeetingBaaS.
+The `browser.run` tool also refuses meeting links and sends them to the meeting bot, so channels (WhatsApp, Telegram) and routines cannot end up in the cloud browser either.

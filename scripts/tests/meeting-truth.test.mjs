@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describeMeeting, stuckReason, BOT_SILENT_MS, BOT_JOIN_MAX_MS } from "../../lib/meetings-core.ts";
+import { describeMeeting, stuckReason, meetingJoinRequest, BOT_SILENT_MS, BOT_JOIN_MAX_MS } from "../../lib/meetings-core.ts";
 
 const read = (f) => readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 const T0 = 1_800_000_000_000;
@@ -76,4 +76,22 @@ test("wiring: a requested bot is never reported as joined; the agent waits for t
   assert.match(tools, /ONLY if the REAL STATE line starts with "IN THE CALL"/);
   assert.doesNotMatch(server, /Set NEXT_PUBLIC_APP_URL to your https domain, so MeetingBaaS/, "a missing public address no longer stops the bot from being sent");
   assert.match(server, /agentic-venus-meeting-secret-v1/);               // no extra secret needed to join
+});
+
+test("a meeting link with an order to join is always the meeting bot (the bug: the agent opened the link in the cloud browser for minutes)", () => {
+  const u = "https://meet.google.com/irq-dzdj-aro";
+  for (const t of [`Join the meeting ${u}`, u, `${u} join karo`, `meeting join karo ${u}.`, `is link pe aao ${u}`, `please attend this call ${u}`, `Join the meeting\n${u}`, `Hey team standup is at 5, ${u} please join and take notes`])
+    assert.equal(meetingJoinRequest(t)?.url, u, t);
+  assert.equal(meetingJoinRequest("join https://us02web.zoom.us/j/123456789?pwd=abc").platform, "zoom");
+  assert.equal(meetingJoinRequest("join https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=y").platform, "teams");
+  // not an order to join: leaving, status, scheduling, summaries, ordinary pages, webex, no link
+  for (const t of [`leave ${u}`, `meeting cut kar do ${u}`, `status of ${u}`, `schedule a call and send ${u} to the team`, `summarize the notes of ${u}`, "join the meeting", "join https://example.com/page", "join https://acme.webex.com/meet/room1", "kaun kaun hai " + u]) assert.equal(meetingJoinRequest(t), null, t);
+  assert.equal(meetingJoinRequest(null), null);
+});
+test("wiring: the chat sends a meeting link to the meeting bot BEFORE computer mode and the 'understand' step; the cloud browser refuses meeting links", () => {
+  const page = read("app/dashboard/page.tsx"), mission = read("lib/tools/mission.ts");
+  const iJoin = page.indexOf("meetingJoinRequest(text)"), iPure = page.indexOf("if (analysis.pureCommand)"), iComputer = page.indexOf("if (e2bKey && computerMode)"), iUnderstand = page.indexOf("await understand(");
+  assert.ok(iJoin > 0 && iJoin < iPure && iJoin < iComputer && iJoin < iUnderstand, "the meeting route comes first");
+  assert.match(page, /action: "join", url/);
+  assert.match(mission, /The cloud browser was NOT used/);
 });

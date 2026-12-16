@@ -35,6 +35,16 @@ const MISSION_LIST: Def[] = [
     description: "Start a task in the CLOUD BROWSER (a real Chrome with the owner's logins): open sites, fill forms, log in with the owner's saved vPassword logins, scrape, download, buy with an approved card. Runs in the cloud. Questions, login help and payment approvals reach the owner's chat apps and the final result is sent there.  Put EVERY detail in `task`: site, what to do, what result is wanted, any limits.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Browser tasks can only be started from a chat.");
+      // a meeting link is never opened in the cloud browser: the meeting bot (MeetingBaaS) is the only way into a call
+      const { meetingJoinRequest, describeMeeting } = await import("@/lib/meetings-core");
+      const link = meetingJoinRequest(String(a.task ?? ""));
+      if (link) {
+        const { joinMeeting, waitForBot } = await import("@/lib/meetings-server");
+        const m = await joinMeeting(ctx.uid, { url: link.url, chatId: ctx.chatId });
+        const live = (await waitForBot(ctx.uid, m.botId)) ?? m;
+        const truth = describeMeeting({ ...live, providerStatus: (live as { baasStatus?: string }).baasStatus }, Date.now());
+        return `The cloud browser was NOT used: a meeting is joined only by the meeting bot. A meeting bot was REQUESTED (id ${m.botId}); requesting it is NOT joining.\nREAL STATE (from MeetingBaaS, just now): ${truth.text}\nRULE: say the agent joined ONLY if the REAL STATE line starts with "IN THE CALL"; otherwise say exactly what it says. Next time use meeting.join.`;
+      }
       const { queuePcTask } = await import("@/lib/pc-start-server");
       const id = await queuePcTask(ctx.uid, ctx.chatId, String(a.task ?? ""));
       return `Browser task ${id} is queued and starts in a moment. It runs in the cloud browser. The owner gets questions, approvals and the final result in the chat apps.`;

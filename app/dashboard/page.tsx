@@ -75,6 +75,7 @@ import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dash
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
 import { mentionNames, normName } from "@/lib/mentions";
+import { meetingJoinRequest } from "@/lib/meetings-core";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
@@ -1298,6 +1299,19 @@ export default function DashboardPage() {
     }
   }
 
+  /** Sends the meeting bot. The server posts the steps in this chat (on its way, lobby, in the call, failed + reason) and the status bar shows them. */
+  async function joinMeetingFromChat(chat: Chat, url: string) {
+    if (!user) return;
+    setSending(true);
+    workStart(chat.id, "Sending the meeting bot…", "chat");
+    try {
+      const res = await fetch("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) }, body: JSON.stringify({ uid: user.uid, chatId: chat.id, action: "join", url }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d.ok === false) say(chat.id, `⚠️ The meeting bot could not be sent: ${d.error || `request failed (${res.status})`}`);
+    } catch (err) { say(chat.id, `⚠️ The meeting bot could not be sent: ${err instanceof Error ? err.message : "no connection"}`); }
+    finally { workEnd(chat.id, "chat"); setSending(false); }
+  }
+
   /** Acts on what the "understand first" step decided. Work only starts when the user really asked for it. */
   async function routeIntent(chat: Chat, u: Understanding, text: string) {
     if (!user) return;
@@ -1414,6 +1428,10 @@ export default function DashboardPage() {
       if (done.handled) return;
       connectHint = done.hint; // it could not finish alone: the agent takes over with the reason
     }
+
+    // a meeting link with an order to join is ALWAYS the meeting bot (MeetingBaaS): never the cloud browser, never a guess of the "understand" step
+    const joinLink = meetingJoinRequest(text);
+    if (joinLink) { await joinMeetingFromChat(chat, joinLink.url); return; }
 
     if (analysis.pureCommand) {
       setSending(true);
