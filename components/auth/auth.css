@@ -8,11 +8,18 @@
 .au-box > .au-mark { display: flex; justify-content: center; margin-bottom: 18px; }
 .au h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
 .au-sub { margin-top: 6px; color: #9292a0; font-size: 15px; }
-.au-btn { display: flex; width: 100%; min-height: 50px; align-items: center; justify-content: center; gap: 10px; border-radius: 14px; font-size: 15px; font-weight: 600; transition: filter .15s; }
+.au-btn { display: flex; width: 100%; min-height: 50px; align-items: center; justify-content: center; gap: 10px; border: 1px solid transparent; border-radius: 14px; font-size: 15px; font-weight: 600; cursor: pointer; transition: filter .15s, border-color .15s, transform .15s; }
 .au-btn:hover { filter: brightness(1.12); }
-.au-btn:disabled { opacity: .55; }
+.au-btn:active { transform: translateY(1px); }
+.au-btn:disabled { opacity: .55; cursor: wait; }
 .au-btn:focus-visible, .au a:focus-visible, .au-link:focus-visible { outline: 2px solid #8b7cff; outline-offset: 2px; }
-.au-google { margin-top: 28px; background: #1b1b21; color: #f4f4f8; }
+.au-social { display: grid; gap: 10px; margin-top: 28px; }
+.au-box > .au-btn + .au-social { margin-top: 10px; }
+.au-google { background: #1b1b21; color: #f4f4f8; }
+.au-apple { background: #fff; color: #000; }
+.au-apple:hover { filter: brightness(.92); }
+.au-github { background: #1b1b21; border-color: #34343f; color: #f4f4f8; }
+.au-github:hover { border-color: #4a4a59; }
 .au-primary { margin-top: 12px; background: #5b4cf5; color: #fff; }
 .au-or { display: flex; align-items: center; gap: 14px; margin: 22px 0 16px; color: #9292a0; font-size: 13px; }
 .au-or::before, .au-or::after { content: ""; flex: 1; height: 1px; background: #26262e; }

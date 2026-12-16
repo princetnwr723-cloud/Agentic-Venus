@@ -3,6 +3,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { signInWithCustomToken } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import type { SocialProviderId } from "@/lib/auth-providers";
 
 export const APP_SCHEME = "agenticvenus";
 const FCM_KEY = "venus_fcm_token";
@@ -52,7 +53,7 @@ export function isNativeApp(): boolean {
   return typeof window !== "undefined" && Capacitor.isNativePlatform();
 }
 
-// ---------------- Google login (Chrome Custom Tab + PKCE) ----------------
+// ---------------- Social login (Chrome Custom Tab + PKCE) ----------------
 function b64url(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
@@ -60,11 +61,15 @@ function b64url(bytes: Uint8Array): string {
 }
 
 /** Opens the login page in Chrome. It comes back to the app through agenticvenus://auth?code=... */
-export async function nativeGoogleLogin(): Promise<void> {
+export async function nativeProviderLogin(provider: SocialProviderId): Promise<void> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   localStorage.setItem(PKCE_KEY, verifier);
-  await P().browser.open({ url: `${window.location.origin}/native-login?challenge=${challenge}` });
+  await P().browser.open({ url: `${window.location.origin}/native-login?challenge=${challenge}&provider=${provider}` });
+}
+
+export async function nativeGoogleLogin(): Promise<void> {
+  return nativeProviderLogin("google");
 }
 
 async function handleUrl(url: string) {

@@ -9,8 +9,8 @@ contextBridge.exposeInMainWorld("venusDesktop", {
   platform: process.platform,
   localKey: ipcRenderer.sendSync("venus:localKey"),
   takeLoginToken: () => ipcRenderer.invoke("venus:takeLoginToken"),
-  // "Continue with Google" on the login page: opens the sign-in page in the real browser.
-  startLogin: () => ipcRenderer.invoke("venus:startLogin"),
+  // "Continue with Google / Apple / GitHub" on the login page: opens the sign-in page in the real browser.
+  startLogin: (provider) => ipcRenderer.invoke("venus:startLogin", String(provider || "google")),
   // Sign in with ChatGPT without copy-paste: the app catches OpenAI's redirect on this PC. Resolves { ok, callback } or { ok:false, error, fallback }.
   chatgptSignIn: (url) => ipcRenderer.invoke("venus:chatgptSignIn", String(url)),
   chatgptCancel: () => ipcRenderer.invoke("venus:chatgptCancel"),
