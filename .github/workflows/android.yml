@@ -59,12 +59,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # same signing key every time, so a new APK installs over the old app without uninstalling
-      - name: Restore signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: venus-debug-keystore-v1
+      # signing key: fixed one in mobile/signing/venus-debug.keystore (set by prepare-android.mjs), so every APK installs over the old one
 
       # downloaded libraries are kept between runs (also after a failed run), so Maven Central is asked far less often
       - name: Restore Gradle downloads

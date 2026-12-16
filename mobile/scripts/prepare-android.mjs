@@ -143,6 +143,26 @@ const gradle = fs.readFileSync(gradlePath, "utf8")
   .replace(/versionName "[^"]*"/, `versionName "${version}"`);
 fs.writeFileSync(gradlePath, gradle);
 
+// 8. fixed signing key: every build gets the SAME signature, so a new APK installs over the old app.
+// (A random key per run is the usual reason for "App not installed".)
+{
+  let g = fs.readFileSync(gradlePath, "utf8");
+  if (!g.includes("venus-debug.keystore")) {
+    const block = `    signingConfigs {
+        debug {
+            storeFile file("../../signing/venus-debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+`;
+    if (/^\s*buildTypes\s*\{/m.test(g)) g = g.replace(/^(\s*)buildTypes\s*\{/m, (m) => block + m);
+    else throw new Error("buildTypes not found in app/build.gradle, cannot set the signing key");
+    fs.writeFileSync(gradlePath, g);
+  }
+}
+
 // the offline screen needs the website address for its "Try again" button
 const offline = path.join(root, "www", "index.html");
 const appUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
