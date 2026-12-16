@@ -1,18 +1,12 @@
-// The meeting bot: when it talks and when it only listens, live captions, what it says, the messages with the cloud computer,
-// and the bot program itself (run against a pretend meeting and a local server).
+// The meeting bot: when it talks and when it only listens, live captions, what it says, and the messages between the meeting bridge and the app.
+// (The bot itself is a MeetingBaaS bot: see meetingbaas.test.mjs.)
 import test from "node:test";
 import assert from "node:assert/strict";
-import http from "node:http";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
 import {
   ASK_WAIT_MS, botDisplayName, botToken, callNamesFor, chooseJoinMode, cleanRunnerBatch, defaultBriefing, greetingText, isOnline, isOwnerSpeaker,
   liveToSegments, mergeCaptions, meetingBrainPrompt, meetingToolPrompt, ownerNameVariants, parseBrainReply, parseMode, shouldRespond, splitForChat, transcriptTail,
   verifyBotToken,
 } from "../../lib/meetings-core.ts";
-import { RUNNER_JS, SETUP_SH } from "../../lib/meeting-runner.ts";
 
 // ---------------------------------------------------------------- talk, ask or only notes
 test("mode: the owner away -> talk, the owner online -> ask, the owner in the call -> notes, an explicit word wins", () => {
@@ -181,89 +175,20 @@ test("bot key: one meeting, one key", () => {
   assert.equal(verifyBotToken("", "m_abc", t), false);
   assert.equal(botToken("", "m_abc"), "");
 });
-test("what the bot reports is cleaned: unknown things dropped, sizes capped", () => {
+test("what the bridge reports is cleaned: unknown things dropped, sizes capped", () => {
+  const now = Date.now();
   const { events } = cleanRunnerBatch({ events: [
-    { type: "status", status: "in_call", note: "x".repeat(900) }, { type: "status", status: "hacked" }, { type: "weird" }, null, "text",
-    { type: "captions", rows: [{ speaker: "A", text: "hello" }, { speaker: "B", text: "" }, ...Array.from({ length: 30 }, (_, i) => ({ speaker: "S" + i, text: "t" }))] },
-    { type: "audio", seq: 3, mime: "audio/ogg", b64: "QUJD".repeat(100), at: 5 }, { type: "audio", seq: 4, mime: "audio/ogg", b64: "not base64 !!!" },
-    { type: "people", count: 9999, names: ["a", "b"] }, { type: "caps", on: true }, { type: "audioDev", ok: false },
-    { type: "spoke", id: "c_1", ok: true, via: "voice" },
+    { type: "status", status: "in_call" }, { type: "weird" }, null, "text", { type: "captions", rows: [{ speaker: "A", text: "old runner" }] },
+    { type: "lines", rows: [{ speaker: "Priya", text: "  hello   there ", at: now - 1000 }, { speaker: "B", text: "" }, { speaker: "", text: "no speaker", at: 5 }, ...Array.from({ length: 70 }, (_, i) => ({ speaker: "S" + i, text: "t", at: now }))] },
+    { type: "stream", out: true, in: false }, { type: "spoke", id: "c_1", ok: true }, { type: "spoke", id: "c_2", ok: false, error: "x".repeat(500) },
   ] });
-  assert.deepEqual(events.map((e) => e.type), ["status", "captions", "audio", "people", "caps", "audioDev", "spoke"]);
-  assert.equal(events[0].note.length, 300);
-  assert.equal(events[1].rows.length, 12);
-  assert.equal(events[3].count, 500);
+  assert.deepEqual(events.map((e) => e.type), ["lines", "stream", "spoke", "spoke"]);
+  assert.equal(events[0].rows.length, 40);
+  assert.deepEqual(events[0].rows[0], { speaker: "Priya", text: "hello there", at: now - 1000 });
+  assert.equal(events[0].rows[1].speaker, "Speaker");
+  assert.ok(events[0].rows[1].at >= now, "a made-up time (1970) becomes now");
+  assert.deepEqual(events[1], { type: "stream", out: true, in: false });
+  assert.equal(events[3].error.length, 200);
   assert.equal(cleanRunnerBatch(null).events.length, 0);
   assert.equal(cleanRunnerBatch({ events: "x" }).events.length, 0);
-});
-
-// ---------------------------------------------------------------- the bot program itself
-test("the bot program: no characters that break the file, scripts are valid", () => {
-  assert.ok(!RUNNER_JS.includes("`") && !RUNNER_JS.includes("${"), "the program is stored as text");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vmcheck-"));
-  fs.writeFileSync(path.join(dir, "runner.mjs"), RUNNER_JS);
-  fs.writeFileSync(path.join(dir, "setup.sh"), SETUP_SH);
-  assert.equal(spawnSync("node", ["--check", path.join(dir, "runner.mjs")]).status, 0, "runner syntax");
-  assert.equal(spawnSync("bash", ["-n", path.join(dir, "setup.sh")]).status, 0, "setup syntax");
-  assert.ok(SETUP_SH.includes("playwright-core") && SETUP_SH.includes("pulseaudio"));
-});
-
-async function runPretend(fake, answer) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vmrun-"));
-  fs.writeFileSync(path.join(dir, "runner.mjs"), RUNNER_JS);
-  const batches = [];
-  const srv = http.createServer((req, res) => {
-    let b = "";
-    req.on("data", (d) => (b += d));
-    req.on("end", () => {
-      const j = JSON.parse(b);
-      batches.push({ token: req.headers["x-venus-meeting"], ...j });
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(answer(j, batches)));
-    });
-  });
-  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
-  const cfg = { botId: "m_test", endpoint: `http://127.0.0.1:${srv.address().port}/bot`, token: "tok123", version: "1", platform: "meet", url: "https://meet.google.com/abc-defg-hij", botName: "Venus (AI)", driver: "fake", waitMin: 1, fake };
-  fs.writeFileSync(path.join(dir, "m_test.json"), JSON.stringify(cfg));
-  const p = spawn("node", [path.join(dir, "runner.mjs"), path.join(dir, "m_test.json")], { stdio: "ignore" });
-  const code = await new Promise((r) => p.on("close", r));
-  srv.close();
-  const flat = batches.flatMap((b) => b.events);
-  return { code, batches, flat, statuses: flat.filter((e) => e.type === "status").map((e) => e.status) };
-}
-
-test("the bot program: joins, reads captions, says what it is told (chat when there is no audio), leaves when told", async () => {
-  let helloSent = false, speakSent = false;
-  const r = await runPretend(
-    { admitMs: 300, endAfterMs: 30_000, people: 3, captions: [{ at: 800, dur: 3000, speaker: "Priya", text: "Rahul can you share the status?" }] },
-    (j) => {
-      const out = { ok: true, commands: [] };
-      if (j.events.some((e) => e.type === "status" && e.status === "in_call") && !helloSent) { helloSent = true; out.commands.push({ id: "c1", type: "chat", text: "Hello from the bot" }); }
-      if (j.events.some((e) => e.type === "captions" && e.rows.length) && !speakSent) { speakSent = true; out.commands.push({ id: "c2", type: "speak", text: "The status is fine." }); }
-      if (j.events.some((e) => e.type === "spoke" && e.id === "c2")) out.stop = true;
-      return out;
-    },
-  );
-  assert.equal(r.code, 0);
-  assert.deepEqual(r.statuses, ["joining", "waiting", "in_call", "ended"]);
-  assert.ok(r.batches.every((b) => b.token === "tok123" && b.botId === "m_test"));
-  assert.ok(r.flat.some((e) => e.type === "caps" && e.on === true));
-  assert.ok(r.flat.some((e) => e.type === "captions" && e.rows[0]?.speaker === "Priya"));
-  const spoke = r.flat.filter((e) => e.type === "spoke");
-  assert.deepEqual(spoke.map((e) => [e.id, e.ok, e.via]), [["c1", true, "chat"], ["c2", true, "chat"]], "no audio device: it writes in the meeting chat");
-});
-
-test("the bot program: a link that cannot be joined is reported as failed with the reason", async () => {
-  const r = await runPretend({ joinFails: "The host did not let the bot in." }, () => ({ ok: true, commands: [] }));
-  assert.equal(r.code, 0);
-  assert.deepEqual(r.statuses, ["joining", "failed"]);
-  const f = r.flat.find((e) => e.type === "status" && e.status === "failed");
-  assert.equal(f.note, "The host did not let the bot in.");
-});
-
-test("the bot program: the app can send it away before it gets in", async () => {
-  const r = await runPretend({ admitMs: 60_000 }, (j) => ({ ok: true, commands: j.events.some((e) => e.type === "status" && e.status === "waiting") ? [{ id: "x", type: "leave" }] : [] }));
-  assert.equal(r.code, 0);
-  assert.equal(r.statuses.at(-1), "ended");
-  assert.ok(!r.statuses.includes("in_call"));
 });

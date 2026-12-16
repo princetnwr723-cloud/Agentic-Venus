@@ -1,6 +1,6 @@
-// Meetings: the pure part. URL checks, transcript clean-up, the action-item prompt and its parser, and everything about our own meeting bot:
-// names, modes (notes / speak / ask), live captions, when the bot may speak, the bot's prompt, the messages the bot and the cloud computer exchange.
-// No network and no database here (tested with node --test). meetings-server.ts runs the bot on the agent's cloud computer and talks to the agent.
+// Meetings: the pure part. URL checks, transcript clean-up, the action-item prompt and its parser, and everything about the meeting bot:
+// names, modes (notes / speak / ask), when the bot may speak, the bot's prompt, the messages the meeting bridge and the app exchange.
+// No network and no database here (tested with node --test). The bot itself is a MeetingBaaS bot (meetingbaas.ts); meetings-server.ts drives it and talks to the agent.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { hashId, type Signal } from "./watchers-core.ts";
 
@@ -197,7 +197,7 @@ export function notesMessage(title: string, n: MeetingNotes, agentItems: number,
 }
 
 // ---------------------------------------------------------------- our own meeting bot: names, modes, captions, when to speak
-// Everything below is pure (no network, no database): meetings-server.ts talks to the bot that runs on the agent's cloud computer.
+// Everything below is pure (no network, no database): meetings-server.ts drives the MeetingBaaS bot.
 
 /** notes = only listen and write the notes; speak = talk for the owner (the owner is away); ask = the owner was asked in the chat and has not answered yet (notes meanwhile). */
 export type MeetingMode = "notes" | "speak" | "ask";
@@ -438,65 +438,43 @@ export const MSG = {
   modeNotes: (title: string) => `📝 Theek hai, **${title}** mein ab main chup rahunga aur sirf notes likhunga.`,
 };
 
-// ---------------------------------------------------------------- what the bot on the cloud computer sends us, and what we send back
-export type RunnerStatus = "joining" | "waiting" | "in_call" | "ended" | "failed";
+// ---------------------------------------------------------------- what the meeting bridge sends us, and what we send back
+// The bot itself lives at MeetingBaaS. A small bridge (services/meeting-bridge) holds the live WebSocket of the bot: it hands us the finished lines of the
+// live transcript and plays the agent's voice into the call. It reports to POST /api/meetings/bot every second or two and gets what to say in the answer.
 export type RunnerEvent =
-  | { type: "status"; status: RunnerStatus; note?: string; debug?: string }
-  | { type: "captions"; rows: CapRow[] }
-  | { type: "audio"; seq: number; mime: string; b64: string; at: number }
-  | { type: "people"; count: number; names: string[] }
-  | { type: "caps"; on: boolean }
-  | { type: "audioDev"; ok: boolean }
-  | { type: "setup"; step: string; ok?: boolean; tail?: string }
-  | { type: "spoke"; id: string; ok: boolean; via: "voice" | "chat"; error?: string };
+  | { type: "lines"; rows: LiveSeg[] }
+  | { type: "stream"; out: boolean; in: boolean }
+  | { type: "spoke"; id: string; ok: boolean; error?: string };
 export type BotCommand =
-  | { id: string; type: "chat"; text: string }
-  | { id: string; type: "speak"; text: string; audio?: { b64: string; ext: "mp3" | "wav" } }
-  | { id: string; type: "leave"; why?: string }
-  | { id: string; type: "stt"; on: boolean }
-  | { id: string; type: "caps" };
+  | { id: string; type: "speak"; text: string; at?: number; audio?: { b64: string; ext: "mp3" | "wav" } };
 
 const txt = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 export function cleanRunnerBatch(raw: unknown): { events: RunnerEvent[] } {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const events: RunnerEvent[] = [];
+  const now = Date.now();
   for (const e of (Array.isArray(o.events) ? o.events : []).slice(0, 80)) {
     const x = (e && typeof e === "object" ? e : {}) as Record<string, any>;
     switch (x.type) {
-      case "status": {
-        const st = String(x.status);
-        if (!["joining", "waiting", "in_call", "ended", "failed"].includes(st)) break;
-        events.push({ type: "status", status: st as RunnerStatus, ...(x.note ? { note: txt(x.note, 300) } : {}), ...(x.debug ? { debug: txt(x.debug, 1500) } : {}) });
-        break;
-      }
-      case "captions": {
-        const rows: CapRow[] = [];
-        for (const r of (Array.isArray(x.rows) ? x.rows : []).slice(0, 60)) {
+      case "lines": {
+        const rows: LiveSeg[] = [];
+        for (const r of (Array.isArray(x.rows) ? x.rows : []).slice(0, 80)) {
           const speaker = collapse(txt(r?.speaker, 80)), text = collapse(txt(r?.text, 2000));
-          if (text && rows.length < 12) rows.push({ speaker: speaker || "Speaker", text });
+          const at = Number(r?.at);
+          if (text && rows.length < 40) rows.push({ speaker: speaker || "Speaker", text, at: Number.isFinite(at) && at > 1e12 && at < now + 60_000 ? Math.round(at) : now });
         }
-        events.push({ type: "captions", rows });
+        if (rows.length) events.push({ type: "lines", rows });
         break;
       }
-      case "audio": {
-        const b64 = txt(x.b64, 3_000_000);
-        if (b64.length < 200 || !/^[A-Za-z0-9+/=]+$/.test(b64)) break;
-        events.push({ type: "audio", seq: Math.max(0, Math.floor(Number(x.seq) || 0)), mime: /^audio\/[a-z0-9.+-]{2,20}$/i.test(String(x.mime)) ? String(x.mime) : "audio/ogg", b64, at: Number(x.at) || Date.now() });
-        break;
-      }
-      case "people": events.push({ type: "people", count: Math.max(0, Math.min(500, Math.floor(Number(x.count) || 0))), names: (Array.isArray(x.names) ? x.names : []).slice(0, 60).map((n: unknown) => collapse(txt(n, 80))).filter(Boolean) }); break;
-      case "caps": events.push({ type: "caps", on: x.on === true }); break;
-      case "audioDev": events.push({ type: "audioDev", ok: x.ok === true }); break;
-      // the setup script (Chrome, audio ... installed on a fresh cloud computer) reports its own steps, before the bot program even exists
-      case "setup": { const step = collapse(txt(x.step, 90)); if (step) events.push({ type: "setup", step, ...(x.ok === false ? { ok: false } : x.ok === true ? { ok: true } : {}), ...(x.tail ? { tail: txt(x.tail, 1500) } : {}) }); break; }
-      case "spoke": events.push({ type: "spoke", id: txt(x.id, 60), ok: x.ok === true, via: x.via === "voice" ? "voice" : "chat", ...(x.error ? { error: txt(x.error, 200) } : {}) }); break;
+      case "stream": events.push({ type: "stream", out: x.out === true, in: x.in === true }); break;
+      case "spoke": events.push({ type: "spoke", id: txt(x.id, 60), ok: x.ok === true, ...(x.error ? { error: txt(x.error, 200) } : {}) }); break;
     }
   }
   return { events };
 }
 
 // ---------------------------------------------------------------- the runner may only talk for its own meeting
-/** The key the bot on the cloud computer sends with every request. It is derived from a server secret and the meeting id, so it works for that one meeting only. */
+/** The key the meeting bridge (and MeetingBaaS, as the callback secret) sends with every request. It is derived from a server secret and the meeting id, so it works for that one meeting only. */
 export function botToken(secret: string, botId: string): string {
   if (!secret || !botId) return "";
   return createHmac("sha256", secret).update("agentic-venus-meeting-bot-v2:" + botId).digest("hex").slice(0, 48);
@@ -569,34 +547,22 @@ export function countdown(ms: number): string {
 
 // ---------------------------------------------------------------- the truth about a meeting (what the agent may claim)
 // The chat model used to say "I am in the meeting" from nothing. Everything it may say about a meeting now comes from this one function,
-// which looks only at what the bot on the cloud computer really reported (status + heartbeat), never at what anyone hoped.
+// which looks only at what MeetingBaaS really reported about the bot, never at what anyone hoped.
 export type MeetingFacts = {
   status: string; title?: string; platform?: string; botName?: string; mode?: string; note?: string;
-  createdAt: number; joinedAt?: number; runnerStartedAt?: number; runnerAt?: number; setupStep?: string; setupAt?: number;
-  peopleCount?: number; capsOn?: boolean; audioOk?: boolean; segCount?: number; spokenCount?: number; sttMissing?: boolean; speakers?: string[];
+  createdAt: number; joinedAt?: number; runnerAt?: number; providerStatus?: string; live?: boolean;
+  peopleCount?: number; capsOn?: boolean; segCount?: number; spokenCount?: number; speakers?: string[];
 };
-/** The bot reports every second or two; silence for this long means it is gone. */
+/** MeetingBaaS is asked about the bot every few seconds while somebody looks; silence for this long means we no longer know. */
 export const BOT_SILENT_MS = 90_000;
-/**
- * The setup script reports within seconds of starting. If nothing at all came from the cloud computer this long after the bot was sent, the setup
- * script did not start or cannot reach the app (wrong NEXT_PUBLIC_APP_URL, a login wall in front of /api/meetings/bot ...).
- */
-export const BOT_NEVER_STARTED_MS = 150_000;
-/** The setup script reports every ~20 s while it works. Silence this long means the script died. */
-export const BOT_SETUP_SILENT_MS = 3 * 60_000;
-/** Even a script that keeps reporting must have the bot running by now: a first-time install takes 2-4 minutes. */
-export const BOT_SETUP_MAX_MS = 10 * 60_000;
+/** MeetingBaaS itself gives up on a bot that is not admitted after the waiting-room timeout; this is the safety net on our side. */
+export const BOT_JOIN_MAX_MS = 15 * 60_000;
 
-/**
- * Is a bot that is "joining" stuck for good? Returns the reason in plain words, or "" while it is still fine.
- * Used by the status tool, the status bar and the scheduler, so a bot that never starts is called out after minutes, not left on "joining".
- */
-export function stuckReason(m: Pick<MeetingFacts, "status" | "createdAt" | "runnerStartedAt" | "runnerAt" | "setupAt" | "setupStep">, now = Date.now()): string {
-  if (m.status !== "joining" || m.runnerAt) return "";
-  const started = m.runnerStartedAt ?? m.createdAt;
-  if (now - started > BOT_SETUP_MAX_MS) return `The bot did not get into the call within ${Math.round(BOT_SETUP_MAX_MS / 60_000)} minutes${m.setupStep ? ` (it was at: ${m.setupStep})` : ""}.`;
-  if (m.setupAt) return now - m.setupAt > BOT_SETUP_SILENT_MS ? `The setup on the cloud computer stopped reporting${m.setupStep ? ` at: ${m.setupStep}` : ""}.` : "";
-  return now - started > BOT_NEVER_STARTED_MS ? `Nothing was reported from the cloud computer for ${Math.round((now - started) / 60_000 * 10) / 10} minutes: the setup script did not start, or it cannot reach this app (check NEXT_PUBLIC_APP_URL and that /api/meetings/bot is public).` : "";
+/** Is a bot that is "joining" stuck for good? Returns the reason in plain words, or "" while it is still fine. */
+export function stuckReason(m: Pick<MeetingFacts, "status" | "createdAt" | "providerStatus">, now = Date.now()): string {
+  if (m.status !== "joining") return "";
+  if (now - m.createdAt > BOT_JOIN_MAX_MS) return `The bot did not get into the call within ${Math.round(BOT_JOIN_MAX_MS / 60_000)} minutes${m.providerStatus ? ` (MeetingBaaS says: ${m.providerStatus})` : ""}.`;
+  return "";
 }
 const PLATFORM_LABEL: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
 
@@ -605,20 +571,18 @@ export type MeetingTruth = { inCall: boolean; state: "in_call" | "lobby" | "star
 export function describeMeeting(m: MeetingFacts, now = Date.now()): MeetingTruth {
   const ago = (t?: number) => (t ? `${Math.max(0, Math.round((now - t) / 1000))} s ago` : "never");
   const where = `${PLATFORM_LABEL[m.platform ?? ""] || "the meeting"}${m.title ? ` "${m.title}"` : ""}`;
-  const startedAt = m.runnerStartedAt ?? m.createdAt;
-  const silentFor = m.runnerAt ? now - m.runnerAt : now - startedAt;
+  const silentFor = m.runnerAt ? now - m.runnerAt : now - m.createdAt;
   let state: MeetingTruth["state"], verdict: string;
   switch (m.status) {
     case "in_call":
-      if (m.runnerAt && silentFor > BOT_SILENT_MS) { state = "silent"; verdict = `UNSURE. The bot said it was in ${where} but has not reported for ${Math.round(silentFor / 1000)} s. Do not say it is still there; say its state is unknown.`; }
+      if (m.runnerAt && silentFor > BOT_SILENT_MS) { state = "silent"; verdict = `UNSURE. The bot said it was in ${where} but its state could not be confirmed for ${Math.round(silentFor / 1000)} s. Do not say it is still there; say its state is unknown.`; }
       else { state = "in_call"; verdict = `IN THE CALL. The bot is inside ${where} (last report ${ago(m.runnerAt)}).`; }
       break;
     case "waiting": state = "lobby"; verdict = `NOT IN THE CALL YET. The bot is in the waiting room of ${where}. The host must admit "${m.botName || "the bot"}".`; break;
     case "joining": {
       const stuck = stuckReason(m, now);
       if (stuck) { state = "not_started"; verdict = `NOT IN THE CALL. ${stuck} Tell the owner it failed (with the reason), and offer to try again.`; }
-      else if (m.runnerAt) { state = "starting"; verdict = `NOT IN THE CALL YET. The bot program is running and is opening the meeting page. Do not say it has joined.`; }
-      else { state = "starting"; verdict = `NOT IN THE CALL YET. The bot is being set up on the cloud computer${m.setupStep ? ` (now: ${m.setupStep}${m.setupAt ? `, ${Math.max(0, Math.round((now - m.setupAt) / 1000))} s ago` : ""})` : ""}. The first time this takes 2-4 minutes. Do not say it has joined.`; }
+      else { state = "starting"; verdict = `NOT IN THE CALL YET. The meeting bot (MeetingBaaS) is on its way into the meeting${m.providerStatus ? ` (state: ${m.providerStatus})` : ""}. Do not say it has joined.`; }
       break;
     }
     case "ended": case "processing": state = "ended"; verdict = `The call is over. The bot has left and the notes are being written.`; break;
@@ -628,18 +592,18 @@ export function describeMeeting(m: MeetingFacts, now = Date.now()): MeetingTruth
   }
   const facts: string[] = [`Status: ${m.status}`, `Platform: ${PLATFORM_LABEL[m.platform ?? ""] || m.platform || "?"}`];
   if (m.botName) facts.push(`Name in the call: ${m.botName}`);
-  if (m.status === "in_call" || m.status === "waiting" || m.status === "joining") facts.push(`Last report from the bot: ${ago(m.runnerAt)}`);
-  if (m.status === "joining" && !m.runnerAt) facts.push(`Setup step: ${m.setupStep || "not reported yet"}${m.setupAt ? ` (${ago(m.setupAt)})` : ""}`);
+  if (m.status === "in_call" || m.status === "waiting" || m.status === "joining") facts.push(`State last confirmed by MeetingBaaS: ${ago(m.runnerAt)}`);
+  if (m.providerStatus && (m.status === "joining" || m.status === "waiting")) facts.push(`MeetingBaaS state: ${m.providerStatus}`);
   if (m.joinedAt) facts.push(`In the call since: ${fmtDuration(Math.max(0, Math.round((now - m.joinedAt) / 1000)))}`);
   if (m.status === "in_call") {
     if (typeof m.peopleCount === "number") facts.push(`People in the call: ${m.peopleCount}`);
-    facts.push(`Captions: ${m.capsOn === true ? "on" : m.capsOn === false ? "off" : "not known yet"}`);
+    facts.push(`Live transcript: ${m.capsOn === true ? "connected" : m.capsOn === false ? "not connected" : "not known yet"}`);
     facts.push(`Lines heard so far: ${m.segCount ?? 0}`);
     facts.push(`Mode: ${m.mode === "speak" ? "talks for the owner" : m.mode === "ask" ? "notes, waiting for the owner's answer" : "only notes"}`);
-    if (m.sttMissing) facts.push("Warning: no captions and no OpenAI key, so nothing can be written down.");
+    if (m.live === false) facts.push("Note: no live transcript in this meeting (the transcript arrives after the call), and the agent cannot talk.");
     if (m.speakers?.length) facts.push(`Speakers heard: ${m.speakers.slice(0, 12).join(", ")}`);
   }
   if (m.note && m.status !== "failed") facts.push(`Note: ${m.note}`);
   const inCall = state === "in_call";
-  return { inCall, state, verdict, text: `${verdict}\n${facts.join("\n")}\nRule: say the agent is in the meeting ONLY when the first line starts with "IN THE CALL". Never guess people, captions or transcript: use only the facts above.` };
+  return { inCall, state, verdict, text: `${verdict}\n${facts.join("\n")}\nRule: say the agent is in the meeting ONLY when the first line starts with "IN THE CALL". Never guess people, transcript or anything else: use only the facts above.` };
 }

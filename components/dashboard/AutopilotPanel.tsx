@@ -149,7 +149,7 @@ export default function AutopilotPanel() {
 
             {tab === "meetings" && (
               <div className="space-y-3">
-                {configured === false && <div className="rounded-lg bg-amber-500/15 px-3 py-2 text-amber-100">The meeting bot is not set up on this server yet (it needs E2B_API_KEY and ROUTINE_RUNNER_SECRET, or MEETING_BOT_SECRET, in the server environment).</div>}
+                {configured === false && <div className="rounded-lg bg-amber-500/15 px-3 py-2 text-amber-100">The meeting bot is not set up on this server yet (it needs MEETINGBAAS_API_KEY and ROUTINE_RUNNER_SECRET, or MEETING_BOT_SECRET, in the server environment).</div>}
 
                 <div className="rounded-lg bg-white/5 px-3 py-2">
                   <label className="flex items-center justify-between gap-3">

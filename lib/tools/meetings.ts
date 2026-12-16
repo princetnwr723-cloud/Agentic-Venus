@@ -82,7 +82,7 @@ export const MEETING_TOOLS: Def[] = [
   },
   {
     name: "meeting.join", risk: "write", params: "url:string (a Zoom, Google Meet or Microsoft Teams link), title?:string, mode?:string (\"speak\" = talk for the owner, \"notes\" = only listen and write notes; leave it out unless the owner said which), briefing?:string (what the agent may say and must not say in the call)",
-    description: "THE ONLY WAY to put the agent into a Zoom / Google Meet / Microsoft Teams call (\"meeting join karo\", \"join this meeting\", \"is link pe aao\"). Starts our own meeting bot on the agent's cloud computer, with the name of THIS chat's agent, as an AI assistant (everyone in the call can see that it is an AI). Never use the Google Meet / Zoom / Teams app from Composio for this: those apps only read Google's records and can never put the agent in a call. Without a mode the system decides: if the owner is away the agent talks for the owner, if the owner is online it asks the owner in this chat whether to talk or only take notes (do not ask that yourself). The result is the REAL state of the bot after a few seconds: repeat that state, never say more than it says. When the call ends, the notes (summary, decisions, action items, open questions, risks, talk time) arrive in this chat and each action item becomes a proposal.",
+    description: "THE ONLY WAY to put the agent into a Zoom / Google Meet / Microsoft Teams call (\"meeting join karo\", \"join this meeting\", \"is link pe aao\"). Sends the meeting bot (MeetingBaaS), with the name of THIS chat's agent, as an AI assistant (everyone in the call can see that it is an AI). Never use the Google Meet / Zoom / Teams app from Composio for this: those apps only read Google's records and can never put the agent in a call. Without a mode the system decides: if the owner is away the agent talks for the owner, if the owner is online it asks the owner in this chat whether to talk or only take notes (do not ask that yourself). The result is the REAL state of the bot after a few seconds: repeat that state, never say more than it says. When the call ends, the notes (summary, decisions, action items, open questions, risks, talk time) arrive in this chat and each action item becomes a proposal.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Meetings can only be started from a chat.");
       const { joinMeeting, waitForBot } = await import("@/lib/meetings-server");
@@ -133,7 +133,7 @@ export const MEETING_TOOLS: Def[] = [
       if (!id) id = (await listMeetings(ctx.uid, 8)).find((m) => m.status === "joining" || m.status === "waiting" || m.status === "in_call")?.botId ?? "";
       if (!id) return `The agent is not in a meeting right now, so there is nothing to leave.\n${await meetingStatus(ctx.uid, { chatId: ctx.chatId })}`;
       await leaveMeeting(ctx.uid, id);
-      return "The leave command was sent to the bot. It leaves within a few seconds, the status bar then shows \"Meeting ended\" and the notes arrive here. Call meeting.status to confirm that it has left before you say it has.";
+      return "The leave request was sent to MeetingBaaS. The bot leaves within a few seconds, the status bar then shows \"Meeting ended\" and the notes arrive here. Call meeting.status to confirm that it has left before you say it has.";
     },
   },
   {

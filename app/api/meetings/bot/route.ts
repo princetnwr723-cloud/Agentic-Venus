@@ -5,8 +5,8 @@ import { handleBotRequest } from "@/lib/meetings-server";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// The meeting bot on the agent's cloud computer reports here every second or two: status, what was said, and (when there are no captions) a short piece of audio.
-// The answer tells it what to do next (say something, listen to the audio, leave). The key in the header works for that one meeting only.
+// The meeting bridge (services/meeting-bridge, which holds the live stream of the MeetingBaaS bot) reports here every second or two: the lines that were said.
+// The answer tells it what to say next (with the voice of the agent). The key in the header works for that one meeting only.
 export async function POST(req: Request) {
   const token = req.headers.get("x-venus-meeting") || "";
   const text = await req.text().catch(() => "");

@@ -1,0 +1,11 @@
+{
+  "name": "agenticvenus-meeting-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Holds the live WebSocket of a MeetingBaaS bot: transcript in, the agent's voice out.",
+  "main": "server.mjs",
+  "scripts": { "start": "node server.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "ws": "^8.18.0" }
+}
