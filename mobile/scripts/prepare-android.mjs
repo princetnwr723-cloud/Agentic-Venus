@@ -138,8 +138,11 @@ fs.cpSync(path.join(root, "assets", "android"), res, { recursive: true });
 // 7. version: the name comes from package.json, the number goes up with every workflow run (Play Store needs that)
 const gradlePath = path.join(root, "android", "app", "build.gradle");
 const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+// versionCode = minutes since 1970: always bigger than any earlier build (even from another repo or run counter),
+// so Android never says "downgrade" (INSTALL_FAILED_VERSION_DOWNGRADE shows up only as "App not installed").
+const versionCode = Math.floor(Date.now() / 60000);
 const gradle = fs.readFileSync(gradlePath, "utf8")
-  .replace(/versionCode \d+/, `versionCode ${Number(process.env.GITHUB_RUN_NUMBER) || 1}`)
+  .replace(/versionCode \d+/, `versionCode ${versionCode}`)
   .replace(/versionName "[^"]*"/, `versionName "${version}"`);
 fs.writeFileSync(gradlePath, gradle);
 

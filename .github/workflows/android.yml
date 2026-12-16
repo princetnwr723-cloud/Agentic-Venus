@@ -101,6 +101,16 @@ jobs:
             sleep 45
           done
 
+      # Print what Android will see in the APK (package, version, signature, permissions). Fails if the APK is not signed.
+      - name: Check the APK
+        working-directory: mobile/android
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | grep -E "Verifies|v[0-9]|SHA-256" || { echo "::error::APK signature is not valid"; exit 1; }
+          "$BT/aapt" dump badging "$APK" | grep -E "^package|sdkVersion|targetSdk|uses-permission|native-code" || true
+          ls -la "$APK"
+
       # Play Store file (.aab). Runs only when the four ANDROID_* signing secrets are set.
       - name: Build signed release bundle
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
