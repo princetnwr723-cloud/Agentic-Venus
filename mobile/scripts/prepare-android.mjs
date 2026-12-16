@@ -27,6 +27,8 @@ const PERMS = [
   "android.permission.SCHEDULE_EXACT_ALARM",
   "android.permission.RECEIVE_BOOT_COMPLETED",
   "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+  // Venus Dive: talk to Venus (speech recognition)
+  "android.permission.RECORD_AUDIO",
 ];
 for (const p of PERMS) {
   if (!xml.includes(p)) xml = xml.replace("</manifest>", `    <uses-permission android:name="${p}" />\n</manifest>`);
@@ -54,6 +56,24 @@ const SCHED_BLOCK = `
         </receiver>
 `;
 if (!xml.includes(".VenusAlarmReceiver")) xml = xml.replace("</application>", SCHED_BLOCK + "    </application>");
+
+// Venus Dive: the accessibility service (reads the screen as text, taps and types) and what it may look up on Android 11+ (installed apps, speech engine)
+const DIVE_BLOCK = `
+        <service android:name=".VenusDiveService" android:exported="true" android:label="Venus Dive" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/venus_dive_accessibility" />
+        </service>
+`;
+if (!xml.includes(".VenusDiveService")) xml = xml.replace("</application>", DIVE_BLOCK + "    </application>");
+const QUERIES = `    <queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+`;
+if (!xml.includes("android.speech.RecognitionService")) xml = xml.replace("</manifest>", QUERIES + "</manifest>");
 
 // 3. the login link agenticvenus://auth?code=...
 const FILTER = `            <intent-filter>
@@ -98,6 +118,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VenusSchedulerPlugin.class);
+        registerPlugin(VenusDivePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
@@ -127,4 +148,4 @@ const offline = path.join(root, "www", "index.html");
 const appUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
 if (appUrl) fs.writeFileSync(offline, fs.readFileSync(offline, "utf8").replace("__APP_URL__", appUrl + "/app-login"));
 
-console.log("Android project prepared (scheduler installed).");
+console.log("Android project prepared (scheduler and Venus Dive installed).");

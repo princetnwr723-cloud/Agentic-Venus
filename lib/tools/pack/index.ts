@@ -9,6 +9,7 @@ import { VALIDATE_TOOLS } from "./validate.ts";
 import { ENCODE_TOOLS } from "./encode.ts";
 import { DATA_TOOLS } from "./data.ts";
 import { FINANCE_TOOLS } from "./finance.ts";
+import { LEADS_TOOLS } from "./leads.ts";
 import { WEB_TOOLS } from "./web.ts";
 import { FIELD_TOOLS } from "./fields.ts";
 import { PC_TOOLS } from "./recipes.ts";
@@ -17,7 +18,7 @@ type Run = (args: Record<string, unknown>, cred: string[], ctx?: unknown) => Pro
 export type MetaDef = { name: string; description: string; params: string; risk: "read"; run: Run };
 
 export const PACK: PackTool[] = (() => {
-  const all = [...TEXT_TOOLS, ...MATH_TOOLS, ...DATE_TOOLS, ...UNIT_TOOLS, ...VALIDATE_TOOLS, ...ENCODE_TOOLS, ...DATA_TOOLS, ...FINANCE_TOOLS, ...WEB_TOOLS, ...FIELD_TOOLS, ...PC_TOOLS];
+  const all = [...TEXT_TOOLS, ...MATH_TOOLS, ...DATE_TOOLS, ...UNIT_TOOLS, ...VALIDATE_TOOLS, ...ENCODE_TOOLS, ...DATA_TOOLS, ...FINANCE_TOOLS, ...LEADS_TOOLS, ...WEB_TOOLS, ...FIELD_TOOLS, ...PC_TOOLS];
   const seen = new Set<string>();
   const out: PackTool[] = [];
   for (const t of all) { if (seen.has(t.name)) throw new Error(`Duplicate pack tool name: ${t.name}`); seen.add(t.name); out.push(t); }

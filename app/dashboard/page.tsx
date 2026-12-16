@@ -75,7 +75,7 @@ import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dash
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
 import { mentionNames, normName } from "@/lib/mentions";
-import { meetingJoinRequest } from "@/lib/meetings-core";
+import { meetingJoinRequest } from "@/lib/meeting-link";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
