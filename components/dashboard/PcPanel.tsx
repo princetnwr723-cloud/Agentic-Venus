@@ -209,11 +209,11 @@ const OPEN = new Map<string, TabKind[]>();
 // The browser's own bars (tab strip + address bar of Chrome) are hidden in the live view: the Cloud browser has its own.
 const CHROME_BARS = 86;
 
-/** What the agent is doing, the questions it asks, and a box to give it a task. Used under the browser and in the Side chat tab. */
+/** What the agent is doing, the questions it asks, and a box to give it a task. Used in the Side chat tab. */
 function TaskConsole({
-  steps, request, running, big, onReply, onRunTask, onStop,
+  steps, request, running, onReply, onRunTask, onStop,
 }: {
-  steps: string[]; request: AgentRequest | null; running: boolean; big: boolean;
+  steps: string[]; request: AgentRequest | null; running: boolean;
   onReply: (r: RequestReply) => void; onRunTask: (t: string) => void; onStop: () => void;
 }) {
   const [task, setTask] = useState("");
@@ -229,9 +229,9 @@ function TaskConsole({
   }
 
   return (
-    <div className={big ? "flex h-full min-h-0 flex-col" : "border-t border-line"}>
-      <div className={`${big ? "min-h-0 flex-1" : "max-h-32"} space-y-1 overflow-y-auto px-4 py-2 text-[11px] leading-relaxed text-muted`}>
-        {big && steps.length === 0 && !running && (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className={`min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-2 text-[11px] leading-relaxed text-muted`}>
+        {steps.length === 0 && !running && (
           <p className="py-6 text-center text-xs text-muted">Give the agent a task in the browser. Everything it does shows up here, step by step.</p>
         )}
         {steps.map((s, i) => (<p key={i}>{s}</p>))}
@@ -638,17 +638,21 @@ export default function PcPanel({
                     </button>
                   </div>
                 </div>
-                {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
+                {takeControl && apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
               </div>
             )}
           </div>
-          {hasComputer && status === "ready" && <TaskConsole {...consoleProps} big={false} />}
+          {hasComputer && status === "ready" && request && (
+            <div className="border-t border-line py-2">
+              <RequestCard key={JSON.stringify(request)} request={request} onReply={onReply} />
+            </div>
+          )}
         </div>
 
         {/* ---------- Side chat: the agent's work log and a box to give it a task ---------- */}
         {visited.has("chat") && (
           <div className={show("chat") ? "min-h-0 flex-1" : "hidden"}>
-            {hasComputer && status === "ready" ? <TaskConsole {...consoleProps} big /> : <NotReady busy={busy} onStart={onStart} what="The side chat" />}
+            {hasComputer && status === "ready" ? <TaskConsole {...consoleProps} /> : <NotReady busy={busy} onStart={onStart} what="The side chat" />}
           </div>
         )}
 

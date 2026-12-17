@@ -14,7 +14,7 @@
 // v18: OpenCode Zen provider.
 // v19: UNIVERSAL AGENT. A missing tool is never a reason to refuse: the new "ensure" action installs it (apt, pip, npm, cargo, go, GitHub release, download, source build) with NO time limit, tools the task will probably need are installed in the background at the start, installed tools are remembered across computers, and an answer that says "I cannot / not installed" is sent back to install and try (see ensure.mjs).
 // v20: commands only for tasks that need files or code.
-export const PC_RUNNER_VERSION = "20";
+export const PC_RUNNER_VERSION = "21";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -607,14 +607,41 @@ async function dismissBanners(page) {
 const HUMAN = process.env.VENUS_HUMAN_INPUT !== "0";
 const HM = {last: null};
 function rnd(a, b) { return a + Math.random() * (b - a); }
+// The mouse of the automation protocol does not move the desktop pointer, so the watcher gets a cursor drawn inside the page.
+async function showCursor(page, x, y, press) {
+  await page.evaluate(function (p) {
+    var c = document.getElementById("av-cursor");
+    var fresh = !c;
+    if (fresh) {
+      c = document.createElement("div");
+      c.id = "av-cursor";
+      c.setAttribute("aria-hidden", "true");
+      c.style.cssText = "position:fixed;left:0;top:0;width:22px;height:30px;z-index:2147483647;pointer-events:none;background:#ff6b4a;clip-path:polygon(0 0,0 80%,27% 62%,45% 100%,63% 92%,45% 56%,78% 56%);filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))";
+      c.style.transform = "translate(" + p.fx + "px," + p.fy + "px)";
+      document.documentElement.appendChild(c);
+      c.getBoundingClientRect();
+    }
+    c.style.transition = "transform .5s cubic-bezier(.3,.7,.2,1)";
+    c.style.transform = "translate(" + p.x + "px," + p.y + "px)";
+    if (p.press) {
+      var r = document.createElement("div");
+      r.style.cssText = "position:fixed;width:36px;height:36px;border-radius:50%;border:3px solid #ff6b4a;z-index:2147483647;pointer-events:none;left:" + (p.x - 18) + "px;top:" + (p.y - 18) + "px";
+      document.documentElement.appendChild(r);
+      r.animate([{transform: "scale(.3)", opacity: 1}, {transform: "scale(1.3)", opacity: 0}], {duration: 450, delay: 500, fill: "both"}).onfinish = function () { r.remove(); };
+    }
+  }, {x: x, y: y, press: press, fx: HM.last ? HM.last.x : 40, fy: HM.last ? HM.last.y : 40}).catch(function () {});
+  await sleep(550);
+}
 async function humanMove(loc) {
-  if (!HUMAN) return;
   try {
     var page = loc.page();
+    await loc.scrollIntoViewIfNeeded({timeout: 1500}).catch(function () {});
     var box = await loc.boundingBox({timeout: 1500});
     if (!box || box.width < 2 || box.height < 2) return;
+    if (!HUMAN) { var mx = box.x + box.width / 2, my = box.y + box.height / 2; await showCursor(page, mx, my, true); HM.last = {x: mx, y: my}; return; }
     var tx = box.x + box.width * rnd(0.3, 0.7), ty = box.y + box.height * rnd(0.3, 0.7);
     var from = HM.last || {x: rnd(40, 300), y: rnd(40, 300)};
+    await showCursor(page, tx, ty, true);
     var steps = Math.max(8, Math.min(30, Math.round(Math.hypot(tx - from.x, ty - from.y) / 25)));
     var cx = (from.x + tx) / 2 + rnd(-60, 60), cy = (from.y + ty) / 2 + rnd(-60, 60);
     for (var i = 1; i <= steps; i++) {
@@ -653,6 +680,7 @@ async function smartType(loc, page, text) {
       if (got === text) return;
     } catch (e0) {}
   }
+  await humanMove(loc);
   try { await loc.fill(text, {timeout: 5000}); return; } catch (e1) {}
   await loc.click({timeout: 4000, force: true});
   await page.keyboard.press("Control+A");
@@ -711,6 +739,7 @@ async function browse(a, ops) {
         log.push("filled " + op.field + " (hidden)");
       } else if (kind === "select") {
         const l = el();
+        await humanMove(l);
         await l.selectOption({label: String(op.value)}, {timeout: 5000}).catch(async () => { await l.selectOption(String(op.value), {timeout: 5000}); });
         log.push("selected " + String(op.value).slice(0, 40) + " in [" + op.id + "]");
       } else if (kind === "check") {
