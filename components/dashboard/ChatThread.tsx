@@ -278,11 +278,11 @@ export default function ChatThread({
               </div>
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
-                <div className="mt-0.5 w-8 shrink-0">
+                <div className="mt-0.5 w-8 shrink-0 max-md:hidden">
                   {from ? <BotAvatar color={from.color} size={32} animate="hover" /> : !sameSpeaker && agentColor && <BotAvatar color={avatarFor(chatId ?? null, agentColor)} size={32} animate="hover" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                {(from || (agentName && !sameSpeaker)) && <p className="mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold">{from ? from.name : agentName}</p>}
+                {(from || (agentName && !sameSpeaker)) && <p className={`${from ? "" : "max-md:hidden "}mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold`}>{from ? from.name : agentName}</p>}
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">
                 {segs ? (
                   <div className="w-full min-w-0 space-y-2.5">
@@ -294,7 +294,7 @@ export default function ChatThread({
                       if (sg.kind === "loading") return <div key={k} className="vrun-skel h-24 w-72 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
                       return (
                         <div key={k} className="flex">
-                          <div className={`w-fit min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                          <div className={`w-fit min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "vw-bot border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                             {k === 0 && st.s && (
                               <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                                 <st.s.Icon size={13} /> {st.s.label}
@@ -307,7 +307,7 @@ export default function ChatThread({
                     })}
                   </div>
                 ) : showBubble && (
-                  <div className={`min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                  <div className={`min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "vw-bot border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                     {st.s && (
                       <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                         <st.s.Icon size={13} /> {st.s.label}

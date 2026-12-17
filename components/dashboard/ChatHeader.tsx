@@ -89,7 +89,6 @@ export default function ChatHeader({
   pcOpen,
   hasComputer,
   pcPaused,
-  minimal = false,
 }: {
   name: string;
   color: AvatarColor;
@@ -110,8 +109,6 @@ export default function ChatHeader({
   pcOpen: boolean;
   hasComputer: boolean;
   pcPaused: boolean;
-  /** a brand-new chat on a phone: only the menu and the avatar, like the start screen of Claude */
-  minimal?: boolean;
 }) {
   const busy = useAnyActivity();
   useAvatarStore();
@@ -145,7 +142,7 @@ export default function ChatHeader({
     const ro = new ResizeObserver((entries) => apply(entries[0]?.contentRect.width ?? el.getBoundingClientRect().width));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [mobile]);
 
   // the popover closes on an outside tap and on Escape
   useEffect(() => {
@@ -235,33 +232,28 @@ export default function ChatHeader({
   return (
     <>
       <PaymentApprovals />
-      <header ref={headerRef} className={shellCls}>
-        {mobile && (
-          <button
-            type="button"
-            onClick={openDrawer}
-            aria-label="Chats"
-            className="press -ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink"
-          >
-            <Menu size={22} />
+      {mobile ? (
+        <header ref={headerRef} className="vw-top">
+          <button type="button" onClick={openDrawer} aria-label="Chats" className="vw-orb press">
+            <span className="vw-lines" />
           </button>
-        )}
-
-        {mobile && minimal ? (
-          <>
-            <span className="min-w-0 flex-1" />
-            <button
-              type="button"
-              onClick={onIdentity}
-              aria-label={`Open ${name}'s profile`}
-              title={`${name} · profile`}
-              className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
-            >
-              <BotAvatar color={shown} size={32} working={working} />
+          <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
+            <BotAvatar color={shown} size={76} working={working} />
+            <span className="vw-name">{name}</span>
+          </button>
+          <div className="ml-auto flex gap-2">
+            <button type="button" onClick={pcDef.onClick} aria-label={pcDef.label} className={`vw-orb press ${pcDef.active ? "vw-orb-on" : ""}`}>
+              <Globe size={21} />
+              {pcDef.dot && <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-gold" />}
             </button>
-          </>
-        ) : (
-          <>
+            <button type="button" onClick={() => setSheet(true)} aria-label="All tools" className="vw-orb press">
+              <MoreHorizontal size={22} />
+              {hiddenDot && <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-gold" />}
+            </button>
+          </div>
+        </header>
+      ) : (
+      <header ref={headerRef} className={shellCls}>
             {/* the avatar never shrinks, so the buttons can never slide over it */}
             <button
               type="button"
@@ -283,44 +275,6 @@ export default function ChatHeader({
             </button>
             <span className="min-w-0 flex-1" />
 
-            {mobile ? (
-              /* phone: the computer button and the three dots, nothing else */
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={pcDef.onClick}
-                  aria-label={pcDef.label}
-                  title={pcDef.label}
-                  className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${
-                    pcDef.active ? "bg-white/15 text-ink" : "text-muted"
-                  }`}
-                >
-                  <Globe size={20} />
-                  {pcDef.dot && (
-                    <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold shadow-[0_0_8px_rgba(139,124,255,0.9)]" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setArtifactsOpen(true)}
-                  aria-label="Artifacts"
-                  title="Artifacts"
-                  className={`press flex h-10 w-10 items-center justify-center rounded-full ${artifactsOpen ? "bg-white/15 text-ink" : "text-muted"}`}
-                >
-                  <LayoutDashboard size={20} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSheet(true)}
-                  aria-label="All tools"
-                  title="All tools"
-                  className="press relative flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-ink"
-                >
-                  <MoreHorizontal size={21} />
-                  {hiddenDot && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold" />}
-                </button>
-              </div>
-            ) : (
               <div className="flex shrink-0 items-center justify-end gap-0.5">
                 {visible.map((d) => <IconBtn key={d.key} d={d} />)}
                 <IconBtn d={pcDef} />
@@ -351,10 +305,8 @@ export default function ChatHeader({
                   )}
                 </div>
               </div>
-            )}
-          </>
-        )}
       </header>
+      )}
 
       <GlassSheet open={sheet} onClose={() => setSheet(false)} title="Tools">
         <ToolsMenu groups={groups} onPick={pick} footer={customize} />

@@ -13,7 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce } from "@/lib/billing-client";
 import { lastActivity, listChats, createChat, appendChatMessages, updateChatMessages, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
-import ThreadBar from "@/components/dashboard/ThreadBar";
+import MobileTabs from "@/components/dashboard/MobileTabs";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
@@ -1656,7 +1656,7 @@ export default function DashboardPage() {
       {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />}
 
       <div className="flex min-w-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
           {activeChat && (
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor} focusMode={focusMode} onToggleFocus={() => setFocusMode((v) => !v)}
@@ -1666,22 +1666,9 @@ export default function DashboardPage() {
               onRoutines={() => setRoutinesOpen(true)} hasRoutines={routines.some((r) => r.enabled)}
               onTeam={handleTeamClick} teamOpen={teamOpen} teamRunning={Boolean(teamRun)}
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
-              minimal={viewMessages.length === 0}
             />
           )}
-          {activeChat && (activeChat.messages.length > 0 || threadList.length > 1) && (
-            <ThreadBar
-              threads={threadList}
-              active={activeThread}
-              working={work[activeChat.id] ? turnThread.current[activeChat.id] ?? activeThread : null}
-              onSelect={selectThread}
-              onNew={startThread}
-              onRename={renameThread}
-              onDelete={(id) => void deleteThread(id)}
-            />
-          )}
-
-          {pcMessage && <div className="flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
+          {pcMessage && <div className="vw-note flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
 
           {!chatsLoaded ? (
             <div className="flex flex-1 items-center justify-center text-sm text-muted">Loading your chats…</div>
@@ -1716,7 +1703,7 @@ export default function DashboardPage() {
                 </>
               ) : (
                 <>
-                  <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+                  <div className="vw-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-6">
                     <div className="mx-auto max-w-2xl">
                       <GateBanner uid={user!.uid} chatId={activeChat.id} name={activeChat.agentName} refreshKey={connectorsOpen} onConnect={() => setConnectorsOpen(true)} />
                       <ChatThread
@@ -1750,6 +1737,13 @@ export default function DashboardPage() {
                 </>
               )}
             </>
+          )}
+          {activeChat && (
+            <MobileTabs
+              onSkills={() => router.push(`/skills?chat=${activeChat.id}`)}
+              onRoutines={() => setRoutinesOpen(true)}
+              onConnectors={() => setConnectorsOpen(true)}
+            />
           )}
         </div>
 
