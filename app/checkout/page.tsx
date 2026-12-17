@@ -6,7 +6,6 @@ import { ArrowLeft, Check, Loader2, Lock } from "lucide-react";
 import Logo from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
 import { fullName, isPaid, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
-import { FRAME_CLASS, openPaddle } from "@/lib/paddle-client";
 
 type Phase = "idle" | "opening" | "waiting" | "done" | "error";
 
@@ -19,13 +18,25 @@ export default function CheckoutPage() {
   const [timedOut, setTimedOut] = useState(false);
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState("");
+  const [license, setLicense] = useState("");
+  const [activating, setActivating] = useState(false);
+  async function activate() {
+    setActivating(true); setErr("");
+    try {
+      const r = await fetch("/api/billing/activate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ licenseKey: license }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.error || "Could not activate that key.");
+      if (!(await check())) setPhase("done");
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not activate that key."); }
+    finally { setActivating(false); }
+  }
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("plan") || "";
     if (isPaid(p) && paidPlansOpen()) setPlanId(p as PlanId);
-    else router.replace("/choose-plan"); // paid plans are "Coming soon" until they are opened
+    else router.replace("/choose-plan");
   }, [router]);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
@@ -33,7 +44,7 @@ export default function CheckoutPage() {
   const plan = planById(planId);
   const paying = phase === "opening" || phase === "waiting";
 
-  /** Asks the server once whether the plan is active. sync = also ask Paddle directly. Returns true when active. */
+  /** Asks the server once whether the plan is active (the Gumroad ping switches it on). Returns true when active. */
   async function check(sync = false): Promise<boolean> {
     try {
       const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sync ? { sync: true } : {}) });
@@ -55,7 +66,6 @@ export default function CheckoutPage() {
     let tick = 0;
     timer.current = setInterval(async () => {
       tick += 1;
-      // every 4th check (about 20 s) also asks Paddle directly, in case the payment webhook never arrived
       if (await check(tick % 4 === 0)) return;
       if (Date.now() > until) {
         if (timer.current) clearInterval(timer.current);
@@ -76,10 +86,9 @@ export default function CheckoutPage() {
     try {
       const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: planId }) });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok || !d.transactionId) throw new Error(d?.error || "Could not start the checkout.");
-      await openPaddle(d, (name) => {
-        if (name === "checkout.completed") void check(true);
-      });
+      if (!res.ok || !d.url) throw new Error(d?.error || "Could not start the checkout.");
+      // Gumroad checkout opens in a new tab; this page keeps watching and turns green by itself.
+      window.open(String(d.url), "_blank", "noopener");
       setPhase("waiting");
       watch();
     } catch (e) {
@@ -109,8 +118,6 @@ export default function CheckoutPage() {
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gold">Checkout</p>
               <h1 className="mt-1 text-2xl font-semibold text-ink">{fullName(plan)}</h1>
               <p className="mt-1 text-sm text-muted">{plan.tagline}</p>
-              {/* the payment form (Paddle) appears here, inside our own page */}
-              <div className={`${FRAME_CLASS} ${paying ? "mt-5" : ""}`} />
               <ul className={`mt-5 space-y-2.5 ${paying ? "hidden" : ""}`}>
                 {plan.perks.map((p) => (
                   <li key={p} className="flex gap-2.5 text-sm text-ink"><Check size={16} className="mt-0.5 shrink-0 text-avatar-teal" />{p}</li>
@@ -139,7 +146,7 @@ export default function CheckoutPage() {
 
               {phase === "waiting" && !timedOut && (
                 <p className="mt-5 text-[11px] leading-relaxed text-muted">
-                  Fill in the payment form on this page. It updates by itself once the payment is confirmed.
+                  Gumroad checkout opened in a new tab. Pay there, then come back: this page updates by itself once the payment is confirmed.
                 </p>
               )}
               {phase === "waiting" && (
@@ -155,8 +162,15 @@ export default function CheckoutPage() {
                   </button>
                 </div>
               )}
+              <div className="mt-3 rounded-lg border border-line bg-bg p-3">
+                <p className="text-[11px] leading-relaxed text-muted">Paid already? Paste the license key from your Gumroad receipt email and the plan switches on at once.</p>
+                <div className="mt-2 flex gap-2">
+                  <input value={license} onChange={(e) => setLicense(e.target.value)} placeholder="License key" className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2.5 py-2 text-xs text-ink outline-none" />
+                  <button onClick={activate} disabled={activating || !license.trim()} className="shrink-0 rounded-md border border-line px-3 py-2 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{activating ? "Checking…" : "Activate"}</button>
+                </div>
+              </div>
               {err && <p className="mt-3 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">{err}</p>}
-              <p className="mt-4 text-[11px] leading-relaxed text-faint">Payment is processed securely by Paddle, our merchant of record. Your card details never touch our servers. Cancel any time from Settings → Plans.</p>
+              <p className="mt-4 text-[11px] leading-relaxed text-faint">Payment is processed securely by Gumroad. Your card details never touch our servers. Cancel any time from your Gumroad receipt or library.</p>
             </aside>
           </div>
         )}

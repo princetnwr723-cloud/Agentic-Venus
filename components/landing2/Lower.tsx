@@ -40,7 +40,7 @@ export function Pricing({ current, onFree, onPaid }: { current: PlanId | null; o
                   title={locked ? COMING_SOON_TEXT : undefined}
                   onClick={() => { if (locked || here) return; free ? onFree() : onPaid(p.id); }}
                 >
-                  {here ? "Your plan" : locked ? "Coming soon" : free ? "Start free" : `Get ${p.name}`}
+                  {here ? "Your plan" : locked ? "Paused" : free ? "Start free" : `Get ${p.name}`}
                 </button>
                 <div className="l2-big">{p.cloudHours === null ? "Own key" : `${p.cloudHours}h`}<small>{p.cloudHours === null ? "cloud computer on your own E2B key" : "cloud computer every month"}</small></div>
                 <ul className="l2-feat">
@@ -142,6 +142,7 @@ export function Closing({ signedIn, onPrimary }: { signedIn: boolean; onPrimary:
 export function Footer() {
   return (
     <footer className="l2-wrap l2-foot">
+      <div className="l4-giant" aria-hidden="true">AgenticVenus</div>
       <div className="l2-foot-grid">
         <div className="brand">
           <Brand />

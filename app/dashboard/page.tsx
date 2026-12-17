@@ -200,6 +200,10 @@ export default function DashboardPage() {
     });
   const workEnd = (chatId: string, owner: string) => {
     delete turnThread.current[chatId];
+    try {
+      const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId?: string } | null;
+      if (p?.chatId === chatId) sessionStorage.removeItem("venus.pendingTurn");
+    } catch { /* ignore */ }
     setWork((w) => {
       if (!w[chatId] || w[chatId].owner !== owner) return w;
       const n = { ...w };
@@ -284,6 +288,35 @@ export default function DashboardPage() {
   }, [user]);
 
   const activeChat = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
+
+  // Resume a turn that was interrupted by leaving the page: the user message is in the chat,
+  // no answer followed, and no server run is active -> hand it to the server now.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (!user || !chatsLoaded || resumedRef.current) return;
+    resumedRef.current = true;
+    try {
+      const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId: string; text: string; at: number } | null;
+      if (!p || Date.now() - p.at > 30 * 60_000) { sessionStorage.removeItem("venus.pendingTurn"); return; }
+      const chat = chatsRef.current.find((c) => c.id === p.chatId);
+      if (!chat) return;
+      const last = chat.messages[chat.messages.length - 1];
+      if (!last || last.role !== "user" || last.at < p.at - 10_000) { sessionStorage.removeItem("venus.pendingTurn"); return; }
+      sessionStorage.removeItem("venus.pendingTurn");
+      void handOverToServer(chat, p.text, chat.messages).then((ok) => {
+        if (ok) toast("Resumed your last task on the server — it kept working while you were away.");
+      });
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, chatsLoaded]);
+
+  // D. warn before closing/reloading while browser-side work is running
+  useEffect(() => {
+    if (!Object.keys(work).length) return;
+    const on = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", on);
+    return () => window.removeEventListener("beforeunload", on);
+  }, [work]);
   // the open conversation of the open coworker (a saved choice that no longer exists falls back to "main")
   const threadList = useMemo(() => (activeChat ? threadsOf(activeChat) : []), [activeChat]);
   const wantThread = activeChat ? threadSel[activeChat.id] ?? readSelectedThread(activeChat.id) : MAIN;
@@ -1397,6 +1430,9 @@ export default function DashboardPage() {
     files.forEach((a) => rememberPreview(a.id, a.preview)); // the thumbnail stays visible in the sent message
     attach.filter((a) => a.status !== "ready" || slash).forEach(revokePreview);
     turnThread.current[chat.id] = threadSelRef.current[chat.id] ?? MAIN;
+    // remember this turn until it finishes: if the owner switches page/chat mid-work and
+    // comes back, an unfinished turn is resumed on the server instead of being lost.
+    try { sessionStorage.setItem("venus.pendingTurn", JSON.stringify({ chatId: chat.id, text, at: Date.now() })); } catch { /* private mode */ }
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     setDraft(""); setAttach([]); setReplyTo(null);
 
@@ -1527,7 +1563,17 @@ export default function DashboardPage() {
         }
       }
 
-      // 2) A normal answer: streaming, with the connected tools available
+      // 2) SERVER FIRST: the work runs on the server, so switching to Memory, another chat
+      // or closing the tab never stops it and the run bar comes back by itself (AgentDock).
+      // Only a photo question stays in the browser (the server run cannot see the picture).
+      // If the server cannot take it, the browser loop below runs exactly as before.
+      if (!vision && serverAgentOn()) {
+        const base0 = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
+        const task = text + extra + strategyNote + brainPrompt(brainOf(chat.id), text);
+        if (await handOverToServer(chat, task, base0)) return;
+      }
+
+      // 3) Browser fallback: streaming answer with the connected tools available
       const fr = await fountBegin(chat.id, text, chat.model, chat.provider); // FOUNT: never throws, empty when off
       const system =
         `You are ${chat.agentName}, an AI teammate working inside AgenticVenus. Be direct and useful, and focus on getting real work done for the person you're talking to.` +

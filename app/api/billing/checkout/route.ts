@@ -1,72 +1,30 @@
-
 import { NextResponse } from "next/server";
 import { readBody, requestStatus } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
-import {
-  createPaddleCheckout,
-  paddleClientConfig,
-} from "@/lib/billing-server";
-import { COMING_SOON_TEXT, isPaid, paidPlansOpen, type PlanId } from "@/lib/plans";
+import { gumroadCheckoutUrl, gumroadReady } from "@/lib/gumroad-server";
+import { isPaid, planById, type PlanId } from "@/lib/plans";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
 
+// Starts a Gumroad checkout for one paid plan. The returned link is personal:
+// it carries a signed parameter tying the purchase to this account, and the
+// Gumroad ping (app/api/billing/gumroad) switches the plan on after payment.
 export async function POST(req: Request) {
   try {
-    const b = await readBody(req, {
-      maxBytes: 4 * 1024,
-    });
-
-    // Get the real, authenticated Firebase user.
-    // Never trust a uid supplied by the client.
+    const b = await readBody(req, { maxBytes: 4 * 1024 });
     const { uid } = await authFromRequest(req);
-
     const plan = String(b.plan || "");
-
-    if (!isPaid(plan)) {
+    if (!isPaid(plan)) return NextResponse.json({ error: "Pick a paid plan." }, { status: 400 });
+    if (!gumroadReady(plan as PlanId)) {
       return NextResponse.json(
-        { error: "Pick a paid plan." },
-        { status: 400 }
-      );
-    }
-
-    // Paid plans are "Coming soon" until NEXT_PUBLIC_PAID_PLANS_OPEN=true: no payment can be started before that, whatever the browser sends.
-    if (!paidPlansOpen()) {
-      return NextResponse.json({ error: COMING_SOON_TEXT }, { status: 403 });
-    }
-
-    // There is no free trial: every checkout is a normal paid checkout.
-    // The payment is built on the fly from lib/plans.ts: no products or prices have to exist in Paddle.
-    const { token, env } = paddleClientConfig();
-
-    if (!token) {
-      return NextResponse.json(
-        { error: "Paddle is not set up yet (NEXT_PUBLIC_PADDLE_CLIENT_TOKEN)." },
+        { error: `Payments for ${planById(plan).name} are not set up yet. The owner needs GUMROAD_ACCESS_TOKEN and GUMROAD_PRODUCT_${plan.toUpperCase()} on the server.` },
         { status: 503 }
       );
     }
-
-    const transactionId = await createPaddleCheckout(uid, plan as PlanId);
-
-    return NextResponse.json(
-      { transactionId, token, env },
-      {
-        headers: {
-          "Cache-Control": "no-store",
-        },
-      }
-    );
+    const url = gumroadCheckoutUrl(uid, plan as PlanId);
+    return NextResponse.json({ url, provider: "gumroad" }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json(
-      {
-        error:
-          e instanceof Error
-            ? e.message
-            : "Checkout failed.",
-      },
-      {
-        status: requestStatus(e),
-      }
-    );
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Checkout failed." }, { status: requestStatus(e) });
   }
 }

@@ -36,7 +36,7 @@ test('android: a persisted backup job re-arms the alarms, and the build script r
   assert.match(job, /VenusCore\.syncPlan/);
   assert.match(prep, /\.VenusSyncJob/);
   assert.match(prep, /BIND_JOB_SERVICE/);
-  assert.match(prep, /android\.permission\.USE_EXACT_ALARM/);
+  assert.doesNotMatch(prep, /"android\.permission\.USE_EXACT_ALARM"/); // Play-safe: exact alarm via user grant only
   assert.match(prep, /android\.permission\.WAKE_LOCK/);
 });
 

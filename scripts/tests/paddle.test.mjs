@@ -39,10 +39,9 @@ test("the Paddle webhook route checks the signature before anything else and ign
   assert.match(route, /isFreeTransaction\(d\)/);
 });
 
-test("Gumroad is gone from the billing code", () => {
-  for (const f of ["lib/billing-server.ts", "app/checkout/page.tsx", "app/choose-plan/page.tsx", "components/dashboard/PlansPanel.tsx"]) {
-    assert.equal(/gumroad/i.test(readFileSync(new URL(`../../${f}`, import.meta.url), "utf8")), false, f);
-  }
+test("Gumroad is the payment provider (checkout, ping, license)", () => {
+  assert.match(readFileSync(new URL("../../app/api/billing/checkout/route.ts", import.meta.url), "utf8"), /gumroadCheckoutUrl/);
+  assert.match(readFileSync(new URL("../../lib/gumroad-server.ts", import.meta.url), "utf8"), /handleGumroadPing/);
 });
 
 test("payments are built on the fly: no price ids, no trial, quantity fixed to 1", () => {

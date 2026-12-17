@@ -6,7 +6,8 @@ import { useAuth } from "@/lib/auth-context";
 import { useAccess } from "@/lib/billing-client";
 import { useBrandColor } from "@/components/landing/useBrandColor";
 import { Nav, Hero } from "@/components/landing2/Top";
-import { Duo, Schedule, Quad, GateDemo, Rings, Steps3, MarketStrip } from "@/components/landing2/Sections";
+import { Duo, GateDemo, Steps3 } from "@/components/landing2/Sections";
+import { Jobs, Independent, BringAI, TeamsRoutines, Integrations } from "@/components/landing2/Jobs";
 import { Pricing, Faq, Download, Closing, Footer } from "@/components/landing2/Lower";
 import "@/components/landing2/landing2.css";
 
@@ -48,16 +49,17 @@ export default function Landing2() {
   }
 
   return (
-    <main ref={root} className="l2" style={{ "--brand": brand } as React.CSSProperties}>
+    <main ref={root} className="l2 l3" style={{ "--brand": brand } as React.CSSProperties}>
       <Nav signedIn={!!user} onDownload={download} onSignin={signin} onPrimary={primary} />
       <Hero onRun={run} />
+      <Jobs />
+      <Independent />
+      <BringAI />
+      <TeamsRoutines />
+      <Integrations />
       <Duo />
-      <Schedule />
-      <Quad />
       <GateDemo />
-      <Rings />
       <Steps3 />
-      <MarketStrip />
       <Pricing
         current={user ? access?.plan ?? null : null}
         onFree={primary}

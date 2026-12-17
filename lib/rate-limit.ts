@@ -92,8 +92,6 @@ export const USER_RULES: Array<{ test: RegExp; rule: Rule }> = [
   // publishing a site: a few per minute is plenty (Venus Pro / team routes are NOT limited here: they make many small calls on purpose)
   { test: /^\/api\/deploy(\/?$)/, rule: { name: "deploy", limit: 10, windowMs: MIN } },
   { test: /^\/api\/(chat|chat\/stream)(\/?$)/, rule: { name: "chat", limit: 240, windowMs: MIN } },
-  // Venus Dive: one call per phone screen, a busy task makes a few per second
-  { test: /^\/api\/dive\//, rule: { name: "dive", limit: 300, windowMs: MIN } },
 ];
 export const DEFAULT_USER_RULE: Rule = { name: "api", limit: 900, windowMs: MIN };
 

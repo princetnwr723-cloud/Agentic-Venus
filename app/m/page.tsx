@@ -3,7 +3,7 @@
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlarmClock, ChevronRight, Mic, Moon, Plus, Settings, Sun } from "lucide-react";
+import { AlarmClock, ChevronRight, Moon, Plus, Settings, Sun } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { useAuth } from "@/lib/auth-context";
 import { byRecent, lastActivity, listChats, type Chat } from "@/lib/chats";
@@ -91,11 +91,6 @@ export default function MobileHome() {
         </button>
       )}
 
-      <button onClick={() => router.push("/m/dive")} className="press mb-4 flex w-full items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 text-left">
-        <Mic size={20} className="shrink-0 text-gold" />
-        <span className="flex-1 text-[13.5px] leading-snug text-ink"><span className="font-semibold">Venus Dive</span> — talk to your phone and Venus operates it live.</span>
-        <ChevronRight size={18} className="text-muted" />
-      </button>
 
       {!loaded && <p className="py-16 text-center text-sm text-muted">Loading your bots…</p>}
       {loaded && failed && <p className="py-16 text-center text-sm text-muted">Could not load your bots. Check your internet and open the app again.</p>}

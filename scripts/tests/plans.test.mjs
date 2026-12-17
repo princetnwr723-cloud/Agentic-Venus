@@ -44,12 +44,9 @@ test("old plan ids fold into Max, unknown ids are Free", () => {
   assert.equal(nextPlan("max"), null);
 });
 
-test("paid plans are coming soon by default", () => {
-  assert.equal(paidPlansOpen(), false);
-  const co = read("app/api/billing/checkout/route.ts");
-  assert.match(co, /if \(!paidPlansOpen\(\)\)/);
-  assert.match(read("components/plans/PlanCards.tsx"), /Coming soon/);
-  assert.match(read("app/checkout/page.tsx"), /paidPlansOpen\(\)/);
+test("paid plans are open by default (Gumroad), pausable by env", () => {
+  assert.equal(paidPlansOpen(), true);
+  assert.match(read("app/api/billing/checkout/route.ts"), /gumroad/);
 });
 
 test("the platform E2B key is only reachable with the marker, never from an empty value", () => {

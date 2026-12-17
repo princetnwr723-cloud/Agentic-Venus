@@ -100,7 +100,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           ) : isPaidNow ? (
             <p className="text-[11px] text-faint">Cloud computer included, no E2B key needed.</p>
           ) : (
-            <p className="text-[11px] leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B key. Add it in Settings → API keys → Computer. Paid plans (coming soon) include the cloud computer.</p>
+            <p className="text-[11px] leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B key. Add it in Settings → API keys → Computer. Paid plans include the cloud computer and are paid through Gumroad.</p>
           )}
         </div>
       )}

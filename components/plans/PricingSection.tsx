@@ -27,7 +27,7 @@ export default function PricingSection({ current, onFree, onPaid, freeLabel, tit
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-[12px] leading-relaxed text-faint">
         Every plan is bring your own AI: provider fees and limits apply on your own account.
-        {open ? " Payments are processed securely by Paddle." : " Paid plans are coming soon, the Free plan works today."}
+        {open ? " Payments are processed securely by Gumroad." : " Paid plans are paused for a short while, the Free plan works today."}
       </p>
     </section>
   );

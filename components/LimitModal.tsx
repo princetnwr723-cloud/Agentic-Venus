@@ -50,7 +50,7 @@ export default function LimitModal() {
         <p className="mt-3 text-sm leading-relaxed text-muted">
           You hit your {what} limit on the {current.name} plan.{" "}
           {info.resetAt ? `It resets ${new Date(info.resetAt).toDateString() === new Date().toDateString() ? "at " + clock(info.resetAt) : "on " + new Date(info.resetAt).toLocaleDateString()}` : "It resets soon"}
-          {next ? (canBuy ? ", or you can upgrade for more hours." : ". Bigger plans are coming soon.") : "."}
+          {next ? (canBuy ? ", or you can upgrade for more hours." : ". Bigger plans are paused for a short while.") : "."}
         </p>
 
         {next && (
@@ -63,7 +63,7 @@ export default function LimitModal() {
 
         <div className="mt-6 flex justify-end gap-2">
           <button onClick={close} className="rounded-lg border border-line px-4 py-2 text-sm text-ink hover:bg-panel2">Not now</button>
-          {next && !canBuy && <span className="rounded-lg border border-line px-4 py-2 text-sm text-faint">Coming soon</span>}
+          {next && !canBuy && <span className="rounded-lg border border-line px-4 py-2 text-sm text-faint">Paused</span>}
           {next && canBuy && (
             <button
               onClick={() => { close(); router.push(`/checkout?plan=${next.id}`); }}

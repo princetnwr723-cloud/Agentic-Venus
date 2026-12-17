@@ -4,7 +4,7 @@ if (!url) throw new Error("Set APP_URL (your website address) before building th
 
 module.exports = {
   appId: "com.agenticvenus.app",
-  appName: "Agentic Venus",
+  appName: "AgenticVenus",
   webDir: "www",
   backgroundColor: "#0a0a0b",
   server: {

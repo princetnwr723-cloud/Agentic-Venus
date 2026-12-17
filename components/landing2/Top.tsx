@@ -111,9 +111,9 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
       <div className="l2-hero-glow" aria-hidden="true" />
       <Roamers />
       <div className="l2-wrap">
-        <span className="l2-badge"><b>NEW</b> Coworkers that start only when their tools are connected</span>
-        <h1 className="l2-h1">AI teammates that <em>actually</em> get it done.</h1>
-        <p className="l2-sub">Describe a job once. Your teammate does it in your browser and real apps like Gmail and Slack, picks up the phone when it has to, and uses the AI plan you already pay for.</p>
+        <span className="l2-badge"><b>NEW</b> Android app on the way · Free to start on your own AI key</span>
+        <h1 className="l2-h1">Give every job a <span className="l4-chip"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={44} />teammate</span><br />that runs on the AI you already pay for.</h1>
+        <p className="l2-sub">Give each teammate a job. It works in your browser and real apps like Gmail and Slack, starts on its own at the exact minute, and asks before anything sends, posts or pays.</p>
 
         <div className="l2-prompt">
           <textarea

@@ -6,10 +6,10 @@
 //   Plus  $59   cloud computer included: 60 hours / month, bring your own AI
 //   Max   $100  cloud computer included: 100 hours / month, bring your own AI
 //
-// Paid plans are "Coming soon": the buy buttons are switched off until NEXT_PUBLIC_PAID_PLANS_OPEN=true is set in the environment
-// (the server refuses a checkout too, see app/api/billing/checkout/route.ts). Nothing else has to change when you open them.
+// Paid plans are sold through Gumroad (lib/gumroad-server.ts): the buy buttons are ON.
+// NEXT_PUBLIC_PAID_PLANS_OPEN=false closes them again (maintenance / pause).
 // The platform E2B key (E2B_API_KEY on the server) is used ONLY for people on a paid plan (and the owner); a Free account must save its own key.
-// If you change a price here, change the Paddle price too: the checkout is built from this file, so they always match.
+// If you change a price here, change the Gumroad product price too.
 
 export type PlanId = "free" | "pro" | "plus" | "max";
 
@@ -39,11 +39,11 @@ export type PlanDef = {
   features: PlanFeature[]; // the full check / cross list shown on the plans page
 };
 
-/** Paid plans can be bought only when this is on. Default OFF = "Coming soon". */
+/** Paid plans can be bought. ON by default; NEXT_PUBLIC_PAID_PLANS_OPEN=false pauses sales. */
 export const paidPlansOpen = (): boolean =>
-  String((typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_PAID_PLANS_OPEN : "") ?? "").trim().toLowerCase() === "true";
+  String((typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_PAID_PLANS_OPEN : "") ?? "").trim().toLowerCase() !== "false";
 
-export const COMING_SOON_TEXT = "Paid plans are coming soon. For now use the Free plan with your own E2B key.";
+export const COMING_SOON_TEXT = "Paid plans are paused for a short while. The Free plan works today with your own E2B key.";
 
 /** Plans a person can actually pay for. */
 export const sellablePlans = () => PLANS.filter((p) => p.price > 0);

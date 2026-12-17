@@ -2,7 +2,7 @@
 
 // The four plan cards (Free, Pro, Plus, Max). One component for the landing page, the public /pricing page, the plan page after sign-in
 // and Settings → Plans, so every place (website and PC / desktop app) looks the same: Free is the light card, the paid plans are dark.
-// Paid plans show "Coming soon" until NEXT_PUBLIC_PAID_PLANS_OPEN=true (see lib/plans.ts).
+// Paid plans are bought through Gumroad (see lib/gumroad-server.ts).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, Check, ChevronLeft, ChevronRight, Cloud, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, X } from "lucide-react";
 import { PLANS, paidPlansOpen, type PlanDef, type PlanFeature, type PlanId } from "@/lib/plans";
