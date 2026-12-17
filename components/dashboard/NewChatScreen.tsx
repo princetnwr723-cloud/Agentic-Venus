@@ -1,13 +1,12 @@
 "use client";
 // The start screen of a brand-new chat, in the style of Claude's own new-chat page:
-// the agent's avatar, a calm "Evening, <name>" greeting, a small status pill, a few things to try, and the big message box at the bottom.
+// a calm "Evening, <name>" greeting, a small status pill, a few things to try, and the big message box at the bottom.
 import { useEffect, useRef, useState } from "react";
 import { Code2, Film, Globe2, Monitor, Presentation } from "lucide-react";
-import BotAvatar from "@/components/BotAvatar";
 import TemplateGallery from "@/components/dashboard/TemplateGallery";
 import type { TplKind } from "@/components/dashboard/templates";
 import { useAuth } from "@/lib/auth-context";
-import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
+import { useAnyActivity } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
 import { shownName, useProfile } from "@/lib/profile";
 
@@ -30,7 +29,6 @@ const IDEAS: Array<{ label: string; text: string; icon: React.ReactNode; kind?: 
 
 export default function NewChatScreen({
   agentName,
-  color,
   role,
   onIdentity,
   onFill,
@@ -49,8 +47,6 @@ export default function NewChatScreen({
   const { user } = useAuth();
   const { profile } = useProfile();
   const busy = useAnyActivity();
-  useAvatarStore();
-  const shown = avatarFor(getActiveChat(), color);
   const wrap = useRef<HTMLDivElement>(null);
   const gal = useRef<HTMLDivElement>(null);
   // which template row is open under the message box (websites by default)
@@ -84,11 +80,7 @@ export default function NewChatScreen({
   return (
     <div ref={wrap} className="vw-hero flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <div className="vw-glow" aria-hidden="true" />
-      <div className="flex flex-col items-center justify-center px-6 pb-4 pt-6 text-center md:pb-6 md:pt-[7vh]">
-        <div className="rise float-y mb-5 drop-shadow-[0_8px_24px_rgba(139,124,255,0.28)]">
-          <BotAvatar color={shown} size={76} working={busy} />
-        </div>
-
+      <div className="flex flex-col items-center justify-center px-6 pb-4 pt-[calc(var(--sat)+156px)] text-center md:pb-6">
         <h1 className="vw-hero-h rise text-ink" style={{ animationDelay: "80ms" }}>
           {greeting}
         </h1>
