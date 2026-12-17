@@ -38,6 +38,8 @@ export type Chat = {
   requires?: string[];
   /** The workspace this coworker lives in. Missing = the default workspace. */
   workspace?: string;
+  /** The Main chat: the owner's personal agent with every bot's context (lib/main-chat.ts). */
+  main?: boolean;
   /** Archived coworkers are hidden from the sidebar (Settings → Archived brings them back). Nothing is deleted. */
   archived?: boolean;
   createdAt?: Timestamp;
@@ -69,7 +71,7 @@ export async function listChats(uid: string): Promise<Chat[]> {
 
 export async function createChat(
   uid: string,
-  init: { agentName: string; agentColor: AvatarColor; provider: ProviderId; model: string; workspace?: string }
+  init: { agentName: string; agentColor: AvatarColor; provider: ProviderId; model: string; workspace?: string; main?: boolean }
 ): Promise<Chat> {
   const ref = await addDoc(chatsCol(uid), {
     ...init, messages: [], pcSandboxId: null, pcPaused: false, codeWs: null, createdAt: serverTimestamp(),

@@ -23,7 +23,7 @@ import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import GlassSheet from "@/components/ui/GlassSheet";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
-import { openDrawer, useDashFlag } from "@/lib/mobile-ui";
+import { openDrawer, toggleSidebar, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
 
 type Def = {
   key: string;
@@ -75,6 +75,8 @@ export default function ChatHeader({
   pcPaused: boolean;
 }) {
   const busy = useAnyActivity();
+  const isMobile = useIsMobile();
+  const sidebarHidden = useSidebarHidden();
   useAvatarStore();
   useDashFlag();
   const router = useRouter();
@@ -136,7 +138,7 @@ export default function ChatHeader({
     <>
       <PaymentApprovals />
       <header className="vw-top">
-          <button type="button" onClick={openDrawer} aria-label="Chats" className="vw-orb press md:invisible">
+          <button type="button" onClick={() => (isMobile ? openDrawer() : toggleSidebar())} aria-label={sidebarHidden ? "Show sidebar" : "Chats"} aria-expanded={!sidebarHidden} title={sidebarHidden ? "Show sidebar" : "Full-screen chat"} className="vw-orb press">
             <span className="vw-lines" />
           </button>
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">

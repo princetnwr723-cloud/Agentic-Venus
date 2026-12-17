@@ -21,6 +21,7 @@ import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, r
 import { setModelPref } from "@/lib/model-pref";
 import { getPowerPref, setPowerPref, powerModel, powerPrompt, type PowerLevel } from "@/lib/power";
 import { PRESET_AGENTS, parseAvatar, type AvatarColor } from "@/lib/bots";
+import { MAIN_CHAT_NAME, isMainChat, mainChatContext } from "@/lib/main-chat";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { addMemory, brainPrompt, forgetMemory, loadBrain, rankSkills, reflect, setRole, type Brain, type Verdict } from "@/lib/brain";
 import { acquire, releaseNow } from "@/lib/computers";
@@ -272,7 +273,7 @@ export default function DashboardPage() {
         if (open.length > 0) {
           let want = "";
           try { want = new URLSearchParams(window.location.search).get("chat") || ""; } catch { /* ignore */ }
-          setActiveId((loadedChats.find((c) => c.id === want) ?? open[0]).id);
+          setActiveId((loadedChats.find((c) => c.id === want) ?? open.find((c) => isMainChat(c)) ?? open[0]).id);
         }
         for (const c of loadedChats) if (c.pcSandboxId && c.pcPaused) patchSession(c.id, { status: "paused" });
       })
@@ -307,7 +308,7 @@ export default function DashboardPage() {
     const days = getPref("archive.days");
     if (days <= 0) return;
     const cutoff = Date.now() - days * 86_400_000;
-    const idle = chatsRef.current.filter((c) => !c.archived && c.id !== activeIdRef.current && lastActivity(c) < cutoff).slice(0, 30);
+    const idle = chatsRef.current.filter((c) => !c.archived && !isMainChat(c) && c.id !== activeIdRef.current && lastActivity(c) < cutoff).slice(0, 30);
     if (idle.length === 0) return;
     void Promise.all(idle.map((c) => handleArchive(c.id, { quiet: true }))).then(() =>
       toast(`Archived ${idle.length} idle coworker${idle.length === 1 ? "" : "s"}.`, { action: { label: "Undo", run: () => idle.forEach((c) => void handleRestore(c.id)) } }));
@@ -422,6 +423,17 @@ export default function DashboardPage() {
     const workspace = getActiveWorkspace();
     const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model, ...(workspace ? { workspace } : {}) });
     setChats((prev) => [chat, ...prev]); setActiveId(chat.id); setNewChatOpen(false);
+  }
+  /** Main chat: the owner's personal agent. One real chat, created once, with every bot's context on each message. */
+  async function handleMainChat() {
+    if (!user) return;
+    const existing = chatsRef.current.find((c) => isMainChat(c) && !c.archived);
+    if (existing) { setActiveId(existing.id); return; }
+    const { provider, model } = defaultProviderAndModel(apiKeys);
+    const chat = await createChat(user.uid, { agentName: MAIN_CHAT_NAME, agentColor: "bd.cw-orb:#7c6cff" as AvatarColor, provider, model, main: true });
+    chatsRef.current = [chat, ...chatsRef.current];
+    setChats((prev) => [chat, ...prev]);
+    setActiveId(chat.id);
   }
   /** a coworker moves to another workspace (shown at once, saved on the chat) */
   async function handleMoveChat(chatId: string, workspace: string) {
@@ -1396,7 +1408,8 @@ export default function DashboardPage() {
 
     // @agent mentions: read the work of those agents first; "Agent cooperation" tells the agent about its colleagues
     const targets = resolveMentions(chat, text);
-    const coop = (chatsRef.current.find((c) => c.id === chat.id) as ChatX | undefined)?.cooperation === true;
+    const main = isMainChat(chat);
+    const coop = main || (chatsRef.current.find((c) => c.id === chat.id) as ChatX | undefined)?.cooperation === true;
     let collab = "";
     let coopText = "";
     if (targets.length || coop) {
@@ -1407,7 +1420,7 @@ export default function DashboardPage() {
         if (coop) coopText = await coopPrompt(chat);
       } finally { workEnd(chat.id, "collab"); setSending(false); }
     }
-    const extra = collab + coopText + replyCtx;
+    const extra = collab + coopText + (main ? mainChatContext(chatsRef.current, chat.id) : "") + replyCtx;
     // private download links for the attached files travel with a task for the computer (never stored in the chat)
     let fileLinks = "";
     const attIds = attachmentIdsIn(payload);
@@ -1653,7 +1666,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-bg">
-      <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />
+      <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
 
       <div className="flex min-w-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">

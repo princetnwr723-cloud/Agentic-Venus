@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Archive, ShieldCheck, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, Lightbulb, Maximize, MessageCircle, Minimize, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
+import { Activity, Archive, ShieldCheck, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, Lightbulb, MessageCircle, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
 import "@/components/dashboard/workspace.css";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
 import { splitSuggestions } from "@/lib/suggest";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
-import { closeDrawer, openDrawer, useDashFlag, useDrawer } from "@/lib/mobile-ui";
+import { closeDrawer, openDrawer, useDashFlag, useDrawer, useSidebarHidden } from "@/lib/mobile-ui";
 import AboutModal from "@/components/dashboard/AboutModal";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import ArtifactsHub from "@/components/artifacts/ArtifactsHub";
@@ -19,6 +19,7 @@ import { useBrief } from "@/components/BriefCenter";
 import { useShortcuts } from "@/lib/shortcuts";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
+import { isMainChat } from "@/lib/main-chat";
 import { useTheme } from "@/lib/theme";
 
 /** "now", "42m", "3h", "2d": how long ago a chat was last active (like the coworker list of a modern AI workspace) */
@@ -51,6 +52,7 @@ export default function Sidebar({
   onMoveChat,
   onRenameWorkspace,
   onArchive,
+  onMainChat,
 }: {
   chats: Chat[];
   activeId: string | null;
@@ -66,18 +68,10 @@ export default function Sidebar({
   onRenameWorkspace: (from: string, to: string) => void;
   /** hide a coworker from the list (Settings → Archived brings it back) */
   onArchive: (chatId: string) => void;
+  /** open (or create) the Main chat: the personal agent with every bot's context */
+  onMainChat: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  useEffect(() => {
-    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void document.documentElement.requestFullscreen().catch(() => {});
-  };
   const [aboutOpen, setAboutOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -87,7 +81,7 @@ export default function Sidebar({
   const [wsNew, setWsNew] = useState("");
   const [wsRename, setWsRename] = useState<string | null>(null);
   // archived coworkers are not in the sidebar, the inbox or the workspace counts
-  const chats = useMemo(() => allChats.filter((c) => !c.archived), [allChats]);
+  const chats = useMemo(() => allChats.filter((c) => !c.archived && !isMainChat(c)), [allChats]);
   const searchRef = useRef<HTMLInputElement>(null);
   const inbox = useInbox(chats, activeId);
   const brief = useBrief();
@@ -103,6 +97,7 @@ export default function Sidebar({
   const curWs = ws.list.find((w) => w.key === ws.current) ?? ws.list[0];
   const activeChatObj = chats.find((c) => c.id === activeId);
   const drawer = useDrawer();
+  const sidebarHidden = useSidebarHidden();
   const router = useRouter();
   const touchX = useRef<number | null>(null);
   const busy = useAnyActivity();
@@ -177,7 +172,7 @@ export default function Sidebar({
           if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
-        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:z-auto md:w-[320px] md:max-w-none md:shrink-0 md:translate-x-0 md:border-r md:border-line ${
+        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:z-auto md:w-[320px] ${sidebarHidden ? "md:hidden" : ""} md:max-w-none md:shrink-0 md:translate-x-0 md:border-r md:border-line ${
           drawer ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -324,7 +319,7 @@ export default function Sidebar({
           </label>
           <p className="vs-tabs-label">Tabs</p>
           <div className="space-y-0.5">
-            <button type="button" onClick={closeDrawer} className="vs-nav on press">
+            <button type="button" onClick={() => { closeDrawer(); onMainChat(); }} aria-current={isMainChat(allChats.find((c) => c.id === activeId)) ? "page" : undefined} className={`vs-nav press ${isMainChat(allChats.find((c) => c.id === activeId)) ? "on" : ""}`}>
               <span className="vs-ic"><MessageCircle size={17} /></span>
               Main chat
             </button>
@@ -504,14 +499,6 @@ export default function Sidebar({
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">{initial}</span>
               <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
-            </button>
-            <button
-              aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
-              title={isFullscreen ? "Exit full screen" : "Full screen"}
-              onClick={toggleFullscreen}
-              className="press relative z-20 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"
-            >
-              {isFullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
             </button>
             <button
               aria-label={theme === "dark" ? "Switch to light mode" : "Switch to night mode"}

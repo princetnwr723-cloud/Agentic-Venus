@@ -48,3 +48,18 @@ const subMobile = (cb: Fn) => {
 export function useIsMobile(): boolean {
   return useSyncExternalStore(subMobile, () => mq().matches, () => false);
 }
+// ---- full-screen chat (PC/tablet): the sidebar hides, only the chat page shows ----
+// The header's two-lines button toggles it. On phone the drawer above does this job.
+let sidebarHidden = false;
+const sideSubs = new Set<Fn>();
+export function toggleSidebar() {
+  sidebarHidden = !sidebarHidden;
+  sideSubs.forEach((f) => f());
+}
+export function useSidebarHidden(): boolean {
+  return useSyncExternalStore(
+    (f) => { sideSubs.add(f); return () => { sideSubs.delete(f); }; },
+    () => sidebarHidden,
+    () => false,
+  );
+}
