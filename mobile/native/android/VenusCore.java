@@ -4,6 +4,9 @@ import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -52,6 +55,8 @@ public final class VenusCore {
     private static final String KEY_ALIAS = "venus_sched_key";
     private static final long SAFETY_MS = 25 * 60_000L; // a refresh even if nothing else wakes the app
     private static final int MAX_ATTEMPTS = 5;
+    private static final int JOB_ID = 7001;                      // backup: the system re-syncs every ~15 min even if an OEM killed our alarms
+    private static final long TOKEN_MIN_LIFE_MS = 35 * 60_000L; // the login token must still be valid when the next alarm fires (no refresh delay at fire time)
     private static final Object LOCK = new Object();
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
@@ -100,6 +105,7 @@ public final class VenusCore {
                 .putString("rt", sealed)
                 .remove("idt").putLong("idt_exp", 0)
                 .apply();
+        scheduleBackupJob(ctx);
     }
 
     static boolean configured(Context ctx) {
@@ -111,6 +117,7 @@ public final class VenusCore {
     static void clear(Context ctx) {
         synchronized (LOCK) {
             cancelAll(ctx);
+            cancelBackupJob(ctx);
             prefs(ctx).edit().clear().apply();
         }
     }
@@ -118,10 +125,13 @@ public final class VenusCore {
     // ------------------------------------------------------------ HTTP with a fresh login token
     static final class Res { int code; String body = ""; }
 
-    private static synchronized String idToken(Context ctx, boolean force) throws Exception {
+    private static String idToken(Context ctx, boolean force) throws Exception { return idToken(ctx, force, 60_000L); }
+
+    /** minLifeMs: the cached token is reused only if it stays valid at least this long. */
+    private static synchronized String idToken(Context ctx, boolean force, long minLifeMs) throws Exception {
         SharedPreferences p = prefs(ctx);
         String cached = open(p.getString("idt", null));
-        if (!force && cached != null && System.currentTimeMillis() < p.getLong("idt_exp", 0) - 60_000) return cached;
+        if (!force && cached != null && System.currentTimeMillis() < p.getLong("idt_exp", 0) - minLifeMs) return cached;
         String rt = open(p.getString("rt", null));
         String apiKey = p.getString("apiKey", null);
         if (rt == null || apiKey == null) throw new IllegalStateException("not configured");
@@ -212,6 +222,37 @@ public final class VenusCore {
         }
     }
 
+    /**
+     * The alarm that must fire ON TIME: an "alarm clock" alarm. Android treats it like the clock app's alarm: it is exempt from Doze
+     * throttling and battery restrictions, so it fires at the set second even on an idle phone. Falls back to a normal exact alarm.
+     */
+    private static void armFire(Context ctx, PendingIntent p, long at) {
+        long when = Math.max(at, System.currentTimeMillis() + 1000);
+        if (canExact(ctx)) {
+            try {
+                Intent show = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+                PendingIntent showPi = show == null ? p : PendingIntent.getActivity(ctx, 1, show, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                alarms(ctx).setAlarmClock(new AlarmManager.AlarmClockInfo(when, showPi), p);
+                return;
+            } catch (Exception ignored) { /* fall through to the normal exact alarm */ }
+        }
+        arm(ctx, p, at, true);
+    }
+
+    /** Backup heartbeat: a persisted system job that re-syncs the plan about every 15 minutes (survives reboots, and OEM "kill the alarms" cleaners). */
+    static void scheduleBackupJob(Context ctx) {
+        try {
+            JobScheduler js = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (js == null || js.getPendingJob(JOB_ID) != null) return; // already scheduled: do not reset its timer
+            js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(ctx, VenusSyncJob.class))
+                    .setPeriodic(15 * 60_000L).setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        } catch (Throwable ignored) { }
+    }
+
+    static void cancelBackupJob(Context ctx) {
+        try { ((JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(JOB_ID); } catch (Throwable ignored) { }
+    }
+
     private static void cancelAll(Context ctx) {
         AlarmManager am = alarms(ctx);
         try {
@@ -230,6 +271,9 @@ public final class VenusCore {
     static int syncPlan(Context ctx) throws Exception {
         if (!configured(ctx)) return 0;
         SharedPreferences p = prefs(ctx);
+        scheduleBackupJob(ctx);
+        // make sure the login token will still be valid when the next alarm fires: then the alarm needs no extra round trip
+        try { idToken(ctx, false, TOKEN_MIN_LIFE_MS); } catch (Exception ignored) { /* the plan call below retries and reports */ }
         StringBuilder q = new StringBuilder("/api/device/plan?v=2&n=" + URLEncoder.encode(Build.MANUFACTURER + " " + Build.MODEL, "UTF-8"));
         long lf = p.getLong("unrepAt", 0);
         if (lf > 0) q.append("&lf=").append(lf).append("&ls=").append(URLEncoder.encode(p.getString("unrepStatus", ""), "UTF-8")).append("&ll=").append(p.getLong("unrepLate", 0));
@@ -243,7 +287,7 @@ public final class VenusCore {
                 JSONObject o = items.getJSONObject(k);
                 String id = o.getString("id");
                 long at = o.getLong("at");
-                arm(ctx, pi(ctx, ACT_FIRE, "fire/" + id + "/" + at, id, at, o.optString("name", "Routine"), 0, PendingIntent.FLAG_UPDATE_CURRENT), at, true);
+                armFire(ctx, pi(ctx, ACT_FIRE, "fire/" + id + "/" + at, id, at, o.optString("name", "Routine"), 0, PendingIntent.FLAG_UPDATE_CURRENT), at);
                 kept.put(new JSONObject().put("id", id).put("at", at).put("name", o.optString("name", "Routine")));
             }
             arm(ctx, pi(ctx, ACT_SYNC, "sync", "", 0, "", 0, PendingIntent.FLAG_UPDATE_CURRENT), System.currentTimeMillis() + SAFETY_MS, false);
@@ -282,7 +326,7 @@ public final class VenusCore {
         }
         if (retry && attempt < MAX_ATTEMPTS) {
             long when = now + 60_000L * (attempt + 1);
-            arm(ctx, pi(ctx, ACT_FIRE, "retry/" + id + "/" + at + "/" + (attempt + 1), id, at, name, attempt + 1, PendingIntent.FLAG_UPDATE_CURRENT), when, true);
+            armFire(ctx, pi(ctx, ACT_FIRE, "retry/" + id + "/" + at + "/" + (attempt + 1), id, at, name, attempt + 1, PendingIntent.FLAG_UPDATE_CURRENT), when);
         }
         record(ctx, name, status, Math.max(0, now - at), at);
         // refresh the plan in its own short broadcast a few seconds from now
@@ -303,7 +347,7 @@ public final class VenusCore {
     // ------------------------------------------------------------ test + status
     static void armTest(Context ctx, int seconds) {
         long at = System.currentTimeMillis() + seconds * 1000L;
-        arm(ctx, pi(ctx, ACT_TEST, "test", "", at, "Test", 0, PendingIntent.FLAG_UPDATE_CURRENT), at, true);
+        armFire(ctx, pi(ctx, ACT_TEST, "test", "", at, "Test", 0, PendingIntent.FLAG_UPDATE_CURRENT), at);
     }
 
     static void notify(Context ctx, String title, String text, int id) {

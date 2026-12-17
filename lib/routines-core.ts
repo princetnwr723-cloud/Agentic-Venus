@@ -2,7 +2,7 @@
 import { nextRun, parseHuman, safeTz, validateSchedule, type Schedule } from "./schedule";
 
 export type NotifyPolicy = "always" | "changes" | "smart"; // changes = only when the result differs; smart = the agent stays silent when nothing is new
-export type RoutineMode = "auto" | "lite" | "agent";       // lite = web research only (fast, cheap); agent = full tools via the mission engine
+export type RoutineMode = "auto" | "lite" | "agent";       // lite = web research only (fast, cheap); agent = full tools via the mission engine; auto = agent
 export const CHANNEL_IDS = ["telegram", "whatsapp", "sms", "slackbot", "email", "webhook"];
 
 export type Routine = {

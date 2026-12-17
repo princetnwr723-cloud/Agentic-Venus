@@ -94,7 +94,7 @@ export function permsOf(l: Listing): string[] {
   if (!r) return [];
   const out = [
     `Runs ${scheduleText(r.schedule)} (your time zone).`,
-    r.mode === "lite" ? "Web research only." : r.mode === "agent" ? "Runs with full agent tools." : "Picks the lightest mode that can do the job.",
+    r.mode === "lite" ? "Web research only." : r.mode === "agent" ? "Runs with full agent tools." : "Runs with full agent tools (cloud computer, browser, connected apps).",
     r.allowWrites ? "May write or send (create, edit, post) through your connected accounts." : "Read-only: it cannot write, send or post anything.",
   ];
   if (l.needs?.length) out.push(`Needs these accounts connected in the chat: ${l.needs.map(connectorLabel).join(", ")}.`);

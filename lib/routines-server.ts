@@ -52,10 +52,14 @@ async function postChat(uid: string, chatId: string, msgs: Array<{ role: "user" 
   } catch { /* the chat may be gone; the run record keeps the result */ }
 }
 
+/**
+ * "auto" now means: the FULL agent. A routine runs with every tool the agent has (cloud computer shell, cloud browser, files, mail,
+ * connected apps, ...) so a task is never refused only because it needed one. "lite" (web research only: fast and cheap) is used
+ * only when the owner or a template asks for it explicitly.
+ */
 export function pickMode(r: Routine): "lite" | "agent" {
   if (r.mode === "lite" || r.mode === "agent") return r.mode;
-  if (r.allowWrites) return "agent";
-  return /\b(mail|gmail|inbox|e-?mail|github|repo|commit|notion|sheet|spreadsheet|calendar|slack|telegram|whatsapp|sms|call|phone|drive|crm|hubspot|linear|invoice|post|publish|send|reply|draft)\b/i.test(r.instructions) ? "agent" : "lite";
+  return "agent";
 }
 
 export function describeRoutine(r: Routine): string {
@@ -173,8 +177,9 @@ const SILENT_HINT = "\n\nIf there is nothing new, changed or worth the owner's a
 function liteInstructions(r: Routine, payload?: string) {
   return r.instructions + (r.notify && r.notify !== "always" ? SILENT_HINT : "") + eventBlock(payload);
 }
+const ROUTINE_TOOLS_HINT = "YOU HAVE THE FULL TOOLSET: use whatever the task needs and never say you cannot before you tried. Files, documents and data: terminal.run (your cloud computer: python, node, git, office and PDF tools). Websites, logins and forms: browser.run (the cloud browser; it works in the background, so call browser.status until it is finished and read its result before you finish). Also mail, calendar, connected apps (composio.*), research and the tool pack: find a tool with tools.search when unsure.";
 function agentGoal(r: Routine, payload?: string) {
-  return `SCHEDULED ROUTINE "${r.name}": an unattended recurring run. Nobody answers questions: decide and act.\n\nTASK:\n${r.instructions}${eventBlock(payload)}\n\nWhen finished, reply [[DONE:report]] with a short, concrete report.${
+  return `SCHEDULED ROUTINE "${r.name}": an unattended recurring run. Nobody answers questions: decide and act.\n\n${ROUTINE_TOOLS_HINT}\n\nTASK:\n${r.instructions}${eventBlock(payload)}\n\nWhen finished, reply [[DONE:report]] with a short, concrete report.${
     r.notify && r.notify !== "always" ? " If there is nothing new or worth the owner's attention, reply exactly [[DONE:[SILENT]]]." : ""
   }${r.allowWrites ? "" : " Do not write or send anything on your own: writing needs the owner's approval."}`;
 }
@@ -185,7 +190,7 @@ export async function runClaimed(c: ClaimOk, o: { deadline?: number } = {}): Pro
     if (c.mode === "agent") {
       const m = await startMission(uid, {
         chatId: r.chatId, goal: agentGoal(r, c.payload), maxCalls: 0, allowWrites: r.allowWrites === true,
-        notify: r.channels ?? [], maxSteps: 25, routine: { id: r.id, runId },
+        notify: r.channels ?? [], maxSteps: 40, routine: { id: r.id, runId },
       });
       await routineRef(uid, r.id).collection("runs").doc(runId).update({ missionId: m.id });
       await audit(uid, { kind: "routine_run", chatId: r.chatId, text: `${r.id}: ${clip(r.name, 80)} (${c.trigger}, mission ${m.id})` });

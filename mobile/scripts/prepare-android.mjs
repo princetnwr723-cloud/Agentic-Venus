@@ -25,6 +25,9 @@ const PERMS = [
   "android.permission.WAKE_LOCK",
   // scheduler: exact alarms, come back after a reboot, and ask to be exempt from battery saving
   "android.permission.SCHEDULE_EXACT_ALARM",
+  // Android 13+: granted automatically for apps whose job is to run things at a set time (no switch for the user to find).
+  // Google Play only allows this for alarm / calendar style apps: for a Play Store release check the current policy (the APK build is fine).
+  "android.permission.USE_EXACT_ALARM",
   "android.permission.RECEIVE_BOOT_COMPLETED",
   "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
   // Venus Dive: talk to Venus (speech recognition)
@@ -45,10 +48,12 @@ if (!xml.includes("AndroidForegroundService")) xml = xml.replace("</application>
 
 const SCHED_BLOCK = `
         <receiver android:name=".VenusAlarmReceiver" android:exported="false" />
+        <service android:name=".VenusSyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <receiver android:name=".VenusBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
