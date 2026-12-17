@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Archive, ShieldCheck, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, Lightbulb, MessageCircle, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
+import { Activity, Archive, ShieldCheck, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, Lightbulb, Maximize, MessageCircle, Minimize, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
 import "@/components/dashboard/workspace.css";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
@@ -68,6 +68,16 @@ export default function Sidebar({
   onArchive: (chatId: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void document.documentElement.requestFullscreen().catch(() => {});
+  };
   const [aboutOpen, setAboutOpen] = useState(false);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -494,6 +504,14 @@ export default function Sidebar({
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">{initial}</span>
               <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
+            </button>
+            <button
+              aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
+              title={isFullscreen ? "Exit full screen" : "Full screen"}
+              onClick={toggleFullscreen}
+              className="press relative z-20 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"
+            >
+              {isFullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
             </button>
             <button
               aria-label={theme === "dark" ? "Switch to light mode" : "Switch to night mode"}

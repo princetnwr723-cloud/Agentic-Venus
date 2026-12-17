@@ -1642,7 +1642,7 @@ export default function DashboardPage() {
     } finally { setRunningRoutineId(null); }
   }
 
-  if (authLoading || !user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
+  if (authLoading || !user) return <div className="flex h-dvh w-full items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
 
   const session: PcSession = activeChat ? sessions[activeChat.id] ?? EMPTY_SESSION : EMPTY_SESSION;
   const activeSandboxId = activeChat?.pcSandboxId ?? null;
@@ -1652,7 +1652,7 @@ export default function DashboardPage() {
   const coopOn = (activeChat as ChatX | null)?.cooperation === true;
 
   return (
-    <div className="flex h-screen bg-bg">
+    <div className="flex h-dvh w-full overflow-hidden bg-bg">
       <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />
 
       <div className="flex min-w-0 flex-1">
@@ -1704,7 +1704,7 @@ export default function DashboardPage() {
               ) : (
                 <>
                   <div className="vw-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-                    <div className="mx-auto max-w-2xl">
+                    <div className="mx-auto w-full max-w-[880px]">
                       <GateBanner uid={user!.uid} chatId={activeChat.id} name={activeChat.agentName} refreshKey={connectorsOpen} onConnect={() => setConnectorsOpen(true)} />
                       <ChatThread
                         chatId={activeChat.id}

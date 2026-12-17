@@ -13,7 +13,7 @@ export default function MobileTabs({ onSkills, onRoutines, onConnectors }: { onS
     { label: "Connectors", Icon: Shapes, onClick: onConnectors },
   ];
   return (
-    <nav aria-label="Dashboard" className="mx-auto flex w-full max-w-2xl justify-around px-2 pb-[max(0.5rem,var(--sab))] pt-1 lg:hidden">
+    <nav aria-label="Dashboard" className="flex w-full justify-around px-2 pb-[max(0.5rem,var(--sab))] pt-1 lg:hidden">
       {tabs.map(({ label, Icon, onClick, on }) => (
         <button
           key={label}
