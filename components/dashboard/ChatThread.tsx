@@ -278,11 +278,11 @@ export default function ChatThread({
               </div>
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
-                <div className="mt-0.5 w-8 shrink-0 max-md:hidden">
+                <div className="hidden">
                   {from ? <BotAvatar color={from.color} size={32} animate="hover" /> : !sameSpeaker && agentColor && <BotAvatar color={avatarFor(chatId ?? null, agentColor)} size={32} animate="hover" />}
                 </div>
                 <div className="min-w-0 flex-1">
-                {(from || (agentName && !sameSpeaker)) && <p className={`${from ? "" : "max-md:hidden "}mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold`}>{from ? from.name : agentName}</p>}
+                {(from || (agentName && !sameSpeaker)) && <p className={`${from ? "" : "hidden "}mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold`}>{from ? from.name : agentName}</p>}
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">
                 {segs ? (
                   <div className="w-full min-w-0 space-y-2.5">

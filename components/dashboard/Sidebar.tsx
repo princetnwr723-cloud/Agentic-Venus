@@ -147,7 +147,7 @@ export default function Sidebar({
         <button
           type="button"
           onClick={openDrawer}
-          className="glass press fixed left-3 top-[calc(var(--sat)+0.75rem)] z-30 flex items-center gap-2 rounded-full px-4 py-2.5 text-sm text-ink md:hidden"
+          className="glass press fixed left-3 top-[calc(var(--sat)+0.75rem)] z-30 flex items-center gap-2 rounded-full px-4 py-2.5 text-sm text-ink"
         >
           <Menu size={16} /> Chats
         </button>
@@ -156,7 +156,7 @@ export default function Sidebar({
       {/* phone: dark glass behind the open list */}
       <div
         onClick={closeDrawer}
-        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-sm transition-opacity duration-300 md:hidden ${
+        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-sm transition-opacity duration-300 ${
           drawer ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       />
@@ -167,7 +167,7 @@ export default function Sidebar({
           if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
-        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:z-auto md:h-screen md:w-[320px] md:max-w-none md:shrink-0 md:translate-x-0 md:border-r md:border-line ${
+        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-[360px] md:border-r md:border-line ${
           drawer ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -290,7 +290,7 @@ export default function Sidebar({
             <button
               aria-label="Close"
               onClick={closeDrawer}
-              className="press rounded-full p-1.5 text-muted md:hidden"
+              className="press rounded-full p-1.5 text-muted"
             >
               <X size={18} />
             </button>

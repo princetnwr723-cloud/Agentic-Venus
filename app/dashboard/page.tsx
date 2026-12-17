@@ -1653,13 +1653,13 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-screen bg-bg">
-      {!focusMode && <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />}
+      <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} />
 
       <div className="flex min-w-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {activeChat && (
             <ChatHeader
-              name={activeChat.agentName} color={activeChat.agentColor} focusMode={focusMode} onToggleFocus={() => setFocusMode((v) => !v)}
+              name={activeChat.agentName} color={activeChat.agentColor}
               onIdentity={() => setIdentityOpen(true)}
               onSkills={() => router.push(`/skills?chat=${activeChat.id}`)} onRuns={() => router.push("/runs")} onVpassword={() => router.push(`/vpassword?chat=${activeChat.id}`)}
               onConnectors={() => setConnectorsOpen(true)} hasConnectors={connectedNames.length > 0}

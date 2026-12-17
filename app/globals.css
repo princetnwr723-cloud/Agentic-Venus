@@ -720,20 +720,18 @@ body {
 body { top: 0 !important; }
 font[style] { background: transparent !important; box-shadow: none !important; }
 
-/* ---- phone chat screen: floating header over blur, buddy on top, grey/blue bubbles ---- */
-@media (max-width: 767px) {
-  .vw-top { position: absolute; inset: 0 0 auto; z-index: 30; display: flex; align-items: flex-start; gap: 8px; padding: calc(var(--sat) + 10px) 14px 36px; pointer-events: none; }
-  .vw-top::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgb(0 0 0 / .75), transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
-  .vw-top button { pointer-events: auto; }
-  .vw-orb { position: relative; display: flex; width: 48px; height: 48px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 999px; color: #fff; background: rgb(70 70 74 / .55); border: 1px solid rgb(255 255 255 / .08); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
-  .vw-orb-on { background: rgb(255 255 255 / .22); }
-  .vw-lines { width: 22px; height: 9px; border-block: 2.5px solid currentColor; border-radius: 1px; }
-  .vw-buddy { position: absolute; left: 50%; top: calc(var(--sat) + 4px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
-  .vw-buddy.press:active { transform: translateX(-50%) scale(.95); }
-  .vw-name { position: relative; margin-top: -8px; max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 999px; padding: 4px 16px; font-size: 15px; font-weight: 600; color: #fff; background: rgb(60 60 64 / .72); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-  .vw-scroll { padding-top: calc(var(--sat) + 128px); }
-  .vw-note { margin-top: calc(var(--sat) + 116px); }
-  .vw-bot { background: #202022 !important; color: #f2f2f3; border-color: transparent !important; box-shadow: none !important; }
-  .vw-me { background: #0a73e8 !important; box-shadow: none !important; }
-  .vw-box { background: rgb(36 36 38 / .85) !important; }
-}
+/* ---- chat screen: floating header (all screen sizes) over blur, buddy on top, grey/blue bubbles ---- */
+.vw-top { position: absolute; inset: 0 0 auto; z-index: 30; display: flex; align-items: flex-start; gap: 8px; padding: calc(var(--sat) + 10px) 14px 36px; pointer-events: none; }
+.vw-top::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgb(0 0 0 / .75), transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.vw-top button { pointer-events: auto; }
+.vw-orb { position: relative; display: flex; width: 48px; height: 48px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 999px; color: #fff; background: rgb(70 70 74 / .55); border: 1px solid rgb(255 255 255 / .08); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); }
+.vw-orb-on { background: rgb(255 255 255 / .22); }
+.vw-lines { width: 22px; height: 9px; border-block: 2.5px solid currentColor; border-radius: 1px; }
+.vw-buddy { position: absolute; left: 50%; top: calc(var(--sat) + 4px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+.vw-buddy.press:active { transform: translateX(-50%) scale(.95); }
+.vw-name { position: relative; margin-top: -8px; max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 999px; padding: 4px 16px; font-size: 15px; font-weight: 600; color: #fff; background: rgb(60 60 64 / .72); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.vw-scroll { padding-top: calc(var(--sat) + 128px); }
+.vw-note { margin-top: calc(var(--sat) + 116px); }
+.vw-bot { background: #202022 !important; color: #f2f2f3; border-color: transparent !important; box-shadow: none !important; }
+.vw-me { background: #0a73e8 !important; box-shadow: none !important; }
+.vw-box { background: rgb(36 36 38 / .85) !important; }
