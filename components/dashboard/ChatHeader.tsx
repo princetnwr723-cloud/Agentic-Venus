@@ -146,6 +146,10 @@ export default function ChatHeader({
             <span className="vw-name">{name}</span>
           </button>
           <div className="ml-auto flex gap-2">
+            <button type="button" onClick={onPc} aria-label={pcLabel} title={pcLabel} aria-pressed={pcOpen} className={`vw-orb press ${pcOpen ? "vw-orb-on" : ""}`}>
+              <Globe size={22} />
+              {hasComputer && !pcPaused && <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+            </button>
             <button type="button" onClick={() => setSheet(true)} aria-label="All tools" className="vw-orb press">
               <MoreHorizontal size={22} />
               {hiddenDot && <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-gold" />}

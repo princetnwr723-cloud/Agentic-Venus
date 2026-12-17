@@ -13,7 +13,6 @@ import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce } from "@/lib/billing-client";
 import { lastActivity, listChats, createChat, appendChatMessages, updateChatMessages, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
-import MobileTabs from "@/components/dashboard/MobileTabs";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
@@ -1750,13 +1749,6 @@ export default function DashboardPage() {
                 </>
               )}
             </>
-          )}
-          {activeChat && (
-            <MobileTabs
-              onSkills={() => router.push(`/skills?chat=${activeChat.id}`)}
-              onRoutines={() => setRoutinesOpen(true)}
-              onConnectors={() => setConnectorsOpen(true)}
-            />
           )}
         </div>
 
