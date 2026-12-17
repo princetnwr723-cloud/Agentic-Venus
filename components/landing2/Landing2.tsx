@@ -52,6 +52,7 @@ export default function Landing2() {
     <main ref={root} className="l2 l3" style={{ "--brand": brand } as React.CSSProperties}>
       <Nav signedIn={!!user} onDownload={download} onSignin={signin} onPrimary={primary} />
       <Hero onRun={run} />
+      <div className="l5-light">
       <Jobs />
       <Independent />
       <BringAI />
@@ -67,6 +68,7 @@ export default function Landing2() {
       />
       <Faq />
       <Download />
+      </div>
       <Closing signedIn={!!user} onPrimary={primary} />
       <Footer />
     </main>

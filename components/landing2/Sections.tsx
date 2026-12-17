@@ -200,24 +200,32 @@ export function Rings() {
 
 /* ---------- three steps ---------- */
 export function Steps3() {
+  const [step, setStep] = useState(0);
+  const steps = [
+    ["Connect your AI", "Use your own API key or your ChatGPT plan."],
+    ["Hire a teammate", "Pick a ready-made coworker or describe the job yourself."],
+    ["Teammates get the job done", "They work on their own computer and come back only for decisions."],
+  ];
+  const ai = [["ChatGPT plan", "chatgpt.com"], ["Claude API key", "anthropic.com"], ["Google API key", "gemini.google.com"], ["OpenRouter API key", "openrouter.ai"]];
   return (
     <section className="l2-sec">
-      <div className="l2-wrap">
-        <h2 className="l2-h2">From idea to done,<br />in three steps.</h2>
-        <div className="l2-flow">
-          <span className="say">&ldquo;Chase my unpaid invoices&rdquo;</span>
-          <i className="line" />
-          <span className="mid"><BotAvatar color={av("bd.cw-orange:#fb923c")} size={38} />Accounting</span>
-          <i className="line" />
-          <span className="end">3 reminders sent</span>
+      <div className="l2-wrap l6-steps">
+        <div>
+          <h2 className="l2-h2">Three simple steps<br />to start for free.</h2>
+          {steps.map(([t, d], i) => (
+            <div key={t} className="l6-step">
+              <button type="button" aria-expanded={step === i} onClick={() => setStep(i)}><i>{i + 1}</i>{t}</button>
+              {step === i && <p>{d}</p>}
+            </div>
+          ))}
+          <a className="l6-cta" href="/login?mode=signup">Start now for free ›</a>
         </div>
-        <div className="l2-steps">
-          {[
-            ["1", "Say it", "Write the job the way you would to a person. No setup, no flows to draw."],
-            ["2", "Connect what it needs", "Pick the apps once. A coworker starts only when its tools are connected."],
-            ["3", "Check in when you like", "It works on its own computer and comes back only for decisions."],
-          ].map(([n, t, d]) => (
-            <div key={n} className="l2-step"><span className="n">{n}</span><div><h3>{t}</h3><p>{d}</p></div></div>
+        <div className="l6-panel">
+          <h3>AI providers</h3>
+          <p>What your teammates run on.</p>
+          {ai.map(([n, d]) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <div key={n}><img src={`https://www.google.com/s2/favicons?domain=${d}&sz=64`} alt="" /><b>{n}</b><span>Connect</span></div>
           ))}
         </div>
       </div>

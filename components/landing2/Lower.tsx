@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Apple, Check, Globe, Minus, Monitor, Plus, Terminal } from "lucide-react";
+import { Check, Globe, Minus, Plus, } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { Brand } from "@/components/landing2/Top";
@@ -67,16 +67,21 @@ export function Pricing({ current, onFree, onPaid }: { current: PlanId | null; o
 
 /* ---------- faq ---------- */
 export function Faq() {
-  const [open, setOpen] = useState<number | null>(0);
+  const [open, setOpen] = useState<number | null>(null);
+  const [tab, setTab] = useState(0);
+  const TABS = [["General", [0, 5]], ["How it works", [1, 2, 3]], ["Plans & billing", [4]]] as const;
   return (
     <section className="l2-sec" id="faq">
-      <div className="l2-wrap l2-faq">
+      <div className="l2-wrap l5-faq">
         <div>
-          <h2 className="l2-h2">Questions,<br />answered.</h2>
+          <h2 className="l2-h2">Frequently asked questions.</h2>
           <p className="l2-lead">Something missing? The <Link href="/docs" style={{ textDecoration: "underline" }}>docs</Link> go deeper.</p>
         </div>
-        <div>
-          {FAQ.map((f, i) => (
+        <div className="l5-tabs">
+          {TABS.map(([n], i) => <button key={n} type="button" aria-pressed={tab === i} onClick={() => { setTab(i); setOpen(null); }}>{n}</button>)}
+        </div>
+        <div className="l5-list">
+          {TABS[tab][1].map((i) => [FAQ[i], i] as const).map(([f, i]) => (
             <div key={f.q} className={`l2-qa${open === i ? " open" : ""}`}>
               <button type="button" className="l2-q" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
                 {f.q}<Plus size={22} />
@@ -91,8 +96,9 @@ export function Faq() {
 }
 
 /* ---------- download ---------- */
+const logo = (src: string) => <img src={src} alt="" width={40} height={40} />; // eslint-disable-line @next/next/no-img-element
 const OS_ICON: Record<string, React.ReactNode> = {
-  web: <Globe size={40} />, mac: <Apple size={40} />, win: <Monitor size={40} />, linux: <Terminal size={40} />,
+  web: <Globe size={40} />, mac: logo("https://cdn.simpleicons.org/apple"), win: logo("https://www.google.com/s2/favicons?domain=microsoft.com&sz=128"), linux: logo("https://cdn.simpleicons.org/linux/000000"),
 };
 
 export function Download() {

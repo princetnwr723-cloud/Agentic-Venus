@@ -29,12 +29,10 @@ export function Jobs() {
         <div className="l3-jobs">
           {JOBS.map((j) => (
             <article key={j.title} className="l3-job">
-              <div className="l3-board">
-                <div className="l4-slab"><BotAvatar color={av(j.color)} size={104} /><span className="l4-tile t1">✉</span><span className="l4-tile t2">▦</span><span className="l4-tile t3">✓</span></div>
-                <div className="l3-board-head"><BotAvatar color={av(j.color)} size={34} /><b>{j.bot}</b><span className="l3-live"><i />Working</span></div>
-                {j.rows.map(([k, v]) => (
-                  <div key={k} className="l3-kv"><span>{k}</span><div>{v}</div></div>
-                ))}
+              <div className="l6-art">
+                <span className="l6-app a"><img src="https://logos.composio.dev/api/gmail" alt="Gmail" /></span>
+                <span className="l6-bot"><BotAvatar color={av(j.color)} size={110} /><b>{j.bot}</b></span>
+                <span className="l6-app b"><img src="https://logos.composio.dev/api/slack" alt="Slack" /></span>
               </div>
               <h3>{j.title}</h3>
               <p>{j.body}</p>
@@ -73,14 +71,11 @@ export function Independent() {
             <BotAvatar color={av("bd.cw-orange:#f5a524")} size={110} />
             <b className="l4-profile-name">Finance</b>
             <small>Invoices, reminders, payments</small>
-            <div className="l4-stats">
-              {[["Apps", "6"], ["Skills", "12"], ["Memory", "On"], ["Routines", "3"]].map(([k, v]) => (
-                <span key={k}><b>{v}</b>{k}</span>
-              ))}
-            </div>
-            {["Gmail connected", "Sheets connected", "Stripe connected"].map((r) => (
-              <div key={r} className="l3-prov"><span className="l3-dot" /><div><b>{r}</b></div><span className="l3-ok">Ready</span></div>
-            ))}
+            <div className="l6-btns">{["Apps","Skills","Knowledge","Routines"].map((t) => <span key={t}>{t}</span>)}</div>
+            <div className="l6-row">Files <span>›</span></div>
+            <div className="l6-row">Database <span>›</span></div>
+            <div className="l6-screen"><small>● Working on its computer</small><div><img src="https://logos.composio.dev/api/stripe" alt="Stripe" />Invoices</div></div>
+            <div className="l6-btns two"><span>Activity</span><span>Settings</span></div>
             <div className="l4-profile-input">Message Finance…</div>
           </aside>
         </div>
@@ -157,6 +152,8 @@ export function TeamsRoutines() {
 
 const TOOLS = ["Gmail", "Slack", "GitHub", "Notion", "Google Drive", "HubSpot", "Stripe", "Linear", "Calendar", "Sheets", "WhatsApp", "MCP servers"];
 
+const LOGOS = ["gmail","slack","notion","stripe","hubspot","googlecalendar","linkedin","shopify","twitter","instagram","youtube","whatsapp","figma","outlook","googledrive","github"];
+
 export function Integrations() {
   return (
     <section className="l2-sec">
@@ -164,8 +161,11 @@ export function Integrations() {
         <p className="l2-eyebrow">Your tools</p>
         <h2 className="l2-h2" style={{ marginTop: 14 }}><span className="l4-chip light"><BotAvatar color={av("bd.cw-blue:#2f6df6")} size={40} />Teammates</span> work in the apps<br />you already use.</h2>
         <p className="l2-lead" style={{ marginInline: "auto" }}>Connect an app once and every teammate can use it. No connector for a tool? It opens it on its own computer, the way you would.</p>
-        <div className="l3-tools">
-          {TOOLS.map((t) => <span key={t} className="l3-tool">{t}</span>)}
+        <div className="l5-tiles">
+          {LOGOS.map((l) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <span key={l}><img src={`https://logos.composio.dev/api/${l}`} alt={l} loading="lazy" /></span>
+          ))}
         </div>
         <p className="l3-more">Ready-made coworkers, skills and routines are waiting in the <Link href="/marketplace?tab=bots">Marketplace</Link>.</p>
       </div>

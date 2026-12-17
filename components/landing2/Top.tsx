@@ -57,6 +57,7 @@ export function Nav({ signedIn, onDownload, onSignin, onPrimary }: { signedIn: b
         <div className="l2-nav-right">
           <span className="l2-hide-m"><LanguageSwitcher /></span>
           {!signedIn && <button type="button" className="l2-pill l2-hide-m" onClick={onSignin}>Sign in</button>}
+          {!signedIn && <Link className="l2-link l2-hide-m" href="/login?mode=signin">Open web app</Link>}
           <button type="button" className="l2-pill white" onClick={signedIn ? onPrimary : onDownload}>{signedIn ? "Dashboard" : "Download"}</button>
           <button type="button" className="l2-burger" aria-label="Menu" onClick={() => setMobile((v) => !v)}>{mobile ? <X size={20} /> : <Menu size={20} />}</button>
         </div>
@@ -112,7 +113,7 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
       <Roamers />
       <div className="l2-wrap">
         <span className="l2-badge"><b>NEW</b> Android app on the way · Free to start on your own AI key</span>
-        <h1 className="l2-h1">Give every job a <span className="l4-chip"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={44} />teammate</span><br />that runs on the AI you already pay for.</h1>
+        <h1 className="l2-h1">Meet AI <span className="l4-chip"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={44} />Teammates</span><br />that get the job done.</h1>
         <p className="l2-sub">Give each teammate a job. It works in your browser and real apps like Gmail and Slack, starts on its own at the exact minute, and asks before anything sends, posts or pays.</p>
 
         <div className="l2-prompt">
@@ -135,7 +136,13 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
             <button key={p} type="button" className="l2-idea" onClick={() => { setEditing(true); setMine(p); }}>{p}</button>
           ))}
         </div>
-        <p className="l2-works">Works with Claude, ChatGPT, Gemini, Grok and DeepSeek. Free to start.</p>
+        <p className="l2-works">Works with the AI you already pay for</p>
+        <div className="l5-ai">
+          {[["Claude","anthropic.com"],["ChatGPT","chatgpt.com"],["Gemini","gemini.google.com"],["Grok","x.ai"],["DeepSeek","deepseek.com"]].map(([n, d]) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <span key={n}><img src={`https://www.google.com/s2/favicons?domain=${d}&sz=64`} alt="" />{n}</span>
+          ))}
+        </div>
 
         <AppWindowM />
       </div>
