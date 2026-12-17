@@ -92,7 +92,7 @@ html[data-theme="light"] .vw-glow::before { opacity: 0.22; }
 /* ---------------- message box + bubbles ---------------- */
 .vw-box { border-radius: 30px !important; border-color: var(--vw-hair) !important; background: var(--vw-glass) !important; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 30px 80px -40px rgb(91 76 245 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.06) !important; }
 .vw-box:focus-within { border-color: rgb(var(--c-gold) / 0.55) !important; }
-.vw-me { background: var(--vw-warm) !important; box-shadow: 0 12px 32px -14px rgb(255 111 174 / 0.7) !important; border-bottom-right-radius: 8px !important; }
+.vw-me { background: #0a84ff !important; box-shadow: none !important; border-bottom-right-radius: 22px !important; }
 .vw-head { background: rgb(var(--c-bg) / 0.72) !important; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom-color: var(--vw-hair) !important; }
 
 @keyframes vw-pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
@@ -110,3 +110,21 @@ html[data-theme="light"] .vw-glow::before { opacity: 0.22; }
 .vw-tpl.is-video .vw-thumb { aspect-ratio: 16 / 9; }
 .vw-pill svg { flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .vw-tpl { transition: none; } }
+
+/* ---------------- Muse-style dashboard sidebar ----------------
+   Compact tabs on top, coworkers get more than half the height.
+   PC/tablet: the sidebar stays open. Phone: it slides in as a drawer. */
+.vs-aside { background: rgb(var(--c-panel)); }
+html[data-theme="light"] .vs-aside { background: #f7f7f9; }
+.vs-brand { display: flex; align-items: center; gap: 10px; padding: 12px 16px 2px; }
+.vs-brand b { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; color: rgb(var(--c-ink)); }
+.vs-tabs-label { padding: 12px 16px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: rgb(var(--c-faint)); }
+.vs-nav { height: 40px; padding: 0 12px; border-radius: 12px; font-size: 15px; color: rgb(var(--c-ink) / 0.85); }
+.vs-nav:hover, .vs-nav[aria-expanded="true"] { background: rgb(var(--c-ink) / 0.06); }
+.vs-nav.on { background: rgb(var(--c-ink) / 0.08); font-weight: 600; color: rgb(var(--c-ink)); }
+.vs-ic { width: 26px; height: 26px; background: transparent; color: rgb(var(--c-muted)); }
+.vs-nav:hover .vs-ic, .vs-nav.on .vs-ic { background: transparent; color: rgb(var(--c-ink)); }
+.vs-search { height: 40px; border-radius: 12px; }
+.vs-ws { height: 40px; }
+.vs-new { width: 40px; height: 40px; box-shadow: none; }
+.vs-coworkers { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }

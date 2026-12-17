@@ -125,7 +125,6 @@ export default function ChatHeader({
 
   const hiddenDot = defs.some((d) => d.key !== "pc" && d.dot);
 
-  const pcDef = byKey.get("pc") as Def;
 
   // pick a tool: the sheet / popover slides away first, then the tool opens
   const pick = (fn: () => void) => {
@@ -137,7 +136,7 @@ export default function ChatHeader({
     <>
       <PaymentApprovals />
       <header className="vw-top">
-          <button type="button" onClick={openDrawer} aria-label="Chats" className="vw-orb press">
+          <button type="button" onClick={openDrawer} aria-label="Chats" className="vw-orb press md:invisible">
             <span className="vw-lines" />
           </button>
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
@@ -145,10 +144,6 @@ export default function ChatHeader({
             <span className="vw-name">{name}</span>
           </button>
           <div className="ml-auto flex gap-2">
-            <button type="button" onClick={pcDef.onClick} aria-label={pcDef.label} className={`vw-orb press ${pcDef.active ? "vw-orb-on" : ""}`}>
-              <Globe size={21} />
-              {pcDef.dot && <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-gold" />}
-            </button>
             <button type="button" onClick={() => setSheet(true)} aria-label="All tools" className="vw-orb press">
               <MoreHorizontal size={22} />
               {hiddenDot && <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-gold" />}

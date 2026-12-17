@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Archive, ShieldCheck, Brain, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
+import { Activity, Archive, ShieldCheck, Check, CreditCard, ChevronDown, ChevronsUpDown, Inbox, LayoutGrid, Lightbulb, MessageCircle, MoreHorizontal, Pencil, Key, LogOut, Menu, Moon, Plug, Plus, Search, Settings, Store, Sun, User, X } from "lucide-react";
 import "@/components/dashboard/workspace.css";
 import BotAvatar from "@/components/BotAvatar";
 import { byRecent, lastActivity, type Chat } from "@/lib/chats";
@@ -156,7 +156,7 @@ export default function Sidebar({
       {/* phone: dark glass behind the open list */}
       <div
         onClick={closeDrawer}
-        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-sm transition-opacity duration-300 ${
+        className={`fixed inset-0 z-40 bg-black/55 backdrop-blur-sm transition-opacity duration-300 md:hidden ${
           drawer ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       />
@@ -167,10 +167,11 @@ export default function Sidebar({
           if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
-        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:max-w-[360px] md:border-r md:border-line ${
+        className={`vs-aside glass-m fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:z-auto md:w-[320px] md:max-w-none md:shrink-0 md:translate-x-0 md:border-r md:border-line ${
           drawer ? "translate-x-0" : "-translate-x-full"
         }`}
       >
+        <div className="vs-brand"><b>AgenticVenus</b></div>
         {/* workspace pill + new chat */}
         <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-[calc(var(--sat)+0.875rem)] md:pt-3.5">
           <div className="relative min-w-0">
@@ -290,15 +291,16 @@ export default function Sidebar({
             <button
               aria-label="Close"
               onClick={closeDrawer}
-              className="press rounded-full p-1.5 text-muted"
+              className="press rounded-full p-1.5 text-muted md:hidden"
             >
               <X size={18} />
             </button>
           </div>
         </div>
 
-        {/* search + the main buttons: Inbox, Marketplace, Connectors, Runs, and More (Artifacts and the rest) */}
-        <div className="space-y-1 px-3 pb-2">
+        {/* search + tabs, Muse-style: a short tab list, everything else lives in More,
+            so the coworkers below keep more than half the sidebar */}
+        <div className="px-3 pb-1">
           <label className="vs-search">
             <Search size={17} className="shrink-0" />
             <input
@@ -310,25 +312,28 @@ export default function Sidebar({
             />
             <kbd className="hidden md:inline">Ctrl K</kbd>
           </label>
-          <div className="space-y-0.5 pt-1">
+          <p className="vs-tabs-label">Tabs</p>
+          <div className="space-y-0.5">
+            <button type="button" onClick={closeDrawer} className="vs-nav on press">
+              <span className="vs-ic"><MessageCircle size={17} /></span>
+              Main chat
+            </button>
             <button type="button" onClick={() => { setInboxOpen(true); closeDrawer(); }} className="vs-nav press">
-              <span className="vs-ic"><Inbox size={16} /></span>
+              <span className="vs-ic"><Inbox size={17} /></span>
               Inbox
               {inboxCount > 0 && <span className="vs-badge">{inboxCount}</span>}
             </button>
-            {([
-              { key: "marketplace", label: "Marketplace", icon: <Store size={16} />, go: () => router.push("/marketplace") },
-              { key: "connectors", label: "Connectors", icon: <Plug size={16} />, go: () => router.push("/connectors") },
-              { key: "runs", label: "Runs", icon: <Activity size={16} />, go: () => router.push("/runs") },
-            ] as const).map((l) => (
-              <button key={l.key} type="button" onClick={() => { closeDrawer(); l.go(); }} className="vs-nav press">
-                <span className="vs-ic">{l.icon}</span>
-                {l.label}
-              </button>
-            ))}
+            <button type="button" onClick={() => { setHubOpen(true); closeDrawer(); }} className="vs-nav press">
+              <span className="vs-ic"><LayoutGrid size={17} /></span>
+              Artifacts
+            </button>
+            <button type="button" onClick={() => { closeDrawer(); router.push(activeId ? `/skills?chat=${activeId}` : "/skills"); }} className="vs-nav press">
+              <span className="vs-ic"><Lightbulb size={17} /></span>
+              Ideas
+            </button>
             <div className="relative">
               <button type="button" onClick={() => setMoreOpen((v) => !v)} aria-haspopup="menu" aria-expanded={moreOpen} className="vs-nav press">
-                <span className="vs-ic"><MoreHorizontal size={16} /></span>
+                <span className="vs-ic"><MoreHorizontal size={17} /></span>
                 More
                 <ChevronDown size={14} className={`ml-auto transition-transform ${moreOpen ? "rotate-180" : ""}`} />
               </button>
@@ -337,8 +342,9 @@ export default function Sidebar({
                   <div className="fixed inset-0 z-20" onClick={() => setMoreOpen(false)} />
                   <div role="menu" className="vs-more">
                     {([
-                      { key: "artifacts", label: "Artifacts", hint: "Websites and apps from all chats", icon: <LayoutGrid size={16} />, first: true, go: () => setHubOpen(true) },
-                      { key: "skills", label: "Memory & Skills", hint: "What your coworker knows", icon: <Brain size={16} />, first: false, go: () => router.push(activeId ? `/skills?chat=${activeId}` : "/skills") },
+                      { key: "connectors", label: "Connectors", hint: "Link your tools", icon: <Plug size={16} />, first: true, go: () => router.push("/connectors") },
+                      { key: "marketplace", label: "Marketplace", hint: "Coworkers and skills", icon: <Store size={16} />, first: false, go: () => router.push("/marketplace") },
+                      { key: "runs", label: "Runs", hint: "Background tasks", icon: <Activity size={16} />, first: false, go: () => router.push("/runs") },
                       { key: "control", label: "Control Center", hint: "Live view and rules", icon: <ShieldCheck size={16} />, first: false, go: () => router.push("/control") },
                     ] as const).map((m) => (
                       <button key={m.key} type="button" role="menuitem" className={m.first ? "first" : ""} onClick={() => { setMoreOpen(false); closeDrawer(); m.go(); }}>
@@ -353,7 +359,8 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* coworkers */}
+        {/* coworkers: more than half the sidebar height */}
+        <div className="vs-coworkers">
         <div className="flex items-center justify-between px-5 pb-1 pt-3">
           <span className="text-[13px] font-medium text-muted">Coworkers</span>
           <button type="button" aria-label="Add a coworker" title="Add a coworker" onClick={onNewChat} className="press rounded-full p-1 text-muted hover:bg-panel2 hover:text-ink">
@@ -361,7 +368,7 @@ export default function Sidebar({
           </button>
         </div>
 
-        <nav key={drawer ? "open" : "closed"} className="flex-1 overflow-y-auto px-2 pb-2">
+        <nav key={drawer ? "open" : "closed"} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {chats.length === 0 && (
             <p className="px-4 py-6 text-center text-xs text-faint">
               No chats yet — hit + to bring on your first teammate.
@@ -426,6 +433,7 @@ export default function Sidebar({
             );
           })}
         </nav>
+        </div>
 
         <div className="relative border-t border-line px-4 py-3.5 pb-[calc(0.875rem+var(--sab))] md:pb-3.5">
           {menuOpen && (
@@ -486,6 +494,14 @@ export default function Sidebar({
             >
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">{initial}</span>
               <span className="min-w-0 flex-1 truncate text-sm text-ink">{label}</span>
+            </button>
+            <button
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to night mode"}
+              title={theme === "dark" ? "Light mode" : "Night mode"}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              className="press relative z-20 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-panel2 hover:text-ink"
+            >
+              {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             <button
               aria-label="Settings"

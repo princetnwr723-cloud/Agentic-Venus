@@ -16,10 +16,10 @@ html[data-theme="dark"] {
 }
 
 html[data-theme="light"] {
-  --c-bg: 245 245 249;
+  --c-bg: 255 255 255;
   --c-panel: 255 255 255;
-  --c-panel2: 238 238 245;
-  --c-line: 223 223 233;
+  --c-panel2: 240 240 244;
+  --c-line: 230 230 236;
   --c-ink: 18 18 26;
   --c-muted: 98 98 114;
   --c-faint: 140 140 156;
