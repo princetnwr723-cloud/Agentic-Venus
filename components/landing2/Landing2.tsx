@@ -9,6 +9,8 @@ import { Nav, Hero } from "@/components/landing2/Top";
 import { Duo, GateDemo, Steps3 } from "@/components/landing2/Sections";
 import { Jobs, Independent, BringAI, TeamsRoutines, Integrations } from "@/components/landing2/Jobs";
 import { Pricing, Faq, Download, Closing, Footer } from "@/components/landing2/Lower";
+import SeeItWork from "@/components/landing2/SeeItWork";
+import { track } from "@/lib/analytics";
 import "@/components/landing2/landing2.css";
 
 export const PROMPT_KEY = "av:landing-prompt";
@@ -43,6 +45,7 @@ export default function Landing2() {
   }, []);
 
   // the PC app has no use for the marketing page: signed out, it starts at the login page
+  useEffect(() => { track("visitor", { page: "landing" }); }, []);
   useEffect(() => {
     if (!loading && !user && "venusDesktop" in window) router.replace("/login");
   }, [user, loading, router]);
@@ -62,6 +65,7 @@ export default function Landing2() {
       <Nav signedIn={!!user} onDownload={download} onSignin={signin} onPrimary={primary} />
       <Hero onRun={run} />
       <div className="l5-light">
+      <SeeItWork />
       <Jobs />
       <Independent />
       <BringAI />

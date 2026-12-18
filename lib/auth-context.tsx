@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { installSecureFetch } from "@/lib/secure-fetch";
+import { track } from "@/lib/analytics";
 
 type AuthState = {
   user: User | null;
@@ -27,6 +28,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(giveUp);
       setUser(u);
       setLoading(false);
+      if (u) { try { const k = `av:login-tracked:${u.uid}`; if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, "1"); track("login"); } } catch { /* ignore */ } }
     });
     return () => { clearTimeout(giveUp); unsubscribe(); };
   }, []);

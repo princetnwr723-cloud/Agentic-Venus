@@ -92,7 +92,7 @@ export default function ChatGptSignIn() {
     setBusy(false);
   }
 
-  if (!status) return null;
+  if (!status) return <div className="mb-3 flex items-center gap-2 rounded-lg border border-line p-3 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> Checking ChatGPT sign-in…</div>;
 
   return (
     <div className="mb-3 rounded-lg border border-line p-3">

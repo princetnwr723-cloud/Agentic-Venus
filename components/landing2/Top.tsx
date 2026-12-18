@@ -114,7 +114,7 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
       <div className="l2-wrap">
         <span className="l2-badge"><b>NEW</b> Android app on the way · Free to start on your own AI key</span>
         <h1 className="l2-h1">Meet AI <span className="l4-chip"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={44} />Teammates</span><br />that get the job done.</h1>
-        <p className="l2-sub">Give each teammate a job. It works in your browser and real apps like Gmail and Slack, starts on its own at the exact minute, and asks before anything sends, posts or pays.</p>
+        <p className="l2-sub">Connect Gmail. Your teammate finds the work and asks — just say yes. It runs on the AI you already pay for, and nothing sends, posts or pays without your approval.</p>
 
         <div className="l2-prompt">
           <textarea

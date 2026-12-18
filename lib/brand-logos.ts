@@ -77,7 +77,16 @@ const ROWS: Row[] = [
   ["pinterest", "Pinterest", "pinterest", "pinterest.com", "#E60023"],
   ["threads", "Threads", "threads", "threads.net", "#111111"],
   ["openai chatgpt", "OpenAI", "openai", "openai.com", "#10A37F"],
-  ["anthropic claude", "Claude", "anthropic", "anthropic.com", "#D97757"],
+  ["anthropic claude", "Claude", "anthropic", "claude.ai", "#D97757"],
+  ["gemini google_gemini", "Gemini", "gemini", "gemini.google.com", "#4796E3"],
+  ["grok xai", "xAI (Grok)", "xai", "x.ai", "#111111"],
+  ["openrouter", "OpenRouter", "openrouter", "openrouter.ai", "#6566F1"],
+  ["mistral", "Mistral", "mistral", "mistral.ai", "#FF7000"],
+  ["cohere", "Cohere", "cohere", "cohere.com", "#39594D"],
+  ["perplexity", "Perplexity", "perplexity", "perplexity.ai", "#20808D"],
+  ["groq", "Groq", "groq", "groq.com", "#F55036"],
+  ["deepseek", "DeepSeek", "deepseek", "deepseek.com", "#4D6BFE"],
+  ["e2b", "E2B", "e2b", "e2b.dev", "#FF8800"],
   ["supabase", "Supabase", "supabase", "supabase.com", "#3ECF8E"],
   ["vercel", "Vercel", "vercel", "vercel.com", "#111111"],
   ["wikipedia", "Wikipedia", "wikipedia", "wikipedia.org", "#4B4B4B"],
@@ -150,9 +159,14 @@ export function brandOrBuiltin(name: string, input?: Record<string, unknown>): B
 /** Tools that are the agent's own bookkeeping: they never get a chip. */
 export const HIDDEN_TOOL = /^(plan|tools|memory|profile|recall|skill|proactive|mission|goal|routine|brain|learn)[._]|^composio[._](search|apps)$/i;
 
+// Logos bundled with the app (public/logos/<slug>.svg): onboarding and the landing demo must never
+// depend on an outside server to look professional. Other brands still load from the fixed hosts below.
+const LOCAL_LOGOS = new Set(["gmail", "googlecalendar", "googlesheets", "slack", "notion", "github", "openai", "anthropic", "gemini", "openrouter", "e2b", "xai", "mistral", "cohere", "perplexity", "groq", "deepseek"]);
+
 export function logoUrls(b: Brand | null): string[] {
   if (!b) return [];
   const out: string[] = [];
+  if (b.slug && LOCAL_LOGOS.has(b.slug)) out.push(`/logos/${b.slug}.svg`);
   if (b.slug && /^[a-z0-9_-]{1,40}$/.test(b.slug)) out.push(`https://logos.composio.dev/api/${b.slug}`);
   if (b.domain && /^[a-z0-9.-]{3,60}$/.test(b.domain)) out.push(`https://www.google.com/s2/favicons?domain=${b.domain}&sz=128`);
   return out;

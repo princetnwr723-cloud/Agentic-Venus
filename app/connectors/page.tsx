@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import ComposioHub from "@/components/connectors/ComposioHub";
+import { track } from "@/lib/analytics";
 
 function Inner() {
   const { user, loading } = useAuth();
@@ -20,6 +21,7 @@ function Inner() {
   useEffect(() => {
     if (!user || !justConnected || kicked.current === justConnected) return;
     kicked.current = justConnected;
+    track("tool_connected", { tool: justConnected });
     void (async () => {
       try {
         const res = await fetch("/api/watchers", {

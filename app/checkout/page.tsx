@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Loader2, Lock } from "lucide-react";
 import Logo from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
 import { fullName, isPaid, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
+import { track } from "@/lib/analytics";
 
 type Phase = "idle" | "opening" | "waiting" | "done" | "error";
 
@@ -88,6 +89,7 @@ export default function CheckoutPage() {
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.url) throw new Error(d?.error || "Could not start the checkout.");
       // Gumroad checkout opens in a new tab; this page keeps watching and turns green by itself.
+      track("checkout_started", { plan: planId });
       window.open(String(d.url), "_blank", "noopener");
       setPhase("waiting");
       watch();

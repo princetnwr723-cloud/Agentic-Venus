@@ -1,0 +1,239 @@
+"use client";
+
+// First-run onboarding: shown once, only when no AI is connected yet. Skip is always there.
+// Step 1 connect AI (ChatGPT plan / Claude / own key) -> Step 2 connect tools -> Step 3 give it a computer.
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, Check, ExternalLink, KeyRound, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { useKeys } from "@/lib/keys-context";
+import { useAccess } from "@/lib/billing-client";
+import { PROVIDERS, type ProviderId } from "@/lib/providers";
+import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
+import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
+import { E2B_SIGNUP_URL, ONBOARD_STEPS, ONBOARD_TOOLS, looksLikeE2bKey, nextStep, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
+import { track } from "@/lib/analytics";
+import BrandLogo from "@/components/rich/BrandLogo";
+import { brandByName } from "@/lib/brand-logos";
+
+/** Real brand logo in a clean white tile (stays white in dark mode so the logo always reads). */
+function Logo({ name, size = 44 }: { name: string; size?: number }) {
+  const b = brandByName(name);
+  return <BrandLogo brand={b} name={b?.label ?? name} color={b?.color ?? "#6d5cff"} size={size} />;
+}
+const TOOL_BRAND: Record<string, string> = { gmail: "gmail", calendar: "googlecalendar", github: "github", slack: "slack", notion: "notion", sheets: "googlesheets" };
+
+const btn = "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#7a68ff] to-[#4f46e5] text-[14.5px] font-semibold text-white shadow-[0_12px_28px_-10px_rgba(109,92,255,0.85)] disabled:opacity-50";
+const ghost = "flex h-12 items-center justify-center rounded-full border border-line px-5 text-[14px] font-medium text-muted";
+const input = "h-12 w-full rounded-2xl border border-line bg-bg px-4 text-[14px] text-ink placeholder:text-faint focus:border-[#6d5cff] focus:outline-none";
+
+export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = {}) {
+  const { user } = useAuth();
+  const { apiKeys, loading: keysLoading, saveProviderKey, saveE2bKey, e2bKey } = useKeys();
+  const access = useAccess();
+  const [step, setStep] = useState<OnboardStep>(forceStep ?? "ai");
+  const [open, setOpen] = useState(Boolean(forceStep));
+  const [route, setRoute] = useState<"chatgpt" | "claude" | "key">("chatgpt");
+  const [claudeKey, setClaudeKey] = useState("");
+  const [provider, setProvider] = useState<ProviderId>("openai");
+  const [ownKey, setOwnKey] = useState("");
+  const [e2b, setE2b] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const started = useRef(Boolean(forceStep));
+
+  const flag = user ? `av:onboarded:${user.uid}` : "";
+  useEffect(() => {
+    if (forceStep || started.current || !user) return;
+    const dismissed = (() => { try { return Boolean(localStorage.getItem(flag)); } catch { return false; } })();
+    if (shouldShowOnboarding({ signedIn: true, keysLoading, apiKeys, dismissed })) { started.current = true; setOpen(true); }
+  }, [user, keysLoading, apiKeys, flag, forceStep]);
+
+  // ChatGPT plan connected (the existing sign-in sets the provider ref): move on by itself.
+  useEffect(() => {
+    if (open && step === "ai" && apiKeys.chatgpt) { track("ai_connected", { route: "chatgpt-plan" }); setStep("tools"); }
+  }, [open, step, apiKeys.chatgpt]);
+
+  if (!open) return null;
+  const finish = () => { try { if (flag) localStorage.setItem(flag, "1"); } catch { /* private mode */ } setOpen(false); };
+  const advance = () => setStep((s) => nextStep(s));
+
+  async function saveKey(p: ProviderId, value: string, routeName: string) {
+    if (!value.trim() || busy) return;
+    setBusy(true); setErr("");
+    try { await saveProviderKey(p, value.trim()); track("ai_connected", { route: routeName }); advance(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Could not save that key."); }
+    setBusy(false);
+  }
+
+  async function setupPc() {
+    if (busy) return;
+    setBusy(true); setErr(""); setNote("");
+    try {
+      if (!looksLikeE2bKey(e2b)) throw new Error("That does not look like an E2B key. It starts with e2b_ — copy it from your E2B dashboard.");
+      await saveE2bKey(e2b.trim());
+      setNote("Key saved securely. Your PC is ready — I will set it up myself the first time I use it.");
+      setTimeout(advance, 900);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not save the E2B key."); }
+    setBusy(false);
+  }
+
+  const paid = access?.access === "paid";
+  const meta = PROVIDERS.find((p) => p.id === provider)!;
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/55 p-3 backdrop-blur-sm md:p-6" role="dialog" aria-label="Set up AgenticVenus">
+      <div className="mx-auto my-4 w-full max-w-[560px] overflow-hidden rounded-[28px] border border-line bg-panel text-ink shadow-[0_40px_90px_-30px_rgba(16,16,20,0.6)] md:my-10">
+        <div className="h-1 bg-gradient-to-r from-[#6d5cff] via-[#b04dff] to-[#ff6fae]" aria-hidden="true" />
+        <div className="p-5 md:p-7">
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="AgenticVenus" width={40} height={40} className="rounded-xl shadow-sm" />
+            <div className="leading-tight">
+              <div className="text-[16px] font-semibold tracking-tight">Welcome to AgenticVenus</div>
+              <div className="text-[12.5px] text-muted">Two minutes of setup, then I start working for you.</div>
+            </div>
+            <button onClick={finish} aria-label="Skip setup" className="ml-auto flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted"><X size={17} /></button>
+          </div>
+
+          <ol className="mt-5 flex gap-1.5" aria-label="Setup progress">
+            {ONBOARD_STEPS.map((s) => (
+              <li key={s.id} className={`flex-1 rounded-full px-2 py-1.5 text-center text-[11.5px] font-semibold ${s.id === step ? "bg-[#6d5cff] text-white" : "bg-panel2 text-muted"}`}>{s.label}</li>
+            ))}
+          </ol>
+
+          {err && <p className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-500">{err}</p>}
+          {note && <p className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-[13px]">{note}</p>}
+
+          {step === "ai" && (
+            <section className="mt-5">
+              <h2 className="text-[20px] font-semibold tracking-tight">Run me on the AI you already pay for</h2>
+              <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Pick one. You can change it any time in Settings, and nothing sends, posts or pays without your approval.</p>
+              <div className="mt-4 grid gap-2" role="tablist" aria-label="AI route">
+                {([
+                  ["chatgpt", "chatgpt", "ChatGPT plan", "Sign in once — runs on your own plan, no API key"],
+                  ["claude", "claude", "Claude", "Anthropic key — chat and Claude Code-style coding"],
+                  ["key", "openrouter", "Own API key", "OpenAI, Gemini, Grok, OpenRouter and more"],
+                ] as const).map(([id, brand, label, sub]) => (
+                  <button key={id} role="tab" aria-selected={route === id} onClick={() => setRoute(id)}
+                    className={`press flex items-center gap-3.5 rounded-3xl border p-3.5 text-left transition ${route === id ? "border-[#6d5cff] bg-[#6d5cff]/[0.06] ring-1 ring-[#6d5cff]/40" : "border-line hover:border-[#6d5cff]/50"}`}>
+                    <Logo name={brand} size={44} />
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-semibold tracking-tight">{label}</span>
+                      <span className="block text-[12.5px] leading-snug text-muted">{sub}</span>
+                    </span>
+                    <span className={`ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${route === id ? "bg-[#6d5cff] text-white" : "border border-line text-transparent"}`}><Check size={14} /></span>
+                  </button>
+                ))}
+              </div>
+
+              {route === "chatgpt" && (
+                <div className="mt-4">
+                  <p className="mb-3 flex items-start gap-2 text-[13.5px] leading-relaxed text-muted"><Sparkles size={16} className="mt-0.5 shrink-0 text-[#6d5cff]" /> Direct working button: sign in once and I run on your ChatGPT plan. No API key, no extra bill from us.</p>
+                  <ChatGptSignIn />
+                </div>
+              )}
+
+              {route === "claude" && (
+                <div className="mt-4 space-y-3">
+                  <p className="text-[13.5px] leading-relaxed text-muted"><b className="text-ink">Claude (API key)</b> powers my chat and Claude Code-style coding here. Paste an Anthropic key and I start right away.</p>
+                  <input value={claudeKey} onChange={(e) => setClaudeKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" className={input} />
+                  <button className={btn} disabled={busy || !claudeKey.trim()} onClick={() => saveKey("anthropic", claudeKey, "claude-api-key")}>
+                    {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Connect Claude and continue <ArrowRight size={15} />
+                  </button>
+                  <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[13px] font-medium text-[#6d5cff]">Get an Anthropic key <ExternalLink size={13} /></a>
+                  <div className="rounded-2xl bg-panel2 p-3.5 text-[12.5px] leading-relaxed text-muted">
+                    Have a Claude Pro/Max plan? Anthropic does not allow plan logins inside other apps, so there is no honest one-click Claude-plan button on the web. In the AgenticVenus PC app, your own installed Claude Code signs in by itself with your plan — AgenticVenus never sees that login.
+                  </div>
+                  <LocalAgentsLink />
+                </div>
+              )}
+
+              {route === "key" && (
+                <div className="mt-4 space-y-3">
+                  <p className="flex items-start gap-2 text-[13.5px] leading-relaxed text-muted"><KeyRound size={16} className="mt-0.5 shrink-0 text-[#6d5cff]" /> Bring any provider key. It is encrypted in your vault and only used for your work.</p>
+                  <div className="flex items-center gap-3">
+                    <Logo name={provider} size={44} />
+                    <select value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)} className={input} aria-label="Provider">
+                      {PROVIDERS.filter((p) => p.id !== "chatgpt").map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </select>
+                  </div>
+                  <input value={ownKey} onChange={(e) => setOwnKey(e.target.value)} placeholder={meta.placeholder || "Paste your API key"} autoComplete="off" className={input} />
+                  <button className={btn} disabled={busy || !ownKey.trim()} onClick={() => saveKey(provider, ownKey, `api-key-${provider}`)}>
+                    {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Connect and continue <ArrowRight size={15} />
+                  </button>
+                  <a href={meta.keysUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[13px] font-medium text-[#6d5cff]">Get a {meta.label} key <ExternalLink size={13} /></a>
+                </div>
+              )}
+            </section>
+          )}
+
+          {step === "tools" && (
+            <section className="mt-5">
+              <h2 className="text-[20px] font-semibold tracking-tight">Connect these tools so I understand your work</h2>
+              <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Connect a tool and I look at it myself, prepare the first useful jobs, and ask you with a simple Yes / No card. Nothing runs without your yes.</p>
+              <div className="mt-4 grid gap-2">
+                {ONBOARD_TOOLS.map((t) => (
+                  <Link key={t.id} href="/connectors" className="press flex items-center gap-3.5 rounded-3xl border border-line p-3.5 transition hover:border-[#6d5cff]/50">
+                    <Logo name={TOOL_BRAND[t.id] ?? t.id} size={44} />
+                    <span className="min-w-0"><span className="block text-[14.5px] font-semibold">{t.label}</span><span className="block text-[12.5px] leading-snug text-muted">{t.why}</span></span>
+                    <ArrowRight size={16} className="ml-auto shrink-0 text-muted" />
+                  </Link>
+                ))}
+              </div>
+              <div className="mt-4 flex gap-2">
+                <button className={`${btn} flex-1`} onClick={advance}>Continue <ArrowRight size={15} /></button>
+                <button className={ghost} onClick={finish}>Skip for now</button>
+              </div>
+            </section>
+          )}
+
+          {step === "computer" && (
+            <section className="mt-5">
+              <div className="flex items-center gap-3.5">
+                <Logo name="e2b" size={44} />
+                <div>
+                  <h2 className="text-[20px] font-semibold tracking-tight">Give me a computer to work on</h2>
+                  <p className="text-[12.5px] text-muted">Powered by E2B cloud computers</p>
+                </div>
+              </div>
+              {paid ? (
+                <>
+                  <p className="mt-2 rounded-2xl bg-panel2 p-4 text-[13.5px] leading-relaxed">Your plan includes the cloud computer — nothing to do. I set it up myself when a job needs it.</p>
+                  <button className={`${btn} mt-4`} onClick={advance}>Finish <ArrowRight size={15} /></button>
+                </>
+              ) : e2bKey ? (
+                <>
+                  <p className="mt-2 rounded-2xl bg-panel2 p-4 text-[13.5px] leading-relaxed">Your computer is already connected. I will set it up myself the first time I use it.</p>
+                  <button className={`${btn} mt-4`} onClick={advance}>Finish <ArrowRight size={15} /></button>
+                </>
+              ) : (
+                <>
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Sign up free at E2B, paste your key here, and I will set up your PC myself. The key stays encrypted in your vault and the computer is billed to your own free E2B account.</p>
+                  <a href={E2B_SIGNUP_URL} target="_blank" rel="noreferrer" className={`${btn} mt-4`}>Sign up free at E2B <ExternalLink size={15} /></a>
+                  <input value={e2b} onChange={(e) => setE2b(e.target.value)} placeholder="e2b_…" autoComplete="off" className={`${input} mt-3`} />
+                  <button className={`${btn} mt-3`} disabled={busy || !e2b.trim()} onClick={setupPc}>
+                    {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Set up my PC
+                  </button>
+                  <button className={`${ghost} mt-3 w-full`} onClick={advance}>Skip — I will add it later</button>
+                </>
+              )}
+            </section>
+          )}
+
+          {step === "done" && (
+            <section className="mt-5 text-center">
+              <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500"><Check size={26} /></span>
+              <h2 className="mt-3 text-[20px] font-semibold tracking-tight">You are set. I am on it.</h2>
+              <p className="mx-auto mt-1.5 max-w-[400px] text-[13.5px] leading-relaxed text-muted">Connect Gmail and I will find the work waiting in your inbox and ask before I touch anything. Just say yes.</p>
+              <button className={`${btn} mt-5`} onClick={finish}>Open my dashboard <ArrowRight size={15} /></button>
+            </section>
+          )}
+
+          <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[12px] text-muted"><ShieldCheck size={14} className="text-emerald-500" /> Nothing sends, posts or pays without your approval.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
