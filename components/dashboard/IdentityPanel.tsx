@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Archive, Brain, CalendarClock, Copy, Image as ImageIcon, LayoutGrid, Mail, Puzzle, RefreshCw, User, Users, X } from "lucide-react";
+import { Activity, Archive, Bell, Brain, CalendarClock, ChevronRight, Clock, Command, Copy, Fingerprint, Globe, Heart, KeyRound, LayoutDashboard, LayoutGrid, List, Mail, MapPin, MessageCircle, Monitor, Pencil, Plug, Puzzle, RefreshCw, ShieldCheck, Users, X, Zap } from "lucide-react";
 import { doc, updateDoc } from "firebase/firestore";
 import BotAvatar from "@/components/BotAvatar";
 import AvatarEditor from "@/components/AvatarEditor";
@@ -16,7 +16,6 @@ type LogRow = { at: number; kind: string; site: string; text: string };
 type Overview = { enabled: boolean; address: string | null; mails: MailItem[]; services: Service[]; log: LogRow[]; mailError?: string };
 
 const when = (v: string | number) => { const d = new Date(v); return isNaN(d.getTime()) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
-const KIND: Record<string, string> = { created: "📬 inbox created", mail: "✉️ mail arrived", otp: "🔑 code arrived", used: "✍️ email used" };
 
 export default function IdentityPanel({
   open, onClose, chatId, name, color, presetRole, role, model, plugins, memories, skills, computer, getToken, onEmailCreated,
@@ -31,7 +30,8 @@ export default function IdentityPanel({
   /** tuck this coworker away (Settings → Archived brings it back) */
   onArchive?: () => void;
 }) {
-  const [tab, setTab] = useState<"profile" | "avatar" | "email" | "activity">("profile");
+  const [tab, setTab] = useState<"activity" | "access" | "computer" | "routines" | "identity">("identity");
+  const [editing, setEditing] = useState(false);
   const [data, setData] = useState<Overview | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -66,7 +66,7 @@ export default function IdentityPanel({
     setBusy(false);
   }, [call, chatId]);
 
-  useEffect(() => { if (open) { setData(null); void load(); } }, [open, chatId, load]);
+  useEffect(() => { if (open) { setData(null); setEditing(false); void load(); } }, [open, chatId, load]);
   useEffect(() => { if (open) setDraftAv(avatarFor(chatId, color)); }, [open, chatId, color]);
   if (!open) return null;
 
@@ -109,125 +109,191 @@ export default function IdentityPanel({
     }
     setBusy(false);
   }
-  const row = "flex justify-between gap-3 border-b border-line/70 px-1 py-2.5 text-sm";
+  const today = new Date();
+  const stamp = `${String(today.getMonth() + 1).padStart(2, "0")}.${String(today.getDate()).padStart(2, "0")}.${String(today.getFullYear()).slice(2)}`;
+  const isToday = (t: number) => new Date(t).toDateString() === today.toDateString();
+  const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(" ", "").toLowerCase();
+  const TITLE: Record<string, string> = { created: "Inbox created", mail: "Mail arrived", otp: "Code arrived", used: "Email used" };
+  const log = data?.log ?? [];
+  const logGroups = [
+    { title: "Today", rows: log.filter((l) => isToday(l.at)) },
+    { title: "Earlier", rows: log.filter((l) => !isToday(l.at)) },
+  ].filter((g) => g.rows.length > 0);
+
+  // every tool that used to sit behind the three dots in the chat header lives here now
+  const openTool = (key: string) => { onClose(); window.setTimeout(() => window.dispatchEvent(new CustomEvent("venus:tool", { detail: key })), 180); };
+  const tools: Array<{ title: string; items: Array<{ key: string; label: string; hint: string; icon: React.ReactNode }> }> = [
+    { title: "Work", items: [
+      { key: "pc", label: "Browser", hint: "Its own computer", icon: <Globe size={20} /> },
+      { key: "team", label: "Team", hint: "Add teammates", icon: <Users size={20} /> },
+      { key: "autopilot", label: "Autopilot", hint: "Proposals, meetings, team", icon: <Bell size={20} /> },
+      { key: "runs", label: "Runs", hint: "Background tasks", icon: <Activity size={20} /> },
+      { key: "vmaps", label: "Vmaps", hint: "Maps and leads", icon: <MapPin size={20} /> },
+    ] },
+    { title: "Create", items: [
+      { key: "artifacts", label: "Artifacts", hint: "Pages, apps, slides, videos", icon: <LayoutDashboard size={20} /> },
+    ] },
+    { title: "Brain and access", items: [
+      { key: "skills", label: "Memory and skills", hint: "What it knows", icon: <Brain size={20} /> },
+      { key: "connectors", label: "Connectors", hint: plugins.length ? `${plugins.length} connected` : "Link your tools", icon: <Plug size={20} /> },
+      { key: "vpassword", label: "vPassword", hint: "Logins and cards vault", icon: <KeyRound size={20} /> },
+    ] },
+  ];
+
+  const tabs = [
+    { k: "activity", label: "Activity", icon: <List size={26} /> },
+    { k: "access", label: "Access", icon: <ShieldCheck size={26} /> },
+    { k: "computer", label: "Computer", icon: <Monitor size={26} /> },
+    { k: "routines", label: "Routines", icon: <Clock size={26} /> },
+    { k: "identity", label: "Identity", icon: <Fingerprint size={26} /> },
+  ] as const;
+
+  const group = "ip-group";
+  const err1 = "mb-4 whitespace-pre-wrap break-words rounded-2xl border border-red-900/50 bg-red-950/40 px-4 py-3 text-sm text-red-300";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch justify-end bg-black/50 p-0 sm:p-3" onClick={onClose}>
-      <aside className="cc-in flex h-full w-full flex-col overflow-hidden border border-line bg-panel shadow-2xl sm:max-w-[460px] sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
-        <div className="relative shrink-0 px-5 pb-3 pt-5 text-center" style={{ background: "radial-gradient(70% 90% at 50% 0%, rgb(var(--c-gold) / 0.16), transparent 75%)" }}>
-          <button onClick={onClose} aria-label="Close" className="absolute right-4 top-4 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><X size={18} /></button>
-          <button onClick={load} title="Refresh" aria-label="Refresh" className="absolute left-4 top-4 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><RefreshCw size={16} className={busy ? "animate-spin" : ""} /></button>
-          <div className="float-y mx-auto flex h-[112px] w-[112px] items-center justify-center drop-shadow-[0_10px_26px_rgba(91,76,245,0.3)]">
-            <BotAvatar color={shown} size={112} />
+    <div className="ip-root" onClick={onClose}>
+      <aside className="ip-sheet cc-in" role="dialog" aria-modal="true" aria-label={`${name}'s profile`} onClick={(e) => e.stopPropagation()}>
+        <div className="ip-bar">
+          <button type="button" onClick={() => (editing ? setEditing(false) : onClose())} aria-label={editing ? "Back" : "Close"} className="ip-round press"><X size={26} /></button>
+          <button type="button" onClick={load} aria-label="Refresh" title="Refresh" className="ip-round press"><RefreshCw size={22} className={busy ? "animate-spin" : ""} /></button>
+        </div>
+
+        <div className="ip-hero">
+          <div className="ip-avatar">
+            <span className="ip-avatar-disc"><BotAvatar color={shown} size={150} /></span>
+            <button type="button" onClick={() => setEditing(true)} aria-label="Edit avatar" className="ip-pencil press"><Pencil size={26} /></button>
           </div>
-          <p className="mt-2 truncate text-[20px] font-semibold text-ink">{name}</p>
-          <p className="mx-auto max-w-[340px] truncate text-sm text-muted">{role || presetRole || "No role yet — tell it in chat, e.g. “you are my CEO”"}</p>
+          <h2 className="ip-name">{name}</h2>
+          <p className="ip-status"><span className="ip-bolt"><Zap size={17} fill="currentColor" /></span>{plugins.length || data?.address ? "Connected" : "Ready"}</p>
         </div>
-        <div className="grid shrink-0 grid-cols-4 gap-2 px-4 pb-3">
-          {([["profile", "Profile", <User key="p" size={19} />], ["avatar", "Avatar", <ImageIcon key="a" size={19} />], ["email", "Email", <Mail key="e" size={19} />], ["activity", "Activity", <Activity key="x" size={19} />]] as const).map(([k, l, icon]) => (
-            <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k} className={`press flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-[13px] font-medium transition-colors ${tab === k ? "border-gold/60 bg-goldSoft text-ink" : "border-line bg-panel2/60 text-muted hover:text-ink"}`}>{icon}{l}</button>
-          ))}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1">
-          {err && <p className="mb-3 whitespace-pre-wrap break-words rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">{err}</p>}
-          {data?.mailError && <p className="mb-3 whitespace-pre-wrap break-words rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">The mailbox service could not be reached from the server: {data.mailError}</p>}
 
-          {tab === "profile" && (
+        {!editing && (
+          <div className="ip-tabs" role="tablist" aria-label="Profile sections">
+            {tabs.map((t) => (
+              <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} aria-label={t.label} title={t.label} onClick={() => setTab(t.k)} className={`ip-tab press ${tab === t.k ? "on" : ""}`}>{t.icon}</button>
+            ))}
+          </div>
+        )}
+
+        <div className="ip-body">
+          {err && <p className={err1}>{err}</p>}
+          {data?.mailError && <p className={err1}>The mailbox service could not be reached from the server: {data.mailError}</p>}
+
+          {editing && (
             <div>
-              <div className="mb-3 grid grid-cols-4 gap-2">
-                {([
-                  ["Apps", plugins.length, <LayoutGrid key="a" size={19} />, onApps],
-                  ["Skills", skills, <Puzzle key="s" size={19} />, onSkills],
-                  ["Knowledge", memories, <Brain key="k" size={19} />, onKnowledge],
-                  ["Routines", null, <CalendarClock key="r" size={19} />, onRoutines],
-                ] as const).map(([label, n, icon, go]) => (
-                  <button key={label} type="button" disabled={!go} onClick={() => { onClose(); go?.(); }} className="press relative flex flex-col items-center gap-1.5 rounded-2xl border border-line bg-panel2/60 px-1 py-3 text-[13px] font-medium text-ink shadow-panel transition-colors hover:border-gold/50 disabled:opacity-50">
-                    {icon}{label}
-                    {typeof n === "number" && n > 0 && <span className="absolute right-1.5 top-1.5 rounded-full bg-goldSoft px-1.5 text-[10px] font-semibold text-gold">{n}</span>}
-                  </button>
-                ))}
+              <AvatarEditor value={draftAv} onChange={setDraftAv} />
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <button type="button" onClick={() => { setDraftAv(shown); setEditing(false); }} className="ip-btn press">Cancel</button>
+                <button type="button" onClick={saveAvatar} disabled={savingAv} className="ip-btn ip-btn-main press disabled:opacity-50">{savingAv ? "Saving…" : savedAv ? "Saved ✓" : "Save avatar"}</button>
               </div>
-              <div className={row}><span className="text-muted">Name</span><span className="text-ink">{name}</span></div>
-              <div className={row}><span className="text-muted">Role</span><span className="max-w-[260px] text-right text-ink">{role || presetRole || "—"}</span></div>
-              <div className={row}><span className="text-muted">Email</span><span className="text-ink">{data?.address ?? (data ? "not created" : "…")}</span></div>
-              <div className={row}><span className="text-muted">Model</span><span className="text-ink">{model}</span></div>
-              <div className={row}><span className="text-muted">Computer</span><span className="text-ink">{computer}</span></div>
-              <div className={row}><span className="text-muted">Memory (this chat only)</span><span className="text-ink">{memories} notes · {skills} skills</span></div>
-              <div className={row}><span className="text-muted">Connected tools</span><span className="max-w-[260px] text-right text-ink">{plugins.length ? plugins.join(", ") : "free pack only"}</span></div>
-              <div className={row}><span className="text-muted">Agent cooperation</span><span className="text-ink">{cooperation ? "On" : "Off"}</span></div>
+            </div>
+          )}
 
-              <div className="mt-4 rounded-2xl border border-line bg-bg/60 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-sm font-medium text-ink"><Users size={14} className="text-gold" /> Agent cooperation</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                      {cooperation
-                        ? "ON: this agent can use the work of all your other agents by itself whenever it helps (their notes, skills, results and code files). You do not need to type @."
-                        : "OFF: this agent works alone. Turn it on to let it use your other agents' work automatically. You can still type @ in the message box to pick one agent yourself."}
-                    </p>
+          {!editing && tab === "activity" && (
+            <div>
+              {logGroups.length === 0 && (
+                <p className="ip-empty">{busy ? "Loading…" : `Nothing yet. What ${name} does shows up here.`}</p>
+              )}
+              {logGroups.map((g) => (
+                <section key={g.title} className="mb-6">
+                  <h3 className="ip-h">{g.title}</h3>
+                  <ul className="space-y-5">
+                    {g.rows.map((l, i) => (
+                      <li key={`${l.at}-${i}`} className="ip-act">
+                        <span className="ip-act-ic"><Command size={26} /></span>
+                        <span className="min-w-0">
+                          <b>{TITLE[l.kind] ?? l.kind}</b>
+                          <span>{l.site}{l.text ? `: ${l.text}` : ""}</span>
+                          <time>{isToday(l.at) ? clock(l.at) : when(l.at)}</time>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+              {(data?.services.length ?? 0) > 0 && (
+                <section>
+                  <h3 className="ip-h">Services that used this email</h3>
+                  <div className={group}>
+                    {data?.services.map((sv) => (
+                      <div key={sv.domain} className="ip-line">
+                        <span className="min-w-0 flex-1"><b>{sv.domain}</b><small>{sv.mails} mail{sv.mails === 1 ? "" : "s"}{sv.used ? ", signed up by the agent" : ""}{sv.lastSubject ? `. Last: ${sv.lastSubject}` : ""}</small></span>
+                        {sv.codes.length > 0 && <span className="ip-code">{Array.from(new Set(sv.codes))[0]}</span>}
+                      </div>
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={cooperation}
-                    aria-label="Agent cooperation"
-                    onClick={() => onToggleCooperation(!cooperation)}
-                    className={`h-6 w-11 shrink-0 rounded-full transition-colors ${cooperation ? "bg-avatar-teal" : "bg-line"}`}
-                  >
-                    <span className={`block h-5 w-5 rounded-full bg-white transition-transform ${cooperation ? "translate-x-[22px]" : "translate-x-0.5"}`} />
-                  </button>
-                </div>
-              </div>
-              {onArchive && (
-                <button type="button" onClick={() => { onClose(); onArchive(); }} className="press mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-line py-3 text-sm text-muted hover:border-gold/50 hover:text-ink">
-                  <Archive size={15} /> Archive this coworker
-                </button>
+                </section>
               )}
             </div>
           )}
 
-          {tab === "avatar" && (
+          {!editing && tab === "access" && (
             <div>
-              <AvatarEditor value={draftAv} onChange={setDraftAv} />
-              <button
-                type="button"
-                onClick={saveAvatar}
-                disabled={savingAv}
-                className="mt-4 w-full rounded-2xl bg-accent py-3 text-sm font-medium text-white shadow-[0_6px_20px_rgba(91,76,245,0.35)] hover:opacity-90 disabled:opacity-50"
-              >
-                {savingAv ? "Saving…" : savedAv ? "Saved ✓" : "Save avatar"}
-              </button>
+              {tools.map((g) => (
+                <section key={g.title} className="mb-6">
+                  <h3 className="ip-h">{g.title}</h3>
+                  <div className={group}>
+                    {g.items.map((t) => (
+                      <button key={t.key} type="button" onClick={() => openTool(t.key)} className="ip-line ip-tool press">
+                        <span className="ip-ic">{t.icon}</span>
+                        <span className="min-w-0 flex-1 text-left"><b>{t.label}</b><small>{t.hint}</small></span>
+                        <ChevronRight size={18} className="shrink-0 text-faint" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
+              <section>
+                <h3 className="ip-h">Teamwork</h3>
+                <div className={group}>
+                  <div className="ip-line">
+                    <span className="min-w-0 flex-1"><b>Agent cooperation</b><small>{cooperation ? "On: it uses your other agents' work by itself." : "Off: it works alone. Type @ to call one agent."}</small></span>
+                    <button type="button" role="switch" aria-checked={cooperation} aria-label="Agent cooperation" onClick={() => onToggleCooperation(!cooperation)} className={`ip-switch ${cooperation ? "on" : ""}`}><i /></button>
+                  </div>
+                </div>
+              </section>
             </div>
           )}
 
-          {tab === "email" && (
+          {!editing && tab === "computer" && (
             <div>
+              <div className={`${group} mb-6`}>
+                <div className="ip-line"><span className="text-muted">Computer</span><span className="ml-auto text-right text-ink">{computer}</span></div>
+                <div className="ip-line"><span className="text-muted">Model</span><span className="ml-auto text-right text-ink">{model}</span></div>
+                <button type="button" onClick={() => openTool("pc")} className="ip-line ip-tool press"><span className="ip-ic"><Globe size={20} /></span><span className="flex-1 text-left"><b>Open the browser</b></span><ChevronRight size={18} className="text-faint" /></button>
+              </div>
+
+              <h3 className="ip-h">Email</h3>
               {!data?.address ? (
-                <div className="rounded-lg border border-line p-4 text-sm text-muted">
-                  <p>This agent has no email of its own yet. It gets a free temporary inbox so it can sign up for services and read verification codes — your real email is never used.</p>
-                  <button onClick={enable} disabled={busy} className="mt-3 rounded-lg bg-white px-4 py-2 text-sm font-medium text-bg disabled:opacity-50">{busy ? "Creating…" : "Create the agent's email"}</button>
+                <div className="ip-card">
+                  <p className="text-[15px] leading-relaxed text-muted">{name} has no email of its own yet. It gets a free temporary inbox to sign up for services and read verification codes. Your real email is never used.</p>
+                  <button type="button" onClick={enable} disabled={busy} className="ip-btn ip-btn-main press mt-4 w-full disabled:opacity-50">{busy ? "Creating…" : "Create the agent's email"}</button>
                 </div>
               ) : (
                 <>
-                  <div className="mb-4 flex items-center gap-2 rounded-lg border border-line bg-bg px-3 py-2.5">
-                    <Mail size={15} className="text-gold" /><span className="min-w-0 flex-1 truncate text-sm text-ink">{data.address}</span>
-                    <button onClick={() => copy(data.address as string)} className="text-xs text-muted hover:text-ink">{copied === data.address ? "Copied" : <Copy size={14} />}</button>
+                  <div className="ip-card mb-4 flex items-center gap-3">
+                    <Mail size={18} className="shrink-0 text-gold" />
+                    <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{data.address}</span>
+                    <button type="button" onClick={() => copy(data.address as string)} aria-label="Copy email" className="text-muted hover:text-ink">{copied === data.address ? <span className="text-xs">Copied</span> : <Copy size={17} />}</button>
                   </div>
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wider text-faint">Inbox ({data.mails.length})</p>
-                  {data.mails.length === 0 && <p className="text-xs text-faint">Nothing has arrived yet.</p>}
-                  <div className="space-y-2">
+                  <p className="ip-sub">Inbox ({data.mails.length})</p>
+                  {data.mails.length === 0 && <p className="ip-empty">Nothing has arrived yet.</p>}
+                  <div className={group}>
                     {data.mails.map((m) => (
-                      <div key={m.id} className="rounded-lg border border-line">
-                        <button onClick={() => setOpenMail(openMail === m.id ? null : m.id)} className="w-full px-3 py-2.5 text-left">
-                          <div className="flex justify-between gap-2 text-[11px] text-faint"><span className="truncate">{m.from}</span><span className="shrink-0">{when(m.at)}</span></div>
-                          <p className="truncate text-sm text-ink">{m.subject || "(no subject)"}</p>
-                          {m.codes.length > 0 && <p className="mt-1 text-xs text-gold">Code: {m.codes.join(", ")}</p>}
+                      <div key={m.id}>
+                        <button type="button" onClick={() => setOpenMail(openMail === m.id ? null : m.id)} className="ip-line ip-tool press w-full">
+                          <span className="min-w-0 flex-1 text-left">
+                            <small className="!mt-0 flex justify-between gap-2"><span className="truncate">{m.from}</span><span className="shrink-0">{when(m.at)}</span></small>
+                            <b className="truncate">{m.subject || "(no subject)"}</b>
+                            {m.codes.length > 0 && <small className="text-gold">Code: {m.codes.join(", ")}</small>}
+                          </span>
                         </button>
                         {openMail === m.id && (
-                          <div className="space-y-2 border-t border-line p-3 text-xs">
-                            {m.codes.map((c) => <button key={c} onClick={() => copy(c)} className="mr-2 rounded bg-goldSoft px-2 py-1 font-mono text-gold">{copied === c ? "copied" : c}</button>)}
+                          <div className="space-y-2 border-t border-line/60 px-4 py-3 text-sm">
+                            {m.codes.map((c) => <button key={c} type="button" onClick={() => copy(c)} className="ip-code mr-2">{copied === c ? "copied" : c}</button>)}
                             <p className="whitespace-pre-wrap break-words text-muted">{m.body || m.intro}</p>
-                            {m.links.length > 0 && <div className="break-all text-faint">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer" className="block underline">{l}</a>)}</div>}
+                            {m.links.length > 0 && <div className="break-all text-xs text-faint">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer" className="block underline">{l}</a>)}</div>}
                           </div>
                         )}
                       </div>
@@ -238,26 +304,53 @@ export default function IdentityPanel({
             </div>
           )}
 
-          {tab === "activity" && (
+          {!editing && tab === "routines" && (
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wider text-faint">Where this email is used</p>
-              {(data?.services.length ?? 0) === 0 && <p className="text-xs text-faint">No service has used or mailed this address yet.</p>}
-              <div className="space-y-2">
-                {data?.services.map((s) => (
-                  <div key={s.domain} className="rounded-lg border border-line px-3 py-2.5">
-                    <div className="flex items-center justify-between"><span className="text-sm text-ink">{s.domain}</span><span className="text-[11px] text-faint">{s.mails} mail{s.mails === 1 ? "" : "s"}{s.used ? " · agent signed up/typed it" : ""}</span></div>
-                    {s.lastSubject && <p className="truncate text-xs text-muted">Last: {s.lastSubject}</p>}
-                    {s.codes.length > 0 && <p className="text-xs text-gold">Codes received: {Array.from(new Set(s.codes)).join(", ")}</p>}
-                  </div>
+              <div className={group}>
+                {([
+                  ["Routines", "Schedule tasks it repeats", null, <CalendarClock key="r" size={20} />, onRoutines],
+                  ["Apps", plugins.length ? plugins.join(", ") : "Free pack only", plugins.length, <LayoutGrid key="a" size={20} />, onApps],
+                  ["Skills", "What it can do", skills, <Puzzle key="s" size={20} />, onSkills],
+                  ["Knowledge", "Notes it keeps about you", memories, <Brain key="k" size={20} />, onKnowledge],
+                ] as const).map(([label, hint, n, icon, go]) => (
+                  <button key={label} type="button" disabled={!go} onClick={() => { onClose(); go?.(); }} className="ip-line ip-tool press disabled:opacity-50">
+                    <span className="ip-ic">{icon}</span>
+                    <span className="min-w-0 flex-1 text-left"><b>{label}</b><small className="truncate">{hint}</small></span>
+                    {typeof n === "number" && n > 0 && <span className="ip-count">{n}</span>}
+                    <ChevronRight size={18} className="shrink-0 text-faint" />
+                  </button>
                 ))}
               </div>
-              <p className="mb-2 mt-5 text-xs font-medium uppercase tracking-wider text-faint">Timeline</p>
-              {(data?.log.length ?? 0) === 0 && <p className="text-xs text-faint">Empty.</p>}
-              <div className="space-y-1.5">
-                {data?.log.map((l, i) => (
-                  <p key={i} className="text-xs text-muted"><span className="mr-2 font-mono text-faint">{when(l.at)}</span>{KIND[l.kind] ?? l.kind} · <span className="text-ink">{l.site}</span> — {l.text}</p>
-                ))}
+            </div>
+          )}
+
+          {!editing && tab === "identity" && (
+            <div>
+              <h3 className="ip-me">{name}</h3>
+              <button type="button" onClick={() => setEditing(true)} className="ip-edit press"><Pencil size={22} /> Edit</button>
+
+              <div className="ip-cards">
+                <button type="button" onClick={() => { onClose(); onSkills?.(); }} className="ip-id ip-soul press" aria-label="Soul">
+                  <b>SOUL</b><span>ACCESS WITH CARE</span>
+                  <footer><em>{stamp}</em><Heart size={34} fill="currentColor" /></footer>
+                </button>
+                <button type="button" onClick={() => { onClose(); onKnowledge?.(); }} className="ip-id ip-mem press" aria-label="Memory">
+                  <b>MEMORY</b><span>ACCESS WITH CARE</span>
+                  <footer><em>{stamp}</em><MessageCircle size={34} fill="currentColor" /></footer>
+                </button>
               </div>
+
+              <div className={`${group} mt-6`}>
+                <div className="ip-line"><span className="text-muted">Role</span><span className="ml-auto max-w-[62%] text-right text-ink">{role || presetRole || "Not set yet"}</span></div>
+                <div className="ip-line"><span className="text-muted">Email</span><span className="ml-auto max-w-[62%] truncate text-right text-ink">{data?.address ?? (data ? "Not created" : "…")}</span></div>
+                <div className="ip-line"><span className="text-muted">Memory</span><span className="ml-auto text-right text-ink">{memories} notes, {skills} skills</span></div>
+              </div>
+
+              {onArchive && (
+                <button type="button" onClick={() => { onClose(); onArchive(); }} className="ip-btn press mt-6 flex w-full items-center justify-center gap-2 text-muted">
+                  <Archive size={16} /> Archive this coworker
+                </button>
+              )}
             </div>
           )}
         </div>

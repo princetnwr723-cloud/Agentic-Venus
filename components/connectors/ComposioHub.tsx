@@ -5,14 +5,14 @@
 //   mode "chat"  -> the window inside a chat: apps can be limited to this chat, or shared with every chat.
 // Every app comes from Composio (about a thousand). Signing in happens on Composio's own page; AgenticVenus never sees a password.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ExternalLink, Eye, LoaderCircle, Pencil, Plug, Search, Unlink, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, Eye, LoaderCircle, Pencil, Plug, Search, Unlink, X } from "lucide-react";
 import AppLogo from "./AppLogo";
 
 export type Toolkit = { slug: string; name: string; logo: string; description: string; toolsCount: number; categories: string[]; managed: boolean; noAuth: boolean };
 type Tool = { slug: string; name: string; description: string; params: string; risk: "read" | "write" };
 type State = { configured: boolean; connected: string[]; waiting: string[]; universal: string[]; chat: string[]; auto: string[]; apps: Toolkit[] };
 type Page = { items: Toolkit[]; total: number; page: number; pages: number; categories: Array<{ name: string; count: number }> };
-type Filter = "all" | "connected" | "here";
+type Filter = "all" | "connected";
 
 const EMPTY: State = { configured: true, connected: [], waiting: [], universal: [], chat: [], auto: [], apps: [] };
 
@@ -110,7 +110,7 @@ export default function ComposioHub({
     const my = ++seq.current;
     setLoading(true);
     try {
-      const r = await call<Page>({ action: "toolkits", q: q.trim(), category, page, size: 36, filter: filter === "here" ? (mode === "page" ? "universal" : "chat") : filter === "connected" ? "connected" : "all" });
+      const r = await call<Page>({ action: "toolkits", q: q.trim(), category, page, size: 36, filter: filter === "connected" ? "connected" : "all" });
       if (my !== seq.current) return;
       setList((cur) => ({ ...r, items: append ? [...cur.items, ...r.items.filter((x) => !cur.items.some((y) => y.slug === x.slug))] : r.items }));
       if (!cats.length && r.categories.length) setCats(r.categories);
@@ -142,7 +142,6 @@ export default function ComposioHub({
   const autoSet = useMemo(() => new Set(st.auto), [st.auto]);
   const onHere = (s: string) => universal.has(s) || (mode === "chat" && chat.has(s));
   const bySlug = useMemo(() => new Map([...st.apps, ...list.items].map((a) => [a.slug, a] as const)), [st.apps, list.items]);
-  const shelf = st.connected.map((s) => bySlug.get(s)).filter((a): a is Toolkit => Boolean(a));
 
   async function connect(app: Toolkit) {
     setBusy(app.slug); setErr(""); setNote("");
@@ -186,12 +185,54 @@ export default function ComposioHub({
     await refresh(true); setBusy("");
   }
 
-  const filters: Array<[Filter, string]> = [["all", "All apps"], ["connected", `Connected${st.connected.length ? ` · ${st.connected.length}` : ""}`], ["here", mode === "page" ? "In all chats" : "On in this chat"]];
+  const featured = useMemo(() => {
+    const withText = list.items.filter((a) => a.description);
+    return (withText.length >= 3 ? withText : list.items).slice(0, 3);
+  }, [list.items]);
+  // the rest, grouped by the app's first category (the order they come in)
+  const groups = useMemo(() => {
+    const skip = new Set(featured.map((a) => a.slug));
+    const out: Array<{ name: string; items: Toolkit[] }> = [];
+    for (const a of list.items) {
+      if (skip.has(a.slug)) continue;
+      const name = a.categories[0] || "More apps";
+      const g = out.find((x) => x.name === name) ?? (out.push({ name, items: [] }), out[out.length - 1]);
+      g.items.push(a);
+    }
+    return out;
+  }, [list.items, featured]);
+  const grouped = filter === "all" && !q.trim() && !category && list.items.length > 0;
+
   const shownTools = (tools ?? []).filter((t) => !toolQ.trim() || `${t.slug} ${t.name} ${t.description}`.toLowerCase().includes(toolQ.trim().toLowerCase()));
   const reads = (tools ?? []).filter((t) => t.risk === "read").length;
 
+  // one line of a list: logo, name, and either Connect or the state
+  const renderRow = (a: Toolkit) => {
+    const isConn = connected.has(a.slug);
+    const here = onHere(a.slug);
+    const waiting = watch.includes(a.slug) || st.waiting.includes(a.slug);
+    return (
+      <div key={a.slug} className="cx-row">
+        <button type="button" onClick={() => setOpen(a)} className="cx-main press">
+          <AppLogo src={a.logo} slug={a.slug} name={a.name} size={42} />
+          <span className="min-w-0 flex-1">
+            <b>{a.name}</b>
+            {(isConn || a.toolsCount > 0) && <small>{isConn ? (here ? "On for your coworkers" : "Connected, off here") : `${a.toolsCount} tools`}</small>}
+          </span>
+        </button>
+        {isConn ? (
+          <span className={`cx-state ${here ? "on" : ""}`}>{here ? "On" : "Off"}</span>
+        ) : waiting ? (
+          <LoaderCircle size={18} className="animate-spin text-muted" aria-label="Waiting for sign-in" />
+        ) : (
+          <button type="button" disabled={busy === a.slug || !st.configured} onClick={() => void connect(a)} className="cx-connect press">{a.noAuth ? "Turn on" : "Connect"}</button>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="w-full">
+    <div className="cx">
       {!st.configured && (
         <div className="mb-5 rounded-2xl border border-gold/40 bg-goldSoft p-4 text-sm text-ink">
           <p className="font-medium">Composio is not set up yet</p>
@@ -199,109 +240,76 @@ export default function ComposioHub({
         </div>
       )}
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="flex flex-1 items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 focus-within:border-ink/40">
-          <Search size={18} className="shrink-0 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a thousand apps: Gmail, Notion, Shopify…" aria-label="Search apps" className="w-full bg-transparent text-[15px] text-ink placeholder:text-faint focus:outline-none" />
-          {q && <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="text-muted hover:text-ink"><X size={16} /></button>}
-        </label>
-        <div role="tablist" aria-label="Show" className="flex shrink-0 rounded-full border border-line bg-panel p-1 text-xs">
-          {filters.map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={`whitespace-nowrap rounded-full px-3.5 py-1.5 transition-colors ${filter === k ? "bg-ink font-medium text-bg" : "text-muted hover:text-ink"}`}>{l}</button>
-          ))}
-        </div>
+      <label className="cx-search">
+        <Search size={20} className="shrink-0" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search connectors" aria-label="Search connectors" />
+        {q && <button type="button" aria-label="Clear search" onClick={() => setQ("")}><X size={17} /></button>}
+      </label>
+
+      <div role="tablist" aria-label="Show" className="cx-seg">
+        {([["all", "Available"], ["connected", `Connected${st.connected.length ? ` (${st.connected.length})` : ""}`]] as Array<[Filter, string]>).map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => { setFilter(k); setCategory(""); }} className={filter === k ? "on" : ""}>{l}</button>
+        ))}
       </div>
 
       {(err || note) && (
-        <p role="status" className={`mt-3 rounded-xl border px-3.5 py-2.5 text-sm ${err ? "border-red-900/60 bg-red-950/30 text-red-200" : "border-avatar-teal/40 bg-avatar-teal/10 text-ink"}`}>{err || note}</p>
+        <p role="status" className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${err ? "border-red-900/60 bg-red-950/30 text-red-200" : "border-avatar-teal/40 bg-avatar-teal/10 text-ink"}`}>{err || note}</p>
       )}
 
-      {shelf.length > 0 && filter === "all" && !q && !category && (
-        <section className="mt-6" aria-label="Connected apps">
-          <h2 className="text-sm font-medium text-ink">{mode === "page" ? "Your coworkers can use" : `${chatName || "This coworker"} can use`}</h2>
-          <div className="mt-3 flex gap-3 overflow-x-auto pb-2">
-            {shelf.map((a) => {
-              const here = onHere(a.slug);
-              return (
-                <button key={a.slug} type="button" onClick={() => setOpen(a)} className="press group flex w-[104px] shrink-0 flex-col items-center gap-2 rounded-2xl border border-line bg-panel px-2 py-3.5 text-center transition-colors hover:border-ink/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">
-                  <span className="relative">
-                    <AppLogo src={a.logo} slug={a.slug} name={a.name} size={44} />
-                    <span className={`absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-panel ${here ? "av-lit bg-avatar-teal" : "bg-faint"}`} />
-                  </span>
-                  <span className="w-full truncate text-xs font-medium text-ink">{a.name}</span>
-                  <span className="text-[11px] text-muted">{here ? "On" : "Off here"}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+      {category && (
+        <button type="button" onClick={() => setCategory("")} className="cx-crumb"><ChevronLeft size={18} /> {category}</button>
       )}
 
-      <div className={`mt-6 ${mode === "page" ? "lg:grid lg:grid-cols-[210px_1fr] lg:gap-8" : ""}`}>
-        {/* categories: a rail on a wide page, a scrolling row everywhere else */}
-        <nav aria-label="Categories" className={mode === "page" ? "mb-4 lg:sticky lg:top-6 lg:mb-0 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto" : "mb-4"}>
-          <div className={`flex gap-1.5 overflow-x-auto pb-1 ${mode === "page" ? "lg:flex-col lg:gap-0.5 lg:overflow-visible" : ""}`}>
-            {[{ name: "", count: 0 }, ...cats].map((c) => {
-              const active = category === c.name;
-              return (
-                <button key={c.name || "all"} type="button" onClick={() => setCategory(c.name)} aria-pressed={active}
-                  className={`flex shrink-0 items-center justify-between gap-3 rounded-full border px-3.5 py-1.5 text-left text-[13px] transition-colors lg:rounded-lg lg:border-0 lg:px-3 ${mode === "page" ? "" : "lg:rounded-full"} ${active ? "border-ink bg-ink text-bg lg:bg-panel2 lg:text-ink lg:shadow-[inset_2px_0_0_rgb(var(--c-gold))]" : "border-line text-muted hover:text-ink lg:hover:bg-panel2/60"}`}>
-                  <span className="whitespace-nowrap">{c.name || "Everything"}</span>
-                  {c.name && mode === "page" && <span className="hidden text-[11px] text-faint lg:inline">{c.count}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-
-        <div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {list.items.map((a) => {
-              const isConn = connected.has(a.slug);
-              const here = onHere(a.slug);
-              const waiting = watch.includes(a.slug) || st.waiting.includes(a.slug);
-              return (
-                <button key={a.slug} type="button" onClick={() => setOpen(a)}
-                  className="press flex min-h-[112px] flex-col rounded-2xl border border-line bg-panel p-4 text-left transition-colors hover:border-ink/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold">
-                  <span className="flex items-center gap-3">
-                    <AppLogo src={a.logo} slug={a.slug} name={a.name} size={40} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] font-medium leading-tight text-ink">{a.name}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{a.toolsCount ? `${a.toolsCount} tools` : "Tools by Composio"}</span>
-                    </span>
-                    {isConn
-                      ? <span className={`flex shrink-0 items-center gap-1.5 text-xs ${here ? "text-avatar-teal" : "text-muted"}`}><span className={`h-2 w-2 rounded-full ${here ? "bg-avatar-teal" : "bg-faint"}`} />{here ? "On" : "Off here"}</span>
-                      : waiting ? <LoaderCircle size={15} className="shrink-0 animate-spin text-muted" aria-label="Waiting for sign-in" /> : null}
-                  </span>
-                  <span className="mt-3 line-clamp-2 text-[13px] leading-snug text-muted">{a.description || "Connect it to let your coworkers work in this app."}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {loading && list.items.length === 0 && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
-              {Array.from({ length: 9 }).map((_, i) => <div key={i} className="h-[112px] animate-pulse rounded-2xl border border-line bg-panel" />)}
-            </div>
-          )}
-
-          {!loading && st.configured && list.items.length === 0 && !err && (
-            <div className="rounded-2xl border border-dashed border-line px-6 py-12 text-center">
-              <Plug size={22} className="mx-auto text-faint" />
-              <p className="mt-3 text-sm text-ink">{filter === "connected" ? "No app is connected yet" : filter === "here" ? (mode === "page" ? "No app is shared with all chats yet" : "No app is on in this chat yet") : q ? `No app called “${q}”` : "Nothing here"}</p>
-              <p className="mt-1 text-xs text-muted">{filter !== "all" ? "Open “All apps”, pick one and press Connect." : "Try the service's usual name, for example Google Sheets or HubSpot."}</p>
-            </div>
-          )}
-
-          {list.items.length < list.total && (
-            <div className="mt-5 flex justify-center">
-              <button type="button" disabled={loading} onClick={() => void load(list.page + 1, true)} className="press rounded-full border border-line px-5 py-2 text-sm text-ink hover:bg-panel2 disabled:opacity-50">
-                {loading ? "Loading…" : `Show more (${list.total - list.items.length} left)`}
+      {grouped ? (
+        <>
+          <h2 className="cx-h">Featured</h2>
+          <div className="cx-card cx-feat">
+            {featured.map((a) => (
+              <button key={a.slug} type="button" onClick={() => setOpen(a)} className="press">
+                <span className="min-w-0 flex-1">
+                  <b>{a.name}</b>
+                  <small>{a.description || "Let your coworkers work in this app."}</small>
+                </span>
+                <AppLogo src={a.logo} slug={a.slug} name={a.name} size={62} />
               </button>
-            </div>
-          )}
+            ))}
+          </div>
+
+          {groups.map((g) => (
+            <section key={g.name}>
+              <div className="cx-hrow">
+                <h2 className="cx-h">{g.name}</h2>
+                <button type="button" onClick={() => setCategory(g.name)}>See all <ChevronRight size={17} /></button>
+              </div>
+              <div className="cx-card">{g.items.slice(0, 4).map(renderRow)}</div>
+            </section>
+          ))}
+        </>
+      ) : (
+        list.items.length > 0 && <div className="cx-card mt-6">{list.items.map(renderRow)}</div>
+      )}
+
+      {loading && list.items.length === 0 && (
+        <div className="cx-card mt-6" aria-hidden="true">
+          {Array.from({ length: 6 }).map((_, i) => <div key={i} className="cx-row"><span className="h-10 w-10 animate-pulse rounded-xl bg-ink/10" /><span className="h-4 w-32 animate-pulse rounded bg-ink/10" /></div>)}
         </div>
-      </div>
+      )}
+
+      {!loading && st.configured && list.items.length === 0 && !err && (
+        <div className="cx-empty">
+          <Plug size={24} className="mx-auto text-faint" />
+          <p className="mt-3 text-[15px] text-ink">{filter === "connected" ? "No app is connected yet" : q ? `No app called “${q}”` : "Nothing here"}</p>
+          <p className="mt-1 text-sm text-muted">{filter === "connected" ? "Open Available, pick an app and press Connect." : "Try the service's usual name, for example Google Sheets or HubSpot."}</p>
+        </div>
+      )}
+
+      {list.items.length < list.total && (
+        <div className="mt-6 flex justify-center">
+          <button type="button" disabled={loading} onClick={() => void load(list.page + 1, true)} className="cx-more press">
+            {loading ? "Loading…" : `Show more (${list.total - list.items.length} left)`}
+          </button>
+        </div>
+      )}
 
       {/* one app: connect, where it is on, and every tool it brings */}
       {open && (

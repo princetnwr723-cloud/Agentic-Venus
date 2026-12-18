@@ -50,6 +50,7 @@ import {
 import Sidebar from "@/components/dashboard/Sidebar";
 import ChatThread from "@/components/dashboard/ChatThread";
 import ChatHeader from "@/components/dashboard/ChatHeader";
+import { closeDrawer, useDrawer } from "@/lib/mobile-ui";
 import ChatComposer, { type Mentionable } from "@/components/dashboard/ChatComposer";
 import NewChatScreen from "@/components/dashboard/NewChatScreen";
 import RunBar from "@/components/dashboard/RunBar";
@@ -120,6 +121,7 @@ export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
   const { apiKeys, e2bKey, pcCredentials, savePcCredential, loading: keysLoading } = useKeys();
   const router = useRouter();
+  const drawerOpen = useDrawer();
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [customAgents, setCustomAgents] = useState<CustomAgent[]>([]);
@@ -1713,8 +1715,9 @@ export default function DashboardPage() {
     <div className="flex h-dvh w-full overflow-hidden bg-bg">
       <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
 
-      <div className="flex min-w-0 flex-1">
-        <div className="relative flex min-w-0 flex-1 flex-col">
+      <div className="vs-stage flex min-w-0 flex-1" data-open={drawerOpen ? "true" : "false"}
+        onClickCapture={(e) => { if (drawerOpen) { e.preventDefault(); e.stopPropagation(); closeDrawer(); } }}>
+        <div className={`relative flex min-w-0 flex-1 flex-col ${drawerOpen ? "pointer-events-none" : ""}`}>
           {activeChat && (
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor}
