@@ -30,7 +30,16 @@ export default function Landing2() {
     if (!("IntersectionObserver" in window)) return;
     const io = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("off", !e.isIntersecting)), { rootMargin: "120px" });
     el.querySelectorAll("section").forEach((x) => io.observe(x));
-    return () => io.disconnect();
+    // scroll reveal: items fade up one after another as they enter the screen (skipped for reduced motion / slow devices)
+    let rv: IntersectionObserver | undefined;
+    if (!slow && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      rv = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); rv?.unobserve(e.target); } }), { threshold: 0.12 });
+      el.querySelectorAll(".l5-light :is(.l2-h2,.l2-lead,.l3-job,.l3-feat,.l4-profile,.l5-tiles span,.l6-step,.l6-panel,.l2-card,.l2-plan,.l2-os,.l2-qa)").forEach((x, i) => {
+        (x as HTMLElement).style.setProperty("--d", `${(i % 4) * 70}ms`);
+        x.classList.add("rv"); rv!.observe(x);
+      });
+    }
+    return () => { io.disconnect(); rv?.disconnect(); };
   }, []);
 
   // the PC app has no use for the marketing page: signed out, it starts at the login page
