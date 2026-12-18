@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readBody, requestStatus, RequestError } from "@/lib/request";
 import { appBaseUrl } from "@/lib/voice-server";
 import { decideProposal, getSettings, listProposals, runWatchersForUser, saveSettings } from "@/lib/watchers-server";
+import { onToolConnected } from "@/lib/proactive-start-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -21,6 +22,7 @@ export async function POST(req: Request) {
       if (!/^p[0-9a-z]{7}$/.test(id)) throw new RequestError("A valid proposal id is required.", 400);
       return NextResponse.json(await decideProposal(uid, id, body.approve === true));
     }
+    if (action === "connected") return NextResponse.json(await onToolConnected(uid, String(body.tool || ""), origin(req)));
     if (action === "scan") return NextResponse.json({ ok: true, ...(await runWatchersForUser(uid, origin(req), Date.now(), true)) });
     throw new RequestError("Unknown action.", 400);
   } catch (err) {

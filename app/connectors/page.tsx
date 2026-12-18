@@ -1,7 +1,7 @@
 "use client";
 
 // Connectors for ALL chats: connect an app once, every coworker (and every new chat) can use its tools.
-import { Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -13,6 +13,25 @@ function Inner() {
   const params = useSearchParams();
   const justConnected = params.get("connected") || undefined;
   useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  // A tool was just connected: the teammate starts by itself. It scans the tool, prepares the first
+  // useful jobs and puts Yes / No cards in the dashboard and Main chat. Nothing runs without a yes.
+  const kicked = useRef("");
+  const [kickNote, setKickNote] = useState("");
+  useEffect(() => {
+    if (!user || !justConnected || kicked.current === justConnected) return;
+    kicked.current = justConnected;
+    void (async () => {
+      try {
+        const res = await fetch("/api/watchers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) },
+          body: JSON.stringify({ uid: user.uid, action: "connected", tool: justConnected }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (d?.message) setKickNote(String(d.message));
+      } catch { /* the dashboard cards still load on their own */ }
+    })();
+  }, [user, justConnected]);
   const getToken = useCallback(() => (user as NonNullable<typeof user>).getIdToken(), [user]);
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
   return (
@@ -21,6 +40,7 @@ function Inner() {
         <button type="button" onClick={() => router.push("/dashboard")} aria-label="Back to the dashboard" className="cx-back press"><ChevronLeft size={30} /></button>
         <h1 className="cx-title">Connectors</h1>
       </div>
+      {kickNote && <div className="mx-auto mb-3 w-[min(880px,calc(100vw-32px))] rounded-2xl border border-line bg-panel px-4 py-3 text-[14px] leading-relaxed">{kickNote} <button type="button" className="font-semibold underline" onClick={() => router.push("/dashboard")}>Open dashboard</button></div>}
       <ComposioHub mode="page" getToken={getToken} justConnected={justConnected} />
     </div>
   );
