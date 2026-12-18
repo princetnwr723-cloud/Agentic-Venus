@@ -16,11 +16,13 @@ test("e2b key shape check", () => {
   assert.equal(looksE2b("sk-ant-nope"), false);
   assert.equal(looksE2b(""), false);
 });
-test("onboarding wires real flows, no fake Claude plan login", () => {
+test("onboarding wires real flows incl. Rerun-style plan cards", () => {
   const src = readFileSync("components/onboarding/Onboarding.tsx", "utf8");
   assert.match(src, /ChatGptSignIn/);
   assert.match(src, /saveProviderKey\("anthropic"|saveKey\("anthropic"/);
-  assert.match(src, /does not allow plan logins inside other apps/);
+  assert.match(src, /PlanConnect engine="claude-plan"/);
+  assert.match(src, /PlanConnect engine="chatgpt-plan"/);
+  assert.match(src, /Claude plan \(Pro\/Max\)/);
   assert.match(src, /https:\/\/e2b\.dev|E2B_SIGNUP_URL/);
   assert.match(src, /Connect these tools so I understand your work/);
 });

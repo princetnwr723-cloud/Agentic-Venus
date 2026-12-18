@@ -87,6 +87,7 @@ const ROWS: Row[] = [
   ["groq", "Groq", "groq", "groq.com", "#F55036"],
   ["deepseek", "DeepSeek", "deepseek", "deepseek.com", "#4D6BFE"],
   ["e2b", "E2B", "e2b", "e2b.dev", "#FF8800"],
+  ["opencode", "OpenCode", "opencode", "opencode.ai", "#201D1D"],
   ["supabase", "Supabase", "supabase", "supabase.com", "#3ECF8E"],
   ["vercel", "Vercel", "vercel", "vercel.com", "#111111"],
   ["wikipedia", "Wikipedia", "wikipedia", "wikipedia.org", "#4B4B4B"],
@@ -161,7 +162,7 @@ export const HIDDEN_TOOL = /^(plan|tools|memory|profile|recall|skill|proactive|m
 
 // Logos bundled with the app (public/logos/<slug>.svg): onboarding and the landing demo must never
 // depend on an outside server to look professional. Other brands still load from the fixed hosts below.
-const LOCAL_LOGOS = new Set(["gmail", "googlecalendar", "googlesheets", "slack", "notion", "github", "openai", "anthropic", "gemini", "openrouter", "e2b", "xai", "mistral", "cohere", "perplexity", "groq", "deepseek"]);
+const LOCAL_LOGOS = new Set(["gmail", "googlecalendar", "googlesheets", "slack", "notion", "github", "openai", "anthropic", "gemini", "openrouter", "e2b", "xai", "mistral", "cohere", "perplexity", "groq", "deepseek", "opencode"]);
 
 export function logoUrls(b: Brand | null): string[] {
   if (!b) return [];

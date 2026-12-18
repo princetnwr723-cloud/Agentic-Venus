@@ -22,6 +22,7 @@ import { SHOP_PROMPT } from "@/lib/shop";
 import { captureError } from "@/lib/monitor";
 import { notifyOwner, runAfter } from "@/lib/channels";
 import { callProvider } from "@/lib/ai-providers-server";
+import { runPlanCommand } from "@/lib/plan-engine-server";
 import type { ProviderId } from "@/lib/providers";
 import { createStore, type DbLike, type KeyRef, type RunDoc, type Store } from "./store.ts";
 import { createStrictBilling } from "./strict-billing.ts";
@@ -229,6 +230,19 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     let round = 0;
     const live = liveSink((t) => S.setLive(uid, runId, t, round));
     const callOne = async (c: Cand, req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
+      // Plan engine (Rerun-style): the official Claude Code / Codex CLI on the owner's own
+      // cloud computer answers on their Claude/ChatGPT plan. Tools still run through OUR loop
+      // (JSON protocol in the prompt), so approvals for send/post/pay/delete stay enforced here.
+      if (c.provider === "claudeplan" || c.provider === "chatgptplan") {
+        const sys = `${req.system.stable}\n\n${req.system.volatile}\n\n${textProtocol(req.tools)}`;
+        const prompt = sys + "\n\n" + renderAsText(req.messages).map((m) => `${m.role.toUpperCase()}: ${typeof m.content === "string" ? m.content : JSON.stringify(m.content)}`).join("\n\n");
+        const r = await runPlanCommand(uid, c.provider === "claudeplan" ? "claude-plan" : "chatgpt-plan", prompt, {
+          model: c.model,
+          onEvent: (e) => { if (e.kind === "tool") void emit({ kind: "info", text: `Plan engine tool: ${e.name}` }); if (e.kind === "text") req.onText?.(e.text); },
+        });
+        const turn = parseTextTurn(r.text, String(req.round));
+        return { ...turn, usage: { inTok: Math.ceil(prompt.length / 4), outTok: Math.ceil(r.text.length / 4), cacheRead: 0, cacheWrite: 0 } };
+      }
       if (supportsNative(c.provider)) {
         return callNative({ provider: c.provider, apiKey: c.apiKey, model: c.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens, names, longCache: false, onText: req.onText });
       }

@@ -63,3 +63,32 @@ export function useSidebarHidden(): boolean {
     () => false,
   );
 }
+
+// ---- header buddy size (profile → Buddy size). Default medium, a touch smaller than the old fixed 76. ----
+export type BuddySize = "small" | "medium" | "large";
+export const BUDDY_SIZES: Record<BuddySize, number> = { small: 56, medium: 68, large: 84 };
+let buddySize: BuddySize = "medium";
+let buddyLoaded = false;
+const buddySubs = new Set<Fn>();
+function loadBuddySize() {
+  if (buddyLoaded || typeof window === "undefined") return;
+  buddyLoaded = true;
+  try {
+    const v = localStorage.getItem("av:buddy-size");
+    if (v === "small" || v === "medium" || v === "large") buddySize = v;
+  } catch { /* private mode: medium it is */ }
+}
+export function setBuddySize(v: BuddySize) {
+  loadBuddySize();
+  buddySize = v;
+  try { localStorage.setItem("av:buddy-size", v); } catch { /* ignore */ }
+  buddySubs.forEach((f) => f());
+}
+export function useBuddySize(): BuddySize {
+  loadBuddySize();
+  return useSyncExternalStore(
+    (f) => { buddySubs.add(f); return () => { buddySubs.delete(f); }; },
+    () => buddySize,
+    () => "medium" as BuddySize,
+  );
+}

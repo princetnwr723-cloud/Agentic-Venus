@@ -9,6 +9,7 @@ import { auth, db } from "@/lib/firebase";
 import { avatarFor, setAvatarOverride, useAvatarStore } from "@/lib/avatar-activity";
 import { browserCreate, browserOverview } from "@/lib/mail-browser";
 import type { AvatarColor } from "@/lib/bots";
+import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
 
 type MailItem = { id: string; from: string; domain: string; subject: string; at: string; intro: string; body: string; codes: string[]; links: string[] };
 type Service = { domain: string; mails: number; lastAt: string; lastSubject: string; codes: string[]; used: boolean };
@@ -39,6 +40,7 @@ export default function IdentityPanel({
   const [copied, setCopied] = useState("");
 
   useAvatarStore();
+  const buddySize = useBuddySize();
   const shown = avatarFor(chatId, color);
   const [draftAv, setDraftAv] = useState<AvatarColor>(color);
   const [savingAv, setSavingAv] = useState(false);
@@ -338,6 +340,22 @@ export default function IdentityPanel({
                   <b>MEMORY</b><span>ACCESS WITH CARE</span>
                   <footer><em>{stamp}</em><MessageCircle size={34} fill="currentColor" /></footer>
                 </button>
+              </div>
+
+              <h3 className="ip-h mt-6">Buddy size</h3>
+              <div className={group}>
+                <div className="ip-line">
+                  <span className="min-w-0 flex-1"><b>Header buddy</b><small>How big {name} looks at the top of the chat</small></span>
+                </div>
+                <div className="flex gap-2 px-4 pb-4" role="radiogroup" aria-label="Buddy size">
+                  {([["small", "Small", 30], ["medium", "Medium", 38], ["large", "Large", 46]] as Array<[BuddySize, string, number]>).map(([k, label, px]) => (
+                    <button key={k} type="button" role="radio" aria-checked={buddySize === k} onClick={() => setBuddySize(k)}
+                      className={`press flex flex-1 flex-col items-center justify-end gap-1.5 rounded-2xl border px-2 pb-2.5 pt-3 transition ${buddySize === k ? "border-violet-500 bg-violet-500/10" : "border-line bg-panel2/60"}`}>
+                      <span className="flex h-[46px] items-end"><BotAvatar color={shown} size={px} /></span>
+                      <span className={`text-[13px] font-semibold ${buddySize === k ? "text-violet-500" : "text-muted"}`}>{label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className={`${group} mt-6`}>

@@ -8,7 +8,7 @@ import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
-import { openDrawer, toggleSidebar, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
+import { BUDDY_SIZES, openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
 
 /** Every tool that used to live behind the three dots. The Profile page lists them and sends "venus:tool" with the key. */
 type Def = { key: string; onClick: () => void };
@@ -53,6 +53,7 @@ export default function ChatHeader({
   const busy = useAnyActivity();
   const isMobile = useIsMobile();
   const sidebarHidden = useSidebarHidden();
+  const buddyPx = BUDDY_SIZES[useBuddySize()];
   useAvatarStore();
   useDashFlag();
   const router = useRouter();
@@ -101,7 +102,7 @@ export default function ChatHeader({
             <span className="vw-lines" />
           </button>
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
-            <BotAvatar color={shown} size={76} working={working} />
+            <BotAvatar color={shown} size={buddyPx} working={working} />
             <span className="vw-name">{name}</span>
           </button>
           <div className="vw-actions">

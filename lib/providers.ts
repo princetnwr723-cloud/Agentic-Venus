@@ -7,6 +7,8 @@ export type ProviderId =
   | "anthropic"
   | "openai"
   | "chatgpt"
+  | "claudeplan"
+  | "chatgptplan"
   | "gemini"
   | "grok"
   | "openrouter"
@@ -46,6 +48,24 @@ export const PROVIDERS: ProviderMeta[] = [
     // The model list is read live from the account (see model-catalog-server.ts); this is only the starting point.
     id: "chatgpt",
     label: "ChatGPT plan (Sign in with ChatGPT)",
+    placeholder: "",
+    keysUrl: "https://chatgpt.com",
+    models: ["gpt-5", "gpt-5-mini"],
+  },
+  {
+    // Coworkers run through the official Claude Code CLI on the person's own cloud computer,
+    // signed in with their Claude Pro/Max plan (setup token in the vault). See docs/PLAN_ENGINE.md.
+    id: "claudeplan",
+    label: "Claude plan (Pro/Max)",
+    placeholder: "",
+    keysUrl: "https://claude.ai",
+    models: ["claude-sonnet-5", "claude-opus-5-5", "claude-haiku-4-5-20251001"],
+  },
+  {
+    // Coworkers run through the official Codex CLI on the person's own cloud computer,
+    // signed in with ChatGPT Plus/Pro (device sign-in). Go cannot power this. See docs/PLAN_ENGINE.md.
+    id: "chatgptplan",
+    label: "ChatGPT plan coworkers (Plus/Pro)",
     placeholder: "",
     keysUrl: "https://chatgpt.com",
     models: ["gpt-5", "gpt-5-mini"],

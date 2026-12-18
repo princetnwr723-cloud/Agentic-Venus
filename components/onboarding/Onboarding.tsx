@@ -10,6 +10,7 @@ import { useKeys } from "@/lib/keys-context";
 import { useAccess } from "@/lib/billing-client";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
+import PlanConnect from "@/components/dashboard/PlanConnect";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
 import { E2B_SIGNUP_URL, ONBOARD_STEPS, ONBOARD_TOOLS, looksLikeE2bKey, nextStep, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
 import { track } from "@/lib/analytics";
@@ -33,7 +34,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
   const access = useAccess();
   const [step, setStep] = useState<OnboardStep>(forceStep ?? "ai");
   const [open, setOpen] = useState(Boolean(forceStep));
-  const [route, setRoute] = useState<"chatgpt" | "claude" | "key">("chatgpt");
+  const [route, setRoute] = useState<"chatgpt" | "claudeplan" | "chatgptplan" | "claude" | "key">("claudeplan");
   const [claudeKey, setClaudeKey] = useState("");
   const [provider, setProvider] = useState<ProviderId>("openai");
   const [ownKey, setOwnKey] = useState("");
@@ -112,8 +113,10 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Pick one. You can change it any time in Settings, and nothing sends, posts or pays without your approval.</p>
               <div className="mt-4 grid gap-2" role="tablist" aria-label="AI route">
                 {([
-                  ["chatgpt", "chatgpt", "ChatGPT plan", "Sign in once — runs on your own plan, no API key"],
-                  ["claude", "claude", "Claude", "Anthropic key — chat and Claude Code-style coding"],
+                  ["claudeplan", "claude", "Claude plan (Pro/Max)", "Coworkers run on your Claude plan — no API key bill"],
+                  ["chatgptplan", "chatgpt", "ChatGPT plan (Plus/Pro)", "Coworkers run on your ChatGPT plan — Go is desktop-only"],
+                  ["chatgpt", "chatgpt", "ChatGPT sign-in (chat)", "Sign in once — chat runs on your own plan"],
+                  ["claude", "claude", "Claude API key", "Anthropic key — pay per use"],
                   ["key", "openrouter", "Own API key", "OpenAI, Gemini, Grok, OpenRouter and more"],
                 ] as const).map(([id, brand, label, sub]) => (
                   <button key={id} role="tab" aria-selected={route === id} onClick={() => setRoute(id)}
@@ -127,6 +130,13 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                   </button>
                 ))}
               </div>
+
+              {route === "claudeplan" && (
+                <div className="mt-4"><PlanConnect engine="claude-plan" onConnected={() => { track("ai_connected", { route: "claude-plan" }); advance(); }} /></div>
+              )}
+              {route === "chatgptplan" && (
+                <div className="mt-4"><PlanConnect engine="chatgpt-plan" onConnected={() => { track("ai_connected", { route: "chatgpt-plan-coworkers" }); advance(); }} /></div>
+              )}
 
               {route === "chatgpt" && (
                 <div className="mt-4">
@@ -144,9 +154,8 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                   </button>
                   <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[13px] font-medium text-[#6d5cff]">Get an Anthropic key <ExternalLink size={13} /></a>
                   <div className="rounded-2xl bg-panel2 p-3.5 text-[12.5px] leading-relaxed text-muted">
-                    Have a Claude Pro/Max plan? Anthropic does not allow plan logins inside other apps, so there is no honest one-click Claude-plan button on the web. In the AgenticVenus PC app, your own installed Claude Code signs in by itself with your plan — AgenticVenus never sees that login.
+                    Have a Claude Pro/Max plan? Use the Claude plan card above — coworkers run through the official Claude Code tool on your own cloud computer. Plan limits apply.
                   </div>
-                  <LocalAgentsLink />
                 </div>
               )}
 
@@ -166,6 +175,10 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                   <a href={meta.keysUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-[13px] font-medium text-[#6d5cff]">Get a {meta.label} key <ExternalLink size={13} /></a>
                 </div>
               )}
+
+              <div className="mt-4">
+                <LocalAgentsLink showWebNote />
+              </div>
             </section>
           )}
 

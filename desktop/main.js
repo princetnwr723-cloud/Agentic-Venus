@@ -67,12 +67,12 @@ function openPanel() {
   void panel.loadFile(path.join(__dirname, "renderer", "panel.html"));
 }
 
-// The window for the person's own coding agents (their installed Claude Code / Codex). It is a local page, never the website:
+// The window for the person's own coding agents (their installed Claude Code / Codex / OpenCode). It is a local page, never the website:
 // nothing a website or a model says can start a tool on this PC, only a click in this window can.
 function openAgents() {
   if (agentsWin && !agentsWin.isDestroyed()) { agentsWin.show(); return agentsWin.focus(); }
   agentsWin = new BrowserWindow({
-    width: 760, height: 780, title: "Coding agents on this PC", autoHideMenuBar: true, backgroundColor: "#0f1115",
+    width: 880, height: 820, title: "Coding agents on this PC", autoHideMenuBar: true, backgroundColor: "#0f1115",
     webPreferences: { preload: path.join(__dirname, "renderer", "agents-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   agentsWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -146,13 +146,13 @@ ipcMain.handle("venus:chatgptCancel", (e) => { if (fromApp(e)) loopback.cancel()
 const fromAgents = (e) => Boolean(agentsWin && !agentsWin.isDestroyed() && e.sender === agentsWin.webContents);
 const sendAgent = (ev) => { if (agentsWin && !agentsWin.isDestroyed()) agentsWin.webContents.send("agents:event", ev); };
 const picked = () => new Set(Array.isArray(state.get().agentDirs) ? state.get().agentDirs : []);
-const okId = (id) => (id === "claude" || id === "codex" ? id : null);
-ipcMain.handle("agents:status", async (e) => { if (!fromAgents(e)) return null; return { claude: await agents.status("claude"), codex: await agents.status("codex"), folder: (state.get().agentDirs || [])[0] || null, busy: Boolean(agentRun) }; });
+const okId = (id) => (id === "claude" || id === "codex" || id === "opencode" ? id : null);
+ipcMain.handle("agents:status", async (e) => { if (!fromAgents(e)) return null; return { claude: await agents.status("claude"), codex: await agents.status("codex"), opencode: await agents.status("opencode"), folder: (state.get().agentDirs || [])[0] || null, busy: Boolean(agentRun) }; });
 ipcMain.handle("agents:signIn", async (e, id) => {
   if (!fromAgents(e) || !okId(id)) return { ok: false, error: "Not allowed." };
   if (id === "codex" && loopback.isActive()) return { ok: false, error: "Finish the ChatGPT sign-in in AgenticVenus first (both use the same local port), then try again." };
   try { await agents.signIn(id); return { ok: true }; }
-  catch (err) { return { ok: false, error: (err && err.message ? err.message : "Sign-in did not finish.") + (id === "claude" ? " If it does not work, open a terminal, run claude, and type /login." : " If it does not work, open a terminal and run: codex login") }; }
+  catch (err) { return { ok: false, error: (err && err.message ? err.message : "Sign-in did not finish.") + (id === "claude" ? " If it does not work, open a terminal, run claude, and type /login." : id === "opencode" ? " If it does not work, open a terminal and run: opencode auth login" : " If it does not work, open a terminal and run: codex login") }; }
 });
 ipcMain.handle("agents:signOut", async (e, id) => { if (!fromAgents(e) || !okId(id)) return false; await agents.signOut(id); return true; });
 ipcMain.handle("agents:pickFolder", async (e) => {
@@ -204,7 +204,7 @@ app.whenReady().then(async () => {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Open AgenticVenus", click: () => openMain() },
     { label: "My computer…", click: () => openPanel() },
-    { label: "Coding agents (Claude Code, Codex)…", click: () => openAgents() },
+    { label: "Coding agents (Claude Code, Codex, OpenCode)…", click: () => openAgents() },
     { label: "Sign in again", click: () => startLogin() },
     { type: "separator" },
     { label: "Quit", click: async () => { relay && relay.stop(); if (agentRun) agentRun.cancel(); agents.cancelSignIn(); if (vm) await vm.stop().catch(() => {}); app.exit(0); } },

@@ -1,5 +1,5 @@
 "use strict";
-// Runs the person's OWN, unmodified, locally installed coding agents (Claude Code and Codex) on this PC.
+// Runs the person's OWN, unmodified, locally installed coding agents (Claude Code, Codex and OpenCode) on this PC.
 //
 // How the plans are used: the person signs in inside the official tool itself (`claude auth login`, `codex login`), exactly as in a
 // terminal. The tool keeps its own login. AgenticVenus never sees, copies, stores or forwards that login, and it never changes
@@ -19,8 +19,13 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const AGENTS = {
-  claude: { id: "claude", label: "Claude Code", bin: "claude", help: "https://code.claude.com/docs", loginArgs: ["auth", "login"], logoutArgs: ["auth", "logout"], statusArgs: ["auth", "status"] },
-  codex: { id: "codex", label: "Codex", bin: "codex", help: "https://developers.openai.com/codex", loginArgs: ["login"], logoutArgs: ["logout"], statusArgs: ["login", "status"] },
+  claude: { id: "claude", label: "Claude Code", bin: "claude", help: "https://code.claude.com/docs", loginArgs: ["auth", "login"], logoutArgs: ["auth", "logout"], statusArgs: ["auth", "status"], install: "npm install -g @anthropic-ai/claude-code" },
+  codex: { id: "codex", label: "Codex", bin: "codex", help: "https://developers.openai.com/codex", loginArgs: ["login"], logoutArgs: ["logout"], statusArgs: ["login", "status"], install: "npm install -g @openai/codex" },
+  // OpenCode (open source, MIT): one agent, many providers. The person connects a provider inside OpenCode itself
+  // (`opencode auth login`): ChatGPT Plus/Pro sign-in, GitHub Copilot, OpenCode Go, or any provider API key.
+  // Claude plan sign-in is NOT offered by OpenCode (Anthropic prohibits it in third-party tools); Claude models
+  // there run on an Anthropic API key. Its sign-in is an interactive picker, so it opens in the person's terminal.
+  opencode: { id: "opencode", label: "OpenCode", bin: "opencode", help: "https://opencode.ai/docs", loginArgs: ["auth", "login"], logoutArgs: null, statusArgs: ["auth", "list"], install: "curl -fsSL https://opencode.ai/install | bash", terminalLogin: true },
 };
 const MODES = ["read", "edit"];
 const MAX_PROMPT = 20_000;
@@ -72,6 +77,7 @@ function cleanEnv(env = process.env) {
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
     if (/^VENUS_/i.test(k) || /^ELECTRON_/i.test(k) || k === "NODE_OPTIONS") continue;
+    if (/^OPENCODE_(CONFIG|CONFIG_CONTENT|CONFIG_DIR|PERMISSION)$/i.test(k)) continue; // a stray override must not loosen a run
     out[k] = v;
   }
   out.NO_COLOR = "1";
@@ -112,8 +118,14 @@ function capture(file, args, { timeoutMs = 8000, env, cwd, input } = {}) {
 }
 
 // ---------------------------------------------------------------- status
+const OPENCODE_PROVIDERS = ["ChatGPT", "OpenAI", "Anthropic", "Claude", "Google", "Gemini", "GitHub Copilot", "OpenRouter", "OpenCode Go", "OpenCode Zen", "xAI", "DeepSeek", "Groq", "Mistral", "Ollama"];
 function describe(id, out) {
   const text = scrub(out).trim();
+  if (id === "opencode") {
+    // `opencode auth list` names the connected providers. Show only known provider names, never raw lines.
+    const found = OPENCODE_PROVIDERS.filter((n) => new RegExp(`\\b${n.replace(/ /g, "\\s+")}\\b`, "i").test(text));
+    return found.length ? found.slice(0, 4).join(" · ") : "Provider connected";
+  }
   if (id === "claude") {
     try {
       const j = JSON.parse(text);
@@ -128,26 +140,57 @@ async function status(id, opts = {}) {
   const a = AGENTS[id];
   if (!a) throw new Error("Unknown tool.");
   const file = findBinary(a.bin, opts);
-  if (!file) return { id, label: a.label, installed: false, loggedIn: false, version: "", detail: "", help: a.help };
+  if (!file) return { id, label: a.label, installed: false, loggedIn: false, version: "", detail: "", help: a.help, install: a.install };
   const v = await capture(file, ["--version"], { env: opts.env });
   const version = scrub(v.stdout || v.stderr).trim().split(/\r?\n/)[0].slice(0, 60);
-  if (v.code !== 0 && !version) return { id, label: a.label, installed: true, working: false, loggedIn: false, version: "", detail: "It is installed but does not start. Reinstall it, then try again.", help: a.help };
+  if (v.code !== 0 && !version) return { id, label: a.label, installed: true, working: false, loggedIn: false, version: "", detail: "It is installed but does not start. Reinstall it, then try again.", help: a.help, install: a.install };
   const s = await capture(file, a.statusArgs, { env: opts.env });
-  const loggedIn = s.code === 0 && !s.timedOut && !/not logged in|logged out/i.test(s.stdout + s.stderr);
-  return { id, label: a.label, installed: true, working: true, loggedIn, version, detail: loggedIn ? describe(id, s.stdout || s.stderr) : "", help: a.help };
+  let loggedIn = s.code === 0 && !s.timedOut && !/not logged in|logged out/i.test(s.stdout + s.stderr);
+  if (id === "opencode") {
+    // `auth list` succeeds even with nothing connected; a provider is connected only if one is actually named.
+    const t = s.stdout + s.stderr;
+    loggedIn = s.code === 0 && !s.timedOut && !/no credentials|0 credentials|no providers/i.test(t)
+      && OPENCODE_PROVIDERS.some((n) => new RegExp(`\\b${n.replace(/ /g, "\\s+")}\\b`, "i").test(t));
+  }
+  return { id, label: a.label, installed: true, working: true, loggedIn, version, detail: loggedIn ? describe(id, s.stdout || s.stderr) : "", help: a.help, install: a.install };
 }
 
 // ---------------------------------------------------------------- sign in / out (the tool's own flow)
 let loginChild = null;
 function loginActive() { return Boolean(loginChild); }
 
-/** Runs `claude auth login` / `codex login`. The tool opens the browser and keeps the login itself. Resolves when it ends. */
+/** Fixed terminal command that runs the tool's own interactive sign-in. Only the found binary path is used, never typed text. */
+function terminalSpec(file, args, platform = process.platform) {
+  if (/["'`$\r\n]/.test(file)) throw new Error("Refusing to open a terminal: the tool path contains shell characters.");
+  const cmdline = [file, ...args].join(" ");
+  if (platform === "darwin") return { cmd: "osascript", args: ["-e", `tell application "Terminal" to do script ${JSON.stringify(cmdline)}`, "-e", 'tell application "Terminal" to activate'] };
+  if (platform === "win32") {
+    if (BAD_FOR_SHIM.test(file)) throw new Error("Refusing to open a terminal: the tool path contains shell characters.");
+    return { cmd: process.env.ComSpec || "cmd.exe", args: ["/d", "/c", "start", "OpenCode sign-in", "cmd", "/k", cmdline] };
+  }
+  return { cmd: "x-terminal-emulator", args: ["-e", "sh", "-lc", `${cmdline}; echo; echo Done - you can close this window.`] };
+}
+
+/** Runs `claude auth login` / `codex login`. The tool opens the browser and keeps the login itself. Resolves when it ends.
+ *  OpenCode's sign-in is an interactive picker, so it opens in the person's own terminal and resolves once opened. */
 function signIn(id, opts = {}) {
   const a = AGENTS[id];
   if (!a) return Promise.reject(new Error("Unknown tool."));
   if (loginChild) return Promise.reject(new Error("A sign-in is already open. Finish or close it first."));
   const file = findBinary(a.bin, opts);
   if (!file) return Promise.reject(new Error(`${a.label} is not installed.`));
+  if (a.terminalLogin) {
+    return new Promise((resolve, reject) => {
+      let spec;
+      try { spec = terminalSpec(file, a.loginArgs, opts.platform); } catch (e) { return reject(e); }
+      try {
+        const child = spawn(spec.cmd, spec.args, { env: cleanEnv(opts.env), stdio: "ignore", detached: true, windowsHide: false });
+        child.on("error", (e) => reject(new Error(`Could not open a terminal. Open one yourself and run: ${a.bin} ${a.loginArgs.join(" ")}`)));
+        child.unref();
+        setTimeout(resolve, 400); // opened; the person finishes in the terminal, then presses Refresh
+      } catch { reject(new Error(`Could not open a terminal. Open one yourself and run: ${a.bin} ${a.loginArgs.join(" ")}`)); }
+    });
+  }
   return new Promise((resolve, reject) => {
     let spec;
     try { spec = spawnSpec(file, a.loginArgs); } catch (e) { return reject(e); }
@@ -166,6 +209,7 @@ function cancelSignIn() { if (loginChild) killTree(loginChild); }
 async function signOut(id, opts = {}) {
   const a = AGENTS[id];
   if (!a) throw new Error("Unknown tool.");
+  if (!a.logoutArgs) return; // OpenCode signs out per provider inside its own terminal flow
   const file = findBinary(a.bin, opts);
   if (!file) return;
   await capture(file, a.logoutArgs, { env: opts.env, timeoutMs: 15000 });
@@ -210,13 +254,33 @@ function parseCodex(o) {
   if (o.type === "error" && o.message) return [{ type: "error", text: clip(scrub(o.message), 1000) }];
   return [];
 }
-const PARSERS = { claude: parseClaude, codex: parseCodex };
+/** One JSON line from `opencode run --format json`. Shapes vary by version; unknown lines are skipped. */
+function parseOpenCode(o) {
+  if (!o || typeof o !== "object") return [];
+  const part = o.part || {};
+  if (o.type === "text" && (part.text || o.text)) return [{ type: "text", text: clip(part.text || o.text) }];
+  if (o.type === "tool_use" || part.type === "tool") {
+    const input = (part.state && part.state.input) || part.input || {};
+    const name = part.tool || o.tool || "tool";
+    return [{ type: "tool", text: `${name}${input.command ? `: ${brief(input.command)}` : input.filePath ? `: ${brief(input.filePath)}` : input.file_path ? `: ${brief(input.file_path)}` : input.pattern ? `: ${brief(input.pattern)}` : ""}` }];
+  }
+  if (o.type === "error") {
+    const m = (o.error && (o.error.message || (o.error.data && o.error.data.message))) || o.message || "The run failed.";
+    return [{ type: "error", text: clip(scrub(m), 1000) }];
+  }
+  if (o.type === "step_finish" && part.reason && part.reason !== "tool-calls") return [{ type: "done", text: "Done" }];
+  return [];
+}
+const PARSERS = { claude: parseClaude, codex: parseCodex, opencode: parseOpenCode };
 
 // ---------------------------------------------------------------- running a task
 function buildRun(id, mode) {
   if (!MODES.includes(mode)) throw new Error("Unknown mode.");
   if (id === "claude") return ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", mode === "edit" ? "acceptEdits" : "plan", "--max-turns", "25"];
   if (id === "codex") return ["exec", "--json", "--skip-git-repo-check", "--sandbox", mode === "edit" ? "workspace-write" : "read-only", "-"];
+  // OpenCode: plan agent = look only (edits denied by the agent; runEnv also denies edit/bash), build = edit.
+  // Never --auto / --dangerously-skip-permissions. The prompt arrives on stdin (opencode appends piped stdin).
+  if (id === "opencode") return ["run", "--format", "json", "--agent", mode === "edit" ? "build" : "plan"];
   throw new Error("Unknown tool.");
 }
 
@@ -224,6 +288,13 @@ function buildRun(id, mode) {
  * Starts one task. `cwd` must already be a folder the person picked. Returns { done, cancel }.
  * onEvent gets { type: "text"|"tool"|"done"|"error"|"note", text }.
  */
+/** Extra environment for a run. OpenCode look-only also denies edit/bash/external folders in its own permission system. */
+function runEnv(id, mode, env) {
+  const out = cleanEnv(env);
+  if (id === "opencode" && mode === "read") out.OPENCODE_PERMISSION = JSON.stringify({ edit: "deny", bash: "deny", external_directory: "deny", task: "deny" });
+  return out;
+}
+
 function startRun({ agent, cwd, prompt, mode = "read", onEvent, timeoutMs = RUN_TIMEOUT_MS, ...opts }) {
   const a = AGENTS[agent];
   if (!a) throw new Error("Unknown tool.");
@@ -248,7 +319,7 @@ function startRun({ agent, cwd, prompt, mode = "read", onEvent, timeoutMs = RUN_
 
   const done = new Promise((resolve) => {
     const finish = (r) => { if (settled) return; settled = true; clearTimeout(timer); resolve(r); };
-    try { child = spawn(spec.cmd, spec.args, { ...spec.options, cwd, env: cleanEnv(opts.env), stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); }
+    try { child = spawn(spec.cmd, spec.args, { ...spec.options, cwd, env: runEnv(agent, mode, opts.env), stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); }
     catch (e) { emit({ type: "error", text: `Could not start ${a.label}: ${scrub(e.message)}` }); return finish({ ok: false, code: null }); }
     const timer = setTimeout(() => { stopped = "That run took too long, so it was stopped."; killTree(child); }, timeoutMs);
 
@@ -276,4 +347,4 @@ function startRun({ agent, cwd, prompt, mode = "read", onEvent, timeoutMs = RUN_
   return { done, cancel: () => { if (!stopped) stopped = "Stopped."; killTree(child); } };
 }
 
-module.exports = { AGENTS, MODES, findBinary, searchDirs, spawnSpec, cleanEnv, scrub, capture, status, signIn, cancelSignIn, loginActive, signOut, parseClaude, parseCodex, buildRun, startRun };
+module.exports = { AGENTS, MODES, findBinary, searchDirs, spawnSpec, terminalSpec, cleanEnv, runEnv, scrub, capture, status, signIn, cancelSignIn, loginActive, signOut, parseClaude, parseCodex, parseOpenCode, buildRun, startRun };

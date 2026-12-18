@@ -8,8 +8,11 @@
    - Optional cloud computer for paid plans: `E2B_API_KEY`.
 3. **Gumroad**: create 3 membership products — Pro $29, Plus $59, Max $100 / month — "Generate a unique license key per sale" ON.
    Set the Ping URL to `https://www.agenticvnus.xyz/api/billing/gumroad`. Put each product permalink in the env vars above. Details: docs/GUMROAD_SETUP.md.
-4. **Test like a user** (fresh account): login → onboarding appears → connect ChatGPT plan (or Claude key) → connect Gmail →
+4. **Test like a user** (fresh account): login → onboarding appears → connect ChatGPT plan (or Claude key); in the PC app also open Coding agents and check Claude Code / Codex / OpenCode cards → connect Gmail →
    a Yes/No card appears → tap Yes → drafts-only work starts. Then buy the cheapest plan yourself and cancel/refund it.
 5. **Check numbers**: PostHog funnel visitor → login → ai_connected → tool_connected → first_card_yes → checkout_started.
 6. **Android**: follow docs/ANDROID_LAUNCH.md (Play Console, upload key, GitHub secrets, internal test first).
    Remember the Play Billing risk with Gumroad checkout for in-app subscriptions.
+
+## Plan engine test (18 Dec)
+- After deploy: connect Claude plan (setup-token) and ChatGPT Plus/Pro (device sign-in), run one coworker command each, verify usage on provider page. Go plan cannot power coworkers. See docs/PLAN_ENGINE.md.

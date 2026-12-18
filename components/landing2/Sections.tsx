@@ -202,11 +202,11 @@ export function Rings() {
 export function Steps3() {
   const [step, setStep] = useState(0);
   const steps = [
-    ["Connect your AI", "Use your own API key or your ChatGPT plan."],
+    ["Connect your AI", "Use your own API key or your ChatGPT plan. In the PC app, coding agents also run on your Claude plan, ChatGPT plan or OpenCode."],
     ["Hire a teammate", "Pick a ready-made coworker or describe the job yourself."],
     ["Teammates get the job done", "They work on their own computer and come back only for decisions."],
   ];
-  const ai = [["ChatGPT plan", "chatgpt.com"], ["Claude API key", "anthropic.com"], ["Google API key", "gemini.google.com"], ["OpenRouter API key", "openrouter.ai"]];
+  const ai = [["ChatGPT plan", "chatgpt.com"], ["Claude API key", "anthropic.com"], ["Google API key", "gemini.google.com"], ["OpenRouter API key", "openrouter.ai"], ["OpenCode on your PC", "opencode.ai"]];
   return (
     <section className="l2-sec">
       <div className="l2-wrap l6-steps">
