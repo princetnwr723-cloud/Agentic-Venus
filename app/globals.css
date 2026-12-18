@@ -805,12 +805,13 @@ html[data-theme="light"] .ip-avatar-disc { background: #eceef3; }
 .ip-me { padding: 0 4px; font-size: 34px; font-weight: 450; letter-spacing: -0.03em; }
 .ip-edit { display: flex; width: 100%; height: 66px; margin-top: 26px; align-items: center; justify-content: center; gap: 12px; border-radius: 999px; font-size: 22px; font-weight: 450; color: rgb(var(--c-ink)); background: rgb(var(--c-ink) / 0.14); }
 .ip-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 26px; }
-.ip-id { position: relative; display: flex; flex-direction: column; aspect-ratio: 1.22; padding: 22px 22px 20px; border-radius: 36px; overflow: hidden; text-align: left; color: rgba(255, 255, 255, 0.92); box-shadow: inset 0 -10px 24px rgb(0 0 0 / 0.12); }
+.ip-id { position: relative; display: flex; flex-direction: column; aspect-ratio: 1.02; padding: 20px 18px 18px; border-radius: 36px; overflow: hidden; text-align: left; color: rgba(255, 255, 255, 0.92); box-shadow: inset 0 -10px 24px rgb(0 0 0 / 0.12); }
 .ip-id::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.35; mix-blend-mode: overlay; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
-.ip-id b { font-size: 30px; font-weight: 800; letter-spacing: -0.01em; }
-.ip-id span { margin-top: 8px; font: 700 14px ui-monospace, "SF Mono", monospace; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.5); }
+.ip-id b { font-size: 27px; font-weight: 800; letter-spacing: -0.01em; }
+.ip-id span { margin-top: 8px; font: 700 12px ui-monospace, "SF Mono", monospace; letter-spacing: 0.08em; white-space: nowrap; color: rgba(255, 255, 255, 0.5); }
 .ip-id footer { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; color: rgba(255, 255, 255, 0.55); }
-.ip-id em { font: 500 24px ui-monospace, "SF Mono", monospace; font-style: normal; letter-spacing: 0.04em; }
+.ip-id svg { width: 30px; height: 30px; flex-shrink: 0; }
+.ip-id em { font: 500 19px ui-monospace, "SF Mono", monospace; font-style: normal; letter-spacing: 0.04em; }
 .ip-soul { background: linear-gradient(160deg, #6d93a2 0%, #86adbb 55%, #7499ab 100%); }
 .ip-mem { background: radial-gradient(120% 90% at 20% 0%, #25b02c 0%, #1b8a2a 45%, #146d28 100%); }
 @media (max-width: 380px) { .ip-id b { font-size: 24px; } .ip-id span { font-size: 11px; } .ip-id em { font-size: 18px; } }
@@ -859,3 +860,43 @@ html[data-theme="light"] .cx-card { background: #fff; }
 .cx-more { height: 48px; padding: 0 24px; border-radius: 999px; font-size: 16px; color: rgb(var(--c-ink)); background: rgb(var(--c-ink) / 0.1); }
 .cx-more:disabled { opacity: 0.5; }
 .cx-sheet { background: rgb(var(--c-bg)); }
+
+/* ---- Profile: smaller, in proportion ---- */
+.ip-sheet { max-width: 440px; }
+.ip-bar { padding: calc(var(--sat) + 8px) 14px 0; }
+.ip-round { width: 40px; height: 40px; }
+.ip-round svg { width: 20px; height: 20px; }
+.ip-hero { margin-top: -40px; }
+.ip-avatar, .ip-avatar-disc { width: 104px; height: 104px; }
+.ip-avatar-disc svg, .ip-avatar-disc > * { max-width: 104px; max-height: 104px; }
+.ip-pencil { width: 36px; height: 36px; border-width: 2px; right: -2px; bottom: 2px; }
+.ip-pencil svg { width: 18px; height: 18px; }
+.ip-name { margin-top: 14px; font-size: 24px; }
+.ip-status { margin-top: 6px; gap: 8px; font-size: 16px; }
+.ip-bolt { width: 24px; height: 24px; }
+.ip-bolt svg { width: 13px; height: 13px; }
+.ip-tabs { margin: 16px 14px 0; padding: 4px; }
+.ip-tab { height: 42px; }
+.ip-tab svg { width: 21px; height: 21px; }
+.ip-body { padding: 18px 14px calc(var(--sab) + 20px); }
+.ip-h { margin-bottom: 10px; font-size: 18px; }
+.ip-act { gap: 12px; }
+.ip-act-ic { width: 46px; height: 46px; }
+.ip-act-ic svg { width: 20px; height: 20px; }
+.ip-act b { font-size: 16px; }
+.ip-act span > span, .ip-act time { font-size: 13.5px; }
+.ip-group, .ip-card { border-radius: 20px; }
+.ip-line { min-height: 50px; padding: 9px 14px; font-size: 14.5px; }
+.ip-line b { font-size: 15px; }
+.ip-line small { font-size: 12.5px; }
+.ip-ic { width: 34px; height: 34px; }
+.ip-me { font-size: 24px; }
+.ip-edit { height: 48px; margin-top: 16px; font-size: 16px; }
+.ip-edit svg { width: 18px; height: 18px; }
+.ip-cards { gap: 12px; margin-top: 16px; }
+.ip-id { aspect-ratio: 1.12; padding: 16px 14px 14px; border-radius: 26px; }
+.ip-id b { font-size: 21px; }
+.ip-id span { font-size: 10px; }
+.ip-id em { font-size: 15px; }
+.ip-id svg { width: 24px; height: 24px; }
+.ip-btn { height: 44px; font-size: 15px; }

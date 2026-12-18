@@ -134,14 +134,14 @@ html[data-theme="light"] .vs-aside { background: #f7f7f9; }
    PC / tablet: the sidebar is a normal column next to the chat. */
 .vs-aside, html[data-theme="light"] .vs-aside { background: #000; color: rgb(var(--c-ink)); min-height: 0; }
 html[data-theme="light"] .vs-aside { background: #eceef3; }
-.vs-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: calc(var(--sat) + 56px) 14px 28px; }
+.vs-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: calc(var(--sat) + 40px) 14px 20px; }
 .vs-scroll::-webkit-scrollbar { display: none; }
 @media (min-width: 768px) { .vs-scroll { padding-top: 30px; } }
-.vs-user { padding: 0 16px 34px; font-size: 32px; line-height: 1.1; font-weight: 600; letter-spacing: -0.035em; color: rgb(var(--c-ink)); }
-.vs-cap { padding: 0 16px 12px; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: rgb(var(--c-faint)); }
+.vs-user { padding: 0 16px 24px; font-size: 30px; line-height: 1.1; font-weight: 600; letter-spacing: -0.035em; color: rgb(var(--c-ink)); }
+.vs-cap { padding: 0 16px 8px; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: rgb(var(--c-faint)); }
 .vs-list { display: flex; flex-direction: column; gap: 4px; }
-.vs-rule { margin: 22px 16px 24px; border: 0; height: 1px; background: rgb(var(--c-ink) / 0.14); }
-.vs-row { display: flex; width: 100%; align-items: center; gap: 18px; height: 52px; padding: 0 16px; border-radius: 999px; text-align: left; font-size: 19px; font-weight: 500; letter-spacing: -0.01em; color: rgb(var(--c-ink)); transition: background 0.15s; }
+.vs-rule { margin: 14px 16px 16px; border: 0; height: 1px; background: rgb(var(--c-ink) / 0.14); }
+.vs-row { display: flex; width: 100%; align-items: center; gap: 16px; height: 46px; padding: 0 16px; border-radius: 999px; text-align: left; font-size: 18px; font-weight: 500; letter-spacing: -0.01em; color: rgb(var(--c-ink)); transition: background 0.15s; }
 .vs-row:hover { background: rgb(var(--c-ink) / 0.07); }
 .vs-row.on { background: rgb(var(--c-ink) / 0.14); }
 .vs-row-quiet { color: rgb(var(--c-muted)); }
@@ -160,7 +160,7 @@ html[data-theme="light"] .vs-aside { background: #eceef3; }
 .vs-inline input:focus { box-shadow: 0 0 0 2px rgb(var(--c-gold) / 0.6); }
 
 .vs-chats { display: flex; flex-direction: column; gap: 2px; }
-.vs-chat { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 52px; padding: 0 16px; border-radius: 18px; text-align: left; font-size: 19px; font-weight: 450; letter-spacing: -0.01em; color: rgb(var(--c-ink)); transition: background 0.15s; }
+.vs-chat { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 46px; padding: 0 16px; border-radius: 18px; text-align: left; font-size: 18px; font-weight: 450; letter-spacing: -0.01em; color: rgb(var(--c-ink)); transition: background 0.15s; }
 .vs-chat:hover, .vs-chat.on { background: rgb(var(--c-ink) / 0.09); }
 .vs-dot { margin-left: auto; width: 9px; height: 9px; flex-shrink: 0; border-radius: 999px; background: rgb(var(--c-accent2)); }
 .vs-dot.live { background: #3fc9ae; box-shadow: 0 0 8px rgb(63 201 174 / 0.8); }
@@ -185,3 +185,22 @@ html[data-theme="light"] .vs-aside { background: #eceef3; }
   html[data-theme="light"] .vs-stage[data-open="true"] { box-shadow: -24px 0 60px -10px rgb(20 20 40 / 0.25); }
 }
 @media (prefers-reduced-motion: reduce) { .vs-stage, .vs-aside { transition: none; } }
+
+/* ---- compact pass: everything fits in one screen ---- */
+.vs-scroll { padding: calc(var(--sat) + 28px) 10px 12px; }
+.vs-user { padding: 0 14px 14px; font-size: 24px; }
+.vs-rule { margin: 8px 14px 8px; }
+.vs-cap { padding: 4px 14px 4px; font-size: 11.5px; }
+.vs-list { gap: 1px; }
+.vs-row { height: 42px; gap: 12px; padding: 0 12px; font-size: 16px; }
+.vs-glyph { width: 26px; height: 26px; }
+.vs-space { width: 26px; height: 26px; border-radius: 7px; font-size: 12px; }
+.vs-chats { gap: 0; }
+.vs-chat { min-height: 46px; gap: 10px; padding: 0 10px; border-radius: 14px; font-size: 16px; }
+.vs-buddy { display: inline-flex; width: 34px; height: 34px; flex-shrink: 0; align-items: center; justify-content: center; overflow: hidden; border-radius: 999px; }
+.vs-dock { gap: 10px; padding: 8px 12px calc(10px + var(--sab)); }
+.vs-circle { width: 46px; height: 46px; }
+.vs-circle svg { width: 21px; height: 21px; }
+.vs-find { height: 46px; padding: 0 16px; }
+.vs-find input { font-size: 16px; }
+.vs-inline input { height: 42px; font-size: 15px; }

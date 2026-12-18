@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, CheckSquare, FolderInput, Lightbulb, Menu, MessageCircle, Newspaper, Pencil, Plug, PlusSquare, Search, Settings, Shapes, SquarePen } from "lucide-react";
+import { Archive, FolderInput, LayoutGrid, Menu, MessageCircle, Pencil, Plug, PlusSquare, Search, Settings, SquarePen } from "lucide-react";
+import BotAvatar from "@/components/BotAvatar";
 import "@/components/dashboard/workspace.css";
 import { byRecent, type Chat } from "@/lib/chats";
-import { setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
+import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import { closeDrawer, openDrawer, useDashFlag, useDrawer, useSidebarHidden } from "@/lib/mobile-ui";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import ArtifactsHub from "@/components/artifacts/ArtifactsHub";
@@ -108,11 +109,8 @@ export default function Sidebar({
   const go = (fn: () => void) => () => { closeDrawer(); fn(); };
 
   const tabs = [
-    { key: "main", label: "Main chat", icon: <MessageCircle size={22} />, on: isMain, run: go(onMainChat) },
-    { key: "feed", label: "Feed", icon: <Newspaper size={22} />, badge: inboxCount, run: go(() => setInboxOpen(true)) },
-    { key: "ideas", label: "Ideas", icon: <Lightbulb size={22} />, run: go(() => router.push(activeId ? `/skills?chat=${activeId}` : "/skills")) },
-    { key: "goals", label: "Goals", icon: <CheckSquare size={22} />, run: go(() => router.push("/missions")) },
-    { key: "library", label: "Library", icon: <Shapes size={22} />, run: go(() => setHubOpen(true)) },
+    { key: "main", label: "Main chat", icon: <MessageCircle size={20} />, on: isMain, badge: inboxCount, run: go(onMainChat) },
+    { key: "artifacts", label: "Artifacts", icon: <LayoutGrid size={20} />, on: false, badge: 0, run: go(() => setHubOpen(true)) },
   ];
 
   return (
@@ -141,7 +139,6 @@ export default function Sidebar({
         <div className="vs-scroll">
           <h2 className="vs-user">{label}</h2>
 
-          <p className="vs-cap">Tabs</p>
           <div className="vs-list">
             {tabs.map((t) => (
               <button key={t.key} type="button" onClick={t.run} aria-current={t.on ? "page" : undefined} className={`vs-row press ${t.on ? "on" : ""}`}>
@@ -153,10 +150,9 @@ export default function Sidebar({
           </div>
 
           <hr className="vs-rule" />
-          <p className="vs-cap">More</p>
           <div className="vs-list">
             <button type="button" onClick={go(() => router.push("/connectors"))} className="vs-row press">
-              <span className="vs-glyph"><Plug size={22} /></span>
+              <span className="vs-glyph"><Plug size={20} /></span>
               <span className="vs-text">Connectors</span>
             </button>
 
@@ -202,16 +198,16 @@ export default function Sidebar({
               </form>
             ) : (
               <button type="button" onClick={() => setSpaceForm(true)} className="vs-row vs-row-quiet press">
-                <span className="vs-glyph"><PlusSquare size={22} /></span>
+                <span className="vs-glyph"><PlusSquare size={20} /></span>
                 <span className="vs-text">Create a space</span>
               </button>
             )}
           </div>
 
           <hr className="vs-rule" />
-          <p className="vs-cap">Side chats</p>
+          <p className="vs-cap">Coworkers</p>
           <nav key={drawer ? "open" : "closed"} className="vs-chats">
-            {chats.length === 0 && <p className="vs-empty">No side chats yet. Tap the pen to start one.</p>}
+            {chats.length === 0 && <p className="vs-empty">No coworkers yet. Tap the pen to add one.</p>}
             {chats.length > 0 && shown.length === 0 && <p className="vs-empty">Nothing matches “{q}”.</p>}
             {shown.map((chat) => {
               const active = chat.id === activeId;
@@ -220,6 +216,7 @@ export default function Sidebar({
               return (
                 <div key={chat.id} className="group relative">
                   <button type="button" onClick={() => { onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""}`}>
+                    <span className="vs-buddy"><BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={34} working={live} animate={active ? true : "hover"} /></span>
                     <span className="truncate">{chat.agentName}</span>
                     {live && <i className="vs-dot live" />}
                     {unread && <i className="vs-dot" />}
