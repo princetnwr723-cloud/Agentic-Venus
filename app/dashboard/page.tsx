@@ -126,6 +126,15 @@ export default function DashboardPage() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [customAgents, setCustomAgents] = useState<CustomAgent[]>([]);
   const [chatsLoaded, setChatsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadSlow, setLoadSlow] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  // loading longer than a few seconds: say so instead of leaving a silent spinner
+  useEffect(() => {
+    if (chatsLoaded) { setLoadSlow(false); return; }
+    const id = setTimeout(() => setLoadSlow(true), 4000);
+    return () => clearTimeout(id);
+  }, [chatsLoaded, reloadTick]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -272,6 +281,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
+    setChatsLoaded(false); setLoadError(null);
     const timeout = new Promise<never>((_, rej) =>
       setTimeout(() => rej(new Error("Firestore did not answer in 12s (database missing, rules, or wrong env vars).")), 12000)
     );
@@ -288,10 +298,10 @@ export default function DashboardPage() {
       })
       .catch((err) => {
         setChatsLoaded(true);
-        setPcMessage(`⚠️ Could not load chats: ${err?.code ?? ""} ${err?.message ?? err}`);
+        setLoadError(`Could not load your chats. ${err?.code ?? ""} ${err?.message ?? err}`.trim());
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, reloadTick]);
 
   const activeChat = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
 
@@ -1758,7 +1768,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-bg">
-      <Sidebar chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
+      <Sidebar loading={!chatsLoaded} chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
 
       <div className="vs-stage flex min-w-0 flex-1" data-open={drawerOpen ? "true" : "false"}
         onClickCapture={(e) => { if (drawerOpen) { e.preventDefault(); e.stopPropagation(); closeDrawer(); } }}>
@@ -1777,7 +1787,20 @@ export default function DashboardPage() {
           {pcMessage && <div className="vw-note flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
 
           {!chatsLoaded ? (
-            <div className="flex flex-1 items-center justify-center text-sm text-muted">Loading your chats…</div>
+            <div className="flex flex-1 flex-col items-center px-4 pt-[calc(var(--sat)+150px)] sm:px-6" role="status" aria-label="Loading your chats">
+              <div className="w-full max-w-[820px] space-y-5" aria-hidden="true">
+                <div className="h-16 w-[62%] animate-pulse rounded-[22px] bg-panel2" />
+                <div className="ml-auto h-14 w-[48%] animate-pulse rounded-[22px] bg-panel2" />
+                <div className="h-24 w-[74%] animate-pulse rounded-[22px] bg-panel2" />
+              </div>
+              <p className="mt-8 text-sm text-muted">Loading your chats…</p>
+              {loadSlow && <p className="mt-2 max-w-sm text-center text-xs leading-relaxed text-faint">This is taking longer than usual. Check your connection — your chats are safe, nothing is lost.</p>}
+            </div>
+          ) : loadError && chats.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <p className="max-w-md text-sm leading-relaxed text-ink">{loadError}</p>
+              <button onClick={() => setReloadTick((n) => n + 1)} className="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">Try again</button>
+            </div>
           ) : !hasAnyKey && !keysLoading ? (
             <FirstKeyGate />
           ) : !activeChat ? (
@@ -1810,7 +1833,7 @@ export default function DashboardPage() {
               ) : (
                 <>
                   <div className="vw-scroll flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-                    <div className="mx-auto w-full max-w-[880px]">
+                    <div className="mx-auto w-full max-w-[820px]">
                       <GateBanner uid={user!.uid} chatId={activeChat.id} name={activeChat.agentName} refreshKey={connectorsOpen} onConnect={() => setConnectorsOpen(true)} />
                       <ChatThread
                         chatId={activeChat.id}

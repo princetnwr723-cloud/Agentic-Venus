@@ -31,6 +31,7 @@ export default function Sidebar({
   onRenameWorkspace,
   onArchive,
   onMainChat,
+  loading = false,
 }: {
   chats: Chat[];
   activeId: string | null;
@@ -48,6 +49,8 @@ export default function Sidebar({
   onArchive: (chatId: string) => void;
   /** open (or create) the Main chat: the personal agent with every bot's context */
   onMainChat: () => void;
+  /** chats still loading: show skeletons, never "No coworkers yet" */
+  loading?: boolean;
 }) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
@@ -138,7 +141,7 @@ export default function Sidebar({
         <button
           type="button"
           onClick={openDrawer}
-          className="glass press fixed left-3 top-[calc(var(--sat)+0.75rem)] z-30 flex items-center gap-2 rounded-full px-4 py-2.5 text-sm text-ink"
+          className="glass press fixed left-3 top-[calc(var(--sat)+0.75rem)] z-30 flex items-center gap-2 rounded-full px-4 py-2.5 text-sm text-ink md:hidden"
         >
           <Menu size={16} /> Chats
         </button>
@@ -152,10 +155,10 @@ export default function Sidebar({
           if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
-        className={`vs-aside flex flex-col md:static md:z-auto md:w-[300px] md:shrink-0 md:border-r md:border-line ${sidebarHidden ? "md:hidden" : ""}`}
+        className={`vs-aside flex flex-col md:static md:z-auto md:w-[264px] lg:w-[300px] md:shrink-0 md:border-r md:border-line ${sidebarHidden ? "md:hidden" : ""}`}
       >
         <div className="vs-scroll">
-          <h2 className="vs-user">{label}</h2>
+          <h2 className="vs-user" title={label}>{label}</h2>
 
           <div className="vs-list">
             {tabs.map((t) => (
@@ -230,7 +233,8 @@ export default function Sidebar({
           <hr className="vs-rule" />
           <p className="vs-cap">Coworkers</p>
           <nav key={drawer ? "open" : "closed"} className="vs-chats">
-            {chats.length === 0 && <p className="vs-empty">No coworkers yet. Tap the pen to add one.</p>}
+            {loading && chats.length === 0 && (<div aria-label="Loading coworkers" role="status" className="space-y-2 px-2 pt-1">{[0,1,2].map((n)=>(<div key={n} className="vs-skel" style={{width:`${88-n*14}%`}} />))}</div>)}
+            {!loading && chats.length === 0 && <p className="vs-empty">No coworkers yet. Tap the pen to add one.</p>}
             {chats.length > 0 && shown.length === 0 && <p className="vs-empty">Nothing matches “{q}”.</p>}
             {shown.map((chat) => {
               const active = chat.id === activeId;

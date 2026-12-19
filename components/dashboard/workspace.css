@@ -152,7 +152,8 @@ html[data-theme="light"] .vs-aside { background: #eceef3; }
 .vs-spacewrap { position: relative; }
 .vs-acts { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity 0.15s; }
 .vs-spacewrap:hover .vs-acts, .vs-spacewrap:focus-within .vs-acts { opacity: 1; }
-@media (hover: none) { .vs-acts { opacity: 1; } }
+/* touch/tablet: never leave rename/move icons sitting on the row; keyboard focus still reveals them */
+@media (hover: none), (pointer: coarse) { .vs-acts { opacity: 0; pointer-events: none; } .vs-spacewrap:focus-within .vs-acts { opacity: 1; pointer-events: auto; } }
 .vs-acts button { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border-radius: 999px; color: rgb(var(--c-muted)); }
 .vs-acts button:hover { color: rgb(var(--c-ink)); background: rgb(var(--c-ink) / 0.1); }
 .vs-inline { padding: 4px 8px; }
@@ -188,7 +189,10 @@ html[data-theme="light"] .vs-aside { background: #eceef3; }
 
 /* ---- compact pass: everything fits in one screen ---- */
 .vs-scroll { padding: calc(var(--sat) + 28px) 10px 12px; }
-.vs-user { padding: 0 14px 14px; font-size: 24px; }
+.vs-user { padding: 0 14px 14px; font-size: 24px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-skel { height: 42px; border-radius: 14px; background: rgb(var(--c-ink) / 0.08); animation: vs-pulse 1.4s ease-in-out infinite; }
+@keyframes vs-pulse { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .vs-skel { animation: none; } }
 .vs-rule { margin: 8px 14px 8px; }
 .vs-cap { padding: 4px 14px 4px; font-size: 11.5px; }
 .vs-list { gap: 1px; }

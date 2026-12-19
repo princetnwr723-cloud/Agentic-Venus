@@ -315,7 +315,7 @@ export default function ChatComposer({
   const roundBtn = "press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-panel2 text-muted transition-colors hover:text-ink sm:h-9 sm:w-9";
 
   return (
-    <div className={`mx-auto w-full max-w-[880px] px-3 pt-2 sm:px-6 ${hero ? "pb-3" : "pb-[max(0.75rem,var(--sab))]"}`}>
+    <div className={`mx-auto w-full max-w-[820px] px-3 pt-2 sm:px-6 ${hero ? "pb-3" : "pb-[max(0.75rem,var(--sab))]"}`}>
       <style>{CSS}</style>
 
       {replyTo && (

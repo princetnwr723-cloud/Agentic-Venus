@@ -53,7 +53,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, children }: {
   const interactive = (e: React.PointerEvent) => Boolean((e.target as HTMLElement).closest("a,button,input,textarea,select,[data-no-gesture]"));
 
   return (
-    <div className="group/msg relative" style={{ touchAction: "pan-y" }}>
+    <div className="group/msg relative w-full" style={{ touchAction: "pan-y" }}>
       {/* reply icon revealed behind the bubble while swiping */}
       <div aria-hidden="true" className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 transition-opacity" style={{ opacity: dx > 14 ? Math.min(1, dx / 56) : 0 }}>
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-goldSoft text-gold"><Reply size={17} /></span>
@@ -115,7 +115,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, children }: {
         aria-label="Message options"
         title="Message options"
         onClick={onOpenMenu}
-        className="absolute -top-2 right-1 hidden h-7 w-7 items-center justify-center rounded-full border border-line bg-panel2 text-muted opacity-0 shadow-panel transition-opacity hover:text-ink focus:opacity-100 group-hover/msg:opacity-100 md:flex"
+        className="vw-msg-dots absolute -top-2 right-1 h-7 w-7 items-center justify-center rounded-full border border-line bg-panel2 text-muted opacity-0 shadow-panel transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/msg:opacity-100"
       >
         <MoreHorizontal size={15} />
       </button>
@@ -275,7 +275,7 @@ export default function ChatThread({
         if (isAssistant && toolName) {
           return (
             <div key={i} data-msg={i} className="flex flex-col items-start">
-              <div className="ml-11 flex items-center gap-2 rounded-2xl border border-line bg-panel px-3.5 py-2 text-xs text-muted">
+              <div className="flex w-fit items-center gap-2 rounded-2xl border border-line bg-panel px-3.5 py-2 text-xs text-muted">
                 <Wrench size={13} className="text-gold" aria-hidden="true" />
                 <span>Using <span className="font-mono text-ink">{toolName}</span>…</span>
               </div>
@@ -285,7 +285,7 @@ export default function ChatThread({
         // the Chief writing to a teammate, a hand-over, or a teammate waiting: a compact card instead of a bubble
         const mark = isAssistant ? m.team : undefined;
         if (mark && (mark.kind === "task" || mark.kind === "handoff" || mark.kind === "wait")) {
-          return <div key={i} data-msg={i} className="sm:ml-11"><TeamNote mark={mark} content={m.content} /></div>;
+          return <div key={i} data-msg={i} className="w-full"><TeamNote mark={mark} content={m.content} /></div>;
         }
         const from = mark ? memberOf(mark.member) : null;
         const active = replyingAt != null && replyingAt === m.at;
@@ -339,7 +339,7 @@ export default function ChatThread({
               onOpenMenu={() => setMenu({ index: i })}
             >
             {m.role === "user" ? (
-              <div className="flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[80%]">
+              <div className="ml-auto flex w-fit max-w-[88%] flex-col items-end gap-1 sm:max-w-[76%]">
                 {m.replyTo && (
                   <div className="flex max-w-full items-start gap-1.5 rounded-lg border-l-2 border-gold/70 bg-panel px-2.5 py-1.5 text-[11px] text-muted">
                     <CornerUpLeft size={12} className="mt-0.5 shrink-0 text-gold" />
@@ -378,7 +378,7 @@ export default function ChatThread({
                       if (sg.kind === "loading") return <div key={k} className="vrun-skel h-24 w-72 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
                       return (
                         <div key={k} className="flex">
-                          <div className={`w-fit min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "vw-bot border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                          <div className={`w-fit min-w-0 max-w-[94%] rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors sm:max-w-[88%] ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "vw-bot border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                             {k === 0 && st.s && (
                               <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                                 <st.s.Icon size={13} /> {st.s.label}
@@ -391,7 +391,7 @@ export default function ChatThread({
                     })}
                   </div>
                 ) : showBubble && (
-                  <div className={`min-w-0 max-w-full rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "vw-bot border border-line bg-panel px-4 py-3 shadow-panel"}`}>
+                  <div className={`w-fit min-w-0 max-w-[94%] rounded-[22px] text-[15px] leading-relaxed text-ink transition-colors sm:max-w-[88%] ${active ? "bg-gold/10 px-4 py-3 ring-1 ring-gold/50" : "vw-bot border border-line bg-panel px-4 py-3 shadow-panel"}`}>
                     {st.s && (
                       <div className={`mb-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${st.s.cls}`}>
                         <st.s.Icon size={13} /> {st.s.label}

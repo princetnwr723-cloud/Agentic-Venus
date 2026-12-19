@@ -102,7 +102,7 @@ export default function ChatHeader({
             <span className="vw-lines" />
           </button>
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
-            <BotAvatar color={shown} size={buddyPx} working={working} />
+            <span className="vw-buddy-disc"><BotAvatar color={shown} size={buddyPx} working={working} /></span>
             <span className="vw-name">{name}</span>
           </button>
           <div className="vw-actions">
