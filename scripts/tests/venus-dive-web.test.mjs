@@ -74,10 +74,9 @@ test("page: hero, labelled demo, verbatim model copy, safety, FAQ, metadata, dow
   assert.match(page, /GPT-6\.3 Astra/);
   assert.match(page, /Fable 5\.2/);
   assert.match(page, /Recommended/);
-  assert.match(page, /NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL/);
-  assert.match(page, /NEXT_PUBLIC_VENUS_DIVE_WINDOWS_URL/);
-  assert.match(page, /NEXT_PUBLIC_VENUS_DIVE_MAC_URL/);
-  assert.match(page, /Coming soon/, "honest state when no download URL is set");
+  assert.match(page, /DOWNLOAD_LINKS/);
+  assert.ok(!page.includes("Coming soon"), "real GitHub download links are wired, no Coming soon");
+  assert.match(page, /macIntel/, "Intel Mac build linked beside Apple silicon");
   assert.match(page, /Download for Windows/);
   assert.match(page, /Download for Mac/);
   assert.match(page, /Approval before it matters/);

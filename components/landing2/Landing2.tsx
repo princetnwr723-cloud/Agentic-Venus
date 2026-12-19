@@ -11,6 +11,7 @@ import { Jobs, Independent, BringAI, TeamsRoutines, Integrations } from "@/compo
 import { Pricing, Faq, Download, Closing, Footer } from "@/components/landing2/Lower";
 import SeeItWork from "@/components/landing2/SeeItWork";
 import { track } from "@/lib/analytics";
+import { detectDesktopOs, downloadUrlForOs } from "@/lib/download-links";
 import "@/components/landing2/landing2.css";
 
 export const PROMPT_KEY = "av:landing-prompt";
@@ -53,7 +54,11 @@ export default function Landing2() {
   const signin = () => router.push("/login?mode=signin");
   const signup = () => router.push("/login?mode=signup");
   const primary = () => (user ? router.push("/dashboard") : signup());
-  const download = () => document.getElementById("download")?.scrollIntoView({ behavior: "smooth" });
+  const download = () => {
+    const url = downloadUrlForOs(detectDesktopOs(navigator.userAgent, navigator.platform));
+    if (url.startsWith("http")) { window.location.href = url; return; }
+    document.getElementById("download")?.scrollIntoView({ behavior: "smooth" });
+  };
 
   function run(prompt: string) {
     try { sessionStorage.setItem(PROMPT_KEY, prompt); } catch { /* private mode: the prompt is just not carried over */ }

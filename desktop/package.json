@@ -16,14 +16,78 @@
   "build": {
     "appId": "app.agenticvenus.desktop",
     "productName": "AgenticVenus",
-    "files": ["**/*", "!cli/**", "!dist/**"],
-    "protocols": [{ "name": "AgenticVenus", "schemes": ["agenticvenus"] }],
-    "win": { "target": ["nsis"] },
-    "mac": {
-      "target": [{ "target": "dmg", "arch": ["x64", "arm64"] }],
-      "category": "public.app-category.productivity"
+    "files": [
+      "**/*",
+      "!cli/**",
+      "!dist/**"
+    ],
+    "protocols": [
+      {
+        "name": "AgenticVenus",
+        "schemes": [
+          "agenticvenus"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
     },
-    "linux": { "target": ["AppImage"], "category": "Utility" },
+    "nsis": {
+      "artifactName": "AgenticVenus-win-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "portable": {
+      "artifactName": "AgenticVenus-win-${arch}-portable.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "minimumSystemVersion": "11.0",
+      "artifactName": "AgenticVenus-mac-universal.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "artifactName": "AgenticVenus-linux-${arch}.${ext}"
+    },
     "artifactName": "AgenticVenus-${os}-${arch}.${ext}"
   },
   "author": "AgenticVenus maintainers",

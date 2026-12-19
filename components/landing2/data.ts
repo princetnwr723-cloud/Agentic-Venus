@@ -1,4 +1,5 @@
 // Words and links for the landing page, in one place.
+import { DOWNLOAD_LINKS } from "@/lib/download-links";
 
 export const PROMPTS = [
   "Send me every unpaid invoice from this month",
@@ -59,18 +60,15 @@ export const INCLUDED = [
   "Routines that run day and night", "Venus Call, Venus Code and V Password", "Cancel any time",
 ];
 
-const BASE = (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_DOWNLOAD_BASE) || "https://github.com/princetnwr723-cloud/AgenticVenus/releases/latest/download";
 export const DOWNLOADS = [
   { id: "web", name: "Web", note: "In your browser. Sign in to start.", glow: "#e5792a", links: [{ t: "Open in browser", href: "/login?mode=signin", ext: false }] },
-  { id: "mac", name: "macOS", note: "macOS 12 or later", glow: "#7c4dff", links: [
-    { t: "Apple silicon", href: `${BASE}/AgenticVenus-mac-arm64.dmg`, ext: true },
-    { t: "Intel", href: `${BASE}/AgenticVenus-mac-x64.dmg`, ext: true } ] },
-  { id: "win", name: "Windows", note: "Windows 10 or later", glow: "#2f6df6", links: [
-    { t: "x64", href: `${BASE}/AgenticVenus-win-x64.exe`, ext: true },
-    { t: "Arm", href: `${BASE}/AgenticVenus-win-arm64.exe`, ext: true } ] },
-  { id: "linux", name: "Linux", note: "AppImage · X11 sessions", glow: "#e6338f", links: [
-    { t: "AppImage x64", href: `${BASE}/AgenticVenus-linux-x64.AppImage`, ext: true },
-    { t: "AppImage Arm", href: `${BASE}/AgenticVenus-linux-arm64.AppImage`, ext: true } ] },
+  { id: "mac", name: "macOS", note: "macOS 11 or later · Intel + Apple silicon", glow: "#7c4dff", links: [
+    { t: "Apple silicon", href: DOWNLOAD_LINKS.macArm, ext: true },
+    { t: "Intel", href: DOWNLOAD_LINKS.macIntel, ext: true } ] },
+  { id: "win", name: "Windows", note: "Windows 10/11 · x64 + ARM64", glow: "#2f6df6", links: [
+    { t: "Windows x64", href: DOWNLOAD_LINKS.windows, ext: true } ] },
+  { id: "linux", name: "Linux", note: "AppImage · x64 + ARM64", glow: "#e6338f", links: [
+    { t: "AppImage x64", href: DOWNLOAD_LINKS.linux, ext: true } ] },
 ];
 
 export const FOOTER: { h: string; links: { t: string; href: string }[] }[] = [

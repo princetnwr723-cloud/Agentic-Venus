@@ -153,10 +153,20 @@ function askDiveConfirm(reasons) {
 
 async function captureDiveFrame(profile, display) {
   const aspect = display.size.height / Math.max(1, display.size.width);
-  const sources = await desktopCapturer.getSources({
-    types: ["screen"],
-    thumbnailSize: { width: profile.frameWidth, height: Math.round(profile.frameWidth * aspect) },
-  });
+  let sources;
+  try {
+    sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: profile.frameWidth, height: Math.round(profile.frameWidth * aspect) },
+    });
+  } catch {
+    // Older/weaker machines (early Windows 10, macOS 11) can refuse large
+    // captures — retry once smaller instead of failing the dive.
+    sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: 960, height: Math.round(960 * aspect) },
+    });
+  }
   const source = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
   if (!source || source.thumbnail.isEmpty()) throw new Error("Venus Dive could not capture the screen. Check the Screen Recording permission (Mac) and try again.");
   const img = source.thumbnail;

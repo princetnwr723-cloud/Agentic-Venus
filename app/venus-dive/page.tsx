@@ -14,6 +14,7 @@ import {
 import VenusDiveLogo from "@/components/VenusDiveLogo";
 import VenusDiveDemo from "@/components/venus-dive/VenusDiveDemo";
 import { SITE_NAME, SITE_URL } from "@/lib/seo";
+import { DOWNLOAD_LINKS } from "@/lib/download-links";
 import "./venus-dive.css";
 
 export const metadata: Metadata = {
@@ -39,28 +40,7 @@ export const metadata: Metadata = {
   },
 };
 
-/**
- * Download links. Set NEXT_PUBLIC_VENUS_DIVE_WINDOWS_URL /
- * NEXT_PUBLIC_VENUS_DIVE_MAC_URL (or one NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL for
- * both) once the desktop build with Venus Dive is published. Until then the
- * buttons honestly say the download is coming — never a dead or fake link.
- */
-function downloadUrls() {
-  const generic = process.env.NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL?.trim() || "";
-  return {
-    windows: process.env.NEXT_PUBLIC_VENUS_DIVE_WINDOWS_URL?.trim() || generic,
-    mac: process.env.NEXT_PUBLIC_VENUS_DIVE_MAC_URL?.trim() || generic,
-  };
-}
-
 function DownloadButton({ href, label, primary = false }: { href: string; label: string; primary?: boolean }) {
-  if (!href) {
-    return (
-      <span className={`vd-btn${primary ? " primary" : ""}`} aria-disabled="true" title="The Venus Dive desktop download is coming soon">
-        <Download size={19} /> {label} <small>Coming soon</small>
-      </span>
-    );
-  }
   return (
     <a className={`vd-btn${primary ? " primary" : ""}`} href={href} rel="noopener noreferrer">
       <Download size={19} /> {label}
@@ -110,7 +90,7 @@ const SAFETY = [
 const FAQ = [
   {
     q: "Which computers does Venus Dive work on?",
-    a: "Windows 10 or later and macOS 12 or later, through the AgenticVenus desktop app. The website shows the demo and the download — the actual control of your computer happens in the desktop app, never from a web page.",
+    a: "Windows 10 or 11 (Intel/AMD and ARM64 PCs) and macOS 11 or later (Intel and Apple silicon Macs), through the AgenticVenus desktop app. Windows 7/8 and macOS 10.15 or older cannot run it — modern Electron/Chromium dropped those systems. The website shows the demo and the download — the actual control of your computer happens in the desktop app, never from a web page.",
   },
   {
     q: "Which model should I choose?",
@@ -135,8 +115,7 @@ const FAQ = [
 ];
 
 export default function VenusDivePage() {
-  const dl = downloadUrls();
-  const anyDownload = Boolean(dl.windows || dl.mac);
+  const dl = DOWNLOAD_LINKS;
   return (
     <main className="vd">
       <div className="vd-wrap">
@@ -169,13 +148,12 @@ export default function VenusDivePage() {
           </p>
           <div className="vd-hero-btns">
             <DownloadButton href={dl.windows} label="Download for Windows" primary />
-            <DownloadButton href={dl.mac} label="Download for Mac" />
+            <DownloadButton href={dl.macArm} label="Download for Mac" />
             <a className="vd-btn" href="#demo">Watch the demo</a>
           </div>
           <p className="vd-hero-note">
-            {anyDownload
-              ? "Free with your AgenticVenus account. Runs on the AI you already pay for."
-              : "The desktop download is coming soon. Watch the demo below — this is exactly how it feels."}
+            Free with your AgenticVenus account. Runs on the AI you already pay for.{" "}
+            <a href={dl.macIntel} rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Intel Mac? Get that build.</a>
           </p>
 
           <div id="demo">
@@ -255,22 +233,25 @@ export default function VenusDivePage() {
             <article className="vd-os">
               <Monitor size={34} />
               <h3 style={{ marginTop: 14 }}>Windows</h3>
-              <p>Windows 10 or later. Sign in, open Venus Dive from the sidebar, give your first command.</p>
+              <p>Windows 10 or 11, Intel/AMD and ARM64. Sign in, open Venus Dive from the sidebar, give your first command.</p>
               <DownloadButton href={dl.windows} label="Download for Windows" primary />
             </article>
             <article className="vd-os">
               <Laptop size={34} />
               <h3 style={{ marginTop: 14 }}>Mac</h3>
-              <p>macOS 12 or later, Apple silicon and Intel. macOS will ask for Screen Recording and Accessibility — that is how Venus Dive sees and clicks.</p>
-              <DownloadButton href={dl.mac} label="Download for Mac" primary />
+              <p>macOS 11 or later, Apple silicon and Intel. macOS will ask for Screen Recording and Accessibility — that is how Venus Dive sees and clicks.</p>
+              <DownloadButton href={dl.macArm} label="Download for Mac (Apple silicon)" primary />
+              <p className="vd-hero-note" style={{ marginTop: 12 }}>
+                <a href={dl.macIntel} rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Intel Mac build</a>
+              </p>
             </article>
           </div>
-          {!anyDownload && (
-            <p className="vd-hero-note" style={{ textAlign: "center", marginTop: 20 }}>
-              Downloads open as soon as the desktop build with Venus Dive is published — the buttons
-              above will light up, no fake links in the meantime.
-            </p>
-          )}
+          <p className="vd-hero-note" style={{ textAlign: "center", marginTop: 20 }}>
+            Current desktop build: v0.1.0. Your system may warn that the app is from an
+            unidentified developer — that is the unsigned-build warning; allow it in system
+            settings if you trust the download. All builds:{" "}
+            <a href={dl.releases} rel="noopener noreferrer" style={{ textDecoration: "underline" }}>GitHub releases</a>.
+          </p>
         </section>
 
         <section className="vd-sec" id="faq">

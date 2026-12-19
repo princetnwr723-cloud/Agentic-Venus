@@ -18,6 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # windows: NSIS+portable x64 & ARM64 (Win 10/11) · macos: universal dmg+zip (Intel+Apple silicon, macOS 11+) · ubuntu: AppImage x64 & arm64
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
@@ -41,6 +42,7 @@ jobs:
             desktop/dist/*.exe
             desktop/dist/*.dmg
             desktop/dist/*.AppImage
+            desktop/dist/*.zip
 
   # The Android app is built by .github/workflows/android.yml (needs the secrets APP_URL and GOOGLE_SERVICES_JSON)
   android:

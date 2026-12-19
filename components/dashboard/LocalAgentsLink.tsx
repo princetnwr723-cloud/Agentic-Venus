@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { MonitorDown, Terminal } from "lucide-react";
 import BrandLogo from "@/components/rich/BrandLogo";
 import { brandByName } from "@/lib/brand-logos";
+import { detectDesktopOs, downloadUrlForOs } from "@/lib/download-links";
 
 type Desktop = { openAgents?: () => Promise<void> };
 
@@ -56,7 +57,7 @@ export default function LocalAgentsLink({ showWebNote = false }: { showWebNote?:
           <Terminal size={15} /> Open coding agents on this PC
         </button>
       ) : (
-        <a href="/#download" className="press mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[13.5px] font-semibold">
+        <a href={downloadUrlForOs(detectDesktopOs(navigator.userAgent, navigator.platform))} className="press mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line text-[13.5px] font-semibold">
           <MonitorDown size={15} /> These run in the PC app — get it
         </a>
       )}

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Activity, Brain, Check, ChevronRight, Download, ExternalLink, Flame, Globe, LogIn, LogOut, Maximize2, Moon, Palette, ShieldCheck, Smartphone, Store, Sun, Trash2, User, Zap } from "lucide-react";
+import { DOWNLOAD_LINKS } from "@/lib/download-links";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import PlansPanel from "@/components/dashboard/PlansPanel";
 import PlansFullscreen from "@/components/plans/PlansFullscreen";
@@ -299,6 +300,14 @@ export function DownloadsSection({ onClose }: { onClose: () => void }) {
     <div>
       <LocalAgentsLink />
       <Card>
+        <a href={DOWNLOAD_LINKS.windows} rel="noopener noreferrer" className="press flex items-center justify-between gap-3 border-b border-line/70 pb-3.5">
+          <span className="flex items-center gap-3"><Download size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Windows app</span><span className="block text-[13px] text-muted">Download the desktop app for Windows (x64).</span></span></span>
+          <ChevronRight size={16} className="shrink-0 text-muted" />
+        </a>
+        <a href={DOWNLOAD_LINKS.macArm} rel="noopener noreferrer" className="press flex items-center justify-between gap-3 border-b border-line/70 py-3.5">
+          <span className="flex items-center gap-3"><Download size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Mac app</span><span className="block text-[13px] text-muted">Download for Apple silicon. Intel build is on the Venus Dive page.</span></span></span>
+          <ChevronRight size={16} className="shrink-0 text-muted" />
+        </a>
         <Link href="/m" onClick={onClose} className="press flex items-center justify-between gap-3 border-b border-line/70 pb-3.5">
           <span className="flex items-center gap-3"><Smartphone size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Phone app</span><span className="block text-[13px] text-muted">Ask from anywhere. Open it on your phone and add it to the home screen.</span></span></span>
           <ChevronRight size={16} className="shrink-0 text-muted" />
