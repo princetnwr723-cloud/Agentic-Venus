@@ -16,4 +16,8 @@ contextBridge.exposeInMainWorld("venusDesktop", {
   chatgptCancel: () => ipcRenderer.invoke("venus:chatgptCancel"),
   // Opens the app's own local "Coding agents" window. It takes no input: the page cannot start any tool itself.
   openAgents: () => ipcRenderer.invoke("venus:openAgents"),
+  // Venus Dive sidebar button: minimises this window and drops the Venus Dive pill at the
+  // top-centre of the screen. It takes no input — the page cannot send commands, only open it.
+  // Resolves { ok:true, shortcut } where shortcut is the registered global shortcut label.
+  startDive: () => ipcRenderer.invoke("venus:startDive"),
 });

@@ -595,3 +595,15 @@
 .l5-ai span { transition:transform .25s; } .l5-ai span:hover { transform:translateY(-4px); }
 @media (prefers-reduced-motion: reduce) { .rv { opacity:1; transform:none; transition:none; } .l5-tiles span, .l6-bot, .l6-app { animation:none !important; } }
 .l2.lite .l5-tiles span, .l2.lite .l6-bot, .l2.lite .l6-app { animation:none; }
+
+/* Venus Dive entry points (nav + hero) */
+.l2-dive-link { gap: 8px; font-weight: 550; }
+.l2-dive-link svg { opacity: 1; border-radius: 6px; }
+.l2-dive-mobile { display: flex !important; align-items: center; gap: 12px; }
+.l2-dive-hero { display: inline-flex; align-items: center; gap: 14px; margin-top: 26px; padding: 10px 22px 10px 12px; border-radius: 999px; border: 1px solid rgb(255 255 255 / 0.16); background: linear-gradient(135deg, rgb(11 132 255 / 0.18), rgb(103 215 255 / 0.12)); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: left; transition: transform 0.2s, border-color 0.2s, background 0.2s; }
+.l2-dive-hero:hover { transform: translateY(-2px); border-color: rgb(124 201 255 / 0.65); }
+.l2-dive-hero span { display: flex; flex-direction: column; line-height: 1.25; }
+.l2-dive-hero b { font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em; }
+.l2-dive-hero small { font-size: 13.5px; color: var(--muted); }
+.l2-dive-hero em { font-style: normal; font-size: 19px; color: #38c1ff; }
+@media (max-width: 640px) { .l2-dive-hero { margin-top: 20px; padding-right: 18px; } .l2-dive-hero small { font-size: 12.5px; } }

@@ -58,10 +58,10 @@ export default function ProactiveCards() {
     setBusy(card.id);
     try {
       const d = await call({ action: "decide", id: card.id, approve });
-      if (approve && d?.ok !== false) track("first_card_yes");
+      if (d && d.ok === false) { setNote(d.message ? String(d.message) : "That did not go through. Try again in a moment."); return; }
+      if (approve) track("first_card_yes");
       setCards((cs) => cs.filter((c) => c.id !== card.id));
       setNote(approve ? "Started. I am on it — the result will land in this chat." : "Skipped. I will not suggest that again.");
-      if (d && d.ok === false && d.message) setNote(String(d.message));
     } catch {
       setNote("That did not go through. Try again in a moment.");
     } finally {

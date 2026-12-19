@@ -32,7 +32,12 @@ export async function GET() {
   checks.push({ id: "monitoring", label: "Error alerts", ok: Boolean(env.SENTRY_DSN || env.NEXT_PUBLIC_SENTRY_DSN || env.ALERT_WEBHOOK_URL), note: "Sentry or alert webhook set" });
   checks.push({ id: "payments", label: "Agent payments", ok: (env.VENUS_PAYMENTS_MODE ?? "beta") !== "off", note: `Mode: ${(env.VENUS_PAYMENTS_MODE ?? "beta").toLowerCase() === "on" ? "on" : (env.VENUS_PAYMENTS_MODE ?? "beta").toLowerCase() === "off" ? "off" : "beta (every payment needs your approval)"}` });
 
-  const core = checks.filter((c) => ["database", "auth", "runner"].includes(c.id));
-  const status = core.every((c) => c.ok) ? "operational" : core.some((c) => c.id === "database" && !c.ok) ? "outage" : "degraded";
+  const gumroadOk = Boolean((env.GUMROAD_ACCESS_TOKEN || env.GUMROAD_API_KEY || env.GUMROAD_TOKEN) && env.GUMROAD_PRODUCT_PRO && env.GUMROAD_PRODUCT_PLUS && env.GUMROAD_PRODUCT_MAX);
+  checks.push({ id: "gumroad", label: "Paid plans (Gumroad checkout)", ok: gumroadOk, note: gumroadOk ? "Checkout configured" : "Not set up yet — see docs/GUMROAD_SETUP.md" });
+  checks.push({ id: "analytics", label: "Analytics", ok: Boolean(env.NEXT_PUBLIC_POSTHOG_KEY || env.NEXT_PUBLIC_ANALYTICS_URL), note: "Visitor funnel counting" });
+
+  // Honest overall: "operational" only when EVERY row is OK (a green banner over a red row is a lie).
+  const dbDown = checks.some((c) => c.id === "database" && !c.ok);
+  const status = checks.every((c) => c.ok) ? "operational" : dbDown ? "outage" : "degraded";
   return NextResponse.json({ status, at: Date.now(), checks }, { headers: { "Cache-Control": "no-store" } });
 }

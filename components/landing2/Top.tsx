@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUp, ChevronRight, Menu, Plus, X } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
+import VenusDiveLogo from "@/components/VenusDiveLogo";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { MENUS, PROMPTS, PROVIDERS } from "@/components/landing2/data";
 import type { AvatarColor } from "@/lib/bots";
@@ -53,6 +54,7 @@ export function Nav({ signedIn, onDownload, onSignin, onPrimary }: { signedIn: b
             </div>
           ))}
           <a className="l2-link" href="#pricing">Pricing</a>
+          <Link className="l2-link l2-dive-link" href="/venus-dive"><VenusDiveLogo size={22} />Venus Dive</Link>
         </nav>
         <div className="l2-nav-right">
           <span className="l2-hide-m"><LanguageSwitcher /></span>
@@ -70,6 +72,7 @@ export function Nav({ signedIn, onDownload, onSignin, onPrimary }: { signedIn: b
           </details>
         ))}
         <a href="#pricing" onClick={() => setMobile(false)}>Pricing</a>
+        <Link href="/venus-dive" onClick={() => setMobile(false)} className="l2-dive-mobile"><VenusDiveLogo size={26} />Venus Dive</Link>
         <a href="#download" onClick={() => setMobile(false)}>Download</a>
         {!signedIn && <a href="#" onClick={(e) => { e.preventDefault(); setMobile(false); onSignin(); }}>Sign in</a>}
       </div>
@@ -136,6 +139,11 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
             <button key={p} type="button" className="l2-idea" onClick={() => { setEditing(true); setMine(p); }}>{p}</button>
           ))}
         </div>
+        <Link href="/venus-dive" className="l2-dive-hero">
+          <VenusDiveLogo size={30} />
+          <span><b>Venus Dive</b><small>Give a command. Watch it work on your PC.</small></span>
+          <em aria-hidden="true">&rarr;</em>
+        </Link>
         <p className="l2-works">Works with the AI you already pay for</p>
         <div className="l5-ai">
           {[["Claude","anthropic.com"],["ChatGPT","chatgpt.com"],["Gemini","gemini.google.com"],["Grok","x.ai"],["DeepSeek","deepseek.com"]].map(([n, d]) => (

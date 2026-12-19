@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, FolderInput, LayoutGrid, Menu, MessageCircle, Pencil, Plug, PlusSquare, Search, Settings, SquarePen } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
+import VenusDiveLogo from "@/components/VenusDiveLogo";
 import "@/components/dashboard/workspace.css";
 import { byRecent, type Chat } from "@/lib/chats";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
@@ -108,6 +109,23 @@ export default function Sidebar({
   const isMain = isMainChat(allChats.find((c) => c.id === activeId));
   const go = (fn: () => void) => () => { closeDrawer(); fn(); };
 
+  // Venus Dive: inside the desktop app the bridge opens the overlay on this PC;
+  // on the web (or if the bridge fails) the page shows the demo + download.
+  const startVenusDive = () => {
+    closeDrawer();
+    const bridge = (window as unknown as { venusDesktop?: { startDive?: () => unknown } }).venusDesktop;
+    if (typeof bridge?.startDive === "function") {
+      try {
+        const started = bridge.startDive();
+        if (started && typeof (started as Promise<unknown>).catch === "function") {
+          (started as Promise<unknown>).catch(() => router.push("/venus-dive"));
+        }
+        return;
+      } catch { /* fall through to the page */ }
+    }
+    router.push("/venus-dive");
+  };
+
   const tabs = [
     { key: "main", label: "Main chat", icon: <MessageCircle size={20} />, on: isMain, badge: inboxCount, run: go(onMainChat) },
     { key: "artifacts", label: "Artifacts", icon: <LayoutGrid size={20} />, on: false, badge: 0, run: go(() => setHubOpen(true)) },
@@ -151,6 +169,11 @@ export default function Sidebar({
 
           <hr className="vs-rule" />
           <div className="vs-list">
+            <button type="button" onClick={startVenusDive} className="vs-row press" aria-label="Venus Dive — give a command and watch it work on this PC" title="Venus Dive">
+              <span className="vs-glyph"><VenusDiveLogo size={26} /></span>
+              <span className="vs-text">Venus Dive</span>
+              <span className="vs-badge" style={{ height: 20, minWidth: 30, padding: "0 7px", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", background: "linear-gradient(135deg,#0b84ff,#19b5ff)" }}>PC</span>
+            </button>
             <button type="button" onClick={go(() => router.push("/connectors"))} className="vs-row press">
               <span className="vs-glyph"><Plug size={20} /></span>
               <span className="vs-text">Connectors</span>

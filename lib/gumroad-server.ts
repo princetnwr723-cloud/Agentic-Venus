@@ -42,6 +42,17 @@ function productUrl(raw: string): string {
 
 export const gumroadReady = (plan: PlanId) => Boolean(gumroadToken() && gumroadProduct(plan));
 
+/** Exact env NAMES still missing for a plan (names only, never values) — for owner-facing errors. */
+export function gumroadMissingEnv(plan?: PlanId): string[] {
+  const missing: string[] = [];
+  if (!gumroadToken()) missing.push("GUMROAD_ACCESS_TOKEN");
+  const plans: PlanId[] = plan ? [plan] : ["pro", "plus", "max"];
+  for (const p of plans) if (!gumroadProduct(p)) missing.push(`GUMROAD_PRODUCT_${p.toUpperCase()}`);
+  return missing;
+}
+export const gumroadSetupError = (plan: PlanId) =>
+  `Payments for ${planById(plan).name} are not set up yet. Owner: set ${gumroadMissingEnv(plan).join(" and ")} in Vercel (Settings -> Environment Variables), then redeploy. Guide: docs/GUMROAD_SETUP.md.`;
+
 /** Checkout link for one signed-in user + plan. Opens Gumroad's checkout directly (wanted=true). */
 export function gumroadCheckoutUrl(uid: string, plan: PlanId, email?: string): string {
   const raw = gumroadProduct(plan);

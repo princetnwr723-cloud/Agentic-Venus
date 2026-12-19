@@ -1,7 +1,7 @@
 "use strict";
 // AgenticVenus desktop app. The window shows the real website, so plans, limits and payments work exactly as on the web
 // (they are decided on the server). This process adds only: login, and the "hands" for a Linux computer on this PC.
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, nativeImage, session, dialog } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, safeStorage, nativeImage, session, dialog, globalShortcut, desktopCapturer, screen, systemPreferences } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const cfg = require("./config.json");
@@ -11,6 +11,8 @@ const { RelayClient } = require("./lib/relay-client");
 const { inspect } = require("./lib/host");
 const loopback = require("./lib/loopback");
 const agents = require("./lib/cli-agents");
+const diveCore = require("./lib/venus-dive");
+const { createExecutor } = require("./lib/dive-executor");
 
 const APP_URL = String(process.env.VENUS_APP_URL || cfg.appUrl).replace(/\/+$/, "");
 const API_KEY = process.env.VENUS_FIREBASE_API_KEY || cfg.firebaseApiKey;
@@ -22,7 +24,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(SCHEME, process.execPath, [path.resolve(process.argv[1])]);
 else app.setAsDefaultProtocolClient(SCHEME);
 
-let win = null, panel = null, agentsWin = null, agentRun = null, tray = null, pending = null, loginToken = null, relay = null, vm = null, host = null;
+let win = null, panel = null, agentsWin = null, agentRun = null, tray = null, pending = null, loginToken = null, relay = null, vm = null, host = null, diveWin = null;
+// Venus Dive run state. One run at a time; stopFlag + executor.stop() interrupt the loop between
+// (and during) steps, and confirmResolve is how the overlay answers a safety-gate pause.
+const dive = { running: false, stopFlag: false, executor: null, confirmResolve: null, shortcut: null, lastEsc: 0 };
 const dir = () => app.getPath("userData");
 const file = (n) => path.join(dir(), n);
 
@@ -79,6 +84,209 @@ function openAgents() {
   agentsWin.webContents.on("will-navigate", (e) => e.preventDefault());
   agentsWin.on("closed", () => { if (agentRun) agentRun.cancel(); agents.cancelSignIn(); agentRun = null; agentsWin = null; });
   void agentsWin.loadFile(path.join(__dirname, "renderer", "agents.html"));
+}
+
+// ---- Venus Dive: overlay pill at the top-centre that sees the screen and works on it ----
+// Clicking Venus Dive (sidebar via preload startDive, tray, or the global shortcut) minimises the
+// AgenticVenus window and drops the logo pill at the top-centre. The loop: capture -> frame-diff
+// (unchanged frames are skipped, never re-sent) -> POST /api/venus-dive/step -> validated actions
+// -> safety gate (send/delete/pay/submit pause for the person's OK) -> real clicks/keys.
+// Esc twice or the big STOP interrupts at any point. Every failure lands in the overlay as a
+// plain message; this loop must never crash the app.
+const sendDive = (ev) => { if (diveWin && !diveWin.isDestroyed()) diveWin.webContents.send("dive:event", ev); };
+const diveSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function divePermissionNote() {
+  if (process.platform !== "darwin") return null;
+  try {
+    if (systemPreferences.getMediaAccessStatus("screen") !== "granted") return "Venus Dive cannot see the screen yet. Allow Screen Recording for AgenticVenus in System Settings > Privacy & Security, then reopen the app.";
+    if (!systemPreferences.isTrustedAccessibilityClient(false)) return "Venus Dive cannot click or type yet. Allow Accessibility for AgenticVenus in System Settings > Privacy & Security.";
+  } catch { /* older macOS: the executor error will explain instead */ }
+  return null;
+}
+
+function openDive() {
+  if (win && !win.isDestroyed() && win.isVisible()) win.minimize(); // get AgenticVenus out of the way
+  if (diveWin && !diveWin.isDestroyed()) { diveWin.show(); diveWin.focus(); return { ok: true, shortcut: dive.shortcut }; }
+  const wa = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(700, wa.width - 24);
+  diveWin = new BrowserWindow({
+    width, height: 460, x: Math.round(wa.x + (wa.width - width) / 2), y: wa.y + 10,
+    frame: false, transparent: true, alwaysOnTop: true, resizable: false, skipTaskbar: true,
+    hasShadow: false, title: "Venus Dive",
+    webPreferences: { preload: path.join(__dirname, "renderer", "dive-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  diveWin.setAlwaysOnTop(true, "screen-saver");
+  diveWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  diveWin.webContents.on("will-navigate", (e) => e.preventDefault());
+  // Esc twice = full stop (works even while a confirm card is up).
+  diveWin.webContents.on("before-input-event", (_e, input) => {
+    if (input.type === "keyDown" && input.key === "Escape") {
+      const now = Date.now();
+      if (now - dive.lastEsc < 600) stopDive();
+      dive.lastEsc = now;
+    }
+  });
+  diveWin.on("closed", () => { stopDive(); diveWin = null; });
+  void diveWin.loadFile(path.join(__dirname, "renderer", "dive.html"));
+  return { ok: true, shortcut: dive.shortcut };
+}
+
+function stopDive() {
+  dive.stopFlag = true;
+  if (dive.executor) dive.executor.stop();
+  if (dive.confirmResolve) { dive.confirmResolve(false); dive.confirmResolve = null; }
+  if (dive.running) sendDive({ type: "stopped" });
+}
+function closeDive() {
+  stopDive();
+  if (diveWin && !diveWin.isDestroyed()) diveWin.close();
+}
+
+function askDiveConfirm(reasons) {
+  sendDive({ type: "confirm", reasons });
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { dive.confirmResolve = null; resolve(false); }, 90000);
+    dive.confirmResolve = (approved) => { clearTimeout(timer); resolve(Boolean(approved)); };
+  });
+}
+
+async function captureDiveFrame(profile, display) {
+  const aspect = display.size.height / Math.max(1, display.size.width);
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width: profile.frameWidth, height: Math.round(profile.frameWidth * aspect) },
+  });
+  const source = sources.find((s) => String(s.display_id) === String(display.id)) || sources[0];
+  if (!source || source.thumbnail.isEmpty()) throw new Error("Venus Dive could not capture the screen. Check the Screen Recording permission (Mac) and try again.");
+  const img = source.thumbnail;
+  const size = img.getSize();
+  const sample = img.resize({ width: profile.diffSampleWidth });
+  const sampleSize = sample.getSize();
+  return {
+    jpegBase64: img.toJPEG(profile.jpegQuality).toString("base64"),
+    width: size.width, height: size.height,
+    sampleBitmap: sample.toBitmap(), sampleWidth: sampleSize.width, sampleHeight: sampleSize.height,
+  };
+}
+
+const describeAction = (a) =>
+  a.type === "click" ? "Clicking" + (a.label ? " “" + a.label + "”" : "") + "…"
+  : a.type === "type" ? "Typing…"
+  : a.type === "scroll" ? "Scrolling…"
+  : a.type === "key" ? "Pressing " + a.key + "…"
+  : a.type === "open_app" ? "Opening " + a.name + "…"
+  : a.type === "wait" ? "Waiting for the screen…"
+  : "Working…";
+
+async function runDive({ command, model, speed }) {
+  if (dive.running) return { ok: false, error: "Venus Dive is already working. Press STOP first." };
+  const text = String(command || "").trim().slice(0, 2000);
+  if (!text) return { ok: false, error: "Type or speak a command first." };
+  if (!sess.signedIn) { sendDive({ type: "error", text: "Sign in to AgenticVenus first, then dive again." }); return { ok: false, error: "Sign in first." }; }
+  const profile = diveCore.speedProfile(speed);
+  const display = screen.getPrimaryDisplay();
+  // AppleScript clicks in points (display bounds as-is); Windows SetCursorPos wants physical
+  // pixels, so scale the bounds by the display scale factor there.
+  const sf = process.platform === "win32" ? display.scaleFactor || 1 : 1;
+  const bounds = { x: Math.round(display.bounds.x * sf), y: Math.round(display.bounds.y * sf), width: Math.round(display.bounds.width * sf), height: Math.round(display.bounds.height * sf) };
+  dive.running = true;
+  dive.stopFlag = false;
+  dive.executor = createExecutor({ platform: process.platform, bounds, shell });
+  const history = [];
+  let prevSample = null, unchangedSkips = 0;
+  try {
+    for (let step = 0; step < profile.maxSteps; step++) {
+      if (dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
+      const frame = await captureDiveFrame(profile, display);
+      // Speed: if the screen did not change, do not spend a model call on the same picture.
+      if (prevSample && step > 0) {
+        const diff = diveCore.frameDiff(prevSample, frame.sampleBitmap, frame.sampleWidth, frame.sampleHeight);
+        if (!diff.changed && unchangedSkips < 8) {
+          unchangedSkips++;
+          sendDive({ type: "status", text: "Screen unchanged — waiting a moment…" });
+          await diveSleep(profile.intervalMs);
+          continue;
+        }
+      }
+      unchangedSkips = 0;
+      prevSample = frame.sampleBitmap;
+      sendDive({ type: "status", text: step === 0 ? "Looking at your screen…" : "Checking the result…" });
+      let reply;
+      try {
+        const token = await sess.idToken();
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), profile.stepTimeoutMs);
+        const r = await fetch(APP_URL + "/api/venus-dive/step", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify(diveCore.buildStepRequest({
+            command: text, model, speed: profile.id, step, history,
+            frame: { width: frame.width, height: frame.height, data: frame.jpegBase64 },
+            display: { width: display.size.width, height: display.size.height, scaleFactor: display.scaleFactor },
+          })),
+          signal: ctrl.signal,
+        }).finally(() => clearTimeout(timer));
+        if (r.status === 404 || r.status === 501) throw new Error("Venus Dive's brain is not switched on yet on the server. The overlay, shortcut and controls are ready — try again once it is live.");
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || ("Venus Dive step failed (" + r.status + "). Try the other model."));
+        reply = j;
+      } catch (err) {
+        if (dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
+        sendDive({ type: "error", text: err && err.name === "AbortError" ? "That step took too long. Try again, or try the other model." : (err.message || "Venus Dive could not reach the server.") });
+        return { ok: true };
+      }
+      const parsed = diveCore.parseActions(reply);
+      if (parsed.say) sendDive({ type: "status", text: parsed.say });
+      if (!parsed.actions.length) {
+        if (parsed.done) { sendDive({ type: "done", text: parsed.summary || "Done." }); return { ok: true }; }
+        sendDive({ type: "error", text: "The model sent a step Venus Dive could not use. Try the other model." });
+        return { ok: true };
+      }
+      history.push({ step, actions: parsed.actions.map((a) => a.type + (a.label ? ":" + a.label : "")) });
+      for (const batch of diveCore.batchActions(parsed.actions, text)) {
+        if (dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
+        const gate = diveCore.safetyGate(batch, text);
+        if (gate.needsConfirm) {
+          const approved = await askDiveConfirm(gate.reasons);
+          if (!approved || dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
+        }
+        const r = await dive.executor.executeBatch(batch, {
+          onAction: (a) => {
+            if (a.type === "annotate") sendDive({ type: "annotate", x: a.x, y: a.y, w: a.w, h: a.h, label: a.label });
+            else if (a.type !== "done") sendDive({ type: "status", text: describeAction(a) });
+          },
+        });
+        if (!r.ok) {
+          if (r.stopped || dive.stopFlag) sendDive({ type: "stopped" });
+          else sendDive({ type: "error", text: r.error || "That step failed.", permission: r.permission || null });
+          return { ok: true };
+        }
+      }
+      if (parsed.done) { sendDive({ type: "done", text: parsed.summary || "Done." }); return { ok: true }; }
+      await diveSleep(profile.intervalMs);
+    }
+    sendDive({ type: "error", text: "Venus Dive reached its step limit for one command. Give it the next command to continue." });
+    return { ok: true };
+  } catch (err) {
+    sendDive({ type: "error", text: (err && err.message) || "Venus Dive hit a problem. Try again." });
+    return { ok: true };
+  } finally {
+    dive.running = false;
+    dive.executor = null;
+  }
+}
+
+// Ctrl+Space on Windows; Cmd+Space on Mac (that clashes with Spotlight, so if macOS refuses it
+// we fall back to Ctrl+Alt+Space and the overlay shows whichever shortcut actually registered).
+function registerDiveShortcut() {
+  const toggle = () => { if (diveWin && !diveWin.isDestroyed() && diveWin.isVisible()) closeDive(); else openDive(); };
+  const primary = process.platform === "darwin" ? "Command+Space" : "Control+Space";
+  let ok = false;
+  try { ok = globalShortcut.register(primary, toggle) && globalShortcut.isRegistered(primary); } catch { ok = false; }
+  if (ok) { dive.shortcut = process.platform === "darwin" ? "Cmd+Space" : "Ctrl+Space"; return; }
+  try { ok = globalShortcut.register("Control+Alt+Space", toggle) && globalShortcut.isRegistered("Control+Alt+Space"); } catch { ok = false; }
+  dive.shortcut = ok ? "Ctrl+Alt+Space" : null;
 }
 
 // ---- login (browser, one-time code, verifier) ----
@@ -177,6 +385,18 @@ ipcMain.handle("agents:run", async (e, o) => {
 ipcMain.handle("agents:cancel", (e) => { if (fromAgents(e) && agentRun) agentRun.cancel(); });
 ipcMain.handle("agents:help", (e, id) => { if (fromAgents(e) && okId(id)) void shell.openExternal(agents.AGENTS[id].help); });
 ipcMain.handle("venus:openAgents", (e) => { if (fromApp(e)) openAgents(); });
+// Venus Dive: the website sidebar button (preload startDive) may only OPEN the overlay — it
+// cannot send commands. Commands/confirm/stop are accepted only from the local overlay window.
+ipcMain.handle("venus:startDive", (e) => { if (!fromApp(e)) return { ok: false, error: "Not allowed." }; return openDive(); });
+const fromDive = (e) => Boolean(diveWin && !diveWin.isDestroyed() && e.sender === diveWin.webContents);
+ipcMain.handle("dive:command", (e, o) => { if (!fromDive(e)) return { ok: false, error: "Not allowed." }; void runDive(o || {}); return { ok: true }; });
+ipcMain.handle("dive:stop", (e) => { if (fromDive(e)) stopDive(); return { ok: true }; });
+ipcMain.handle("dive:close", (e) => { if (fromDive(e)) closeDive(); return { ok: true }; });
+ipcMain.handle("dive:confirm", (e, approved) => {
+  if (fromDive(e) && dive.confirmResolve) { const resolve = dive.confirmResolve; dive.confirmResolve = null; resolve(Boolean(approved)); }
+  return { ok: true };
+});
+ipcMain.handle("dive:state", (e) => (fromDive(e) ? { shortcut: dive.shortcut, running: dive.running, permission: divePermissionNote() } : null));
 ipcMain.handle("panel:state", () => snapshot());
 ipcMain.handle("panel:act", async (_e, name) => {
   await ensureServices();
@@ -205,13 +425,16 @@ app.whenReady().then(async () => {
     { label: "Open AgenticVenus", click: () => openMain() },
     { label: "My computer…", click: () => openPanel() },
     { label: "Coding agents (Claude Code, Codex, OpenCode)…", click: () => openAgents() },
+    { label: "Venus Dive", click: () => openDive() },
     { label: "Sign in again", click: () => startLogin() },
     { type: "separator" },
     { label: "Quit", click: async () => { relay && relay.stop(); if (agentRun) agentRun.cancel(); agents.cancelSignIn(); if (vm) await vm.stop().catch(() => {}); app.exit(0); } },
   ]));
+  registerDiveShortcut();
   restoreSession();
   await ensureServices();
   if (sess.signedIn) { await afterLogin(null).catch(() => {}); openPanel(); }
   else openPanel();
 });
 app.on("window-all-closed", (e) => e.preventDefault()); // stays in the tray so the computer keeps working
+app.on("will-quit", () => { stopDive(); globalShortcut.unregisterAll(); });

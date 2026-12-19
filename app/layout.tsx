@@ -7,6 +7,7 @@ import NativeBridge from "@/components/NativeBridge";
 import RunKeeper from "@/components/agent/RunKeeper";
 import ThemeProvider from "@/components/ThemeProvider";
 import I18nEngine from "@/components/I18nEngine";
+import AnalyticsPageview from "@/components/AnalyticsPageview";
 import AutoRepair, { FixBoundary } from "@/components/autorepair/AutoRepair";
 import "./globals.css";
 import "./mobile.css";
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
   keywords: SITE_KEYWORDS,
   applicationName: SITE_NAME,
   authors: [{ name: SITE_NAME }],
-  alternates: { canonical: "/" },
+  alternates: { canonical: SITE_URL },
   robots: {
     index: true,
     follow: true,
@@ -36,6 +37,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
+    locale: "en_US",
     url: SITE_URL,
     siteName: SITE_NAME,
     title: SITE_TITLE,
@@ -43,7 +45,7 @@ export const metadata: Metadata = {
     images: [{ url: "/logo.png", alt: SITE_NAME }],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
     images: ["/logo.png"],
@@ -97,6 +99,7 @@ export default function RootLayout({
           <RunKeeper />
           <ThemeProvider />
           <I18nEngine />
+          <AnalyticsPageview />
         </AuthProvider>
       </body>
     </html>

@@ -1,0 +1,179 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
+<title>Venus Dive</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:transparent;font:14px system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef0f6}
+  #pill{margin:6px;background:rgba(15,17,21,.94);border:1px solid #2b3040;border-radius:22px;box-shadow:0 18px 50px rgba(0,0,0,.55);padding:12px 14px;-webkit-app-region:drag}
+  .row{display:flex;gap:9px;align-items:center}
+  .logo{width:34px;height:34px;border-radius:10px;flex:0 0 auto}
+  h1{font-size:15px;margin:0;letter-spacing:.2px}
+  .sub{font-size:11px;color:#9aa1b5;margin-top:1px}
+  #close{margin-left:auto;-webkit-app-region:no-drag;background:#232836;color:#c9cdd6;border:0;border-radius:50%;width:26px;height:26px;cursor:pointer;font-size:14px;line-height:1}
+  #cmdrow{margin-top:10px}
+  #cmd{flex:1;-webkit-app-region:no-drag;background:#0b0d11;border:1px solid #2b3040;border-radius:999px;padding:11px 16px;color:#fff;font-size:14px;outline:none}
+  #cmd:focus{border-color:#6366f1}
+  button{-webkit-app-region:no-drag;border:0;border-radius:999px;cursor:pointer;font-weight:650}
+  #mic{background:#232836;color:#fff;width:42px;height:42px;font-size:17px;flex:0 0 auto}
+  #mic.live{background:#dc2626}
+  #go{background:linear-gradient(135deg,#8b5cf6,#6366f1 55%,#22d3ee);color:#fff;padding:11px 20px;font-size:14px}
+  #go:disabled,#mic:disabled{opacity:.45;cursor:default}
+  #controls{margin-top:10px;flex-wrap:wrap}
+  select{-webkit-app-region:no-drag;background:#0b0d11;color:#eef0f6;border:1px solid #2b3040;border-radius:999px;padding:7px 10px;font-size:12.5px;max-width:190px}
+  .seg{display:flex;background:#0b0d11;border:1px solid #2b3040;border-radius:999px;padding:2px}
+  .seg button{background:transparent;color:#9aa1b5;padding:5px 13px;font-size:12.5px}
+  .seg button.on{background:#6366f1;color:#fff}
+  #stop{margin-left:auto;background:#dc2626;color:#fff;padding:9px 22px;font-size:14px;letter-spacing:.6px}
+  #stop:disabled{opacity:.35}
+  #note{font-size:11.5px;color:#9aa1b5;line-height:1.45;margin-top:8px}
+  #status{font-size:12.5px;color:#c9cdd6;margin-top:8px;min-height:17px;display:flex;gap:7px;align-items:center}
+  #dot{width:8px;height:8px;border-radius:50%;background:#4b5266;flex:0 0 auto}
+  #dot.work{background:#22d3ee;animation:pulse 1s infinite alternate}
+  #dot.err{background:#f87171} #dot.ok{background:#34d399}
+  @keyframes pulse{from{opacity:.35}to{opacity:1}}
+  #confirm{display:none;margin-top:10px;background:#2a1d12;border:1px solid #b45309;border-radius:14px;padding:11px 12px}
+  #confirm b{color:#fbbf24}
+  #confirm p{margin:4px 0 9px;color:#fde68a;font-size:13px;line-height:1.45}
+  #yes{background:#f59e0b;color:#111;padding:8px 16px}
+  #no{background:#232836;color:#fff;padding:8px 16px;margin-left:7px}
+  #notes{display:none;margin-top:9px;flex-wrap:wrap;gap:6px}
+  .chip{background:#1b2030;border:1px solid #39415c;color:#c7d2fe;border-radius:999px;padding:4px 10px;font-size:11.5px}
+  #helpBtn{background:none;color:#8aa4ff;font-size:11.5px;padding:0;text-decoration:underline}
+  #help{display:none;font-size:12px;color:#aeb4c6;line-height:1.55;margin-top:7px;background:#0b0d11;border:1px solid #262a33;border-radius:12px;padding:10px 12px}
+  #help ol{margin:4px 0 4px 17px;padding:0}
+</style></head>
+<body>
+<div id="pill">
+  <div class="row">
+    <img class="logo" src="venus-dive-logo.svg" alt="Venus Dive">
+    <div><h1>Venus Dive</h1><div class="sub" id="shortcut">Tell it what to do on this computer</div></div>
+    <button id="close" title="Close Venus Dive" aria-label="Close Venus Dive">×</button>
+  </div>
+  <div class="row" id="cmdrow">
+    <input id="cmd" placeholder="e.g. Open Chrome and search for flights to Delhi" autocomplete="off" maxlength="2000">
+    <button id="mic" title="Speak the command" aria-label="Speak the command">🎙</button>
+    <button id="go">Dive</button>
+  </div>
+  <div class="row" id="controls">
+    <select id="model" aria-label="Model"></select>
+    <div class="seg" role="group" aria-label="Speed">
+      <button id="fast" class="on">Fast</button><button id="balanced">Balanced</button>
+    </div>
+    <button id="stop" disabled>■ STOP</button>
+  </div>
+  <div id="note"></div>
+  <div id="status"><span id="dot"></span><span id="statusText">Ready. Press Esc twice any time to stop.</span></div>
+  <div id="confirm">
+    <b>Pause — check this step</b>
+    <p id="confirmText"></p>
+    <button id="yes">Yes, do it</button><button id="no">No, stop</button>
+  </div>
+  <div id="notes"></div>
+  <div style="margin-top:7px"><button id="helpBtn">Permissions help</button></div>
+  <div id="help"></div>
+</div>
+<script>
+const $ = (i) => document.getElementById(i);
+const D = window.venusDive;
+const MODEL_NOTE = "Choose the best model — GPT-6.3 Astra and Fable 5.2 work best. If something goes wrong while working, it is usually the model, try the other one.";
+const MODELS = [
+  ["gpt-6.3-astra", "GPT-6.3 Astra ★"], ["fable-5.2", "Fable 5.2 ★"],
+  ["gpt-5.2", "GPT-5.2"], ["claude-sonnet-4.5", "Claude Sonnet 4.5"], ["gemini-3-pro", "Gemini 3 Pro"],
+];
+let speed = "fast", running = false;
+$("note").textContent = MODEL_NOTE;
+for (const [id, label] of MODELS) { const o = document.createElement("option"); o.value = id; o.textContent = label; $("model").append(o); }
+
+function setStatus(text, kind) {
+  $("statusText").textContent = text;
+  $("dot").className = kind || "";
+}
+function setRunning(on) {
+  running = on;
+  $("go").disabled = on;
+  $("stop").disabled = !on;
+  if (!on) $("confirm").style.display = "none";
+}
+$("fast").onclick = () => { speed = "fast"; $("fast").classList.add("on"); $("balanced").classList.remove("on"); };
+$("balanced").onclick = () => { speed = "balanced"; $("balanced").classList.add("on"); $("fast").classList.remove("on"); };
+
+async function dive() {
+  const command = $("cmd").value.trim();
+  if (!command || running) { if (!command) $("cmd").focus(); return; }
+  $("notes").style.display = "none"; $("notes").textContent = "";
+  setRunning(true);
+  setStatus("Diving… looking at your screen.", "work");
+  const r = await D.command({ command, model: $("model").value, speed });
+  if (!r || !r.ok) { setRunning(false); setStatus((r && r.error) || "Venus Dive could not start.", "err"); }
+}
+$("go").onclick = dive;
+$("cmd").addEventListener("keydown", (e) => { if (e.key === "Enter") dive(); });
+$("stop").onclick = async () => { await D.stop(); setRunning(false); setStatus("Stopped."); };
+$("close").onclick = () => D.close();
+$("yes").onclick = async () => { $("confirm").style.display = "none"; setStatus("Approved — continuing…", "work"); await D.confirm(true); };
+$("no").onclick = async () => { $("confirm").style.display = "none"; await D.confirm(false); };
+
+// Voice: Web Speech API when the platform offers it; otherwise the button explains itself.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) {
+  $("mic").title = "Voice is not available on this computer — type the command instead.";
+  $("mic").onclick = () => setStatus("Voice is not available here. Type the command instead — it works just as fast.", "err");
+} else {
+  let rec = null;
+  $("mic").onclick = () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR();
+    rec.lang = navigator.language || "en-US";
+    rec.interimResults = true;
+    $("mic").classList.add("live");
+    setStatus("Listening… speak now.", "work");
+    rec.onresult = (e) => { $("cmd").value = [...e.results].map((r) => r[0].transcript).join(""); };
+    rec.onend = () => { rec = null; $("mic").classList.remove("live"); if ($("cmd").value.trim()) dive(); else setStatus("Ready."); };
+    rec.onerror = () => { rec = null; $("mic").classList.remove("live"); setStatus("Voice did not work. Type the command instead.", "err"); };
+    try { rec.start(); } catch { rec = null; $("mic").classList.remove("live"); }
+  };
+}
+
+// Permission guidance, per platform.
+const isMac = D.platform === "darwin";
+$("help").innerHTML = isMac
+  ? "<b>Mac permissions (one time):</b><ol>" +
+    "<li>Open <b>System Settings → Privacy &amp; Security → Screen Recording</b> and turn on <b>AgenticVenus</b> (so Venus Dive can see the screen).</li>" +
+    "<li>Open <b>System Settings → Privacy &amp; Security → Accessibility</b> and turn on <b>AgenticVenus</b> (so it can click and type).</li>" +
+    "<li>Quit and reopen AgenticVenus once, then press the Venus Dive shortcut.</li></ol>" +
+    "Venus Dive always pauses before sending, deleting, paying or submitting — you approve those steps here."
+  : "<b>Windows:</b> no special permission is needed. Venus Dive can see and control normal apps; " +
+    "Windows itself blocks control of admin (Run as administrator) windows and the sign-in screen. " +
+    "Venus Dive always pauses before sending, deleting, paying or submitting — you approve those steps here.";
+$("helpBtn").onclick = () => { $("help").style.display = $("help").style.display === "block" ? "none" : "block"; };
+
+D.onEvent((ev) => {
+  if (!ev) return;
+  if (ev.type === "status") { setRunning(true); setStatus(ev.text || "Working…", "work"); }
+  else if (ev.type === "done") { setRunning(false); setStatus(ev.text || "Done.", "ok"); }
+  else if (ev.type === "error") { setRunning(false); setStatus(ev.text || "Something went wrong. Try the other model.", "err"); if (ev.permission) $("help").style.display = "block"; }
+  else if (ev.type === "stopped") { setRunning(false); setStatus("Stopped."); }
+  else if (ev.type === "confirm") {
+    $("confirmText").textContent = (ev.reasons || []).join(" ") + " Venus Dive is paused — nothing has happened yet.";
+    $("confirm").style.display = "block";
+    setStatus("Paused for your OK.", "work");
+  } else if (ev.type === "annotate" && ev.label) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = "◎ " + ev.label;
+    $("notes").append(chip);
+    $("notes").style.display = "flex";
+  } else if (ev.type === "permission") {
+    setStatus(ev.text || "A permission is missing — see Permissions help.", "err");
+    $("help").style.display = "block";
+  } else if (ev.type === "shortcut" && ev.label) {
+    $("shortcut").textContent = "Shortcut: " + ev.label + " · Esc twice stops";
+  }
+});
+D.state().then((s) => {
+  if (s && s.shortcut) $("shortcut").textContent = "Shortcut: " + s.shortcut + " · Esc twice stops";
+  if (s && s.permission) { setStatus(s.permission, "err"); $("help").style.display = "block"; }
+}).catch(() => {});
+$("cmd").focus();
+</script></body></html>

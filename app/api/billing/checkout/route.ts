@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
-import { gumroadCheckoutUrl, gumroadReady } from "@/lib/gumroad-server";
-import { isPaid, planById, type PlanId } from "@/lib/plans";
+import { gumroadCheckoutUrl, gumroadReady, gumroadSetupError } from "@/lib/gumroad-server";
+import { isPaid, type PlanId } from "@/lib/plans";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     if (!isPaid(plan)) return NextResponse.json({ error: "Pick a paid plan." }, { status: 400 });
     if (!gumroadReady(plan as PlanId)) {
       return NextResponse.json(
-        { error: `Payments for ${planById(plan).name} are not set up yet. The owner needs GUMROAD_ACCESS_TOKEN and GUMROAD_PRODUCT_${plan.toUpperCase()} on the server.` },
+        { error: gumroadSetupError(plan as PlanId) },
         { status: 503 }
       );
     }

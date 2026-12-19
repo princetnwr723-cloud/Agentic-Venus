@@ -1,0 +1,92 @@
+# Venus Dive — Skydive analysis + hamara jawab (19 Dec 2026)
+
+> Sach pehle: Venus Dive abhi **ban raha hai** (desktop + web page parallel work me hai).
+> Ye doc analysis, architecture aur roadmap hai — live feature ka dawa nahi.
+> Prince ka order: "Skydive analysis best-to-best" + "live taiyaari tak sab ko ten by ten".
+
+## 1. ChatGPT Skydive kya hai (analysis)
+
+OpenAI ne **14 Dec 2026** ko Skydive launch kiya — ChatGPT **macOS desktop app** ke andar
+live computer-use. Source: https://openai.com/index/meet-skydive/
+(Purana plan: `AgenticVenus-Skydive-Plan.md`, 17 Dec 2026 — wahi analysis yahan aage badhaya gaya hai.)
+
+| Hissa | Skydive (verified claims, OpenAI page se) |
+|---|---|
+| Dekhna | Poori desktop ki **live video stream** model ko — screenshot loop nahi. Action chalte hue bhi model dekhta rehta hai |
+| Bolna | **Live voice** seedha model me; bolte-bolte pehla step shuru, sentence khatam hone ka wait nahi. Text/voice ek session me switch |
+| Karna | Khud **click, type, scroll**, apps ke beech navigate — user dekhte hue rok/disha badal sakta hai |
+| Samjhana | Screen par **overlay annotations** — likhna, ghera (circle) banana, "yahan click karo" sikhana |
+| UI | Screen ke **top-center me chhota panel**; **Ctrl+Space** se bulana; mouse hilate hi control user ka, Esc×2 = band |
+| Model | **GPT-6.1 Terra** (GPT-6 family) — sirf OpenAI ka, bandha hua |
+| Speed claim | **10–26× faster** (mode ke hisaab se; purane plan me Default 17× / Fastest 26×, OSWorld 2.1 task ~11 min → ~2 min, accuracy wahi) |
+| Kisko milta hai | Sirf **Pro / Business Premium**, sirf **macOS** (Windows "soon") |
+| Limit | **Weekly caps** (plan ke hisaab se ~5–25 ghante/hafte) |
+| Safety | **Send/delete jaise kaam se pehle pause** karke review; har action se pehle safeguard check; screen video/mic audio store nahi hota |
+
+Skydive ki asal taakat 3 cheezon me hai: (1) live video = tez + sahi timing,
+(2) voice stream = bolna hi command hai, (3) overlay = bharosa ("wo kya kar raha hai" dikhta hai).
+Uski kamzori bhi saaf hai: macOS-only, mehenga plan, weekly cap, ek hi bandha model, English-first.
+
+## 2. Venus Dive vs Skydive — hum kahan jeet sakte hain
+
+| Hissa | Skydive | Venus Dive (target) |
+|---|---|---|
+| Platform | macOS only, Windows "soon" | **Windows + Mac day one** — India/global users zyada tar Windows par; yahi sabse badi jeet |
+| Model | GPT-6.1 Terra bandha | **Model choice**: recommendation **GPT-6.3 Astra / Fable 5.2** class ka tez vision model, lekin user apna **plan (Claude Pro/Max, ChatGPT Plus/Pro) ya API key** la sakta hai — BYOK/plan-engine jo AgenticVenus me pehle se hai |
+| Bhasha | English-first voice | **Hinglish voice goal** pehle din se: "bhai ye Excel kholo, total nikaal ke WhatsApp pe bhej do — bhejne se pehle dikha dena" |
+| Safety | Send/delete se pehle pause | **Approval cards** (Yes/No) — AgenticVenus me pehle se hai (proactive cards); send/delete/payment/password kabhi auto nahi |
+| Price | Pro/Business Premium + weekly cap | AgenticVenus plans (Pro $29 / Plus $59 / Max $100) ya apni key par free — cap humari nahi, provider ki |
+| Kaam ka daira | Sirf usi Mac par | Asli computer (Dive) **+ cloud computer (E2B) + connected tools** (Gmail/Slack/GitHub…) ek hi teammate me |
+
+Sach ye bhi hai: model humara apna nahi hai. Skydive ka speed advantage uske live-video
+pipeline + khaas model dono se aata hai. Hum pipeline sudhaar sakte hain, model user ka hoga —
+isliye "10–26× faster" jaisa dawa hum **bina apne eval number ke kabhi nahi karenge**.
+
+## 3. Architecture — honest gap: frame-diff vs live video
+
+Aaj AgenticVenus ka computer-use **screenshot loop** hai: screenshot → model → action → screenshot.
+Skydive **live video** hai. Venus Dive ka realistic rasta beech ka hai:
+
+1. **Frame-diff streaming (Phase A, cloud + desktop dono):** poori screen har baar bhejne ke
+   bajaye sirf **badla hua hissa (changed region)** bhejo, 2–5 fps se shuru. Token aur time
+   dono bachega. Ye live video nahi hai — motion/timing wale kaam (video scrub, drag precision)
+   me Skydive aage rahega, ye gap doc me saaf likha hai, chhupaya nahi.
+2. **Pipeline loop:** action bhejte hi agla frame stream se aaye — dekho→socho→karo overlap ho,
+   ek ke baad ek wait na ho.
+3. **Accessibility tree + screenshot dono:** sirf photo nahi, button ke naam bhi
+   (macOS Accessibility / Windows UI Automation) — galat click kam.
+4. **Overlay:** agent ka cursor, click ripple, "ab ye kar raha hai" annotation, top-center panel,
+   global shortcut, bada STOP, Esc×2 band, user ka mouse hamesha agent se upar.
+5. **Voice:** streaming speech-to-text, partial words par pehla **safe/read-only** step shuru;
+   bhejna/delete hamesha approval ke baad. Hinglish test set pehle din se.
+6. **Measure:** apna 20-task eval set (Excel total, form bharna, file dhundhna, WhatsApp draft…)
+   har release par time + success-rate log. Bina number ke speed ka koi dawa nahi.
+
+## 4. Safety + permissions (har phase me lazmi)
+
+- **Approval cards:** send, delete, payment, password, post — hamesha Yes/No card, kabhi auto nahi.
+  Skydive ka "pause before send/delete" humare paas pehle se design me hai.
+- **Permissions saaf shabdon me:** macOS Screen Recording + Accessibility, Windows capture/input —
+  onboarding me batao kya dikhega, kya **kabhi store nahi hoga** (screen video/mic audio save nahi),
+  aur har session ka action log user ko dikhe.
+- **Secret masking ki koshish:** screen par OTP/card/password dikhe to model ko bhejne se pehle
+  mask/blur ki koshish + user ko batao ki screen dikh rahi hai. (100% guarantee ka dawa nahi.)
+- **Kill switch:** Esc×2 / STOP button / mouse hilana = turant control user ka.
+- **Signing:** Windows code-signing + macOS notarisation bina download page par
+  "unknown publisher" warning aayega — ye Prince-only step hai (docs/LAUNCH_NOW.md).
+
+## 5. Roadmap
+
+- **Phase A — Cloud computer tez karo** (bina desktop ke): frame-diff stream PcPanel me,
+  cursor overlay, speed setting (Slow/Normal/Fast), eval number. Sabse sasta, sabse pehle.
+- **Phase B — Voice se kaam:** streaming STT, Hinglish, bolte-bolte safe step, overlay jawab.
+- **Phase C — Asli computer (Venus Dive desktop):** Windows + Mac native capture/input,
+  accessibility tree, overlay window, permission onboarding, signed installers, `/venus-dive` page.
+- **Uske baad:** live-video ke kareeb jaana (zyada fps, motion-aware frames) — tabhi jab
+  eval number bole ki frame-diff bottleneck hai, pehle nahi.
+
+## 6. Kya dawa kar sakte hain, kya nahi
+
+- ✅ "Windows + Mac dono par, apne plan/key par, Hinglish me bolo, bhejne se pehle approval."
+- ❌ "Skydive se tez" / "10× faster" — jab tak apna eval number na ho.
+- ❌ "Live video" — jab tak sach me live video na ho; abhi frame-diff hai, wahi bolo.

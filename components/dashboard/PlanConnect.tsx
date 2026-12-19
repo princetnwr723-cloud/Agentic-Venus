@@ -30,6 +30,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
   const [err, setErr] = useState("");
   const [codeInfo, setCodeInfo] = useState<{ jobId: string; url: string; code: string } | null>(null);
   const [connected, setConnected] = useState(false);
+  const [checking, setChecking] = useState(true);
   const isClaude = engine === "claude-plan";
 
   const load = useCallback(async () => {
@@ -38,7 +39,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       const on = isClaude ? s.claudePlan : s.chatgptPlan;
       setConnected(Boolean(on));
       if (on) setStep("connected");
-    } catch { /* status is best-effort */ }
+    } catch { /* status is best-effort */ } finally { setChecking(false); }
   }, [isClaude]);
   useEffect(() => { load(); }, [load]);
 
@@ -72,6 +73,9 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not verify."); setStep("error"); }
   }
 
+  if (checking && !connected) {
+    return <p className="flex items-center gap-2 text-[13px] text-muted" role="status"><Loader2 size={15} className="animate-spin" /> Checking your {isClaude ? "Claude" : "ChatGPT"} plan connection…</p>;
+  }
   if (connected || step === "connected") {
     return (
       <div className="flex items-center gap-3.5 rounded-3xl border border-emerald-500/40 bg-emerald-500/[0.06] p-4">
@@ -93,7 +97,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
           <p className="text-[12.5px] leading-snug text-muted">Coworkers run on your plan through the official {isClaude ? "Claude Code" : "Codex"} tool on your own cloud computer. No API key bill.</p>
         </div>
       </div>
-      {err && <p className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-500">{err}</p>}
+      {err && <p role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-500">{err}</p>}
       {isClaude ? (
         <>
           <ol className="space-y-1.5 text-[13px] leading-relaxed text-muted">
@@ -109,14 +113,14 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       ) : (
         <>
           <p className="text-[13px] leading-relaxed text-muted">{GO_PLAN_NOTE}</p>
-          {step === "awaiting-code" && codeInfo ? (
+          {(step === "awaiting-code" || step === "verifying") && codeInfo ? (
             <>
               <div className="rounded-2xl bg-panel2 p-4 text-center">
                 <div className="text-[12px] text-muted">Approve in the browser with this one-time code</div>
                 <div className="mt-1 text-[22px] font-bold tracking-[0.2em]">{codeInfo.code || "…"}</div>
                 {codeInfo.url && <a href={codeInfo.url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-[#6d5cff]">Open sign-in page <ExternalLink size={13} /></a>}
               </div>
-              <button className={btn} onClick={finishCodex}><Check size={16} /> I approved — connect</button>
+              <button className={btn} disabled={step === "verifying"} onClick={finishCodex}>{step === "verifying" ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} {step === "verifying" ? "Verifying…" : "I approved — connect"}</button>
             </>
           ) : (
             <button className={btn} disabled={step === "starting"} onClick={startCodex}>

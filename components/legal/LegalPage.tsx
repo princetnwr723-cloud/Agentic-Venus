@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 export const COMPANY = process.env.NEXT_PUBLIC_COMPANY_NAME || "AgenticVenus";
-export const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "support@your-domain.com";
+// Real fallback so privacy/terms never show a placeholder; override with NEXT_PUBLIC_CONTACT_EMAIL.
+export const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL || "agenticvnus@gmail.com";
 export const UPDATED = "22 November 2026";
 
 export function H({ children }: { children: ReactNode }) {

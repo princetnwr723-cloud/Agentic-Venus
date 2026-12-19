@@ -65,7 +65,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
     setBusy(true); setErr("");
     try { await saveProviderKey(p, value.trim()); track("ai_connected", { route: routeName }); advance(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Could not save that key."); }
-    setBusy(false);
+    finally { setBusy(false); }
   }
 
   async function setupPc() {
@@ -77,7 +77,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
       setNote("Key saved securely. Your PC is ready — I will set it up myself the first time I use it.");
       setTimeout(advance, 900);
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not save the E2B key."); }
-    setBusy(false);
+    finally { setBusy(false); }
   }
 
   const paid = access?.access === "paid";
@@ -104,8 +104,8 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
             ))}
           </ol>
 
-          {err && <p className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-500">{err}</p>}
-          {note && <p className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-[13px]">{note}</p>}
+          {err && <p role="alert" className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-500">{err}</p>}
+          {note && <p role="status" className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-[13px]">{note}</p>}
 
           {step === "ai" && (
             <section className="mt-5">
