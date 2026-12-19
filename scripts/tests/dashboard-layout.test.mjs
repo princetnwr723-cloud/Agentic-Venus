@@ -24,10 +24,11 @@ test("sidebar: loading shows skeletons, not 'No coworkers yet'",()=>{
 test("chat header: backdrop covers buddy + name pill, scroll padding clears it",()=>{
   const css=read("app/globals.css");
   assert.match(css,/\.vw-top::before \{[^}]*height: calc\(var\(--sat\) \+ 156px\)/);
-  assert.match(css,/\.vw-buddy-disc \{/);
+  assert.ok(!css.includes("vw-buddy-disc"),"buddy is original, no glass disc");
   assert.match(css,/\.vw-scroll \{ padding-top: calc\(var\(--sat\) \+ 142px\)/);
   const h=read("components/dashboard/ChatHeader.tsx");
-  assert.match(h,/vw-buddy-disc/);
+  assert.ok(!h.includes("vw-buddy-disc"));
+  assert.match(h,/vw-name/);
 });
 
 test("messages: user right, agent left, no stray offset, dots mouse-only",()=>{

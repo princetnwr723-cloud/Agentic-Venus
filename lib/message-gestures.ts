@@ -25,7 +25,16 @@ export function longPressCancelled(dx: number, dy: number): boolean {
   return Math.hypot(dx, dy) > LONG_PRESS_SLOP;
 }
 
-export type MenuActionId = "reply" | "copy" | "select" | "edit" | "retry" | "routine" | "good" | "bad";
+export type MenuActionId = "reply" | "copy" | "select" | "share" | "edit" | "retry" | "routine" | "good" | "bad";
+
+/** Reaction bar shown above the lifted message on long-press, Muse style. */
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"] as const;
+export const MORE_REACTIONS = ["😍", "👏", "💯", "🤔", "👀", "🚀", "✅", "⭐", "😎", "🥳", "💪", "🙌"] as const;
+
+/** Tap the same emoji again to remove the reaction; a different one replaces it. */
+export function toggleReaction(current: string | undefined, picked: string): string | undefined {
+  return current === picked ? undefined : picked;
+}
 
 /** Which actions the hold-menu shows for a message. Functionality is kept, only moved off the bubble. */
 export function menuActions(opts: {
@@ -38,7 +47,7 @@ export function menuActions(opts: {
 }): MenuActionId[] {
   const out: MenuActionId[] = [];
   if (opts.canReply) out.push("reply");
-  out.push("copy", "select");
+  out.push("copy", "select", "share");
   if (opts.role === "user" && opts.canEdit) out.push("edit");
   if (opts.canRetry) out.push("retry");
   if (opts.role === "user" && opts.canRoutine) out.push("routine");

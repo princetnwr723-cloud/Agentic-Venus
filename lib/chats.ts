@@ -7,7 +7,7 @@ import type { ProviderId } from "@/lib/providers";
 
 /** replyTo = the earlier agent reply (or the selected part of it) the owner clicked the reply icon on. */
 /** `thread` = which conversation of the coworker a message belongs to. Missing = the "main" conversation (all old messages). */
-export type ChatMessage = { role: "user" | "assistant"; content: string; at: number; replyTo?: { at: number; preview: string }; thread?: string; team?: TeamMark };
+export type ChatMessage = { role: "user" | "assistant"; content: string; at: number; replyTo?: { at: number; preview: string }; reaction?: string; thread?: string; team?: TeamMark };
 
 /** A message of the team inside the main chat: who it is from, or (kind "task") whom the Chief is writing to. */
 export type TeamMark = { member: string; kind: "task" | "result" | "handoff" | "wait" | "report" };

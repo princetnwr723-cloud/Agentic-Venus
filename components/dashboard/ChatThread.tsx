@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, MoreHorizontal, Pencil, Repeat, Reply, RotateCcw, TextSelect, ThumbsDown, ThumbsUp, Wrench, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, MoreHorizontal, Pencil, Plus, Repeat, Reply, RotateCcw, Share, TextSelect, ThumbsDown, ThumbsUp, Wrench, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ChatMessage } from "@/lib/chats";
 import Markdown from "@/components/Markdown";
@@ -15,7 +15,7 @@ import FileCard from "@/components/dashboard/FileCard";
 import { ReplayCard } from "@/components/dashboard/WorkCards";
 import { fountFeedback, getFountStatus, subscribeFount } from "@/lib/fount/client";
 import { useSyncExternalStore } from "react";
-import { isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, replyPreview, swipeOffset, swipeTriggersReply, type MenuActionId } from "@/lib/message-gestures";
+import { isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, MORE_REACTIONS, REACTIONS, replyPreview, swipeOffset, swipeTriggersReply, toggleReaction, type MenuActionId } from "@/lib/message-gestures";
 import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
@@ -39,10 +39,12 @@ type MenuState = { index: number } | null;
  * Swipe right to reply, hold (or right-click) for the copy / select / reply menu.
  * Vertical scrolling and text selection stay untouched: horizontal intent must be clear first.
  */
-function MessageShell({ label, onReplySwipe, onOpenMenu, children }: {
+function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, children }: {
   label: string;
   onReplySwipe?: () => void;
   onOpenMenu: () => void;
+  reaction?: string;
+  mine?: boolean;
   children: React.ReactNode;
 }) {
   const [dx, setDx] = useState(0);
@@ -108,6 +110,9 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, children }: {
         }}
       >
         {children}
+        {reaction && (
+          <span aria-label={`Your reaction: ${reaction}`} className={`pointer-events-none absolute -bottom-3 ${mine ? "right-2" : "left-2"} z-10 flex h-7 min-w-7 items-center justify-center rounded-full border border-line bg-panel2 px-1.5 text-[15px] shadow-panel`}>{reaction}</span>
+        )}
       </div>
       {/* desktop-only subtle affordance: one small dots button on hover, never a row */}
       <button
@@ -158,6 +163,7 @@ export default function ChatThread({
   onRetry,
   onEdit,
   replyingAt,
+  onReact,
   agentName,
   agentColor,
 }: {
@@ -172,6 +178,8 @@ export default function ChatThread({
   /** puts the owner's earlier message back in the message box to change and send again */
   onEdit?: (text: string) => void;
   replyingAt?: number | null;
+  /** save (or clear, with undefined) the emoji reaction on the message sent at `at` */
+  onReact?: (at: number, reaction: string | undefined) => void;
   agentName?: string;
   /** the agent's avatar, shown beside its replies */
   agentColor?: AvatarColor;
@@ -179,9 +187,13 @@ export default function ChatThread({
   useAvatarStore();
   const [copied, setCopied] = useState<number | null>(null);
   const [menu, setMenu] = useState<MenuState>(null);
+  const [moreEmoji, setMoreEmoji] = useState(false);
+  const [localReactions, setLocalReactions] = useState<Record<number, string | undefined>>({});
+  const reactionOf = (m: ChatMessage) => (m.at in localReactions ? localReactions[m.at] : m.reaction);
   const fount = useSyncExternalStore(subscribeFount, getFountStatus, getFountStatus);
   useEffect(() => {
     if (!menu) return;
+    setMoreEmoji(false);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -319,6 +331,10 @@ export default function ChatThread({
             const sel = window.getSelection();
             if (host && sel) { const r = document.createRange(); r.selectNodeContents(host); sel.removeAllRanges(); sel.addRange(r); }
           }
+          else if (a === "share") {
+            if (navigator.share) void navigator.share({ text: plainText }).catch(() => { /* sheet dismissed */ });
+            else { navigator.clipboard?.writeText(plainText); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); }
+          }
           else if (a === "edit") onEdit?.(plainText);
           else if (a === "routine") onSaveAsRoutine?.(m.content);
           else if (a === "good" && chatId) void fountFeedback(chatId, 1);
@@ -337,6 +353,8 @@ export default function ChatThread({
               label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
               onReplySwipe={onReply && !card ? () => onReply(replyPreview(plainText), m.at) : undefined}
               onOpenMenu={() => setMenu({ index: i })}
+              reaction={reactionOf(m)}
+              mine={m.role === "user"}
             >
             {m.role === "user" ? (
               <div className="ml-auto flex w-fit max-w-[88%] flex-col items-end gap-1 sm:max-w-[76%]">
@@ -426,37 +444,70 @@ export default function ChatThread({
               </div>
             )}
             </MessageShell>
-            {menu?.index === i && (
-              <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="presentation" onClick={() => setMenu(null)}>
-                <div
-                  role="menu"
-                  aria-label="Message options"
-                  className="w-full max-w-sm rounded-t-[26px] border border-line bg-panel p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-panel sm:rounded-[26px]"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <p className="line-clamp-2 px-3 pb-2 pt-2 text-xs text-muted">{replyPreview(plainText)}</p>
-                  {actions.map((a) => {
-                    const meta: Record<MenuActionId, { label: string; Icon: LucideIcon }> = {
-                      reply: { label: "Reply", Icon: Reply },
-                      copy: { label: "Copy", Icon: Copy },
-                      select: { label: "Select text", Icon: TextSelect },
-                      edit: { label: "Edit and send again", Icon: Pencil },
-                      retry: { label: m.role === "user" ? "Try again" : "Ask again", Icon: RotateCcw },
-                      routine: { label: "Repeat this on a schedule", Icon: Repeat },
-                      good: { label: "This worked", Icon: ThumbsUp },
-                      bad: { label: "This did not work", Icon: ThumbsDown },
-                    };
-                    const { label, Icon } = meta[a];
-                    return (
-                      <button key={a} type="button" role="menuitem" autoFocus={a === actions[0]} onClick={() => runAction(a)}
-                        className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] text-ink transition-colors hover:bg-panel2 focus:bg-panel2">
-                        <Icon size={18} className="text-gold" /> {label}
-                      </button>
-                    );
-                  })}
+            {menu?.index === i && (() => {
+              const meta: Record<MenuActionId, { label: string; Icon: LucideIcon }> = {
+                reply: { label: "Reply", Icon: Reply },
+                copy: { label: "Copy", Icon: Copy },
+                select: { label: "Select", Icon: TextSelect },
+                share: { label: "Share", Icon: Share },
+                edit: { label: "Edit and send again", Icon: Pencil },
+                retry: { label: m.role === "user" ? "Try again" : "Ask again", Icon: RotateCcw },
+                routine: { label: "Repeat this on a schedule", Icon: Repeat },
+                good: { label: "This worked", Icon: ThumbsUp },
+                bad: { label: "This did not work", Icon: ThumbsDown },
+              };
+              const primary = actions.filter((a) => ["reply", "copy", "select", "share"].includes(a));
+              const extra = actions.filter((a) => !primary.includes(a));
+              const pick = (emoji: string) => {
+                const next = toggleReaction(reactionOf(m), emoji);
+                setLocalReactions((cur) => ({ ...cur, [m.at]: next }));
+                onReact?.(m.at, next);
+                try { navigator.vibrate?.(10); } catch { /* no haptics */ }
+                setMenu(null);
+              };
+              const row = (a: MenuActionId) => {
+                const { label, Icon } = meta[a];
+                return (
+                  <button key={a} type="button" role="menuitem" autoFocus={a === primary[0]} onClick={() => runAction(a)}
+                    className="flex min-h-[52px] w-full items-center gap-4 rounded-2xl px-4 text-left text-[17px] font-medium text-ink transition-colors hover:bg-panel focus:bg-panel">
+                    <Icon size={22} strokeWidth={1.8} /> {label}
+                  </button>
+                );
+              };
+              return (
+              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-[6px]" role="presentation" onClick={() => setMenu(null)}>
+                <div className="vw-lift mx-auto flex min-h-full w-full max-w-[560px] flex-col justify-center gap-3 px-4 py-8" onClick={(e) => e.stopPropagation()}>
+                  {/* reaction pill above the lifted message, like Muse */}
+                  <div role="group" aria-label="React to this message" className="flex items-center justify-between gap-1 rounded-full bg-panel2 px-3 py-2 shadow-panel">
+                    {REACTIONS.map((emoji) => (
+                      <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
+                        className={`vw-react-btn flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
+                    ))}
+                    <button type="button" aria-label="More reactions" aria-expanded={moreEmoji} onClick={() => setMoreEmoji((v) => !v)}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-panel text-muted transition-colors hover:text-ink"><Plus size={20} /></button>
+                  </div>
+                  {moreEmoji && (
+                    <div role="group" aria-label="More reactions" className="flex flex-wrap items-center gap-1 rounded-[26px] bg-panel2 px-3 py-2 shadow-panel">
+                      {MORE_REACTIONS.map((emoji) => (
+                        <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
+                          className={`vw-react-btn flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
+                      ))}
+                    </div>
+                  )}
+                  {/* the message itself, lifted */}
+                  <div className={`max-h-[42vh] overflow-y-auto rounded-[28px] px-5 py-4 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me ml-auto w-fit max-w-[88%] text-white" : "vw-bot w-full text-ink"}`}>
+                    <Markdown text={plainText} />
+                  </div>
+                  {/* menu card below, left aligned like the reference */}
+                  <div role="menu" aria-label="Message options" className="w-[min(300px,78%)] rounded-[32px] bg-panel2 p-2 shadow-panel">
+                    {primary.map(row)}
+                    {extra.length > 0 && <div className="mx-3 my-1.5 border-t border-line" aria-hidden="true" />}
+                    {extra.map(row)}
+                  </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
             {isAssistant && isLast && next.length > 0 && onSuggest && (
               <div className="mt-2 flex max-w-full flex-wrap gap-2">
                 {next.map((n) => (

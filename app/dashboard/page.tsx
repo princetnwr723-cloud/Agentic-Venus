@@ -1843,6 +1843,16 @@ export default function DashboardPage() {
                         onSaveAsRoutine={(t) => { setRoutinePrefill(t); setRoutinesOpen(true); }}
                         onSuggest={(t) => void submitText(t)}
                         onReply={(preview, at) => setReplyTo({ at, preview })}
+                        onReact={(at, reaction) => {
+                          const msgs = activeChat.messages.map((mm) => {
+                            if (mm.at !== at) return mm;
+                            const copy = { ...mm };
+                            if (reaction) copy.reaction = reaction; else delete copy.reaction;
+                            return copy;
+                          });
+                          patchChat(activeChat.id, { messages: msgs });
+                          updateChatMessages(user.uid, activeChat.id, msgs).catch(() => {});
+                        }}
                         onRetry={(t) => void submitText(t)}
                         onEdit={(t) => setDraft(t)}
                         replyingAt={replyTo?.at ?? null}
