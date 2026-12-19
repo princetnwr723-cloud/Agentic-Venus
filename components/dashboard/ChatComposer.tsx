@@ -323,7 +323,7 @@ export default function ChatComposer({
           <div className="flex min-w-0 flex-1 items-start gap-2 rounded-xl border-l-2 border-gold bg-panel px-3 py-2">
             <CornerUpLeft size={14} className="mt-0.5 shrink-0 text-gold" />
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-gold">Replying to {agentName}</p>
+              <p className="text-[11px] font-medium text-gold">Replying to message</p>
               <p className="line-clamp-2 break-words text-xs text-muted">{replyTo.preview}</p>
             </div>
           </div>

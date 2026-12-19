@@ -2,8 +2,10 @@
 import { createHash } from "crypto";
 import { getMessaging } from "firebase-admin/messaging";
 import { getAdminDb } from "@/lib/firebase-admin";
+import { buildNotification, type NotificationKind } from "@/lib/notification-core";
+import { SITE_URL } from "@/lib/seo";
 
-export type Device = { token: string; platform: "android"; name: string; appVersion: string; lastSeen: number };
+export type Device = { token: string; platform: "android" | "ios"; name: string; appVersion: string; lastSeen: number };
 
 const MAX_DEVICES = 5;
 const devicesOf = (uid: string) => getAdminDb().collection("users").doc(uid).collection("devices");
@@ -11,7 +13,7 @@ const idOf = (token: string) => createHash("sha256").update(token).digest("hex")
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /** Saves a phone. A token belongs to ONE account: if another account had it, it is moved (so a logged-out phone stops getting the old account's alerts). */
-export async function registerDevice(uid: string, token: string, name: string, appVersion: string) {
+export async function registerDevice(uid: string, token: string, name: string, appVersion: string, platform: "android" | "ios" = "android") {
   const db = getAdminDb();
   const id = idOf(token);
   const map = db.collection("pushTokens").doc(id);
@@ -19,7 +21,7 @@ export async function registerDevice(uid: string, token: string, name: string, a
   if (prev?.uid && prev.uid !== uid) await devicesOf(prev.uid).doc(id).delete().catch(() => {});
 
   const dev: Device = {
-    token, platform: "android", name: clip(name || "Android", 80), appVersion: clip(appVersion || "", 20), lastSeen: Date.now(),
+    token, platform, name: clip(name || "Android", 80), appVersion: clip(appVersion || "", 20), lastSeen: Date.now(),
   };
   await devicesOf(uid).doc(id).set(dev);
   await map.set({ uid, at: Date.now() });
@@ -62,31 +64,58 @@ export async function listDevices(uid: string) {
   });
 }
 
-/** "✅ Task name\n\nresult..." -> title + body. */
-function shape(text: string) {
-  const plain = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_`#>]/g, "");
-  const lines = plain.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (lines.length > 1 && lines[0].length <= 90) return { title: lines[0], body: clip(lines.slice(1).join(" "), 400) };
-  return { title: "Agentic Venus", body: clip(lines.join(" ") || "New update", 400) };
+/** The chat's buddy identity, so the notification looks like a message from that coworker. */
+async function buddyOf(uid: string, chatId: string): Promise<{ name: string; color: string }> {
+  try {
+    const d = (await getAdminDb().collection("users").doc(uid).collection("chats").doc(chatId).get()).data() as
+      { agentName?: string; agentColor?: string; main?: boolean } | undefined;
+    return { name: d?.agentName?.trim() || (d?.main ? "Main" : ""), color: String(d?.agentColor ?? "") };
+  } catch { return { name: "", color: "" }; }
 }
 
-/** Sends a push to every phone of the owner. Returns how many were delivered to FCM. Bad tokens are removed. */
-export async function pushToOwner(uid: string, chatId: string, text: string, link?: string): Promise<number> {
+/**
+ * Sends a push to every phone of the owner, as the chat's buddy: buddy name as title,
+ * buddy avatar as the picture, AgenticVenus logo as badge, tap opens that chat.
+ * Android gets a data message so VenusMessagingService can draw the rich
+ * (MessagingStyle, round buddy large-icon) notification; iOS gets an APNs alert with
+ * mutable-content so the notification service extension can attach the avatar.
+ * Returns how many were delivered to FCM. Bad tokens are removed.
+ */
+export async function pushToOwner(uid: string, chatId: string, text: string, link?: string, kind?: NotificationKind): Promise<number> {
   const docs = (await devicesOf(uid).get()).docs.filter((d) => Boolean((d.data() as Partial<Device>).token));
-  if (!docs.length) return 0;
-
-  const { title, body } = shape(text);
-  const kind = /^(⏸️|🔐)|approv|payment/i.test(text) ? "needs_you" : "update";
-  const url = link ?? `/dashboard?chat=${encodeURIComponent(chatId)}`;
+  const buddy = await buddyOf(uid, chatId);
+  const n = buildNotification({ text, chatId, site: SITE_URL, buddyName: buddy.name, buddyColor: buddy.color, kind, link });
+  const webOk = await import("@/lib/web-push-server").then((m) => m.webPushToOwner(uid, n)).catch(() => 0);
+  if (!docs.length) return webOk;
 
   getAdminDb(); // makes sure the admin app exists
   const res = await getMessaging().sendEach(
-    docs.map((d) => ({
-      token: (d.data() as Device).token,
-      notification: { title, body },
-      data: { chatId, kind, url },
-      android: { priority: "high" as const, ttl: 6 * 3600 * 1000, notification: { channelId: "venus_alerts" } },
-    }))
+    docs.map((d) => {
+      const dev = d.data() as Device;
+      if (dev.platform === "ios") {
+        return {
+          token: dev.token,
+          notification: { title: n.title, body: n.body, imageUrl: n.avatarUrl },
+          data: n.data,
+          apns: {
+            headers: { "apns-priority": "10" },
+            payload: { aps: {
+              alert: { title: n.title, body: n.body },
+              sound: "default", badge: 1,
+              "mutable-content": 1,
+              "thread-id": chatId,
+              category: "VENUS_MESSAGE",
+            } },
+            fcmOptions: { imageUrl: n.avatarUrl },
+          },
+        };
+      }
+      return {
+        token: dev.token,
+        data: n.data,
+        android: { priority: "high" as const, ttl: 6 * 3600 * 1000 },
+      };
+    })
   );
 
   let ok = 0;
@@ -100,5 +129,5 @@ export async function pushToOwner(uid: string, chatId: string, text: string, lin
       }
     })
   );
-  return ok;
+  return ok + webOk;
 }

@@ -47,6 +47,11 @@ function useClock() {
 
 export type PcStatus = "idle" | "creating" | "loading" | "ready" | "paused" | "error";
 
+/** Per-step timings from the running PC agent (runner state.speed), plus its step count. */
+export type PcSpeed = { captureMs?: number; modelMs?: number; stepMs?: number; unchanged?: boolean; step?: number };
+
+const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`);
+
 export type AgentRequest =
   | { kind: "login"; site: string }
   | { kind: "choice"; question: string; options: string[] }
@@ -211,10 +216,11 @@ const CHROME_BARS = 86;
 
 /** What the agent is doing, the questions it asks, and a box to give it a task. Used in the Side chat tab. */
 function TaskConsole({
-  steps, request, running, onReply, onRunTask, onStop,
+  steps, request, running, onReply, onRunTask, onStop, onRedirect,
 }: {
   steps: string[]; request: AgentRequest | null; running: boolean;
   onReply: (r: RequestReply) => void; onRunTask: (t: string) => void; onStop: () => void;
+  onRedirect?: (t: string) => void;
 }) {
   const [task, setTask] = useState("");
   const logEnd = useRef<HTMLDivElement>(null);
@@ -223,9 +229,11 @@ function TaskConsole({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const t = task.trim();
-    if (!t || running) return;
+    if (!t) return;
     setTask("");
-    onRunTask(t);
+    // While a task runs, the box redirects the agent mid-task instead of starting a second task.
+    if (running) onRedirect?.(t);
+    else onRunTask(t);
   }
 
   return (
@@ -246,18 +254,18 @@ function TaskConsole({
         <input
           value={task}
           onChange={(e) => setTask(e.target.value)}
-          disabled={running}
-          placeholder="Give it a task in the browser…"
-          className="flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none disabled:opacity-60"
+          placeholder={running ? "Message to redirect the agent…" : "Give it a task in the browser…"}
+          className="min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none"
         />
-        {running ? (
-          <button type="button" onClick={onStop} title="Stop" className="rounded-full bg-red-500 p-2.5 text-white hover:opacity-90"><Square size={14} /></button>
-        ) : (
-          <button type="submit" title="Run task" disabled={!task.trim()} className="rounded-full bg-white p-2.5 text-bg hover:opacity-90 disabled:opacity-40"><ArrowUp size={16} /></button>
+        {running && (
+          <button type="button" onClick={onStop} title="Stop" className="shrink-0 rounded-full bg-red-500 p-2.5 text-white hover:opacity-90"><Square size={14} /></button>
         )}
+        <button type="submit" title={running ? "Redirect the agent" : "Run task"} disabled={!task.trim()} className="shrink-0 rounded-full bg-white p-2.5 text-bg hover:opacity-90 disabled:opacity-40"><ArrowUp size={16} /></button>
       </form>
       <p className="px-4 pb-3 text-[10px] leading-relaxed text-faint">
-        Tasks need a vision-capable model (Claude, GPT-4o, Gemini…) — pick one in the chat&rsquo;s model picker.
+        {running
+          ? "Sending redirects the running agent — it picks the message up on its next step."
+          : <>Tasks need a vision-capable model (Claude, GPT-4o, Gemini…) — pick one in the chat&rsquo;s model picker.</>}
       </p>
     </div>
   );
@@ -276,6 +284,7 @@ export default function PcPanel({
   viewKey,
   steps,
   running,
+  speed,
   request,
   fullscreen,
   wide,
@@ -286,6 +295,7 @@ export default function PcPanel({
   onDelete,
   onRunTask,
   onStop,
+  onRedirect,
   onReply,
   onToggleFullscreen,
 }: {
@@ -301,6 +311,7 @@ export default function PcPanel({
   viewKey?: string | null;
   steps: string[];
   running: boolean;
+  speed?: PcSpeed | null;
   request: AgentRequest | null;
   fullscreen: boolean;
   wide: boolean;
@@ -311,6 +322,7 @@ export default function PcPanel({
   onDelete: () => void;
   onRunTask: (task: string) => void;
   onStop: () => void;
+  onRedirect?: (text: string) => void;
   onReply: (r: RequestReply) => void;
   onToggleFullscreen: () => void;
 }) {
@@ -403,7 +415,7 @@ export default function PcPanel({
       "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-[55] max-lg:w-[min(100vw,540px)] max-lg:shadow-2xl max-lg:pb-[env(safe-area-inset-bottom)] " +
       "lg:h-full lg:w-[var(--pc-w)] lg:min-w-[340px]";
 
-  const consoleProps = { steps, request, running, onReply, onRunTask, onStop };
+  const consoleProps = { steps, request, running, onReply, onRunTask, onStop, onRedirect };
 
   return (
     <>
@@ -480,6 +492,20 @@ export default function PcPanel({
           </button>
         </div>
       </div>
+
+      {speed && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-2 text-[11px] text-muted">
+          <span className="flex items-center gap-1.5 rounded-full bg-[#ff6b4a] px-2 py-0.5 font-semibold tracking-wide text-white">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" /> LIVE
+          </span>
+          <span className="text-ink">{running ? "Agent working" : status}</span>
+          {typeof speed.step === "number" && <span className="rounded-full bg-panel2 px-2 py-0.5 tabular-nums">step {speed.step}</span>}
+          {typeof speed.modelMs === "number" && <span className="rounded-full bg-panel2 px-2 py-0.5 tabular-nums" title="Time the model took for the last step">model {fmtMs(speed.modelMs)}</span>}
+          {typeof speed.captureMs === "number" && <span className="rounded-full bg-panel2 px-2 py-0.5 tabular-nums" title="Time to capture the screen for the last step">capture {fmtMs(speed.captureMs)}</span>}
+          {typeof speed.stepMs === "number" && <span className="rounded-full bg-panel2 px-2 py-0.5 tabular-nums" title="Whole last step, end to end">step time {fmtMs(speed.stepMs)}</span>}
+          {speed.unchanged && <span className="rounded-full bg-panel2 px-2 py-0.5">screen unchanged</span>}
+        </div>
+      )}
 
       {/* the tab menu: Cloud browser, Changes, Side chat, Terminal, Files, New tab */}
       <div className="relative border-b border-line px-3 py-2">

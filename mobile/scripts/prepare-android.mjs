@@ -62,6 +62,24 @@ const SCHED_BLOCK = `
 `;
 if (!xml.includes(".VenusAlarmReceiver")) xml = xml.replace("</application>", SCHED_BLOCK + "    </application>");
 
+
+// 2b. rich buddy notifications: our messaging service replaces the plugin's plain one
+// (data-only pushes -> MessagingStyle with round buddy avatar). tools:node remove stops
+// the Capacitor plugin service from also claiming MESSAGING_EVENT.
+if (!xml.includes("VenusMessagingService")) {
+  if (!xml.includes("xmlns:tools")) xml = xml.replace("<manifest", '<manifest xmlns:tools="http://schemas.android.com/tools"');
+  const MSG_BLOCK = `
+        <service android:name=".VenusMessagingService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <service android:name="com.capacitorjs.plugins.pushnotifications.MessagingService" tools:node="remove" />
+`;
+  xml = xml.replace("</application>", MSG_BLOCK + "    </application>");
+  fs.writeFileSync(manifestPath, xml);
+}
+
 // 3. the login link agenticvenus://auth?code=...
 const FILTER = `            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

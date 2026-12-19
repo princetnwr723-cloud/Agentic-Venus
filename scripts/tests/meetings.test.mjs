@@ -150,8 +150,8 @@ test("calendar: only real video meetings, with the skip words and the join windo
 });
 
 test("auto-join settings and countdown", () => {
-  assert.deepEqual(cleanAutoSettings(undefined), { enabled: false, skipWords: ["private", "personal", "confidential"] });
-  assert.deepEqual(cleanAutoSettings({ enabled: true, skipWords: [" Salary ", "salary", "", "x".repeat(50)] }), { enabled: true, skipWords: ["salary", "x".repeat(30)] });
+  assert.deepEqual(cleanAutoSettings(undefined), { enabled: false, skipWords: ["private", "personal", "confidential"], coworkers: {}, reminderMin: 10 });
+  assert.deepEqual(cleanAutoSettings({ enabled: true, skipWords: [" Salary ", "salary", "", "x".repeat(50)] }), { enabled: true, skipWords: ["salary", "x".repeat(30)], coworkers: {}, reminderMin: 10 });
   assert.equal(cleanAutoSettings({ enabled: "yes" }).enabled, false);
   assert.equal(countdown(10_000), "now"); assert.equal(countdown(12 * 60_000), "in 12 min"); assert.equal(countdown(125 * 60_000), "in 2h 05m"); assert.equal(countdown(3 * 24 * 3600_000), "in 3d");
 });

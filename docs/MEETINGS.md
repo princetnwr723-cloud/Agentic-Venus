@@ -1,7 +1,10 @@
 # Meetings: the agent in your video calls
 
-The agent joins Google Meet, Zoom and Microsoft Teams links with the **name of the agent of the chat you asked from**, as an AI assistant
-("Venus (AI assistant of Rahul)"). Everybody in the call can see that it is an AI, and the agent says so in the meeting chat when it arrives.
+The agent joins Google Meet, Zoom and Microsoft Teams links as **"AgenticVenus — <coworker> (AI assistant of <owner>)"**.
+Everybody in the call can see that it is an AI. On arrival it posts a written hello **and a recording notice**
+("This meeting is being transcribed … Please tell the host if you do not agree") — never secret recording.
+The buddy avatar shows in the app's live panel and in the reminder notification; whether the meeting platform
+shows a bot profile picture depends on the platform/guest policy (MeetingBaaS guest bots usually show initials).
 The meeting platform is **MeetingBaaS** ([meetingbaas.com](https://meetingbaas.com), API v2): it sends the bot into the call and keeps it there. Everything else
 (who talks when, the agent's brain, the voice, the notes) is ours.
 
@@ -76,3 +79,31 @@ The chat model may only say it is in a meeting when `meeting.status` starts with
 A model-based "understand" step used to classify "Join the meeting <link>" as a computer task, and the agent then opened the link in the cloud browser (which cannot join a call).
 Now a meeting link with an order to join (or just the link) is routed in code, before computer mode and before that step: `meetingJoinRequest()` (lib/meetings-core.ts) -> `POST /api/meetings {action:"join"}` -> MeetingBaaS.
 The `browser.run` tool also refuses meeting links and sends them to the meeting bot, so channels (WhatsApp, Telegram) and routines cannot end up in the cloud browser either.
+
+## Live panel, reminders, per-coworker auto-join (19 Dec 2026)
+
+- **Live notes panel** (top card, tap to expand): live transcript with speaker labels, decisions / action items /
+  open questions spotted live, message the coworker during the meeting ("Ask" / "Summarise" — answered only from
+  the transcript), Notes only / Speak for me toggle, and "Say this in the meeting" which needs the owner's explicit
+  approval tick before anything is spoken. Big STOP / Leave button.
+- **Upcoming meetings**: calendar list with state, **Join now** button, Skip/Undo. Auto-join is **per coworker**:
+  switching it on in one chat sets that coworker only.
+- **Reminder**: one notification (buddy avatar push) `reminderMin` minutes before (5/10/15/30, default 10).
+- **After the meeting**: summary, decisions, action items with owners, talk time, follow-up draft, and Yes/No
+  proposal cards for the action items **and** one follow-up card. Nothing is sent without the owner's yes.
+- **Retention**: raw live pieces are deleted after notes are written; the saved transcript copy can be deleted with
+  the `delete_transcript` API action. Notes stay in the chat/meeting record until deleted there.
+
+## Platform limits (honest)
+
+- **Google Meet**: guest bot; org-only or sign-in-required rooms need the host to admit it. `MEET_LOGIN_REQUIRED`
+  is reported in plain words.
+- **Zoom**: joins via MeetingBaaS as a guest participant; waiting room / passcode / "only authenticated users"
+  settings can block it — the host admits it. No Zoom SDK credentials of your own are needed because MeetingBaaS
+  is the meeting-bot service; you need a MeetingBaaS account + credits instead.
+- **Microsoft Teams**: guest name is sanitised to 50 plain characters; tenant guest policies can block anonymous
+  guests — the host admits it.
+- Speaking + live transcript need the bridge (`MEETING_BRIDGE_URL`, `MEETING_BOT_SECRET`) and a voice in
+  Settings > Voice. Without them the bot is notes-only and says so.
+- Consent: recording/transcription law varies by place. The bot announces itself and the notice; the host
+  decides. Do not use it to record people secretly — the product has no silent mode.

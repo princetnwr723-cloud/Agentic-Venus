@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, Pencil, Repeat, Reply, RotateCcw, Wrench, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, MoreHorizontal, Pencil, Repeat, Reply, RotateCcw, TextSelect, ThumbsDown, ThumbsUp, Wrench, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ChatMessage } from "@/lib/chats";
 import Markdown from "@/components/Markdown";
@@ -13,7 +13,9 @@ import { parseWork } from "@/lib/chat-files";
 import AttachCard from "@/components/dashboard/AttachCard";
 import FileCard from "@/components/dashboard/FileCard";
 import { ReplayCard } from "@/components/dashboard/WorkCards";
-import FountFeedback from "@/components/fount/FountFeedback";
+import { fountFeedback, getFountStatus, subscribeFount } from "@/lib/fount/client";
+import { useSyncExternalStore } from "react";
+import { isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, replyPreview, swipeOffset, swipeTriggersReply, type MenuActionId } from "@/lib/message-gestures";
 import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
@@ -30,30 +32,95 @@ import type { AvatarColor } from "@/lib/bots";
 // runs before the screen is painted (so a chat never flashes at its top), and falls back to useEffect where there is no screen
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-function Tool({ label, onClick, active, children }: { label: string; onClick: (e: React.MouseEvent) => void; active?: boolean; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onMouseDown={(e) => e.preventDefault()} // keeps the text selection alive so "reply to the selected part" works
-      onClick={onClick}
-      className={`rounded-md p-1.5 transition-colors ${active ? "bg-goldSoft text-gold" : "text-faint hover:bg-panel2 hover:text-ink"}`}
-    >
-      {children}
-    </button>
-  );
-}
+type MenuState = { index: number } | null;
 
-/** The selected text inside this message, or the whole reply when nothing is selected. */
-function quoteOf(e: React.MouseEvent, body: string): string {
-  try {
-    const sel = window.getSelection();
-    const txt = sel ? sel.toString().trim() : "";
-    const host = (e.currentTarget as HTMLElement).closest("[data-msg]");
-    if (txt.length > 1 && host && sel && sel.anchorNode && host.contains(sel.anchorNode)) return txt.slice(0, 1200);
-  } catch { /* use the whole reply */ }
-  return body.trim().slice(0, 1200);
+/**
+ * One message, Muse style: no button row under it.
+ * Swipe right to reply, hold (or right-click) for the copy / select / reply menu.
+ * Vertical scrolling and text selection stay untouched: horizontal intent must be clear first.
+ */
+function MessageShell({ label, onReplySwipe, onOpenMenu, children }: {
+  label: string;
+  onReplySwipe?: () => void;
+  onOpenMenu: () => void;
+  children: React.ReactNode;
+}) {
+  const [dx, setDx] = useState(0);
+  const drag = useRef<{ x: number; y: number; id: number; horizontal: boolean; timer: number } | null>(null);
+  const suppressClick = useRef(false);
+
+  const clearTimer = () => { if (drag.current) window.clearTimeout(drag.current.timer); };
+  const interactive = (e: React.PointerEvent) => Boolean((e.target as HTMLElement).closest("a,button,input,textarea,select,[data-no-gesture]"));
+
+  return (
+    <div className="group/msg relative" style={{ touchAction: "pan-y" }}>
+      {/* reply icon revealed behind the bubble while swiping */}
+      <div aria-hidden="true" className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 transition-opacity" style={{ opacity: dx > 14 ? Math.min(1, dx / 56) : 0 }}>
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-goldSoft text-gold"><Reply size={17} /></span>
+      </div>
+      <div
+        role="article"
+        aria-label={label}
+        tabIndex={0}
+        className="relative outline-none focus-visible:ring-1 focus-visible:ring-gold/60 rounded-[22px]"
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: drag.current?.horizontal ? "none" : "transform 180ms ease" }}
+        onPointerDown={(e) => {
+          if (interactive(e) || (e.pointerType === "mouse" && e.button !== 0)) return;
+          if (window.getSelection()?.toString()) return; // selecting text: leave it alone
+          const timer = window.setTimeout(() => {
+            if (drag.current && !drag.current.horizontal) {
+              suppressClick.current = true;
+              try { navigator.vibrate?.(12); } catch { /* no haptics */ }
+              onOpenMenu();
+            }
+          }, LONG_PRESS_MS);
+          drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, horizontal: false, timer };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || e.pointerId !== d.id) return;
+          const mx = e.clientX - d.x, my = e.clientY - d.y;
+          if (!d.horizontal) {
+            if (longPressCancelled(mx, my)) clearTimer();
+            if (onReplySwipe && isHorizontalDrag(mx, my)) {
+              d.horizontal = true;
+              suppressClick.current = true;
+              try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+            } else return;
+          }
+          setDx(swipeOffset(mx));
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          clearTimer();
+          if (d?.horizontal && swipeTriggersReply(e.clientX - d.x)) {
+            try { navigator.vibrate?.(10); } catch { /* no haptics */ }
+            onReplySwipe?.();
+          }
+          drag.current = null;
+          setDx(0);
+        }}
+        onPointerCancel={() => { clearTimer(); drag.current = null; setDx(0); }}
+        onContextMenu={(e) => { if (!interactive(e as unknown as React.PointerEvent)) { e.preventDefault(); onOpenMenu(); } }}
+        onClickCapture={(e) => { if (suppressClick.current) { suppressClick.current = false; e.preventDefault(); e.stopPropagation(); } }}
+        onKeyDown={(e) => {
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); onOpenMenu(); }
+        }}
+      >
+        {children}
+      </div>
+      {/* desktop-only subtle affordance: one small dots button on hover, never a row */}
+      <button
+        type="button"
+        aria-label="Message options"
+        title="Message options"
+        onClick={onOpenMenu}
+        className="absolute -top-2 right-1 hidden h-7 w-7 items-center justify-center rounded-full border border-line bg-panel2 text-muted opacity-0 shadow-panel transition-opacity hover:text-ink focus:opacity-100 group-hover/msg:opacity-100 md:flex"
+      >
+        <MoreHorizontal size={15} />
+      </button>
+    </div>
+  );
 }
 
 /** What to show for one message: the text without any tool-call markers, the next-step chips, and whether it is just noise. */
@@ -111,6 +178,14 @@ export default function ChatThread({
 }) {
   useAvatarStore();
   const [copied, setCopied] = useState<number | null>(null);
+  const [menu, setMenu] = useState<MenuState>(null);
+  const fount = useSyncExternalStore(subscribeFount, getFountStatus, getFountStatus);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
   const [showDown, setShowDown] = useState(false); // true = the reader scrolled up, so the "scroll to latest" button is shown
 
   // ---- the chat always opens at its LATEST message, and follows new ones while you are at the bottom
@@ -226,11 +301,43 @@ export default function ChatThread({
         const sameSpeaker = !from && i > 0 && messages[i - 1].role === "assistant" && !messages[i - 1].team;
         // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
         // shopping cards (vshop) sit under the prose the same way; a block still being written shows a skeleton
+        const plainText = m.role === "user" ? (splitAttachmentBlock(m.content).text || m.content) : (work ? work.text : body);
+        const actions = menuActions({
+          role: m.role === "user" ? "user" : "assistant",
+          canReply: Boolean(onReply) && !card,
+          canRetry: Boolean(onRetry),
+          canEdit: Boolean(onEdit),
+          canRoutine: Boolean(onSaveAsRoutine),
+          canFeedback: Boolean(isLast && chatId && !empty && fount.episodeByChat[chatId] && !fount.feedbackByChat[chatId]),
+        });
+        const runAction = (a: MenuActionId) => {
+          setMenu(null);
+          if (a === "reply") onReply?.(replyPreview(plainText), m.at);
+          else if (a === "copy") { navigator.clipboard?.writeText(plainText); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); }
+          else if (a === "select") {
+            const host = root.current?.querySelector(`[data-msg="${i}"]`);
+            const sel = window.getSelection();
+            if (host && sel) { const r = document.createRange(); r.selectNodeContents(host); sel.removeAllRanges(); sel.addRange(r); }
+          }
+          else if (a === "edit") onEdit?.(plainText);
+          else if (a === "routine") onSaveAsRoutine?.(m.content);
+          else if (a === "good" && chatId) void fountFeedback(chatId, 1);
+          else if (a === "bad" && chatId) void fountFeedback(chatId, -1);
+          else if (a === "retry") {
+            if (m.role === "user") onRetry?.(m.content);
+            else for (let k = i - 1; k >= 0; k--) if (messages[k].role === "user") { onRetry?.(messages[k].content); break; }
+          }
+        };
         const baseSegs = !card && isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
         const segs: Array<Seg | ShopPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece> => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
             {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
+            <MessageShell
+              label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
+              onReplySwipe={onReply && !card ? () => onReply(replyPreview(plainText), m.at) : undefined}
+              onOpenMenu={() => setMenu({ index: i })}
+            >
             {m.role === "user" ? (
               <div className="flex max-w-[88%] flex-col items-end gap-1 sm:max-w-[80%]">
                 {m.replyTo && (
@@ -252,29 +359,6 @@ export default function ChatThread({
                     </>
                   );
                 })()}
-                <div className="flex items-center gap-0.5">
-                  {onRetry && (
-                    <Tool label="Try again" onClick={() => onRetry(m.content)}>
-                      <RotateCcw size={14} />
-                    </Tool>
-                  )}
-                  <Tool
-                    label="Copy"
-                    onClick={() => { navigator.clipboard?.writeText(splitAttachmentBlock(m.content).text || m.content); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1200); }}
-                  >
-                    {copied === i ? <Check size={14} className="text-avatar-teal" /> : <Copy size={14} />}
-                  </Tool>
-                  {onEdit && (
-                    <Tool label="Edit and send again" onClick={() => onEdit(splitAttachmentBlock(m.content).text || m.content)}>
-                      <Pencil size={14} />
-                    </Tool>
-                  )}
-                  {onSaveAsRoutine && (
-                    <Tool label="Repeat this on a schedule" onClick={() => onSaveAsRoutine(m.content)}>
-                      <Repeat size={14} />
-                    </Tool>
-                  )}
-                </div>
               </div>
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
@@ -317,34 +401,6 @@ export default function ChatThread({
                   </div>
                 )}
 
-                <div className="flex shrink-0 flex-row items-center gap-0.5 pb-0.5">
-                  {onReply && (
-                    <Tool label="Reply to this message (select text first to reply to a part)" active={active} onClick={(e) => onReply(quoteOf(e, body), m.at)}>
-                      <Reply size={14} />
-                    </Tool>
-                  )}
-                  {!card && (
-                  <Tool
-                    label="Copy"
-                    onClick={() => { navigator.clipboard?.writeText(work ? work.text : body); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1200); }}
-                  >
-                    {copied === i ? <Check size={14} className="text-avatar-teal" /> : <Copy size={14} />}
-                  </Tool>
-                  )}
-                  {onRetry && (
-                    <Tool
-                      label="Ask again"
-                      onClick={() => {
-                        for (let k = i - 1; k >= 0; k--) {
-                          if (messages[k].role === "user") { onRetry(messages[k].content); return; }
-                        }
-                      }}
-                    >
-                      <RotateCcw size={14} />
-                    </Tool>
-                  )}
-                  {isLast && chatId && !empty && <FountFeedback chatId={chatId} />}
-                </div>
                 </div>
 
                 {work && cardCount > 0 && (
@@ -369,6 +425,38 @@ export default function ChatThread({
                 </div>
               </div>
             )}
+            </MessageShell>
+            {menu?.index === i && (
+              <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="presentation" onClick={() => setMenu(null)}>
+                <div
+                  role="menu"
+                  aria-label="Message options"
+                  className="w-full max-w-sm rounded-t-[26px] border border-line bg-panel p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-panel sm:rounded-[26px]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <p className="line-clamp-2 px-3 pb-2 pt-2 text-xs text-muted">{replyPreview(plainText)}</p>
+                  {actions.map((a) => {
+                    const meta: Record<MenuActionId, { label: string; Icon: LucideIcon }> = {
+                      reply: { label: "Reply", Icon: Reply },
+                      copy: { label: "Copy", Icon: Copy },
+                      select: { label: "Select text", Icon: TextSelect },
+                      edit: { label: "Edit and send again", Icon: Pencil },
+                      retry: { label: m.role === "user" ? "Try again" : "Ask again", Icon: RotateCcw },
+                      routine: { label: "Repeat this on a schedule", Icon: Repeat },
+                      good: { label: "This worked", Icon: ThumbsUp },
+                      bad: { label: "This did not work", Icon: ThumbsDown },
+                    };
+                    const { label, Icon } = meta[a];
+                    return (
+                      <button key={a} type="button" role="menuitem" autoFocus={a === actions[0]} onClick={() => runAction(a)}
+                        className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl px-3 text-left text-[15px] text-ink transition-colors hover:bg-panel2 focus:bg-panel2">
+                        <Icon size={18} className="text-gold" /> {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {isAssistant && isLast && next.length > 0 && onSuggest && (
               <div className="mt-2 flex max-w-full flex-wrap gap-2">
                 {next.map((n) => (
@@ -387,6 +475,11 @@ export default function ChatThread({
         );
       })}
 
+      {copied !== null && (
+        <div role="status" className="pointer-events-none fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel2 px-3.5 py-2 text-xs font-medium text-ink shadow-panel">
+          <Check size={13} className="text-avatar-teal" /> Copied
+        </div>
+      )}
       {pending && (
         <div className="flex justify-start">
           <div className="flex items-center gap-1.5 px-1 py-3">

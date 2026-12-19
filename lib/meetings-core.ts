@@ -215,8 +215,12 @@ const plain = (v: unknown, n: number) => String(v ?? "").replace(/[()\u0000-\u00
 
 /** The name everyone sees in the call. It always says that this is an AI, and whose. */
 export function botDisplayName(agentName: string, ownerName?: string): string {
-  const a = plain(agentName, 24) || "Agent", o = plain(ownerName, 24);
-  return (o ? `${a} (AI assistant of ${o})` : `${a} (AI assistant)`).slice(0, 60);
+  const a = plain(agentName, 24) || "Agent", o = plain(ownerName, 20);
+  return (o ? `AgenticVenus — ${a} (AI assistant of ${o})` : `AgenticVenus — ${a} (AI assistant)`).slice(0, 70);
+}
+/** The recording notice everyone sees/hears: never secret recording. */
+export function consentNotice(agent: string, owner: string): string {
+  return `This meeting is being transcribed by ${agent || "the agent"}, ${owner || "the owner"}'s AI assistant on AgenticVenus, so notes can be written. Please tell the host if you do not agree.`;
 }
 /** The ways the owner's own name can appear in a call: display name, name, the part of the e-mail before the @. */
 export function ownerNameVariants(o: { displayName?: unknown; name?: unknown; email?: unknown }): string[] {
@@ -357,8 +361,8 @@ export function defaultBriefing(owner: string): string {
 export function greetingText(a: { agent: string; owner: string; mode: MeetingMode }): string {
   const o = a.owner || "the owner";
   return a.mode === "speak"
-    ? `Hi everyone, I am ${a.agent}, ${o}'s AI assistant. ${o} cannot join right now, so I am here on their behalf and taking notes. This meeting is being transcribed.`
-    : `Hi everyone, I am ${a.agent}, an AI assistant taking notes for ${o}. This meeting is being transcribed.`;
+    ? `Hi everyone, I am ${a.agent}, ${o}'s AI assistant. ${o} cannot join right now, so I am here on their behalf and taking notes. This meeting is being transcribed for notes. Please tell the host if you do not agree.`
+    : `Hi everyone, I am ${a.agent}, an AI assistant taking notes for ${o}. This meeting is being transcribed for notes. Please tell the host if you do not agree.`;
 }
 export function meetingToolPrompt(specs: Array<{ name: string; params: string; risk: string; description: string }>): string {
   if (!specs.length) return "";
@@ -478,14 +482,27 @@ export function liveToSegments(rows: LiveSeg[], startMs: number, selfNames: stri
 }
 
 // ---------------------------------------------------------------- joining meetings from the calendar
-export type AutoSettings = { enabled: boolean; skipWords: string[] };
-export const DEFAULT_AUTO: AutoSettings = { enabled: false, skipWords: ["private", "personal", "confidential"] };
+export type AutoSettings = { enabled: boolean; skipWords: string[]; coworkers: Record<string, boolean>; reminderMin: number };
+export const DEFAULT_AUTO: AutoSettings = { enabled: false, skipWords: ["private", "personal", "confidential"], coworkers: {}, reminderMin: 10 };
 export function cleanAutoSettings(raw: unknown): AutoSettings {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const words = Array.isArray(o.skipWords)
     ? [...new Set(o.skipWords.map((w) => String(w ?? "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 30)).filter(Boolean))].slice(0, 8)
     : DEFAULT_AUTO.skipWords;
-  return { enabled: o.enabled === true, skipWords: words };
+  const coworkers: Record<string, boolean> = {};
+  if (o.coworkers && typeof o.coworkers === "object") for (const [k, v] of Object.entries(o.coworkers as Record<string, unknown>).slice(0, 40)) if (typeof v === "boolean" && k) coworkers[String(k).slice(0, 120)] = v;
+  const reminderMin = [5, 10, 15, 30].includes(Number(o.reminderMin)) ? Number(o.reminderMin) : 10;
+  return { enabled: o.enabled === true, skipWords: words, coworkers, reminderMin };
+}
+/** Auto-join for one coworker (chat): its own toggle wins, else the global switch. */
+export function autoJoinFor(s: AutoSettings, chatId?: string): boolean {
+  if (chatId && typeof s.coworkers?.[chatId] === "boolean") return s.coworkers[chatId];
+  return s.enabled;
+}
+/** Reminder window: once, reminderMin before start (2-minute tolerance for the scheduler tick). */
+export function reminderDue(startMs: number, now: number, reminderMin = 10): boolean {
+  const at = startMs - reminderMin * 60_000;
+  return now >= at && now <= at + 3 * 60_000 && now < startMs;
 }
 
 export type CalMeeting = { eventId: string; title: string; url: string; platform: Platform; startMs: number; endMs: number; skip?: string };
@@ -591,4 +608,35 @@ export function describeMeeting(m: MeetingFacts, now = Date.now()): MeetingTruth
   if (m.note && m.status !== "failed") facts.push(`Note: ${m.note}`);
   const inCall = state === "in_call";
   return { inCall, state, verdict, text: `${verdict}\n${facts.join("\n")}\nRule: say the agent is in the meeting ONLY when the first line starts with "IN THE CALL". Never guess people, transcript or anything else: use only the facts above.` };
+}
+
+// ---------------------------------------------------------------- live notes while the call runs (pure, instant, no model wait)
+export type LiveNotes = { decisions: string[]; actions: string[]; questions: string[] };
+const DECISION_RE = /\b(decided|decision|agreed|final|approved|confirmed|we will|let'?s go with|pakka|tay hua|final hai|manzoor)\b/i;
+const ACTION_RE = /\b(i will|i'll|you will|please (send|share|check|prepare|do)|action item|todo|to do|follow up|send (it|the)|bhej dunga|bhej dena|kar dunga|kar dena|dekh lena)\b/i;
+/** Decisions / actions / open questions spotted live from the transcript lines. Heuristic and labelled as live notes; final notes use the model. */
+export function liveNotesFromLines(lines: Array<{ speaker: string; text: string }>): LiveNotes {
+  const pick = (re: RegExp, extra?: (t: string) => boolean) => {
+    const out: string[] = []; const seen = new Set<string>();
+    for (const l of lines) {
+      const text = String(l.text ?? "").replace(/\s+/g, " ").trim();
+      if (text.length < 12 || !re.test(text) || (extra && !extra(text))) continue;
+      const key = text.toLowerCase().slice(0, 80);
+      if (seen.has(key)) continue; seen.add(key);
+      out.push(`${l.speaker}: ${text.slice(0, 180)}`);
+      if (out.length >= 6) break;
+    }
+    return out;
+  };
+  return {
+    decisions: pick(DECISION_RE),
+    actions: pick(ACTION_RE),
+    questions: pick(/\?/, (t) => t.length > 18),
+  };
+}
+/** The follow-up the owner can approve after the meeting (draft only, never sent by itself). */
+export function followUpProposalText(title: string, n: MeetingNotes): string {
+  const items = n.items.slice(0, 6).map((i) => `- ${i.task}${i.owner ? ` (${i.owner})` : ""}${i.due ? ` — ${i.due}` : ""}`).join("\n");
+  const draft = n.followUp ? `\n\nDraft:\nSubject: ${n.followUp.subject || `Follow-up: ${title}`}\n${n.followUp.body}` : "";
+  return `Prepare and send the follow-up for "${title || "the meeting"}"? Summary: ${n.summary.slice(0, 400)}${items ? `\nAction items:\n${items}` : ""}${draft}`;
 }

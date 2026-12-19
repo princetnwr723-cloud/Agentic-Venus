@@ -14,7 +14,10 @@
 // v18: OpenCode Zen provider.
 // v19: UNIVERSAL AGENT. A missing tool is never a reason to refuse: the new "ensure" action installs it (apt, pip, npm, cargo, go, GitHub release, download, source build) with NO time limit, tools the task will probably need are installed in the background at the start, installed tools are remembered across computers, and an answer that says "I cannot / not installed" is sent back to install and try (see ensure.mjs).
 // v20: commands only for tasks that need files or code.
-export const PC_RUNNER_VERSION = "21";
+// v22: cloud-computer speed. JPEG screenshots (1280px, quality 72, PNG fallback), unchanged frames skip the
+// vision upload, 300ms settle, faster typing, batch screen actions, mid-task redirect that aborts the
+// in-flight model call, and per-step speed stats in state.json. Pure logic: lib/cloud-speed-core.ts.
+export const PC_RUNNER_VERSION = "22";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -58,18 +61,40 @@ const OPENAI_URLS = {
   deepseek: "https://api.deepseek.com/chat/completions", apinex: "https://apinex.bond/v1/chat/completions",
   opencode: "https://opencode.ai/zen/v1/chat/completions"
 };
-async function post(url, headers, body) {
-  const res = await fetch(url, {method: "POST", headers: Object.assign({"Content-Type": "application/json"}, headers), body: JSON.stringify(body), signal: AbortSignal.timeout(240000)});
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const m = (data && data.error && (data.error.message || data.error)) || data.message || "request failed";
-    throw new Error(job.provider + " " + res.status + ": " + (typeof m === "string" ? m : JSON.stringify(m)).slice(0, 300));
+async function post(url, headers, body, signal) {
+  // v22: an external signal (user redirect) aborts the in-flight model call at once;
+  // the 240s timeout still applies on top of it.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(new Error("timeout")), 240000);
+  const onAbort = () => ctl.abort(signal.reason);
+  if (signal) {
+    if (signal.aborted) ctl.abort(signal.reason);
+    else signal.addEventListener("abort", onAbort, {once: true});
   }
-  return data;
+  try {
+    const res = await fetch(url, {method: "POST", headers: Object.assign({"Content-Type": "application/json"}, headers), body: JSON.stringify(body), signal: ctl.signal});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const m = (data && data.error && (data.error.message || data.error)) || data.message || "request failed";
+      throw new Error(job.provider + " " + res.status + ": " + (typeof m === "string" ? m : JSON.stringify(m)).slice(0, 300));
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
 }
-// Output-token limit: ask for a lot, step down when a model allows fewer.
-let MAXTOK = 16000;
-const MAX_TIERS = [16000, 8192, 4096];
+function sleepAbort(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(new Error("REDIRECT"));
+    const t = setTimeout(resolve, ms);
+    if (signal) signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("REDIRECT")); }, {once: true});
+  });
+}
+// Output-token limit (v22): an action reply is one small JSON object, so start at 4096
+// instead of 16000 - less room to ramble, faster replies. Step down when a model allows fewer.
+let MAXTOK = 4096;
+const MAX_TIERS = [4096, 2048, 1024];
 async function withMax(run) {
   for (;;) {
     try { return await run(MAXTOK); }
@@ -108,11 +133,11 @@ function fallbackModelFor() {
   }
   return "";
 }
-async function callOnce(messages) {
+async function callOnce(messages, signal) {
   const p = job.provider, model = job.model;
   if (p === "anthropic") {
     const msgs = messages.map((m) => ({role: m.role, content: m.image ? [{type: "image", source: {type: "base64", media_type: m.image.mediaType, data: m.image.data}}, {type: "text", text: m.content}] : m.content}));
-    const run = () => withMax((mt) => post("https://api.anthropic.com/v1/messages", {"x-api-key": KEY, "anthropic-version": "2023-06-01"}, {model: model, max_tokens: mt, messages: cacheMark(msgs)}));
+    const run = () => withMax((mt) => post("https://api.anthropic.com/v1/messages", {"x-api-key": KEY, "anthropic-version": "2023-06-01"}, {model: model, max_tokens: mt, messages: cacheMark(msgs)}, signal));
     let d;
     try { d = await run(); }
     catch (e) {
@@ -123,25 +148,26 @@ async function callOnce(messages) {
   }
   if (p === "gemini") {
     const contents = messages.map((m) => ({role: m.role === "assistant" ? "model" : "user", parts: m.image ? [{inline_data: {mime_type: m.image.mediaType, data: m.image.data}}, {text: m.content}] : [{text: m.content}]}));
-    const d = await withMax((mt) => post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {"x-goog-api-key": KEY}, {contents: contents, generationConfig: {maxOutputTokens: mt}}));
+    const d = await withMax((mt) => post("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {"x-goog-api-key": KEY}, {contents: contents, generationConfig: {maxOutputTokens: mt}}, signal));
     const parts = (d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts) || [];
     return parts.map((x) => x.text || "").join("");
   }
   const oa = (m) => ({role: m.role, content: m.image ? [{type: "text", text: m.content}, {type: "image_url", image_url: {url: "data:" + m.image.mediaType + ";base64," + m.image.data}}] : m.content});
   if (p === "cohere") {
-    const d = await post("https://api.cohere.com/v2/chat", {Authorization: "Bearer " + KEY}, {model: model, messages: messages.map(oa)});
+    const d = await post("https://api.cohere.com/v2/chat", {Authorization: "Bearer " + KEY}, {model: model, messages: messages.map(oa)}, signal);
     const parts = d.message && d.message.content;
     return Array.isArray(parts) ? parts.map((x) => x.text || "").join("") : "";
   }
   const url = OPENAI_URLS[p];
   if (!url) throw new Error("Unsupported provider: " + p);
-  const d = await post(url, {Authorization: "Bearer " + KEY}, {model: model, messages: messages.map(oa)});
+  const d = await post(url, {Authorization: "Bearer " + KEY}, {model: model, messages: messages.map(oa)}, signal);
   return (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "";
 }
-async function llm(messages) {
+async function llm(messages, signal) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    try { return await callOnce(messages); }
+    try { return await callOnce(messages, signal); }
     catch (e) {
+      if (signal && signal.aborted) throw new Error("REDIRECT"); // user redirected: never retry the stale call
       const m = String(e && e.message ? e.message : e);
       if (attempt === 4 || !/( 429| 5\d\d|overloaded|rate limit|timeout|timed out|fetch failed|ECONN|socket)/i.test(m)) {
         const fb = fallbackModelFor();
@@ -149,12 +175,12 @@ async function llm(messages) {
           FALLBACK_USED = true;
           emit("info", "The model " + job.model + " stays overloaded - continuing with " + fb + ".");
           job.model = fb;
-          return await callOnce(messages);
+          return await callOnce(messages, signal);
         }
         throw e;
       }
       emit("info", "Model busy, retrying in " + 2 * Math.pow(2, attempt) + "s...");
-      await sleep(2000 * Math.pow(2, attempt));
+      await sleepAbort(2000 * Math.pow(2, attempt), signal);
     }
   }
   return "";
@@ -193,15 +219,33 @@ async function ask(req) {
 
 // ---------------- screen (real mouse + keyboard) ----------------
 let SCALE = 1; // real screen pixels per picture pixel (the picture the model sees can be smaller than the screen)
+// v22: FNV-1a over the encoded frame (same maths as lib/cloud-speed-core.ts frameHash).
+// Identical screen -> identical JPEG bytes -> identical hash -> skip the vision upload.
+function frameHash(buf) {
+  let x = 0x811c9dc5;
+  for (let i = 0; i < buf.length; i++) { x ^= buf[i]; x = Math.imul(x, 0x01000193) >>> 0; }
+  return "b" + buf.length + "-" + x.toString(16);
+}
 function screenshot() {
+  const t0 = Date.now();
   const out = "/tmp/pc-" + id + ".png";
   try { fs.unlinkSync(out); } catch (e) {}
   spawnSync("bash", ["-lc", "scrot -o " + out + " 2>/dev/null || import -window root " + out + " 2>/dev/null"], {timeout: 20000});
   if (!fs.existsSync(out)) throw new Error("Could not take a screenshot (is the desktop running?)");
   let buf = fs.readFileSync(out);
   let w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+  let mediaType = "image/png";
   SCALE = 1;
-  if (w > 1600) {
+  // v22: JPEG at 1280px wide, quality 72 - a fraction of the PNG bytes to upload to the
+  // vision model, still sharp enough for coordinates. PNG path below stays as the fallback.
+  const jpg = out + ".jpg";
+  try { fs.unlinkSync(jpg); } catch (e) {}
+  spawnSync("bash", ["-lc", "(convert " + out + " -resize '1280x>' -quality 72 -strip " + jpg + " || magick " + out + " -resize '1280x>' -quality 72 -strip " + jpg + ") 2>/dev/null"], {timeout: 20000});
+  if (fs.existsSync(jpg) && fs.statSync(jpg).size > 500) {
+    const jb = fs.readFileSync(jpg);
+    const w2 = Math.min(w, 1280), h2 = Math.round(h * w2 / w);
+    SCALE = w / w2; buf = jb; w = w2; h = h2; mediaType = "image/jpeg";
+  } else if (w > 1600) {
     const small = out + ".s.png";
     spawnSync("bash", ["-lc", "(convert " + out + " -resize 1280x " + small + " || magick " + out + " -resize 1280x " + small + ") 2>/dev/null"], {timeout: 20000});
     if (fs.existsSync(small)) {
@@ -209,7 +253,7 @@ function screenshot() {
       if (w2 > 100) { SCALE = w / w2; buf = sb2; h = sb2.readUInt32BE(20); w = w2; }
     }
   }
-  return {data: buf.toString("base64"), mediaType: "image/png", width: w, height: h};
+  return {data: buf.toString("base64"), mediaType: mediaType, width: w, height: h, hash: frameHash(buf), bytes: buf.length, captureMs: Date.now() - t0};
 }
 function xdo(args) {
   const r = spawnSync("xdotool", args.map(String), {timeout: 15000, encoding: "utf8"});
@@ -239,12 +283,54 @@ function screenAction(a, shot) {
     case "click": xdo(["mousemove", X, Y, "click", 1]); return "click (" + x + ", " + y + ")";
     case "double_click": xdo(["mousemove", X, Y, "click", "--repeat", 2, "--delay", 80, 1]); return "double-click (" + x + ", " + y + ")";
     case "right_click": xdo(["mousemove", X, Y, "click", 3]); return "right-click (" + x + ", " + y + ")";
-    case "type": xdo(["type", "--delay", 25, "--clearmodifiers", "--", String(a.text || "")]); return "type " + JSON.stringify(String(a.text || "").slice(0, 60));
+    case "type": xdo(["type", "--delay", 8, "--clearmodifiers", "--", String(a.text || "")]); return "type " + JSON.stringify(String(a.text || "").slice(0, 60));
     case "key": xdo(["key", "--clearmodifiers", String(a.keys || "").split("+").map(nk).join("+")]); return "press " + a.keys;
     case "scroll": xdo(["mousemove", X, Y, "click", "--repeat", Math.min(Math.max(Number(a.amount) || 3, 1), 15), a.direction === "up" ? 4 : 5]); return "scroll " + (a.direction === "up" ? "up" : "down");
     default: throw new Error("Unknown screen action " + a.type);
   }
 }
+
+// ---------------- v22 speed: batch actions + mid-task redirect ----------------
+// A batch runs predictable screen steps back to back with NO model round-trip between them.
+// Safety: only reversible screen actions may batch. Approvals, tools, shell, payments and
+// logins are rejected outright - they keep their own per-action gates (ask_user, fill_card,
+// tool approval). One bad step rejects the whole batch; execution stops on the first error.
+const BATCH_ALLOWED = {click: 1, double_click: 1, right_click: 1, type: 1, key: 1, scroll: 1, wait: 1};
+function validateBatch(a) {
+  const list = a && Array.isArray(a.actions) ? a.actions : null;
+  if (!list || !list.length) return {error: "batch needs a non-empty actions array"};
+  if (list.length > 6) return {error: "batch has " + list.length + " actions, max is 6"};
+  for (let i = 0; i < list.length; i++) {
+    const sub = list[i];
+    if (!sub || typeof sub !== "object" || !BATCH_ALLOWED[sub.type]) {
+      return {error: "batch step " + (i + 1) + " (" + (sub && sub.type ? sub.type : "no type") + ") is not allowed in a batch; only click/double_click/right_click/type/key/scroll/wait may be batched - approvals, tools, shell, fill_card and logins must be single actions"};
+    }
+    if ((sub.type === "click" || sub.type === "double_click" || sub.type === "right_click" || sub.type === "scroll") && (!isFinite(Number(sub.x)) || !isFinite(Number(sub.y)))) return {error: "batch step " + (i + 1) + " (" + sub.type + ") needs numeric x and y"};
+    if (sub.type === "type" && typeof sub.text !== "string") return {error: "batch step " + (i + 1) + " (type) needs text"};
+    if (sub.type === "key" && !String(sub.keys || "").trim()) return {error: "batch step " + (i + 1) + " (key) needs keys"};
+  }
+  return {actions: list};
+}
+// Redirect: the user can steer a running task. The app writes BASE/redirect.txt; the latest
+// instruction wins, the in-flight model call is aborted, and its stale reply is discarded.
+let redirectNote = "", redirectSeen = "";
+function readRedirect() {
+  try {
+    const file = BASE + "/redirect.txt";
+    const text = fs.readFileSync(file, "utf8").trim().slice(0, 2000);
+    if (!text) return "";
+    const key = fs.statSync(file).mtimeMs + ":" + text;
+    if (key === redirectSeen) return "";
+    redirectSeen = key;
+    try { fs.unlinkSync(file); } catch (e) {}
+    return text;
+  } catch (e) { return ""; }
+}
+function applyRedirect(text) {
+  redirectNote = text;
+  emit("info", "Redirect received - following your new instruction: " + text.slice(0, 160));
+}
+function redirectPending() { return fs.existsSync(BASE + "/redirect.txt"); }
 
 // ---------------- shell: runs in the background (no window) ----------------
 // v5 guard (best effort): the agent must not read the runner folder (job files, answers) or /proc (other processes' memory/env).
@@ -285,7 +371,7 @@ async function doShell(a, check) {
   const wait = a.background === true ? 4000 : Math.min(Math.max(5, Number(a.timeout) || 120), 900) * 1000;
   const deadline = Date.now() + wait;
   for (;;) {
-    await sleep(1200);
+    await sleep(300);
     const s = readShell(jid);
     if (s.done) return {text: "$ " + String(a.command || ("check " + jid)).slice(0, 80) + " -> exit " + s.exitCode, output: "exit code: " + s.exitCode + "\n" + s.log.slice(-3500), shellOk: s.exitCode === 0};
     if (stopped()) throw new Error("STOPPED");
@@ -1263,6 +1349,7 @@ function systemPrompt(w, h, tools) {
     '{"type":"note","text":"..."}   save a short finding for the whole task',
     vl ? '{"type":"login_with","entry":"<id or label>","user_id":N,"pass_id":N,"totp_id":N}   fill a saved vPassword login on the CURRENT page. N = element numbers from the last browse. Leave out ids you do not need (for example only totp_id on a 2FA page). Then click sign-in with browse. {"type":"fill_card","entry":"<id or label>","amount":"499.00","note":"what is being bought","fields":{"number":N,"exp":N,"cvc":N,"name":N,"zip":N}}   amount = the TOTAL the page shows. pitch = ONE short friendly sentence in the language the user writes in, shown in the chat above the order card: what you found, why it fits what they asked, the price and the usual price if the page shows one, and a question, for example "Found a travel stroller for Luca, perfect for your trip. The Glide Pro is $80 (usually $320). Shall I order it?". product (optional, the page is read automatically) = {"name":"..","variant":"Navy","price":80,"was":320,"currency":"USD","rating":4.8,"reviews":128,"qty":1}. Never invent a price, a rating or a discount: leave it out if the page does not show it. The USER sees the order card in the chat and approves it, the system checks the budget and limits, then the card is filled for exactly that amount and you may submit. A refusal or a decline is final.' : "",
     'Screen actions (ONLY for what browse cannot reach: Chrome extension popups, browser dialogs, native file pickers): {"type":"click","x":N,"y":N} {"type":"double_click","x":N,"y":N} {"type":"right_click","x":N,"y":N} {"type":"type","text":"..."} {"type":"key","keys":"Return"} {"type":"scroll","x":N,"y":N,"direction":"down","amount":3} {"type":"wait","seconds":2} {"type":"open_url","url":"https://..."}',
+    'Batch screen actions (FASTER - use it whenever the next screen steps are predictable and do not depend on seeing the result, for example click a field, type, press Return): {"type":"batch","actions":[{"type":"click","x":N,"y":N},{"type":"type","text":"..."},{"type":"key","keys":"Return"}]}   max 6 steps, ONLY click/double_click/right_click/type/key/scroll/wait. NEVER batch an outward or approval step (sending, posting, buying, deleting, logging in, paying): those stay single actions behind ask_user / fill_card / tool approval. A batch stops at the first error and you see a fresh screenshot next.',
     'Asking the user: {"type":"need_login","site":"Gmail"} {"type":"ask_user","question":"...","options":["A","B"]}',
     'Finishing: {"type":"done","summary":"the REAL results: findings, data, versions, paths, links"}',
     tools ? "CONNECTED TOOLS:\n" + tools : "No connected tools in this chat.",
@@ -1290,7 +1377,7 @@ function needsCommands(task) {
   return /\b(files?|folders?|csv|excel|xlsx?|spreadsheet|pdf|docx?|pptx?|zip|code|coding|script|terminal|shell|command|repo|git|clone|build|compile|install|python|node|npm|convert|compress|resize|merge|ffmpeg|video|audio|image|photo|transcribe|ocr|database|sql|json)\b|फ़ाइल|फाइल|वीडियो|कमांड|टर्मिनल/i.test(String(task || ""));
 }
 let SHELL_OK = false;
-const ALLOWED = ["ensure", "tool", "browse", "page_text", "save_file", "shell", "shell_check", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "open_url", "launch", "note", "need_login", "ask_user", "login_with", "fill_card", "done"];
+const ALLOWED = ["ensure", "tool", "browse", "page_text", "save_file", "shell", "shell_check", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "batch", "open_url", "launch", "note", "need_login", "ask_user", "login_with", "fill_card", "done"];
 function parseStep(text) {
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
   if (a < 0 || b <= a) return null;
@@ -1360,15 +1447,27 @@ async function main() {
   const history = [], notes = [];
   let lastOutput = job.healSnapshot ? "The browser is already open on " + (job.startUrl || "the page") + ". Current page:\n" + job.healSnapshot.slice(0, 3500) : "";
   let invalid = 0, actions = 0, runningJob = null, first = true, sameN = 0, lastSig = "";
+  let prevHash = "", unchangedStreak = 0;
   const max = job.maxSteps || 90;
   let deadline = Date.now() + 120 * 60000; // installs do not count against it (see ensure)
 
   for (let step = 0; step < max * 2 && actions < max; step++) {
     if (stopped()) return finishUp("stopped", "Stopped by the user.");
     if (Date.now() > deadline) return finishUp("error", "Time limit reached before the task was finished.");
+    const stepT0 = Date.now();
+    const rdTop = readRedirect();
+    if (rdTop) applyRedirect(rdTop);
     save({step: actions + 1});
     const shot = screenshot();
     if (first) { first = false; startProof(shot.width, shot.height); }
+    // v22: an identical frame is not uploaded again - the model gets a text-only call that
+    // says the screen is unchanged. After 3 unchanged frames in a row, send the picture
+    // again anyway so the model can re-ground itself.
+    const sameFrame = Boolean(prevHash) && shot.hash === prevHash;
+    unchangedStreak = sameFrame ? unchangedStreak + 1 : 0;
+    prevHash = shot.hash;
+    const unchanged = sameFrame && unchangedStreak <= 3;
+    if (sameFrame && !unchanged) unchangedStreak = 0; // picture re-sent this step; start the cycle again
 
     const last3 = history.slice(-3).map((l) => l.split("->").pop().trim());
     const hint = last3.length === 3 && last3[0] && last3[0] === last3[1] && last3[1] === last3[2] ? "IMPORTANT: you repeated the same action 3 times with no progress. Use a different tool or approach." : "";
@@ -1376,6 +1475,7 @@ async function main() {
     const content = [
       systemPrompt(shot.width, shot.height, tools),
       "TASK: " + job.instruction,
+      redirectNote ? "REDIRECT - NEW INSTRUCTION FROM THE USER (latest wins; where it conflicts with the original task, follow this): " + redirectNote : "",
       job.context ? "WHAT YOU KNOW (this chat only):" + job.context : "",
       "Action " + (actions + 1) + " of " + max + ". " + (left <= 3 ? "IMPORTANT: almost out of steps - call done NOW with what you have." : ""),
       contract ? "VERIFICATION SCOREBOARD (kept by the system, you cannot change it): " + V.verified.length + " verified of " + contract.quota + " required, " + V.rejected.length + " rejected." : "",
@@ -1384,12 +1484,30 @@ async function main() {
       runningJob ? "A command is STILL RUNNING: job " + runningJob + ". Call shell_check with this job id. Do NOT start it again." : "",
       lastOutput ? "Output of your previous action:\n" + lastOutput : "",
       hint,
-      "Here is the current screen. Reply with the JSON for the next action."
+      unchanged ? "The screen is UNCHANGED since the last screenshot (the same " + shot.width + "x" + shot.height + " picture, not re-sent to save time). Coordinates are exactly as before. If your last action had no effect, do something different. Reply with the JSON for the next action." : "Here is the current screen. Reply with the JSON for the next action."
     ].filter(Boolean).join("\n\n");
 
-    const reply = await llm([{role: "user", content: content, image: {mediaType: shot.mediaType, data: shot.data}}]);
+    // v22: watch for a redirect while the model thinks; abort the stale call the moment one lands.
+    const ctl = new AbortController();
+    const watcher = setInterval(() => { const r2 = readRedirect(); if (r2) { applyRedirect(r2); ctl.abort(new Error("REDIRECT")); } }, 250);
+    const modelT0 = Date.now();
+    let reply;
+    try {
+      reply = await llm([{role: "user", content: content, image: unchanged ? undefined : {mediaType: shot.mediaType, data: shot.data}}], ctl.signal);
+    } catch (e) {
+      clearInterval(watcher);
+      if (ctl.signal.aborted) { emit("info", "Discarded the stale reply - following your new instruction."); continue; }
+      throw e;
+    }
+    clearInterval(watcher);
+    const modelMs = Date.now() - modelT0;
+    const saveSpeed = () => save({speed: {captureMs: shot.captureMs, modelMs: modelMs, stepMs: Date.now() - stepT0, unchanged: unchanged}});
+    if (ctl.signal.aborted) { emit("info", "Discarded the stale reply - following your new instruction."); continue; }
+    const rdLate = readRedirect();
+    if (rdLate) { applyRedirect(rdLate); emit("info", "Discarded the stale reply - following your new instruction."); continue; }
     const parsed = parseStep(reply);
     if (!parsed) {
+      saveSpeed();
       if (++invalid >= 4) return finishUp("error", "The model keeps answering in the wrong format. Pick a stronger vision model.");
       continue;
     }
@@ -1534,10 +1652,30 @@ async function main() {
         if (String(a.app).toLowerCase().indexOf("chrome") >= 0) { await getPage(); } else { bg(c); await sleep(3500); }
         text = "launch " + a.app; recOk = false;
       }
+      else if (a.type === "batch") {
+        const v = validateBatch(a);
+        if (v.error) { out = "BATCH REJECTED: " + v.error + ". Send the steps as single actions, or a batch of only screen actions."; text = "batch rejected"; }
+        else {
+          const doneSteps = [];
+          let batchErr = "";
+          for (const sub of v.actions) {
+            if (redirectPending()) { batchErr = "stopped early: a redirect arrived"; break; }
+            try {
+              if (sub.type === "wait") { const s = Math.min(Math.max(Number(sub.seconds) || 1, 0), 5); await sleep(s * 1000); doneSteps.push("wait " + s + "s"); }
+              else doneSteps.push(screenAction(sub, shot));
+            } catch (e) { batchErr = "stopped at step " + (doneSteps.length + 1) + ": " + String(e && e.message ? e.message : e).slice(0, 120); break; }
+            await sleep(120);
+          }
+          text = "batch " + doneSteps.length + "/" + v.actions.length + ": " + doneSteps.join("; ");
+          out = "Batch executed " + doneSteps.length + " of " + v.actions.length + " screen actions with no model round-trip between them" + (batchErr ? " (" + batchErr + "; the remaining steps were NOT run)" : "") + ".";
+          await sleep(300);
+        }
+        recOk = false;
+      }
       else {
         text = screenAction(a, shot);
         if (a.type === "type") { let u = ""; try { const pg = await getPage(); u = pg.url(); } catch (e) {} await noteIdentity(a.text, u); }
-        await sleep(1200); recOk = false;
+        await sleep(300); recOk = false;
       }
     } catch (e) {
       if (String(e && e.message) === "STOPPED") return finishUp("stopped", "Stopped by the user.");
@@ -1546,6 +1684,7 @@ async function main() {
       recOk = false;
     }
     actions++;
+    saveSpeed();
     lastOutput = out.slice(0, 4500);
     const line = actions + ". " + (parsed.thought ? parsed.thought + " -> " : "") + text;
     history.push(line);

@@ -21,9 +21,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const { uid } = await verifyUser(req);
-    const b = (await req.json().catch(() => ({}))) as { token?: unknown; name?: unknown; appVersion?: unknown };
+    const b = (await req.json().catch(() => ({}))) as { token?: unknown; name?: unknown; appVersion?: unknown; platform?: unknown };
     if (!okToken(b.token)) return NextResponse.json({ error: "Bad token." }, { status: 400 });
-    await registerDevice(uid, b.token, String(b.name ?? ""), String(b.appVersion ?? ""));
+    await registerDevice(uid, b.token, String(b.name ?? ""), String(b.appVersion ?? ""), b.platform === "ios" ? "ios" : "android");
     return NextResponse.json({ ok: true });
   } catch (e) { return fail(e); }
 }

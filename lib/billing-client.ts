@@ -10,6 +10,11 @@ export type AccessInfo = {
   plan: PlanId;
   renewsAt: number | null;
   cancelled: boolean;
+  /** real cloud-computer usage from the server summary (Settings plan card) */
+  pc?: { usedSeconds: number; limitSeconds: number | null; pct: number; alwaysOn?: boolean };
+  windowEndsAt?: number | null;
+  cloudHours?: number | null;
+  managed?: boolean;
 };
 
 let cache: { at: number; uid: string; v: AccessInfo } | null = null;
@@ -24,6 +29,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
     const v: AccessInfo = {
       access: d.access === "paid" ? "paid" : "free",
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
+      pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed),
     };
     cache = { at: Date.now(), uid, v };
     return v;

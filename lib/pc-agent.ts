@@ -8,6 +8,8 @@ export type PcEnv = { uid: string; token: () => Promise<string>; e2bKey: string 
 export type HealCtx = { recipe: Recipe; keep: RecipeStep[]; session: unknown; snapshot: string; url: string };
 export type PcOutcome = { status: string; summary: string; recipe: RecipeStep[] | null; proof: string | null };
 export type PcPending = { id: string; kind: string; site?: string; question?: string; options?: string[]; message?: string };
+/** Per-step timings from the runner's state (see RunnerState.speed in lib/runner-server.ts). */
+export type PcSpeed = { captureMs?: number; modelMs?: number; stepMs?: number; unchanged?: boolean };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** jobKey = the chat id for the chat's own computer; team members use "<chatId>_w_<memberId>" so parallel jobs never overwrite each other. */
@@ -153,6 +155,7 @@ async function factCheck(env: PcEnv, chatId: string, summary: string): Promise<s
 export async function followPcJob(a: {
   env: PcEnv; chatId: string; jobKey?: string; sandboxId: string; jobId: string;
   onStep: (line: string) => void; onAsk: (p: PcPending) => Promise<Record<string, unknown>>; cancelled: () => boolean;
+  onSpeed?: (speed: PcSpeed | undefined, step?: number) => void;
 }): Promise<PcOutcome> {
   const { env, sandboxId, jobId } = a;
   const key = a.jobKey ?? a.chatId;
@@ -163,13 +166,14 @@ export async function followPcJob(a: {
 
   try {
     for (;;) {
-      await sleep(2500);
+      await sleep(1200);
       if (a.cancelled() && !stopSent) { stopSent = true; await post(env, "/api/runner", { action: "stop", sandboxId, jobId }).catch(() => {}); }
       let st: any;
       try { st = await post(env, "/api/runner", { action: "status", sandboxId, jobId, offset }); fails = 0; }
       catch (e) { if (++fails >= 25) throw e; continue; }
       pump(st.events ?? []);
       offset = st.next ?? offset;
+      a.onSpeed?.(st.state?.speed as PcSpeed | undefined, typeof st.state?.step === "number" ? st.state.step : undefined);
 
       const p = st.state?.pending as PcPending | undefined;
       if (p && p.id !== lastAsk) {
@@ -184,6 +188,7 @@ export async function followPcJob(a: {
           const m = await post(env, "/api/runner", { action: "status", sandboxId, jobId, offset });
           pump(m.events ?? []);
           offset = m.next ?? offset;
+          a.onSpeed?.(m.state?.speed as PcSpeed | undefined, typeof m.state?.step === "number" ? m.state.step : undefined);
           if ((m.events ?? []).length < 300) break;
         }
         await setDoc(pcJobRef(env.uid, key), { running: false, job: deleteField() }, { merge: true }).catch(() => {});
@@ -198,6 +203,11 @@ export async function followPcJob(a: {
   } finally {
     clearInterval(hb);
   }
+}
+
+/** Sends a mid-task redirect to a running PC job; the agent picks it up between steps. */
+export async function redirectPcJob(env: PcEnv, sandboxId: string, jobId: string, text: string): Promise<void> {
+  await post(env, "/api/runner", { action: "redirect", sandboxId, jobId, text: text.trim().slice(0, 2000) });
 }
 
 export async function proofUrl(env: PcEnv, path: string): Promise<string> {

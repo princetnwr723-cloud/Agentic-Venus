@@ -7,6 +7,7 @@ import { collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { disableThisDevice, enablePush, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
 import { clearScheduler, resyncScheduler, setupScheduler } from "@/lib/native-scheduler";
+import { enableWebPush } from "@/lib/web-notifications";
 
 const OPEN = ["/app-login", "/native-login", "/terms", "/privacy"];
 
@@ -50,6 +51,12 @@ export default function NativeBridge() {
     const id = window.setInterval(tick, 10 * 60_000);
     document.addEventListener("visibilitychange", tick);
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", tick); };
+  }, [user]);
+
+  // website/PWA: buddy notifications in the browser (inert until VAPID keys are set)
+  useEffect(() => {
+    if (isNativeApp() || !user) return;
+    void enableWebPush();
   }, [user]);
 
   // website: while the site is open, start this user's due routines on time (the cloud scheduler alone can be minutes late)

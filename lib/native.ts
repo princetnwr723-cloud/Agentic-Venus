@@ -109,7 +109,7 @@ async function saveToken(token: string) {
   const m = /Android [^;)]+;\s*([^;)]+)/.exec(navigator.userAgent);
   await fetch("/api/devices", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token, name: m?.[1]?.trim() || (Capacitor.getPlatform() === "ios" ? "iPhone / iPad" : "Android phone"), appVersion: "1" }),
+    body: JSON.stringify({ token, platform: Capacitor.getPlatform() === "ios" ? "ios" : "android", name: m?.[1]?.trim() || (Capacitor.getPlatform() === "ios" ? "iPhone / iPad" : "Android phone"), appVersion: "1" }),
   }).catch(() => {});
 }
 
@@ -125,7 +125,12 @@ export async function enablePush(): Promise<boolean> {
       return true;
     }
     // channels exist only on Android; on iPhone this call is rejected and must not stop the permission request
-    await push.createChannel({ id: "venus_alerts", name: "Agent alerts", description: "Task finished, approvals and questions", importance: 5, visibility: 1, vibration: true }).catch(() => {});
+    for (const ch of [
+      { id: "venus_chat", name: "Coworker messages", description: "Messages from your coworkers" },
+      { id: "venus_proactive", name: "Proactive suggestions", description: "Work your teammate noticed — just say yes" },
+      { id: "venus_routines", name: "Routines", description: "Scheduled routine results" },
+      { id: "venus_alerts", name: "Needs you", description: "Approvals, payments and questions" },
+    ]) await push.createChannel({ ...ch, importance: 5, visibility: 1, vibration: true }).catch(() => {});
     let perm = await push.checkPermissions();
     if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") perm = await push.requestPermissions();
     if (perm.receive !== "granted") return false;

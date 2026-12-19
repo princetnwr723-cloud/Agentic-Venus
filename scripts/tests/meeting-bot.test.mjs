@@ -34,10 +34,10 @@ test("online means seen in the last ten minutes", () => {
 
 // ---------------------------------------------------------------- names
 test("the name in the call says it is an AI and whose", () => {
-  assert.equal(botDisplayName("Venus", "Rahul"), "Venus (AI assistant of Rahul)");
-  assert.equal(botDisplayName("Venus", ""), "Venus (AI assistant)");
-  assert.equal(botDisplayName("Ve(nu)s\n", "R(a)hul"), "Ve nu s (AI assistant of R a hul)");
-  assert.ok(botDisplayName("x".repeat(100), "y".repeat(100)).length <= 60);
+  assert.equal(botDisplayName("Venus", "Rahul"), "AgenticVenus — Venus (AI assistant of Rahul)");
+  assert.equal(botDisplayName("Venus", ""), "AgenticVenus — Venus (AI assistant)");
+  assert.equal(botDisplayName("Ve(nu)s\n", "R(a)hul"), "AgenticVenus — Ve nu s (AI assistant of R a hul)");
+  assert.ok(botDisplayName("x".repeat(100), "y".repeat(100)).length <= 70);
 });
 test("is this the owner? full names match both ways, one-word names only exactly", () => {
   const names = ownerNameVariants({ displayName: "Rahul Sharma", email: "rahul.sharma92@gmail.com" });

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connect } from "@/lib/e2b-server";
 import { readBody, requestStatus } from "@/lib/request";
 import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
-import { answerPcJob, startPcJob } from "@/lib/pc-runner-server";
+import { answerPcJob, redirectPcJob, startPcJob } from "@/lib/pc-runner-server";
 import { assertPcAllowed, listOpenPcJobs, openPcJob, pcExhausted, settlePcJob, touchPcSeen } from "@/lib/billing-server";
 
 export const runtime = "nodejs";
@@ -76,6 +76,9 @@ export async function POST(req: Request) {
           throw e;
         }
       }
+      case "redirect":
+        await redirectPcJob(sb, String(body.jobId || ""), String(body.text || ""));
+        return NextResponse.json({ ok: true });
       case "answer":
         await answerPcJob(sb, String(body.jobId || ""), String(body.qid || ""), body.reply);
         return NextResponse.json({ ok: true });

@@ -18,6 +18,7 @@ import { ACCENTS, UI_SIZES, setAccent, setPreset, setUiSize, useAccent, usePrese
 import { PRESETS, css } from "@/lib/theme-presets";
 import { DEFAULT_HEADER, HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
 import { usageStats } from "@/lib/usage-stats";
+import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
 import type { Chat } from "@/lib/chats";
 
 // ---------------------------------------------------------------- General
@@ -118,6 +119,7 @@ export function AppearanceSection() {
   const size = useUiSize();
   const accentHex = ACCENTS.find((a) => a.id === accent)?.swatch ?? "#6d5bff";
   const preset = usePreset();
+  const buddySize = useBuddySize();
   const [filter, setFilter] = useState<"all" | "dark" | "light">("all");
   const night = { bg: "#0a0a0d", panel: "#17171d", line: "#34343d" };
   const day = { bg: "#f5f5f9", panel: "#ffffff", line: "#d9d9e3" };
@@ -171,6 +173,11 @@ export function AppearanceSection() {
           );
         })}
       </div>
+
+      <SectionTitle icon={<Palette size={18} />} hint="The buddy in the middle of the chat header. Medium is the default.">Buddy size</SectionTitle>
+      <Card>
+        <Segmented value={buddySize} label="Buddy size" onChange={(v: BuddySize) => setBuddySize(v)} options={[{ id: "small", label: "Small" }, { id: "medium", label: "Medium" }, { id: "large", label: "Large" }] as Array<{ id: BuddySize; label: string }>}  />
+      </Card>
 
       <SectionTitle icon={<Maximize2 size={18} />} hint="Makes everything bigger or smaller. It stays on this device.">Interface size</SectionTitle>
       <Card>

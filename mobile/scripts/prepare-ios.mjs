@@ -6,6 +6,27 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const plistPath = path.join(root, "ios", "App", "App", "Info.plist");
 
+// Notification Service Extension template (buddy avatar on pushes): copy the
+// template files next to the generated project so they're ready to add as an
+// Xcode target (see native/ios/README.md — copying alone does not create the
+// target). Guarded: silently skipped when ios/ doesn't exist yet, and any
+// copy error is logged, never fatal.
+try {
+  const templateDir = path.join(root, "native", "ios");
+  const iosDir = path.join(root, "ios");
+  if (fs.existsSync(iosDir) && fs.existsSync(templateDir)) {
+    const destDir = path.join(iosDir, "App", "NotificationService");
+    fs.mkdirSync(destDir, { recursive: true });
+    for (const file of ["NotificationService.swift", "README.md"]) {
+      const src = path.join(templateDir, file);
+      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(destDir, file));
+    }
+    console.log("NotificationService template copied to ios/App/NotificationService/ (add the extension target in Xcode — see its README).");
+  }
+} catch (err) {
+  console.error("NotificationService template copy skipped:", err?.message || err);
+}
+
 if (!fs.existsSync(plistPath)) {
   console.error("ios/App/App/Info.plist not found. Run `npx cap add ios` first.");
   process.exit(1);

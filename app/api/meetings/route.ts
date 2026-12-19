@@ -3,7 +3,7 @@ import { readBody, requestStatus, RequestError } from "@/lib/request";
 import { appBaseUrl } from "@/lib/voice-server";
 import { touchPresence } from "@/lib/presence";
 import {
-  getAutoSettings, getMeeting, joinMeeting, leaveMeeting, listMeetings, liveMeetings, meetingsConfigured, saveAutoSettings, setMeetingMode, skipUpcoming, upcomingMeetings,
+  askMeeting, deleteTranscript, getAutoSettings, getMeeting, joinMeeting, leaveMeeting, listMeetings, liveMeetings, meetingsConfigured, saveAutoSettings, sayInMeeting, setMeetingMode, skipUpcoming, upcomingMeetings,
 } from "@/lib/meetings-server";
 
 export const runtime = "nodejs";
@@ -36,6 +36,15 @@ export async function POST(req: Request) {
         await leaveMeeting(uid, String(body.botId ?? ""));
         return NextResponse.json({ ok: true });
       }
+      case "ask": return NextResponse.json({ ok: true, answer: await askMeeting(uid, { id: typeof body.botId === "string" ? body.botId : undefined, chatId: chatOf(body), question: String(body.question ?? "") }) });
+      case "say": {
+        if (body.approved !== true) throw new RequestError("Speaking in the meeting needs your approval first.", 400);
+        return NextResponse.json({ ok: true, message: await sayInMeeting(uid, { id: typeof body.botId === "string" ? body.botId : undefined, chatId: chatOf(body), text: String(body.text ?? "") }) });
+      }
+      case "delete_transcript": {
+        await deleteTranscript(uid, String(body.botId ?? ""));
+        return NextResponse.json({ ok: true });
+      }
       case "mode": return NextResponse.json({ ok: true, message: await setMeetingMode(uid, { id: typeof body.botId === "string" ? body.botId : undefined, chatId: chatOf(body), mode: body.mode, briefing: typeof body.briefing === "string" ? body.briefing : undefined }) });
       case "upcoming": return NextResponse.json({ ok: true, ...(await upcomingMeetings(uid, chatOf(body))) });
       case "auto_get": return NextResponse.json({ ok: true, settings: await getAutoSettings(uid) });
@@ -43,6 +52,7 @@ export async function POST(req: Request) {
         const patch: Record<string, unknown> = {};
         if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
         if (Array.isArray(body.skipWords)) patch.skipWords = body.skipWords;
+        if (typeof body.reminderMin === "number") patch.reminderMin = body.reminderMin;
         return NextResponse.json({ ok: true, settings: await saveAutoSettings(uid, patch, chatOf(body)) });
       }
       case "skip": {

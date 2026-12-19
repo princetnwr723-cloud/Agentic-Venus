@@ -34,7 +34,7 @@ import { understand, forcePc, type Understanding } from "@/lib/intent";
 import { attachmentBlock, attachmentIdsIn, MAX_ATTACH_FILES, type Attachment } from "@/lib/attachments";
 import { attachmentLinks, localAttachment, rememberPreview, revokePreview, uploadAttachment } from "@/lib/attach-client";
 import { describeStep, listRecipes, markRecipe, matchRecipes, replayRecipe, saveRecipe, type RecipeStep } from "@/lib/recipes";
-import { ensureNode, followPcJob, proofUrl, startPcJob, type HealCtx, type PcOutcome, type PcPending } from "@/lib/pc-agent";
+import { ensureNode, followPcJob, proofUrl, redirectPcJob, startPcJob, type HealCtx, type PcOutcome, type PcPending, type PcSpeed } from "@/lib/pc-agent";
 import { SUGGEST_PROMPT, splitSuggestions, withNext } from "@/lib/suggest";
 import { attachRunBlock, plainRich, type Call as RunCall } from "@/lib/rich-feed";
 import { looksLikeSkillInstall } from "@/lib/skills-core";
@@ -112,7 +112,7 @@ type AgentInfo = { id: string; name: string; role: string; last: string; code: b
 /** What the model sees for a message: a user message that replies to an earlier agent reply carries that reply with it. */
 const histText = (m: ChatMessage) => {
   const body = splitSuggestions(m.content).body;
-  return m.role === "user" && m.replyTo ? `[In reply to this earlier message of yours: "${m.replyTo.preview}"]\n${body}` : body;
+  return m.role === "user" && m.replyTo ? `[In reply to this earlier message: "${m.replyTo.preview}"]\n${body}` : body;
 };
 
 type Work = { label: string; startedAt: number; steps: string[]; owner: string };
@@ -168,6 +168,10 @@ export default function DashboardPage() {
   const sessionsRef = useRef<Record<string, PcSession>>({});
   const sandboxRef = useRef<Record<string, string | null>>({});
   const runningRef = useRef<Record<string, boolean>>({});
+  // the current PC job per chat (for mid-task redirect), its last reported speed, and sandboxes already pre-warmed
+  const pcJobRef = useRef<Record<string, { jobId: string; sandboxId: string }>>({});
+  const warmedRef = useRef<Set<string>>(new Set());
+  const [pcSpeed, setPcSpeed] = useState<Record<string, PcSpeed & { step?: number }>>({});
   const stopRef = useRef<Record<string, boolean>>({});
   const resolverRef = useRef<Record<string, ((r: RequestReply) => void) | null>>({});
   const lastTouchRef = useRef<Record<string, number>>({});
@@ -809,6 +813,18 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pcOpen, activeChat?.id]);
 
+  // Pre-warm: the active chat already has a computer -> wake/extend it once per sandbox so the first
+  // task or screen open skips the resume wait. Fire-and-forget; no stream is started (see /api/e2b/warm).
+  useEffect(() => {
+    const sandboxId = activeChat?.pcSandboxId;
+    if (!sandboxId || !e2bKey || warmedRef.current.has(sandboxId)) return;
+    warmedRef.current.add(sandboxId);
+    void fetch("/api/e2b/warm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: e2bKey, sandboxId }) })
+      .then((r) => { if (!r.ok) warmedRef.current.delete(sandboxId); })
+      .catch(() => { warmedRef.current.delete(sandboxId); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChat?.id, activeChat?.pcSandboxId, e2bKey]);
+
   useEffect(() => {
     if (!user || !e2bKey) return;
     const iv = setInterval(() => {
@@ -1079,10 +1095,20 @@ export default function DashboardPage() {
         // the browser setup check and the contract step run at the same time; the agent starts the moment both are done
         jobId = await startPcJob(env, { sandboxId: sid, chatId, task, provider: chat.provider, model: chat.model, apiKey: key, context: brainPrompt(brainOf(chatId), task), heal: opts?.heal, before: ensureNode(env, sid, (l) => pushStep(chatId, l)) });
       } else pushStep(chatId, "🔗 Re-attached to the running task.");
+      pcJobRef.current[chatId] = { jobId, sandboxId: sid };
+      setPcSpeed((prev) => { if (!(chatId in prev)) return prev; const n = { ...prev }; delete n[chatId]; return n; });
 
       const out = await followPcJob({
         env, chatId, sandboxId: sid, jobId,
         onStep: (l) => { pushStep(chatId, l); opts?.onLine?.(l); touch(chatId); },
+        onSpeed: (speed, step) => {
+          if (!speed) return;
+          setPcSpeed((prev) => {
+            const cur = prev[chatId];
+            if (cur && cur.captureMs === speed.captureMs && cur.modelMs === speed.modelMs && cur.stepMs === speed.stepMs && cur.unchanged === speed.unchanged && cur.step === step) return prev;
+            return { ...prev, [chatId]: { ...speed, step } };
+          });
+        },
         cancelled: () => Boolean(stopRef.current[chatId]),
         onAsk: async (p) => {
           if (p.kind === "login" && findCredential(p.site ?? "")) return { type: "login_saved", site: p.site ?? "" };
@@ -1104,6 +1130,8 @@ export default function DashboardPage() {
     } finally {
       await trace.end(stopRef.current[chatId] ? "stopped" : finalText.startsWith("⚠️") ? "error" : "done");
       runningRef.current[chatId] = false;
+      delete pcJobRef.current[chatId];
+      setPcSpeed((prev) => { if (!(chatId in prev)) return prev; const n = { ...prev }; delete n[chatId]; return n; });
       resolverRef.current[chatId] = null;
       busyChats.current.delete(chatId);
       patchSession(chatId, { running: false, request: null });
@@ -1440,7 +1468,7 @@ export default function DashboardPage() {
 
     // the reply the owner pointed at travels with the task into chat, computer and the team
     const replyCtx = reply
-      ? `\n\nREPLY CONTEXT: the owner is replying to THIS exact earlier message of yours (they clicked its reply icon). Words like "this", "it", "that" and "the above" refer to it. Answer about it and act on it:\n"""\n${reply.preview}\n"""`
+      ? `\n\nREPLY CONTEXT: the owner is replying to THIS exact earlier message (they swiped it or used its reply option). Words like "this", "it", "that" and "the above" refer to it. Answer about it and act on it:\n"""\n${reply.preview}\n"""`
       : "";
 
     // @agent mentions: read the work of those agents first; "Agent cooperation" tells the agent about its colleagues
@@ -1664,6 +1692,23 @@ export default function DashboardPage() {
 
   function handleRunPcTask(task: string) { if (activeChat) void runPcTask(activeChat, task, true); }
 
+  /** Panel input while a task runs: redirect the agent mid-task instead of hitting the "already running" block. */
+  async function handleRedirectPcTask(text: string) {
+    const chat = activeChat;
+    const t = text.trim();
+    if (!chat || !t || !user || !e2bKey) return;
+    const job = pcJobRef.current[chat.id];
+    if (!runningRef.current[chat.id]) { void runPcTask(chat, t, true); return; } // job just ended: treat it as the next task
+    if (!job) { setPcMessage("The agent is still starting — try that redirect again in a moment."); return; }
+    try {
+      await redirectPcJob({ uid: user.uid, token: () => user.getIdToken(), e2bKey }, job.sandboxId, job.jobId, t);
+      pushStep(chat.id, `↪ Redirect sent: ${t.slice(0, 300)}`);
+    } catch (e) {
+      const m = `⚠️ Could not redirect the agent: ${e instanceof Error ? e.message : "unknown error"}`;
+      setPcMessage(m); pushStep(chat.id, m);
+    }
+  }
+
   // ---- Routines ----
 
   async function handleCreateRoutine(input: { name: string; instructions: string; everyMinutes: number; startAt: number }) {
@@ -1810,12 +1855,12 @@ export default function DashboardPage() {
         {pcOpen && !teamOpen && activeChat && (
           <PcPanel
             key={activeChat.id} chatId={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} apiKey={e2bKey ?? undefined} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
-            steps={session.steps} running={session.running} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
+            steps={session.steps} running={session.running} speed={pcSpeed[activeChat.id] ?? null} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
             onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
             onStart={() => void createPc(activeChat.id)}
             onReload={() => { const id = sandboxRef.current[activeChat.id]; if (id) void loadScreen(activeChat.id, id); }}
             onPause={() => void pausePc(activeChat.id)} onDelete={() => void deletePc(activeChat.id)}
-            onRunTask={handleRunPcTask} onStop={() => handleStop(activeChat.id)} onReply={(r) => handleReply(activeChat.id, r)}
+            onRunTask={handleRunPcTask} onStop={() => handleStop(activeChat.id)} onRedirect={(t) => void handleRedirectPcTask(t)} onReply={(r) => handleReply(activeChat.id, r)}
             onToggleFullscreen={() => setPcFullscreen((v) => !v)}
           />
         )}

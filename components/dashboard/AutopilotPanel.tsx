@@ -12,7 +12,7 @@ import { getActiveChat } from "@/lib/avatar-activity";
 type Proposal = { id: string; title: string; why: string; urgency: string; status: string; source: string };
 type Settings = { enabled: boolean; dailyCap: number; quietStart: number; quietEnd: number };
 type Meeting = { botId: string; platform: string; status: string; title?: string; note?: string; durationSec?: number; notes?: { summary: string; items?: unknown[] } };
-type Upcoming = { eventId: string; title: string; platform: string; startMs: number; endMs: number; state: "will_join" | "joined" | "skipped" | "private" | "off"; skip?: string };
+type Upcoming = { eventId: string; title: string; platform: string; url?: string; startMs: number; endMs: number; state: "will_join" | "joined" | "skipped" | "private" | "off"; skip?: string };
 type Auto = { enabled: boolean; skipWords: string[] };
 type Org = { id: string; name: string; members: Array<{ uid: string; name: string; role: string; slackLinked: boolean }> };
 const ROLE_OPTIONS = ["admin", "member", "viewer"];
@@ -102,7 +102,11 @@ export default function AutopilotPanel() {
   }
   // The floating green button used to sit on top of the message box. Autopilot now opens from the three dots (Tools) in the chat header.
   useEffect(() => {
-    const onOpen = () => setOpen(true);
+    const onOpen = (e: Event) => {
+      const tab = (e as CustomEvent<string>).detail;
+      if (tab === "meetings" || tab === "proposals" || tab === "workspace") setTab(tab);
+      setOpen(true);
+    };
     window.addEventListener("venus:open-autopilot", onOpen);
     return () => window.removeEventListener("venus:open-autopilot", onOpen);
   }, []);
@@ -153,7 +157,7 @@ export default function AutopilotPanel() {
 
                 <div className="rounded-lg bg-white/5 px-3 py-2">
                   <label className="flex items-center justify-between gap-3">
-                    <span>Join my calendar meetings by itself<br /><span className="text-xs text-zinc-400">A few minutes before each Google Meet, Zoom or Teams meeting in your Google Calendar. Everyone sees “{calAgent || "your agent"} (AI assistant)” in the call. If you are away it talks for you; if you are online it asks you in the chat first.</span></span>
+                    <span>Join my calendar meetings by itself<br /><span className="text-xs text-zinc-400">A few minutes before each Google Meet, Zoom or Teams meeting in your Google Calendar. Everyone sees “AgenticVenus — {calAgent || "your agent"} (AI assistant)” in the call, and it announces that the meeting is being transcribed for notes. You get a reminder notification with the buddy photo before it joins. If you are away it talks for you; if you are online it asks you in the chat first.</span></span>
                     <input type="checkbox" disabled={busy === "auto"} checked={Boolean(auto?.enabled)} onChange={(e) => void setAutoJoin({ enabled: e.target.checked })} className="h-5 w-5" />
                   </label>
                   <div className="mt-2 flex items-center gap-2 text-xs text-zinc-400">
@@ -178,6 +182,7 @@ export default function AutopilotPanel() {
                             <div className="text-xs text-zinc-400">{PLATFORM[u.platform] || u.platform} · {ongoing ? "started" : countdown(u.startMs - now)} · {new Date(u.startMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
                           </div>
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${st.cls}`}>{st.text}</span>
+                          {u.url && u.state !== "joined" && <button disabled={busy === "join"} onClick={() => run("join", async () => { await call("/api/meetings", { action: "join", url: u.url, title: u.title }); setMsg("Joining now. Admit the bot from the waiting room if there is one."); await loadCalendar(); })} className="shrink-0 rounded-lg bg-emerald-600 px-2 py-1 text-xs hover:bg-emerald-500">Join now</button>}
                           {(u.state === "will_join" || u.state === "off") && <button disabled={busy === "skip"} onClick={() => run("skip", async () => { await call("/api/meetings", { action: "skip", eventId: u.eventId, startMs: u.startMs, skip: true }); await loadCalendar(); })} className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-xs hover:bg-white/15">Skip</button>}
                           {u.state === "skipped" && <button disabled={busy === "skip"} onClick={() => run("skip", async () => { await call("/api/meetings", { action: "skip", eventId: u.eventId, startMs: u.startMs, skip: false }); await loadCalendar(); })} className="shrink-0 rounded-lg bg-white/10 px-2 py-1 text-xs hover:bg-white/15">Undo</button>}
                         </div>
@@ -186,8 +191,9 @@ export default function AutopilotPanel() {
                   </div>
                 </div>
 
+                <p className="text-xs text-zinc-400">The bot joins as “AgenticVenus — {calAgent || "your coworker"}”, says it is an AI, and announces that the meeting is being transcribed for notes. Never secret recording.</p>
                 <div className="flex gap-2">
-                  <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Or paste a Zoom, Google Meet or Teams link" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2" />
+                  <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Or paste a Zoom, Google Meet or Teams link" aria-label="Meeting link" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2" />
                   <button disabled={!url.trim() || busy === "join"} onClick={() => run("join", async () => { await call("/api/meetings", { action: "join", url: url.trim() }); setUrl(""); setMsg("The notetaker is joining. Admit it from the waiting room if there is one."); })} className="rounded-lg bg-emerald-600 px-3 py-2 hover:bg-emerald-500 disabled:opacity-50">{busy === "join" ? <Loader2 size={14} className="animate-spin" /> : "Send bot"}</button>
                 </div>
 

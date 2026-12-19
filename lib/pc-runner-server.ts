@@ -78,3 +78,11 @@ export async function answerPcJob(sb: Sb, jobId: string, qid: string, reply: unk
   if (!/^[a-z0-9]{4,24}$/.test(jobId) || !/^q\d{1,4}$/.test(qid)) throw new Error("Bad id.");
   await writeFiles(sb, { [`${RDIR}/jobs/${jobId}/answers/${qid}.json`]: JSON.stringify(reply ?? {}) });
 }
+
+/** Mid-task redirect: the running PC agent polls redirect.txt between steps and folds the message into its next step. */
+export async function redirectPcJob(sb: Sb, jobId: string, text: string) {
+  if (!/^[a-z0-9]{4,24}$/.test(jobId)) throw new Error("Bad id.");
+  const clean = String(text ?? "").trim().slice(0, 2000);
+  if (!clean) throw new Error("Redirect message is empty.");
+  await writeFiles(sb, { [`${RDIR}/jobs/${jobId}/redirect.txt`]: clean });
+}
