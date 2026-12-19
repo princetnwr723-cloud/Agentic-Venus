@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowDown, Check, CheckCircle2, Copy, CornerUpLeft, MoreHorizontal, Pencil, Plus, Repeat, Reply, RotateCcw, Share, TextSelect, ThumbsDown, ThumbsUp, Wrench, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ChatMessage } from "@/lib/chats";
@@ -15,7 +16,8 @@ import FileCard from "@/components/dashboard/FileCard";
 import { ReplayCard } from "@/components/dashboard/WorkCards";
 import { fountFeedback, getFountStatus, subscribeFount } from "@/lib/fount/client";
 import { useSyncExternalStore } from "react";
-import { isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, MORE_REACTIONS, REACTIONS, replyPreview, swipeOffset, swipeTriggersReply, toggleReaction, type MenuActionId } from "@/lib/message-gestures";
+import { holdMenuLayout, isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, MORE_REACTIONS, REACTIONS, replyPreview, swipeOffset, swipeTriggersReply, toggleReaction, type MenuActionId } from "@/lib/message-gestures";
+import { haptic } from "@/lib/haptics";
 import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
@@ -48,6 +50,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
   children: React.ReactNode;
 }) {
   const [dx, setDx] = useState(0);
+  const [pressing, setPressing] = useState(false);
   const drag = useRef<{ x: number; y: number; id: number; horizontal: boolean; timer: number } | null>(null);
   const suppressClick = useRef(false);
 
@@ -65,14 +68,15 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
         aria-label={label}
         tabIndex={0}
         className="vw-msg-shell relative outline-none focus-visible:ring-1 focus-visible:ring-gold/60 rounded-[22px]"
-        style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: drag.current?.horizontal ? "none" : "transform 180ms ease" }}
+        style={{ transform: `${dx ? `translateX(${dx}px) ` : ""}${pressing && !dx ? "scale(0.98)" : ""}`.trim() || undefined, transition: drag.current?.horizontal ? "none" : "transform 180ms ease" }}
         onPointerDown={(e) => {
           if (interactive(e) || (e.pointerType === "mouse" && e.button !== 0)) return;
           if (window.getSelection()?.toString()) return; // selecting text: leave it alone
+          setPressing(true);
           const timer = window.setTimeout(() => {
             if (drag.current && !drag.current.horizontal) {
               suppressClick.current = true;
-              try { navigator.vibrate?.(12); } catch { /* no haptics */ }
+              haptic("hold");
               onOpenMenu();
             }
           }, LONG_PRESS_MS);
@@ -83,7 +87,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
           if (!d || e.pointerId !== d.id) return;
           const mx = e.clientX - d.x, my = e.clientY - d.y;
           if (!d.horizontal) {
-            if (longPressCancelled(mx, my)) clearTimer();
+            if (longPressCancelled(mx, my)) { clearTimer(); setPressing(false); }
             if (onReplySwipe && isHorizontalDrag(mx, my)) {
               d.horizontal = true;
               suppressClick.current = true;
@@ -96,13 +100,14 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
           const d = drag.current;
           clearTimer();
           if (d?.horizontal && swipeTriggersReply(e.clientX - d.x)) {
-            try { navigator.vibrate?.(10); } catch { /* no haptics */ }
+            haptic("swipe");
             onReplySwipe?.();
           }
           drag.current = null;
           setDx(0);
+          setPressing(false);
         }}
-        onPointerCancel={() => { clearTimer(); drag.current = null; setDx(0); }}
+        onPointerCancel={() => { clearTimer(); drag.current = null; setDx(0); setPressing(false); }}
         onContextMenu={(e) => { if (!interactive(e as unknown as React.PointerEvent)) { e.preventDefault(); onOpenMenu(); } }}
         onClickCapture={(e) => { if (suppressClick.current) { suppressClick.current = false; e.preventDefault(); e.stopPropagation(); } }}
         onKeyDown={(e) => {
@@ -189,6 +194,15 @@ export default function ChatThread({
   const [menu, setMenu] = useState<MenuState>(null);
   const [selectable, setSelectable] = useState<number | null>(null); // message index whose text selection is turned back on (menu > Select)
   const [moreEmoji, setMoreEmoji] = useState(false);
+  const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 390, h: 700 });
+  useEffect(() => {
+    if (!menu) return;
+    const read = () => setViewport({ w: window.innerWidth, h: window.visualViewport?.height ?? window.innerHeight });
+    read();
+    window.addEventListener("resize", read);
+    window.visualViewport?.addEventListener("resize", read);
+    return () => { window.removeEventListener("resize", read); window.visualViewport?.removeEventListener("resize", read); };
+  }, [menu]);
   const [localReactions, setLocalReactions] = useState<Record<number, string | undefined>>({});
   const reactionOf = (m: ChatMessage) => (m.at in localReactions ? localReactions[m.at] : m.reaction);
   const fount = useSyncExternalStore(subscribeFount, getFountStatus, getFountStatus);
@@ -467,7 +481,7 @@ export default function ChatThread({
                 const next = toggleReaction(reactionOf(m), emoji);
                 setLocalReactions((cur) => ({ ...cur, [m.at]: next }));
                 onReact?.(m.at, next);
-                try { navigator.vibrate?.(10); } catch { /* no haptics */ }
+                haptic("reaction");
                 setMenu(null);
               };
               const row = (a: MenuActionId) => {
@@ -479,41 +493,45 @@ export default function ChatThread({
                   </button>
                 );
               };
-              return (
-              <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-[6px]" role="presentation" onClick={() => setMenu(null)}>
-                {/* one centred column: emoji bar, lifted message and menu stay together, anchored to the message's own side —
-                    a right-side "Hlo" gets its menu right under it, never far away on the left */}
-                <div className={`vw-lift mx-auto flex min-h-full w-full max-w-[440px] flex-col justify-center gap-3 px-4 py-8 ${m.role === "user" ? "items-end" : "items-start"}`} onClick={(e) => e.stopPropagation()}>
-                  {/* reaction pill above the lifted message, like Muse */}
-                  <div role="group" aria-label="React to this message" className="flex w-full items-center justify-between gap-1 rounded-full bg-panel2 px-3 py-2 shadow-panel">
-                    {REACTIONS.map((emoji) => (
-                      <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
-                        className={`vw-react-btn flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
-                    ))}
+              const layout = holdMenuLayout(viewport.w, viewport.h, m.role === "user");
+              const emojiBtn = (emoji: string) => (
+                <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
+                  style={{ width: layout.emojiBtn, height: layout.emojiBtn, fontSize: layout.emojiBtn - 16 }}
+                  className={`vw-react-btn flex shrink-0 items-center justify-center rounded-full leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
+              );
+              // Portal to <body>: inside the chat scroller the fixed overlay was clipped to a band on phones.
+              // Heights are viewport-clamped caps, so emoji bar + lifted message + whole menu always fit;
+              // a tall message or menu scrolls inside its own cap instead of pushing the group off screen.
+              return createPortal(
+              <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-[6px]" role="presentation" onClick={() => setMenu(null)}
+                style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+                <div className={`vw-lift mx-auto flex h-full w-full max-w-[440px] flex-col justify-center gap-3 px-4 py-4 ${m.role === "user" ? "items-end" : "items-start"}`}
+                  style={{ width: layout.columnW + layout.pad * 2, maxWidth: layout.columnW + layout.pad * 2 }} onClick={(e) => e.stopPropagation()}>
+                  {/* reaction pill above the lifted message, like Muse; sized to fit a 390px phone */}
+                  <div role="group" aria-label="React to this message" className="flex w-full shrink-0 items-center justify-between gap-0.5 rounded-full bg-panel2 px-2 py-2 shadow-panel">
+                    {REACTIONS.map(emojiBtn)}
                     <button type="button" aria-label="More reactions" aria-expanded={moreEmoji} onClick={() => setMoreEmoji((v) => !v)}
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-panel text-muted transition-colors hover:text-ink"><Plus size={20} /></button>
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-panel text-muted transition-colors hover:text-ink"><Plus size={18} /></button>
                   </div>
                   {moreEmoji && (
-                    <div role="group" aria-label="More reactions" className="flex w-full flex-wrap items-center gap-1 rounded-[26px] bg-panel2 px-3 py-2 shadow-panel">
-                      {MORE_REACTIONS.map((emoji) => (
-                        <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
-                          className={`vw-react-btn flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
-                      ))}
+                    <div role="group" aria-label="More reactions" className="flex max-h-[132px] w-full shrink-0 flex-wrap items-center gap-0.5 overflow-y-auto rounded-[26px] bg-panel2 px-2 py-2 shadow-panel">
+                      {MORE_REACTIONS.map(emojiBtn)}
                     </div>
                   )}
-                  {/* the message itself, lifted */}
-                  <div className={`max-h-[42vh] overflow-y-auto rounded-[28px] px-5 py-4 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me w-fit max-w-[88%] text-white" : "vw-bot w-full text-ink"}`}>
+                  {/* the message itself, lifted; scrolls inside its cap when long */}
+                  <div style={{ maxHeight: layout.liftedMaxH }} className={`min-h-0 shrink overflow-y-auto rounded-[28px] px-5 py-4 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me w-fit max-w-[88%] text-white" : "vw-bot w-full text-ink"}`}>
                     <Markdown text={plainText} />
                   </div>
-                  {/* menu card below the message, same side as the message (right for yours, left for the agent's) */}
-                  <div role="menu" aria-label="Message options" className="w-[min(300px,100%)] rounded-[32px] bg-panel2 p-2 shadow-panel">
+                  {/* menu card below the message, same side as the message; scrolls instead of clipping */}
+                  <div role="menu" aria-label="Message options" style={{ width: layout.menuW, maxHeight: layout.menuMaxH }}
+                    className="w-[min(300px,100%)] min-h-0 shrink overflow-y-auto overscroll-contain rounded-[32px] bg-panel2 p-2 shadow-panel">
                     {primary.map(row)}
                     {extra.length > 0 && <div className="mx-3 my-1.5 border-t border-line" aria-hidden="true" />}
                     {extra.map(row)}
                   </div>
                 </div>
               </div>
-              );
+              , document.body);
             })()}
             {isAssistant && isLast && next.length > 0 && onSuggest && (
               <div className="mt-2 flex max-w-full flex-wrap gap-2">

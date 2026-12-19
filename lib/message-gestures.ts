@@ -59,3 +59,31 @@ export function menuActions(opts: {
 export function replyPreview(text: string): string {
   return text.trim().replace(/\s+/g, " ").slice(0, 1200);
 }
+
+/**
+ * Hold-menu layout, clamped to the viewport on both axes so the whole group
+ * (emoji bar + lifted message + menu) always fits on a phone, never clipped
+ * and never on the opposite side from the message. Heights are caps: the
+ * lifted message and the menu scroll inside them when the content is tall.
+ */
+export function holdMenuLayout(viewportW: number, viewportH: number, mine: boolean) {
+  const pad = 16; // breathing room from every screen edge
+  const columnW = Math.max(260, Math.min(440, viewportW - pad * 2));
+  // 8 reactions + the "+" button must fit inside the column on a 390px phone
+  const emojiBtn = Math.max(28, Math.min(44, Math.floor((columnW - 52) / 8))); // 8 buttons + "+" + padding <= column
+  const emojiBarW = emojiBtn * 8 + 36 + 16; // buttons + "+" + bar padding
+  const menuW = Math.min(300, columnW);
+  const columnLeft = (viewportW - columnW) / 2;
+  const menuLeft = columnLeft + (mine ? columnW - menuW : 0); // anchored to the message's own side
+  const emojiBarH = 60;
+  const gaps = 24; // two 12px gaps between bar / message / menu
+  const room = Math.max(300, viewportH - pad * 2 - emojiBarH - gaps);
+  const liftedMaxH = Math.round(Math.min(260, Math.max(72, room * 0.34)));
+  const menuMaxH = Math.round(room - liftedMaxH);
+  return {
+    pad, columnW, columnLeft, emojiBtn, emojiBarW, menuW, menuLeft,
+    align: mine ? ("end" as const) : ("start" as const),
+    emojiBarH, liftedMaxH, menuMaxH,
+    totalMaxH: pad * 2 + emojiBarH + gaps + liftedMaxH + menuMaxH,
+  };
+}

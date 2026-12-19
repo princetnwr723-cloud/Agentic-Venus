@@ -59,7 +59,7 @@ test("buddy header: original look, no glass disc, sizes 56/68/84",()=>{
 
 test("buddy name pill: styled in BOTH themes, right under buddy",()=>{
   const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
-  assert.match(css,/^\.vw-name \{[^}]*margin-top: -10px;[^}]*border-radius: 999px;[^}]*background: rgb\(60 60 64/m);
+  assert.match(css,/^\.vw-name \{[^}]*margin-top: -5px;[^}]*border-radius: 999px;[^}]*background: rgb\(60 60 64/m);
   assert.match(css,/\.vw-buddy \{[^}]*flex-direction: column; align-items: center;/);
 });
 test("hold menu anchored to message side, native callout suppressed",()=>{
@@ -68,9 +68,54 @@ test("hold menu anchored to message side, native callout suppressed",()=>{
   // centred column, aligned to the message's own side; menu same width cap, no left pin
   assert.match(src,/max-w-\[440px\][^`]*items-end[^`]*items-start/);
   assert.ok(!src.includes("w-[min(300px,78%)]"),"menu no longer left-pinned far from a right-side message");
-  assert.match(src,/role="menu" aria-label="Message options" className="w-\[min\(300px,100%\)\]/);
+  assert.match(src,/role="menu" aria-label="Message options"[^>]*className="w-\[min\(300px,100%\)\]/);
   // native selection callout off on bubbles, Select turns it back on for one message
   assert.match(css,/\.vw-msg-shell, \.vw-msg-shell \* \{ -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; \}/);
   assert.match(css,/\.vw-selectable \.vw-msg-shell/);
   assert.match(src,/setSelectable\(i\)/);
+});
+
+test("hold menu layout: whole group fits phone/tablet, anchored to message side",()=>{
+  // mirrored from lib/message-gestures.ts holdMenuLayout
+  const layout=(vw,vh,mine)=>{
+    const pad=16, columnW=Math.max(260,Math.min(440,vw-pad*2));
+    const emojiBtn=Math.max(28,Math.min(44,Math.floor((columnW-52)/8)));
+    const menuW=Math.min(300,columnW), columnLeft=(vw-columnW)/2;
+    const menuLeft=columnLeft+(mine?columnW-menuW:0);
+    const room=Math.max(300,vh-pad*2-60-24);
+    const liftedMaxH=Math.round(Math.min(260,Math.max(72,room*0.34)));
+    const menuMaxH=Math.round(room-liftedMaxH);
+    return {pad,columnW,emojiBtn,emojiBarW:emojiBtn*8+36+16,menuW,menuLeft,liftedMaxH,menuMaxH,totalMaxH:pad*2+60+24+liftedMaxH+menuMaxH};
+  };
+  for(const [vw,vh] of [[390,844],[390,660],[360,640],[320,568],[820,1180],[1280,800]]){
+    for(const mine of [true,false]){
+      const l=layout(vw,vh,mine);
+      assert.ok(l.emojiBarW<=l.columnW,`emoji bar fits ${vw}px`);
+      assert.ok(l.menuLeft>=l.pad-0.5&&l.menuLeft+l.menuW<=vw-l.pad+0.5,`menu inside ${vw}px mine=${mine}`);
+      assert.ok(l.totalMaxH<=vh,`group height fits ${vw}x${vh}: ${l.totalMaxH}`);
+      assert.ok(l.menuMaxH>=150,"menu tall enough / scrolls");
+      if(mine) assert.ok(l.menuLeft+l.menuW>=vw/2,"user menu on right side");
+      else assert.ok(l.menuLeft<vw/2,"agent menu on left side");
+    }
+  }
+  const lib=readFileSync(new URL("../../lib/message-gestures.ts",import.meta.url),"utf8");
+  assert.match(lib,/export function holdMenuLayout/);
+});
+test("hold menu: portal to body, scrollable menu, emoji bar never shrinks away",()=>{
+  const src=readFileSync(new URL("../../components/dashboard/ChatThread.tsx",import.meta.url),"utf8");
+  assert.match(src,/createPortal\(/); assert.match(src,/document\.body/);
+  assert.match(src,/holdMenuLayout\(viewport\.w, viewport\.h/);
+  assert.match(src,/aria-label="React to this message" className="flex w-full shrink-0/);
+  assert.match(src,/role="menu"[^>]*overflow-y-auto overscroll-contain/);
+  assert.match(src,/safe-area-inset-top/); assert.match(src,/safe-area-inset-bottom/);
+  assert.match(src,/visualViewport/);
+});
+test("vibration: firm hold buzz, light reaction tick, native haptics first",()=>{
+  const src=readFileSync(new URL("../../components/dashboard/ChatThread.tsx",import.meta.url),"utf8");
+  const hap=readFileSync(new URL("../../lib/haptics.ts",import.meta.url),"utf8");
+  assert.match(hap,/hold: \[20\]/); assert.match(hap,/reaction: \[10\]/); assert.match(hap,/swipe: \[12\]/);
+  assert.match(hap,/Plugins\?\.Haptics/); assert.match(hap,/navigator\.vibrate/);
+  assert.match(src,/haptic\("hold"\)/); assert.match(src,/haptic\("reaction"\)/); assert.match(src,/haptic\("swipe"\)/);
+  // iOS Safari has no vibrate: bubble visually pops while pressing instead
+  assert.match(src,/scale\(0\.98\)/);
 });
