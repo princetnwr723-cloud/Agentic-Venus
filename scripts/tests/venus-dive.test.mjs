@@ -171,3 +171,81 @@ test("step request matches the backend contract shape", () => {
   assert.equal(body.frame.mime, "image/jpeg");
   assert.equal(body.display.scaleFactor, 1.25);
 });
+
+test("live stream pipeline: latest frame wins, unchanged skipped, stale dropped", () => {
+  const pipe = core.createFramePipeline(core.SPEED_PROFILES.fast);
+  assert.equal(pipe.offer(0, null).accepted, true); // first frame
+  assert.equal(pipe.offer(200, 0.0001).accepted, false); // unchanged: never sent
+  assert.equal(pipe.offer(400, 0.05).accepted, true); // changed: replaces pending
+  const taken = pipe.take(450);
+  assert.equal(taken.seq, 3); // newest, not the queued older one
+  assert.equal(pipe.take(500), null); // nothing pending
+  // stale frame is dropped, not sent
+  pipe.offer(1000, 0.05);
+  const stale = pipe.take(1000 + core.SPEED_PROFILES.fast.staleFrameMs + 1);
+  assert.equal(stale.stale, true);
+  // forced frame (voice redirect) goes through even if unchanged-looking
+  assert.equal(pipe.offer(5000, 0, true).accepted, true);
+  assert.equal(pipe.take(5100).force, true);
+  const s = pipe.stats();
+  assert.equal(s.captured, 5);
+  assert.ok(s.droppedStale >= 2);
+  assert.equal(s.skippedUnchanged, 1);
+});
+
+test("live stream profiles: Fast captures faster than Balanced", () => {
+  assert.ok(core.SPEED_PROFILES.fast.captureFps >= 4);
+  assert.ok(core.SPEED_PROFILES.balanced.captureFps >= 1);
+  assert.ok(core.SPEED_PROFILES.fast.captureFps > core.SPEED_PROFILES.balanced.captureFps);
+});
+
+test("telemetry: measured fps and rolling latency", () => {
+  const t = core.createTelemetry();
+  for (let i = 0; i <= 10; i++) t.noteCapture(i * 200); // 5 fps for 2s
+  t.noteLatency(800); t.noteLatency(1000);
+  const snap = t.snapshot(2000);
+  assert.ok(snap.fps >= 4.5 && snap.fps <= 5.5, `fps ${snap.fps}`);
+  assert.equal(snap.latencyMs, 900);
+});
+
+test("live mic: state machine, Hinglish interrupt, voice intent", () => {
+  assert.equal(core.micTransition("off", "toggle_on"), "listening");
+  assert.equal(core.micTransition("listening", "interim"), "hearing");
+  assert.equal(core.micTransition("hearing", "final"), "listening");
+  assert.equal(core.micTransition("hearing", "silence"), "listening");
+  assert.equal(core.micTransition("listening", "toggle_off"), "off");
+  assert.equal(core.micTransition("listening", "denied"), "denied");
+  assert.equal(core.micTransition("denied", "toggle_on"), "denied");
+  assert.equal(core.isInterruptCommand("ruko, pehle ye karo"), true);
+  assert.equal(core.isInterruptCommand("band karo isko"), true);
+  assert.equal(core.isInterruptCommand("open chrome please"), false);
+  assert.deepEqual(core.voiceIntent("Chrome kholo", false), { kind: "command", text: "Chrome kholo" });
+  assert.equal(core.voiceIntent("pehle mail check karo", true).kind, "redirect");
+  assert.equal(core.voiceIntent("band karo", true).kind, "stop");
+  assert.equal(core.voiceIntent("  ", true).kind, "ignore");
+});
+
+test("step request carries live stream meta and redirect", () => {
+  const body = core.buildStepRequest({
+    command: "mail kholo", model: "fable-5.2", speed: "fast", step: 3,
+    frame: { width: 1280, height: 720, data: "abc" },
+    display: { width: 1920, height: 1080, scaleFactor: 1 },
+    history: [], stream: { frameSeq: 42, capturedAt: 123, changedRatio: 0.03 },
+    redirect: "pehle ye karo",
+  });
+  assert.equal(body.stream.live, true);
+  assert.equal(body.stream.frameSeq, 42);
+  assert.equal(body.redirect, "pehle ye karo");
+  assert.deepEqual(body.screen, { width: 1920, height: 1080 });
+});
+
+test("executor interrupt halts the batch but is not a full stop", async () => {
+  const ex = exec.createExecutor({ platform: "linux", bounds: { x: 0, y: 0, width: 100, height: 100 } });
+  ex.interrupt();
+  const r = await ex.executeBatch([{ type: "wait", ms: 1 }, { type: "wait", ms: 1 }]);
+  assert.equal(r.interrupted, true);
+  assert.equal(ex.stopped, false);
+  ex.clearInterrupt();
+  const ok = await ex.executeBatch([{ type: "wait", ms: 1 }]);
+  assert.equal(ok.ok, true);
+});

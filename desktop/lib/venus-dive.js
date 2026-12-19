@@ -19,9 +19,12 @@ const modelById = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
 
 // Speed first: Fast sends a smaller, lighter frame more often; Balanced trades a little speed
 // for a sharper picture when small text matters. intervalMs is the pause between loop steps.
+// Live stream: capture runs CONTINUOUSLY at captureFps whether or not a step is in flight, so
+// perception never waits for the model. Only changed frames are sent (frame-diff on top), and
+// only the LATEST frame is ever sent — a stale frame is dropped, never queued.
 const SPEED_PROFILES = {
-  fast: { id: "fast", label: "Fast", frameWidth: 1280, jpegQuality: 55, intervalMs: 300, diffSampleWidth: 160, maxSteps: 60, stepTimeoutMs: 30000 },
-  balanced: { id: "balanced", label: "Balanced", frameWidth: 1600, jpegQuality: 72, intervalMs: 650, diffSampleWidth: 192, maxSteps: 60, stepTimeoutMs: 30000 },
+  fast: { id: "fast", label: "Fast", frameWidth: 1280, jpegQuality: 55, intervalMs: 120, diffSampleWidth: 160, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 5, diffThreshold: 0.0015, staleFrameMs: 2500 },
+  balanced: { id: "balanced", label: "Balanced", frameWidth: 1600, jpegQuality: 72, intervalMs: 300, diffSampleWidth: 192, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 2, diffThreshold: 0.002, staleFrameMs: 4000 },
 };
 const speedProfile = (id) => SPEED_PROFILES[id] || SPEED_PROFILES.fast;
 
@@ -221,8 +224,108 @@ function batchActions(actions, contextText = "") {
   return batches;
 }
 
+// ---- live stream pipeline (pure): latest frame wins, stale frames die ----
+// Capture produces frames continuously; the step loop consumes them. This gate decides what
+// may be sent: a frame is sendable only if it is the newest captured, it changed enough since
+// the last SENT frame (or it is the first / a redirect forced a fresh look), and it is not
+// older than staleFrameMs when picked up. While a step is in flight, newer frames simply
+// replace the pending one — the queue depth is always at most 1.
+function createFramePipeline(profile) {
+  const p = profile || SPEED_PROFILES.fast;
+  let seq = 0;
+  let latest = null; // { seq, capturedAt, changedRatio, force }
+  let lastSentSeq = 0;
+  let sent = 0, droppedStale = 0, skippedUnchanged = 0;
+  return {
+    // Called by the capture loop for every captured frame. diffRatio vs previous capture.
+    offer(capturedAt, diffRatio, force = false) {
+      seq += 1;
+      const changed = force || diffRatio == null || diffRatio >= p.diffThreshold;
+      if (!changed) { skippedUnchanged += 1; return { seq, accepted: false, reason: "unchanged" }; }
+      if (latest && latest.seq > lastSentSeq) droppedStale += 1; // replaced before ever being sent
+      latest = { seq, capturedAt, changedRatio: diffRatio, force: Boolean(force) };
+      return { seq, accepted: true };
+    },
+    // Called by the step loop when it is free to think. Returns the frame meta to send or null.
+    take(now) {
+      if (!latest || latest.seq <= lastSentSeq) return null;
+      if (now - latest.capturedAt > p.staleFrameMs && !latest.force) {
+        droppedStale += 1;
+        const staleSeq = latest.seq;
+        latest = null;
+        return { stale: true, seq: staleSeq };
+      }
+      lastSentSeq = latest.seq;
+      sent += 1;
+      const out = { ...latest };
+      latest = null;
+      return out;
+    },
+    hasPending: () => Boolean(latest && latest.seq > lastSentSeq),
+    stats: () => ({ captured: seq, sent, droppedStale, skippedUnchanged }),
+  };
+}
+
+// Rolling latency (step round-trip) + measured capture fps, for the honest overlay readout.
+function createTelemetry(windowSize = 12) {
+  const latencies = [];
+  const captures = [];
+  return {
+    noteCapture(now) {
+      captures.push(now);
+      while (captures.length && now - captures[0] > 3000) captures.shift();
+    },
+    noteLatency(ms) {
+      if (Number.isFinite(ms) && ms >= 0) { latencies.push(ms); if (latencies.length > windowSize) latencies.shift(); }
+    },
+    snapshot(now) {
+      while (captures.length && now - captures[0] > 3000) captures.shift();
+      const fps = captures.length > 1 ? Math.round(((captures.length - 1) / Math.max(1, now - captures[0])) * 10000) / 10 : 0;
+      const latencyMs = latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null;
+      return { fps, latencyMs };
+    },
+  };
+}
+
+// ---- live mic (pure): state machine + Hinglish interrupt detection ----
+// States: off -> listening (continuous) -> hearing (interim words) -> listening ...
+// A final utterance while idle starts a dive; while working it REDIRECTS the dive.
+const MIC_STATES = ["off", "listening", "hearing", "unavailable", "denied"];
+function micTransition(state, event) {
+  const s = MIC_STATES.includes(state) ? state : "off";
+  switch (event) {
+    case "toggle_on": return s === "unavailable" || s === "denied" ? s : "listening";
+    case "toggle_off": return "off";
+    case "interim": return s === "listening" || s === "hearing" ? "hearing" : s;
+    case "final": return s === "hearing" || s === "listening" ? "listening" : s;
+    case "silence": return s === "hearing" ? "listening" : s;
+    case "unavailable": return "unavailable";
+    case "denied": return "denied";
+    case "error": return s === "off" ? "off" : "listening"; // recogniser auto-restarts while live
+    default: return s;
+  }
+}
+// Words that mean "stop / change direction" mid-task, English + Hinglish (Roman + Devanagari).
+const INTERRUPT_WORDS = [
+  "stop", "wait", "hold on", "pause", "cancel", "no no", "not that",
+  "ruko", "ruk jao", "rukjao", "band karo", "band kar", "mat karo", "nahi nahi",
+  "pehle ye", "pehle yeh", "usko chhodo", "chhodo", "रुको", "बंद करो", "मत करो", "पहले ये",
+];
+function isInterruptCommand(text) {
+  const t = " " + String(text || "").toLowerCase().replace(/[.,!?]/g, " ").replace(/\s+/g, " ") + " ";
+  return INTERRUPT_WORDS.some((w) => t.includes(" " + w + " ") || t.includes(" " + w));
+}
+// What a final utterance should do, given whether a dive is running.
+function voiceIntent(text, running) {
+  const clean = String(text || "").trim();
+  if (!clean) return { kind: "ignore" };
+  if (running && /^(stop|band karo|band kar|ruk jao|ruko|रुको|बंद करो)[.! ]*$/i.test(clean)) return { kind: "stop" };
+  if (running) return { kind: "redirect", text: clean, interrupt: isInterruptCommand(clean) };
+  return { kind: "command", text: clean };
+}
+
 // The JSON body for POST /api/venus-dive/step (backend built separately; this is the contract).
-function buildStepRequest({ command, model, speed, step, frame, display, history }) {
+function buildStepRequest({ command, model, speed, step, frame, display, history, stream, redirect }) {
   return {
     command: String(command || "").slice(0, 2000),
     model: modelById(model).id,
@@ -230,8 +333,17 @@ function buildStepRequest({ command, model, speed, step, frame, display, history
     step: Math.max(0, Math.round(Number(step) || 0)),
     coordinateSpace: 1000,
     display: display ? { width: display.width, height: display.height, scaleFactor: display.scaleFactor || 1 } : null,
-    frame: frame ? { mime: "image/jpeg", width: frame.width, height: frame.height, data: frame.data } : null,
+    screen: display ? { width: display.width, height: display.height } : null,
+    frame: frame ? { mime: "image/jpeg", mediaType: "image/jpeg", width: frame.width, height: frame.height, data: frame.data } : null,
     history: Array.isArray(history) ? history.slice(-12) : [],
+    // Live-stream meta: the server may ignore it; it proves which frame this is and how fresh.
+    stream: stream ? {
+      live: true,
+      frameSeq: Math.max(0, Math.round(Number(stream.frameSeq) || 0)),
+      capturedAt: Number(stream.capturedAt) || null,
+      changedRatio: Number.isFinite(stream.changedRatio) ? stream.changedRatio : null,
+    } : null,
+    redirect: redirect ? String(redirect).slice(0, 500) : null,
   };
 }
 
@@ -240,4 +352,6 @@ module.exports = {
   ACTION_TYPES, MAX_ACTIONS, KEY_ALLOWLIST, normaliseKey, isSafeKey,
   clampCoord, toScreenPoint, parseActions, safetyGate, RISKY_WORDS,
   frameDiff, batchActions, buildStepRequest,
+  createFramePipeline, createTelemetry, MIC_STATES, micTransition,
+  INTERRUPT_WORDS, isInterruptCommand, voiceIntent,
 };

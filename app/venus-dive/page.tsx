@@ -20,7 +20,7 @@ import "./venus-dive.css";
 export const metadata: Metadata = {
   title: "Venus Dive — give a command, watch it work on your PC",
   description:
-    "Venus Dive is the AgenticVenus desktop overlay for Windows and Mac. Type a command, watch it work in your real apps, approve anything that sends, deletes or pays, and stop it any time. Watch the demo and download the app.",
+    "Venus Dive is the AgenticVenus desktop overlay for Windows and Mac. Speak or type a command — it watches your screen live, listens live, works in your real apps, asks before anything that sends, deletes or pays, and stops any time. Watch the demo and download the app.",
   keywords: ["Venus Dive", "AI computer control", "AI desktop agent", "AgenticVenus", "Windows", "Mac"],
   alternates: { canonical: "/venus-dive" },
   openGraph: {
@@ -58,14 +58,14 @@ const STEPS = [
   {
     n: "Step 2",
     icon: <Keyboard size={24} />,
-    title: "Give one command",
-    body: "Open Venus Dive from the sidebar and type what you want done — “reply to Priya, invoice paid, receipt attached”. The overlay pill sits at the top centre of your screen and shows what it is doing, step by step.",
+    title: "Speak or type one command",
+    body: "Open Venus Dive from the sidebar and just say it — “reply to Priya, invoice paid, receipt attached” — or type it. The live mic keeps listening while it works, so you can redirect mid-task: “ruko, pehle ye karo”. The pill at the top centre shows live status, speed and what it is doing.",
   },
   {
     n: "Step 3",
     icon: <MousePointerClick size={24} />,
-    title: "Watch, approve, done",
-    body: "It works in your real apps while you watch. Anything that sends, deletes or pays waits for your approval, and STOP hands your computer straight back to you.",
+    title: "Watch live, approve, done",
+    body: "Venus Dive watches your screen as a continuous live stream (only the changed parts are sent, so it stays light) and works in your real apps while you watch. Anything that sends, deletes or pays waits for your approval, and STOP hands your computer straight back to you.",
   },
 ];
 
@@ -82,8 +82,8 @@ const SAFETY = [
   },
   {
     icon: <EyeOff size={24} />,
-    title: "Screenshots are not stored",
-    body: "To see your screen, Venus Dive takes one screenshot per step, sends it to the model you chose, and drops it. Frames are never saved to disk, a database or logs.",
+    title: "Live stream, nothing stored",
+    body: "Venus Dive watches continuously, but only the newest changed frame is ever sent to the model you chose — stale frames are dropped, never queued. Screen frames and mic audio are never saved to disk, a database or logs.",
   },
 ];
 
@@ -98,15 +98,19 @@ const FAQ = [
   },
   {
     q: "What permissions does it need?",
-    a: "On Mac, macOS will ask you to allow Screen Recording (so it can see the screen) and Accessibility (so it can click and type) for the AgenticVenus app. On Windows it runs as your normal user. You can revoke either permission in system settings at any time, and Venus Dive stops working the moment you do.",
+    a: "On Mac, macOS will ask you to allow Screen Recording (live screen), Accessibility (click and type) and Microphone (live mic) for the AgenticVenus app. On Windows it runs as your normal user and asks once for the microphone. Revoke any permission in system settings at any time and that part stops working immediately.",
   },
   {
-    q: "Are my screenshots stored anywhere?",
-    a: "No. Each step sends one screenshot to the model you chose and then discards it. Frames are not written to disk, a database or logs on our side. Your chosen AI provider's own data terms apply to what it receives, the same as any chat with a screenshot.",
+    q: "Is my screen or voice stored anywhere?",
+    a: "No. The live stream sends only the newest changed frame to the model you chose and discards it; mic audio is recognised into text and never stored by us. Nothing is written to disk, a database or logs on our side. Your chosen AI provider's own data terms apply to what it receives.",
   },
   {
     q: "What if it gets stuck or does the wrong thing?",
     a: "Tap STOP in the overlay pill and it lets go instantly. It also pauses by itself for approval before anything that sends, deletes or pays, and it will say it is stuck rather than guess. If a task keeps going wrong, it is usually the model — try the other recommended one.",
+  },
+  {
+    q: "How live is it, really?",
+    a: "The screen is captured continuously (up to about 5 frames a second in Fast mode) and the mic listens continuously when you switch it on. To stay fast and light, only the newest frame that actually changed is sent to the model — old frames are dropped, never queued — and speaking mid-task cancels the current step and redirects it. The overlay shows the measured frame rate and reply time live. It is a continuous stream with changed-region sending, not a stored video.",
   },
   {
     q: "Can the website control my PC?",
@@ -142,9 +146,10 @@ export default function VenusDivePage() {
             Say it. Venus Dive <em>does it on your PC.</em>
           </h1>
           <p className="vd-sub">
-            One command, and the overlay at the top of your screen gets to work in your real apps —
-            opening, typing, filing, drafting — while you watch every step. It asks before anything
-            that sends, deletes or pays, and STOP is always one tap away.
+            Speak or type one command. Venus Dive watches your screen live, listens live, and gets
+            to work in your real apps — opening, typing, filing, drafting — while you watch every
+            step. Redirect it mid-task just by speaking. It asks before anything that sends,
+            deletes or pays, and STOP is always one tap away.
           </p>
           <div className="vd-hero-btns">
             <DownloadButton href={dl.windows} label="Download for Windows" primary />
@@ -163,7 +168,7 @@ export default function VenusDivePage() {
 
         <section className="vd-sec" id="how">
           <h2>How it works</h2>
-          <p className="vd-lead">No new workflow to learn. If you can type the instruction, Venus Dive can follow it on your screen.</p>
+          <p className="vd-lead">No new workflow to learn. If you can say the instruction — English or Hinglish — Venus Dive can follow it on your screen, live.</p>
           <div className="vd-steps">
             {STEPS.map((s) => (
               <article key={s.title} className="vd-card">

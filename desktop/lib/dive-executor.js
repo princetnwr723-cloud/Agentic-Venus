@@ -165,6 +165,7 @@ function runFixed(spawnImpl, file, args, stdinText) {
 // screen pixels; shell = Electron shell (openExternal). spawnImpl is injectable for tests.
 function createExecutor({ platform = process.platform, bounds = null, shell = null, spawnImpl = spawn } = {}) {
   let stopped = false;
+  let interrupted = false; // voice redirect: halt this batch, but the dive itself continues
   async function execute(action) {
     if (stopped) return { ok: false, error: "Stopped.", stopped: true };
     if (!action || typeof action.type !== "string") return { ok: false, error: "Bad action." };
@@ -209,6 +210,7 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
   async function executeBatch(actions, { gapMs = 90, onAction } = {}) {
     for (const action of actions || []) {
       if (stopped) return { ok: false, error: "Stopped.", stopped: true };
+      if (interrupted) return { ok: false, error: "Redirected.", interrupted: true };
       if (onAction) onAction(action);
       const r = await execute(action);
       if (!r.ok) return r;
@@ -217,7 +219,14 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
     return { ok: true };
   }
 
-  return { execute, executeBatch, stop: () => { stopped = true; }, get stopped() { return stopped; } };
+  return {
+    execute, executeBatch,
+    stop: () => { stopped = true; },
+    interrupt: () => { interrupted = true; },
+    clearInterrupt: () => { interrupted = false; },
+    get stopped() { return stopped; },
+    get interrupted() { return interrupted; },
+  };
 }
 
 module.exports = { createExecutor, validateOpenTarget, validatePoint, buildMacArgs, buildWinScript, escapeSendKeys, winSendKeysFor, KNOWN_APPS };

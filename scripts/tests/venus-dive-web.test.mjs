@@ -81,7 +81,9 @@ test("page: hero, labelled demo, verbatim model copy, safety, FAQ, metadata, dow
   assert.match(page, /Download for Mac/);
   assert.match(page, /Approval before it matters/);
   assert.match(page, /STOP, any time/);
-  assert.match(page, /Screenshots are not stored/);
+  assert.match(page, /Live stream, nothing stored/);
+  assert.match(page, /live mic/i);
+  assert.match(page, /How live is it/);
   assert.match(page, /Screen Recording/);
   assert.match(page, /How it works/);
   // no verified-availability claim for the recommended models

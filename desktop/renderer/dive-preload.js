@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("venusDive", {
     speed: o && o.speed === "balanced" ? "balanced" : "fast",
   }),
   stop: () => ipcRenderer.invoke("dive:stop"),
+  // Live mic redirect while working: new spoken instruction, dive keeps running.
+  redirect: (text) => ipcRenderer.invoke("dive:redirect", String(text || "").slice(0, 500)),
   close: () => ipcRenderer.invoke("dive:close"),
   // Answer the confirm card: true = go ahead with the risky step, false = skip/stop it.
   confirm: (approved) => ipcRenderer.invoke("dive:confirm", Boolean(approved)),

@@ -21,6 +21,8 @@ export type DiveStepValue = {
   history: string[];
   screen: { width: number; height: number } | null;
   step: number;
+  stream: { live: boolean; frameSeq: number } | null;
+  redirect: string | null;
 };
 export type DiveStepResult = {
   status: DiveStatus;
@@ -50,6 +52,7 @@ export function buildDivePrompt(input: {
   history?: string[];
   screen?: { width: number; height: number } | null;
   step?: number;
+  redirect?: string | null;
 }): { system: string; user: string };
 export function parseDiveReply(text: string): DiveStepResult;
 export function applyDiveSafetyGate(result: DiveStepResult): DiveStepResult;

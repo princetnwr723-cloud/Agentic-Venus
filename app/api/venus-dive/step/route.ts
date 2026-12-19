@@ -40,7 +40,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     endpoint: "POST /api/venus-dive/step",
-    accepts: { command: "string", frame: "base64 JPEG (one screenshot)", model: "string", history: "array", provider: "optional", apiKey: "optional, vault reference ok", screen: "optional {width,height}" },
+    accepts: { command: "string", frame: "base64 JPEG (newest frame of the live screen stream)", stream: "optional {live, frameSeq}", redirect: "optional spoken mid-task instruction", model: "string", history: "array", provider: "optional", apiKey: "optional, vault reference ok", screen: "optional {width,height}" },
     returns: { status: "working|needs_approval|done|stuck|blocked", annotation: "string", actions: "array, coords 0..1000" },
     frameStored: false,
   });
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     if (!checked.ok) {
       return NextResponse.json({ error: checked.error, code: checked.code }, { status: checked.status });
     }
-    const { command, frame, mediaType, model, provider, apiKey, history, screen, step } = checked.value;
+    const { command, frame, mediaType, model, provider, apiKey, history, screen, step, redirect } = checked.value;
 
     if (!provider || !PROVIDERS.some((p) => p.id === provider)) {
       return NextResponse.json(
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
 
     await assertTokens(String(body.uid));
 
-    const { system, user } = buildDivePrompt({ command, history, screen, step });
+    const { system, user } = buildDivePrompt({ command, history, screen, step, redirect });
     const messages: ChatMsg[] = [
       { role: "system", content: system },
       { role: "user", content: user, image: { mediaType, data: frame } },

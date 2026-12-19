@@ -1,7 +1,8 @@
 # Venus Dive — Skydive analysis + hamara jawab (19 Dec 2026)
 
-> Sach pehle: Venus Dive abhi **ban raha hai** (desktop + web page parallel work me hai).
-> Ye doc analysis, architecture aur roadmap hai — live feature ka dawa nahi.
+> Sach pehle: Venus Dive desktop overlay + web page ban chuka hai; **live video stream + live mic**
+> 19 Dec 2026 ko add hua (neeche section 7). Asli PC par naapa test abhi baki hai —
+> speed ka dawa tabhi hoga jab eval number hoga.
 > Prince ka order: "Skydive analysis best-to-best" + "live taiyaari tak sab ko ten by ten".
 
 ## 1. ChatGPT Skydive kya hai (analysis)
@@ -89,4 +90,43 @@ Skydive **live video** hai. Venus Dive ka realistic rasta beech ka hai:
 
 - ✅ "Windows + Mac dono par, apne plan/key par, Hinglish me bolo, bhejne se pehle approval."
 - ❌ "Skydive se tez" / "10× faster" — jab tak apna eval number na ho.
-- ❌ "Live video" — jab tak sach me live video na ho; abhi frame-diff hai, wahi bolo.
+- ⚠️ "Live video" — ab continuous capture stream hai (Fast ~5 fps, Balanced ~2 fps) jisme
+  sirf newest changed frame bheja jata hai. Sahi bayan: **"live stream, changed-region
+  sending"**. Skydive jaisi raw video-to-model pipeline ka dawa mat karo.
+
+
+## 7. Live stream + live mic (19 Dec 2026)
+
+Prince ka order: "mic aur video live stream hogi ab humare me bhi, polish karo."
+
+**Live video stream (desktop/main.js + desktop/lib/venus-dive.js):**
+- Capture loop apni clock par **lagatar** chalta hai — Fast ~5 fps, Balanced ~2 fps —
+  model ke jawab ka wait kabhi nahi karta. Dekhna aur sochna overlap hote hain.
+- Har frame par frame-diff: **sirf badla hua newest frame** bheja jata hai.
+  Pipeline (`createFramePipeline`) ki queue depth hamesha ≤1 hai — purana frame
+  queue nahi hota, drop ho jata hai (latest-frame-wins). Stale frame
+  (Fast 2.5s / Balanced 4s se purana) kabhi send nahi hota.
+- Step request pipelined hai: voice redirect ya STOP par in-flight request
+  **abort** hoti hai, purana jawab generation check se discard — uspar action
+  kabhi nahi chalta. Network drop par backoff ke saath reconnect (3 try).
+- Capture fail ho to chhoti size me retry, lagatar fail par saaf error + permission hint.
+- Overlay me **LIVE badge + measured fps + measured jawab latency (ms)** dikhta hai —
+  number wahi jo machine par naapa gaya, banaya hua nahi.
+
+**Live mic (desktop/renderer/dive.html):**
+- Mic toggle = **continuous listening**: interim shabdon live pill me dikhte hain
+  (waveform ke saath), final utterance par kaam shuru.
+- Kaam ke **beech me bolna = redirect**: "ruko, pehle ye karo" current step cancel
+  karke nayi disha deta hai; sirf "stop / band karo / ruko" bolne se dive rukta hai.
+  Hinglish ke liye recogniser `en-IN` par chalta hai; Devanagari stop-words bhi pehchane jate hain.
+- Recogniser khud restart hota hai (silence/network ke baad), permission deny ho to
+  saaf message + help. **Audio kabhi store nahi hota.** Ctrl/Cmd+M = mic toggle.
+
+**Polish:** neele logo se milta pill, state ke hisaab se rang (listening hara,
+working neela, approval amber), LIVE badge, fps/latency/model/mic chips,
+smooth transitions. Safety wahi: send/delete/pay par approval, password/OTP
+type blocked, Esc×2 / STOP hamesha.
+
+**Rating (design par, naapa test baki):** speed design 7.5 → **8.5**, bol kar kaam
+7.5 → **8.5**, polish 8 → **8.5**. Kul design rating ~**8/10** (Skydive 8.5 speed/polish
+me aage, hum Windows/keemat/model-azaadi me aage). Asli number Prince ke PC test ke baad.
