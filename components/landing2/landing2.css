@@ -342,6 +342,13 @@
 }
 @media (max-width: 720px) {
   .l2-wrap { padding: 0 16px; }
+  /* brand + Download + burger must fit 390px without squeezing the name */
+  .l2-nav-in { gap: 10px; }
+  .l2-brand { flex: 0 0 auto; white-space: nowrap; }
+  .l2-brand img { flex: 0 0 auto; }
+  .l2-nav-right { gap: 6px; flex: 0 0 auto; }
+  .l2-nav-right .l2-pill { padding: 0 16px; }
+  .l2-burger { flex: 0 0 auto; }
   .l2-foot { padding-left: 16px; padding-right: 16px; }
   .l2-hero { padding-top: 48px; }
   .l2-win { grid-template-columns: 1fr; height: 520px; }

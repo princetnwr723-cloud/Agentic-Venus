@@ -206,3 +206,25 @@ test("safety gate: send/delete/pay needs approval, credentials are blocked", () 
   assert.deepEqual(asked.actions, []);
   assert.equal(asked.approval.proposed.length, 1);
 });
+
+test("mobile header: brand never covered or cut (Prince's live screenshot, 19 Dec)", () => {
+  const css = read("app/venus-dive/venus-dive.css");
+  // header in its own layer above the hero glow, solid background
+  assert.match(css, /\.vd-head \{[^}]*position: relative; z-index: 10;/, "header layered above hero");
+  assert.match(css, /\.vd-head \{[^}]*background: rgb\(var\(--c-bg\)\)/, "header solid background");
+  // brand cannot shrink or wrap: full "AgenticVenus" always visible
+  assert.match(css, /\.vd-brand \{[^}]*flex: 0 0 auto; white-space: nowrap;/, "brand no shrink/wrap");
+  assert.match(css, /\.vd-brand img \{ width: 34px; height: 34px; flex: 0 0 auto;/, "brand logo fixed size");
+  // hero glow must not overlap the header, and no blur filter (iOS black tile)
+  assert.match(css, /\.vd-hero::before \{[^}]*inset: 0 0 auto;/, "glow starts below header");
+  assert.doesNotMatch(css, /\.vd-hero::before \{[^}]*filter: blur/, "no blur filter on glow");
+  assert.doesNotMatch(css, /inset: -60px/, "glow never reaches into header");
+  // box-sizing so wrap padding cannot push content past 390px
+  assert.match(css, /\.vd \*, \.vd \*::before, \.vd \*::after \{ box-sizing: border-box; \}/, "border-box everywhere");
+  // translate host fully off-screen, never a black box over the header
+  const globals = read("app/globals.css");
+  assert.match(globals, /#av-translate-host \{ position: fixed; left: -9999px; top: -9999px;/, "translate host off-screen");
+  // landing header: same fit protection at 390px
+  const landing = read("components/landing2/landing2.css");
+  assert.match(landing, /\.l2-brand \{ flex: 0 0 auto; white-space: nowrap; \}/, "landing brand no squeeze");
+});
