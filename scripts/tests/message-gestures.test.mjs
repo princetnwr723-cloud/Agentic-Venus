@@ -56,3 +56,21 @@ test("buddy header: original look, no glass disc, sizes 56/68/84",()=>{
   assert.match(ui,/small: 56, medium: 68, large: 84/);
   assert.match(header,/vw-name/);
 });
+
+test("buddy name pill: styled in BOTH themes, right under buddy",()=>{
+  const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
+  assert.match(css,/^\.vw-name \{[^}]*margin-top: -10px;[^}]*border-radius: 999px;[^}]*background: rgb\(60 60 64/m);
+  assert.match(css,/\.vw-buddy \{[^}]*flex-direction: column; align-items: center;/);
+});
+test("hold menu anchored to message side, native callout suppressed",()=>{
+  const src=readFileSync(new URL("../../components/dashboard/ChatThread.tsx",import.meta.url),"utf8");
+  const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
+  // centred column, aligned to the message's own side; menu same width cap, no left pin
+  assert.match(src,/max-w-\[440px\][^`]*items-end[^`]*items-start/);
+  assert.ok(!src.includes("w-[min(300px,78%)]"),"menu no longer left-pinned far from a right-side message");
+  assert.match(src,/role="menu" aria-label="Message options" className="w-\[min\(300px,100%\)\]/);
+  // native selection callout off on bubbles, Select turns it back on for one message
+  assert.match(css,/\.vw-msg-shell, \.vw-msg-shell \* \{ -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; \}/);
+  assert.match(css,/\.vw-selectable \.vw-msg-shell/);
+  assert.match(src,/setSelectable\(i\)/);
+});

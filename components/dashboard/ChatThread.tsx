@@ -64,7 +64,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
         role="article"
         aria-label={label}
         tabIndex={0}
-        className="relative outline-none focus-visible:ring-1 focus-visible:ring-gold/60 rounded-[22px]"
+        className="vw-msg-shell relative outline-none focus-visible:ring-1 focus-visible:ring-gold/60 rounded-[22px]"
         style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: drag.current?.horizontal ? "none" : "transform 180ms ease" }}
         onPointerDown={(e) => {
           if (interactive(e) || (e.pointerType === "mouse" && e.button !== 0)) return;
@@ -187,6 +187,7 @@ export default function ChatThread({
   useAvatarStore();
   const [copied, setCopied] = useState<number | null>(null);
   const [menu, setMenu] = useState<MenuState>(null);
+  const [selectable, setSelectable] = useState<number | null>(null); // message index whose text selection is turned back on (menu > Select)
   const [moreEmoji, setMoreEmoji] = useState(false);
   const [localReactions, setLocalReactions] = useState<Record<number, string | undefined>>({});
   const reactionOf = (m: ChatMessage) => (m.at in localReactions ? localReactions[m.at] : m.reaction);
@@ -327,9 +328,13 @@ export default function ChatThread({
           if (a === "reply") onReply?.(replyPreview(plainText), m.at);
           else if (a === "copy") { navigator.clipboard?.writeText(plainText); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); }
           else if (a === "select") {
-            const host = root.current?.querySelector(`[data-msg="${i}"]`);
-            const sel = window.getSelection();
-            if (host && sel) { const r = document.createRange(); r.selectNodeContents(host); sel.removeAllRanges(); sel.addRange(r); }
+            // bubbles suppress native selection so hold shows only our menu; Select turns it back on for this message
+            setSelectable(i);
+            requestAnimationFrame(() => {
+              const host = root.current?.querySelector(`[data-msg="${i}"] .vw-msg-shell`);
+              const sel = window.getSelection();
+              if (host && sel) { const r = document.createRange(); r.selectNodeContents(host); sel.removeAllRanges(); sel.addRange(r); }
+            });
           }
           else if (a === "share") {
             if (navigator.share) void navigator.share({ text: plainText }).catch(() => { /* sheet dismissed */ });
@@ -347,7 +352,7 @@ export default function ChatThread({
         const baseSegs = !card && isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
         const segs: Array<Seg | ShopPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece> => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
         return (
-          <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+          <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"} ${selectable === i ? "vw-selectable" : ""}`}>
             {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
             <MessageShell
               label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
@@ -476,9 +481,11 @@ export default function ChatThread({
               };
               return (
               <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-[6px]" role="presentation" onClick={() => setMenu(null)}>
-                <div className="vw-lift mx-auto flex min-h-full w-full max-w-[560px] flex-col justify-center gap-3 px-4 py-8" onClick={(e) => e.stopPropagation()}>
+                {/* one centred column: emoji bar, lifted message and menu stay together, anchored to the message's own side —
+                    a right-side "Hlo" gets its menu right under it, never far away on the left */}
+                <div className={`vw-lift mx-auto flex min-h-full w-full max-w-[440px] flex-col justify-center gap-3 px-4 py-8 ${m.role === "user" ? "items-end" : "items-start"}`} onClick={(e) => e.stopPropagation()}>
                   {/* reaction pill above the lifted message, like Muse */}
-                  <div role="group" aria-label="React to this message" className="flex items-center justify-between gap-1 rounded-full bg-panel2 px-3 py-2 shadow-panel">
+                  <div role="group" aria-label="React to this message" className="flex w-full items-center justify-between gap-1 rounded-full bg-panel2 px-3 py-2 shadow-panel">
                     {REACTIONS.map((emoji) => (
                       <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
                         className={`vw-react-btn flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
@@ -487,7 +494,7 @@ export default function ChatThread({
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-panel text-muted transition-colors hover:text-ink"><Plus size={20} /></button>
                   </div>
                   {moreEmoji && (
-                    <div role="group" aria-label="More reactions" className="flex flex-wrap items-center gap-1 rounded-[26px] bg-panel2 px-3 py-2 shadow-panel">
+                    <div role="group" aria-label="More reactions" className="flex w-full flex-wrap items-center gap-1 rounded-[26px] bg-panel2 px-3 py-2 shadow-panel">
                       {MORE_REACTIONS.map((emoji) => (
                         <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
                           className={`vw-react-btn flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
@@ -495,11 +502,11 @@ export default function ChatThread({
                     </div>
                   )}
                   {/* the message itself, lifted */}
-                  <div className={`max-h-[42vh] overflow-y-auto rounded-[28px] px-5 py-4 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me ml-auto w-fit max-w-[88%] text-white" : "vw-bot w-full text-ink"}`}>
+                  <div className={`max-h-[42vh] overflow-y-auto rounded-[28px] px-5 py-4 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me w-fit max-w-[88%] text-white" : "vw-bot w-full text-ink"}`}>
                     <Markdown text={plainText} />
                   </div>
-                  {/* menu card below, left aligned like the reference */}
-                  <div role="menu" aria-label="Message options" className="w-[min(300px,78%)] rounded-[32px] bg-panel2 p-2 shadow-panel">
+                  {/* menu card below the message, same side as the message (right for yours, left for the agent's) */}
+                  <div role="menu" aria-label="Message options" className="w-[min(300px,100%)] rounded-[32px] bg-panel2 p-2 shadow-panel">
                     {primary.map(row)}
                     {extra.length > 0 && <div className="mx-3 my-1.5 border-t border-line" aria-hidden="true" />}
                     {extra.map(row)}
