@@ -201,7 +201,7 @@ export default function MeetingIsland() {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat,0px)+150px)] z-[45] flex justify-center px-3 md:justify-end md:px-5" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat,0px)+96px)] z-[45] flex justify-center px-3 md:justify-end md:px-5" role="status" aria-live="polite">
       <style>{CSS}</style>
       <div key={m.botId} data-state={m.status} className="mi-card pointer-events-auto relative w-full max-w-md md:max-w-sm overflow-hidden rounded-2xl border border-line bg-panel shadow-xl">
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 py-2.5 pl-3.5 pr-9 text-left">

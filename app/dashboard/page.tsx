@@ -49,6 +49,7 @@ import {
   extractCommands, normSite, readJson, type Cmd, type PcSession,
 } from "@/lib/dashboard/helpers";
 import Sidebar from "@/components/dashboard/Sidebar";
+import LoadingScreen from "../loading";
 import ChatThread from "@/components/dashboard/ChatThread";
 import ChatHeader from "@/components/dashboard/ChatHeader";
 import { closeDrawer, useDrawer } from "@/lib/mobile-ui";
@@ -1949,7 +1950,7 @@ export default function DashboardPage() {
     } finally { setRunningRoutineId(null); }
   }
 
-  if (authLoading || !user) return <div className="flex h-dvh w-full items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
+  if (authLoading || !user) return <LoadingScreen />;
 
   const session: PcSession = activeChat ? sessions[activeChat.id] ?? EMPTY_SESSION : EMPTY_SESSION;
   const activeSandboxId = activeChat?.pcSandboxId ?? null;
@@ -1984,7 +1985,7 @@ export default function DashboardPage() {
           {pcMessage && <div className="vw-note flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
 
           {!chatsLoaded ? (
-            <div className="flex flex-1 flex-col items-center px-4 pt-[calc(var(--sat)+150px)] sm:px-6" role="status" aria-label="Loading your chats">
+            <div className="flex flex-1 flex-col items-center px-4 pt-[calc(var(--sat)+96px)] sm:px-6" role="status" aria-label="Loading your chats">
               <div className="w-full max-w-[820px] space-y-5" aria-hidden="true">
                 <div className="h-16 w-[62%] animate-pulse rounded-[22px] bg-panel2" />
                 <div className="ml-auto h-14 w-[48%] animate-pulse rounded-[22px] bg-panel2" />

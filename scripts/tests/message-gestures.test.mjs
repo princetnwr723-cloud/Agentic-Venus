@@ -47,14 +47,14 @@ test("reaction toggle: same emoji removes, different replaces",()=>{
   assert.equal(toggle("🔥","🔥"),undefined);
   assert.equal(toggle("🔥","❤️"),"❤️");
 });
-test("buddy header: original look, no disc, sizes 56/68/84",()=>{
+test("buddy header: dynamic island pill, buddy sizes scale",()=>{
   const header=readFileSync(new URL("../../components/dashboard/ChatHeader.tsx",import.meta.url),"utf8");
   const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
   const ui=readFileSync(new URL("../../lib/mobile-ui.ts",import.meta.url),"utf8");
   assert.ok(!header.includes("vw-buddy-disc"));
   assert.ok(!css.includes("vw-buddy-disc"));
   assert.match(ui,/small: 56, medium: 68, large: 84/);
-  assert.match(header,/vw-name/);
+  assert.match(header,/vw-island/); assert.match(header,/small: 34, medium: 40, large: 46/);
 });
 
 test("buddy name pill: styled in BOTH themes, right under buddy",()=>{

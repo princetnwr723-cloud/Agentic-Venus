@@ -24,7 +24,7 @@ const btnGold = "rounded-lg bg-gold px-4 py-2 text-sm font-medium text-black hov
 const btnGhost = "rounded-lg border border-line px-3 py-2 text-sm text-ink hover:bg-panel2 disabled:opacity-50";
 const ICON = { skill: Sparkles, agent: Bot, automation: Zap } as const;
 type Tab = "apps" | "bots" | "skills" | "routines";
-const TABS: Array<[Tab, string]> = [["apps", "Apps"], ["bots", "Coworkers"], ["skills", "Skills"], ["routines", "Routines"]];
+const TABS: Array<[Tab, string]> = [["bots", "Bots"], ["skills", "Skills"], ["apps", "Apps"], ["routines", "Routines"]];
 const KIND_OF: Record<Exclude<Tab, "apps">, ListingKind> = { bots: "agent", skills: "skill", routines: "automation" };
 const LOGO_SLUG: Record<string, string> = { google: "gmail", microsoft: "outlook", github_oauth: "github", notion_oauth: "notion", x: "twitter", meta: "facebook" };
 const logoOf = (id: string) => `https://logos.composio.dev/api/${LOGO_SLUG[id] ?? id}`;
@@ -244,7 +244,7 @@ export default function MarketplaceHub() {
           <p className="mt-16 text-center text-sm text-muted">Nothing matches. Try another word, or share your own.</p>
         ) : (
           <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4">
-            {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => router.push(`/marketplace/${encodeURIComponent(l.id)}`)} />)}
+            {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => router.push(`/marketplace/${encodeURIComponent(l.id)}`)} onAdd={() => openListing(l)} />)}
           </div>
         )}
         {tab !== "apps" && shown.length > limit && <button onClick={() => setLimit(limit + 24)} className={`${btnGhost} mx-auto mt-8 block rounded-full`}>Show more ({shown.length - limit} left)</button>}
@@ -268,23 +268,29 @@ export default function MarketplaceHub() {
   );
 }
 
-function Card({ l, onOpen }: { l: Listing; onOpen: () => void }) {
+function Card({ l, onOpen, onAdd }: { l: Listing; onOpen: () => void; onAdd: () => void }) {
   const Icon = ICON[l.kind];
   const gated = l.kind === "agent" && !!l.agent?.requires?.length;
   return (
-    <button onClick={onOpen} className="group text-left" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 260px" }}>
+    <div onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}
+      className="group cursor-pointer text-left" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 260px" }}>
       <div className="relative flex aspect-[1/0.95] items-center justify-center overflow-hidden rounded-3xl transition-transform duration-200 group-hover:-translate-y-1" style={{ background: gradientArt(l.name), contain: "paint" }}>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.18]" style={{ backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")" }} />
-        {l.kind === "agent"
-          ? <div className="relative flex flex-col items-center gap-2 px-3 text-center"><BotAvatar color={((l.color as AvatarColor) || "teal") as AvatarColor} size={64} /><span className="text-lg font-semibold text-white drop-shadow">{l.name}</span></div>
-          : <span className="relative px-4 text-center text-xl font-semibold leading-tight text-white drop-shadow sm:text-2xl">{l.name}</span>}
+        <div className="relative flex flex-col items-center gap-2 px-3 text-center">
+          <BotAvatar color={((l.color as AvatarColor) || "teal") as AvatarColor} size={l.kind === "agent" ? 64 : 48} />
+          <span className={`${l.kind === "agent" ? "text-lg" : "text-xl sm:text-2xl"} font-semibold leading-tight text-white drop-shadow`}>{l.name}</span>
+        </div>
+        <button onClick={(e) => { e.stopPropagation(); onAdd(); }} aria-label={`Add ${l.name}`}
+          className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-bg shadow-lg transition-transform hover:scale-105">
+          <Plus size={13} /> Add
+        </button>
         {l.fresh && <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-bg">New</span>}
         <span className="absolute bottom-3 right-3 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium text-white">{l.category}</span>
         {gated && <span className="absolute bottom-3 left-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white" title="Needs apps connected"><Plug size={14} /></span>}
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-faint"><Icon size={12} /> {KIND_LABEL[l.kind]}{l.official ? <span className="flex items-center gap-1 normal-case tracking-normal text-avatar-teal"><ShieldCheck size={11} /> Official</span> : <span className="normal-case tracking-normal">Community</span>}</div>
       <p className="mt-1 line-clamp-2 text-sm text-muted">{gated ? `Needs ${l.agent!.requires!.map(connectorLabel).join(", ")}. ` : ""}{l.tagline}</p>
-    </button>
+    </div>
   );
 }
 

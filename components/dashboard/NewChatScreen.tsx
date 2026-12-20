@@ -80,7 +80,7 @@ export default function NewChatScreen({
   return (
     <div ref={wrap} className="vw-hero flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
       <div className="vw-glow" aria-hidden="true" />
-      <div className="flex flex-col items-center justify-center px-6 pb-4 pt-[calc(var(--sat)+156px)] text-center md:pb-6">
+      <div className="flex flex-col items-center justify-center px-6 pb-4 pt-[calc(var(--sat)+100px)] text-center md:pb-6">
         <h1 className="vw-hero-h rise text-ink" style={{ animationDelay: "80ms" }}>
           {greeting}
         </h1>

@@ -3,14 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read=(p)=>readFileSync(new URL("../../"+p,import.meta.url),"utf8");
 
-test("sidebar: Chats pill is phone-only, never overlaps the brand on tablet/PC",()=>{
+test("sidebar: icon rail + coworkers list, no brand overlap",()=>{
   const s=read("components/dashboard/Sidebar.tsx");
-  assert.match(s,/Chats[\s\S]{0,0}/); // label exists
-  assert.match(s,/z-30 flex items-center gap-2 rounded-full px-4 py-2\.5 text-sm text-ink md:hidden/);
-  assert.match(s,/md:w-\[264px\] lg:w-\[300px\]/);
-  assert.match(s,/className="vs-user" title=\{label\}/);
+  assert.match(s,/vs-rail/); assert.match(s,/Connect apps/);
   const css=read("components/dashboard/workspace.css");
-  assert.match(css,/\.vs-user \{[^}]*text-overflow: ellipsis/);
+  assert.match(css,/\.vs-shell \{[^}]*width: 332px/);
+  assert.match(css,/@media \(min-width: 1024px\) \{ \.vs-shell \{ width: 356px/);
 });
 
 test("sidebar: loading shows skeletons, not 'No coworkers yet'",()=>{
@@ -28,7 +26,7 @@ test("chat header: backdrop covers buddy + name pill, scroll padding clears it",
   assert.match(css,/\.vw-scroll \{ padding-top: calc\(var\(--sat\) \+ 142px\)/);
   const h=read("components/dashboard/ChatHeader.tsx");
   assert.ok(!h.includes("vw-buddy-disc"));
-  assert.match(h,/vw-name/);
+  assert.match(h,/vw-island/);
 });
 
 test("messages: user right, agent left, no stray offset, dots mouse-only",()=>{

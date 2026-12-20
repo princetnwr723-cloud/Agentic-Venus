@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Bell, Clock, Globe, KeyRound, Layers, Map, Plug, Sparkles, Users } from "lucide-react";
+import { Activity, Bell, ChevronDown, Clock, Globe, KeyRound, Layers, Map, Plug, Sparkles, Users } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
-import { BUDDY_SIZES, openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
+import { openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
+import "@/components/dashboard/workspace.css";
 import { useHeaderButtons } from "@/lib/header-prefs";
 
 /** Every tool that used to live behind the three dots. The Profile page lists them and sends "venus:tool" with the key. */
@@ -54,7 +55,9 @@ export default function ChatHeader({
   const busy = useAnyActivity();
   const isMobile = useIsMobile();
   const sidebarHidden = useSidebarHidden();
-  const buddyPx = BUDDY_SIZES[useBuddySize()];
+  // the buddy lives inside the dynamic-island pill now: the Buddy size
+  // setting still applies, scaled to the pill (small / medium / large)
+  const buddyPx = { small: 34, medium: 40, large: 46 }[useBuddySize()];
   const headerKeys = useHeaderButtons();
   useAvatarStore();
   useDashFlag();
@@ -103,9 +106,15 @@ export default function ChatHeader({
           <button type="button" onClick={() => (isMobile ? openDrawer() : toggleSidebar())} aria-label={sidebarHidden ? "Show sidebar" : "Chats"} aria-expanded={!sidebarHidden} title={sidebarHidden ? "Show sidebar" : "Full-screen chat"} className="vw-orb press">
             <span className="vw-lines" />
           </button>
-          <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
-            <BotAvatar color={shown} size={buddyPx} working={working} />
-            <span className="vw-name" title={name}>{name}</span>
+          {/* dynamic island: small buddy + name in ONE pill, sized to its
+              content (never a big empty egg); a long name truncates */}
+          <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-island press">
+            <span className="vw-island-buddy" style={{ width: buddyPx, height: buddyPx }}>
+              <BotAvatar color={shown} size={buddyPx} working={working} />
+            </span>
+            <span className="vw-island-name" title={name}>{name}</span>
+            {working && <span className="vw-island-dot" role="status" aria-label="Working" />}
+            <ChevronDown size={15} className="vw-island-chev" aria-hidden="true" />
           </button>
           <div className="vw-actions">
             {headerKeys.map((k) => defs.find((d) => d.key === k)).filter((d): d is Def => Boolean(d)).map((d) => (

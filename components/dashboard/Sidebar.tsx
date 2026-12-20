@@ -1,12 +1,29 @@
 "use client";
 
+// Chat workspace navigation, AppuBot-style layout with our own buddies and logo:
+// a thin icon rail on the left (Chat / Library / Planning / Marketplace / Usage,
+// a "..." menu with Dashboard, Library, Planning, Workflows, Marketplace and
+// Usage that can be pinned to the rail, profile circle at the bottom), and next
+// to it the coworkers list: search + new on top, big buddy tiles (Main + the
+// first coworkers, the chosen one on a card), coworker rows with a small status
+// line, and at the bottom the profile name + Connect apps button.
+// Phone: the rail + list live in the drawer behind the chat (the chat page
+// slides right to uncover them, see .vs-stage in workspace.css), chat full width.
+// Tablet / PC: rail + list are a normal column beside the chat.
+
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Archive, FolderInput, LayoutGrid, Menu, MessageCircle, Pencil, Plug, PlusSquare, Search, Settings, SquarePen } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Archive, CalendarCheck2, ChevronRight, CircleHelp, CreditCard, FolderInput, Gauge,
+  Inbox, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Menu, MessageCircle,
+  MoreHorizontal, Pencil, Pin, Plug, Plus, PlusSquare, Search, Settings, Smartphone,
+  SquarePen, Store, Workflow, Zap, type LucideIcon,
+} from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import VenusDiveLogo from "@/components/VenusDiveLogo";
 import "@/components/dashboard/workspace.css";
-import { byRecent, type Chat } from "@/lib/chats";
+import { byRecent, lastActivity, type Chat } from "@/lib/chats";
+import { PRESET_AGENTS } from "@/lib/bots";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import { closeDrawer, openDrawer, useDashFlag, useDrawer, useSidebarHidden } from "@/lib/mobile-ui";
 import InboxPanel from "@/components/dashboard/InboxPanel";
@@ -18,6 +35,47 @@ import { useShortcuts } from "@/lib/shortcuts";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
 import { isMainChat } from "@/lib/main-chat";
+
+/* ---------------- the rail ---------------- */
+
+type RailItem = { key: string; label: string; href: string; Icon: LucideIcon };
+
+/** Rail order. Chat is always on the rail; the rest appear when pinned (see the "..." menu). */
+const RAIL_ITEMS: RailItem[] = [
+  { key: "chat", label: "Chat", href: "/dashboard", Icon: MessageCircle },
+  { key: "home", label: "Dashboard", href: "/home", Icon: LayoutDashboard },
+  { key: "library", label: "Library", href: "/library", Icon: LibraryBig },
+  { key: "planning", label: "Planning", href: "/planning", Icon: CalendarCheck2 },
+  { key: "workflows", label: "Workflows", href: "/workflows", Icon: Workflow },
+  { key: "marketplace", label: "Marketplace", href: "/marketplace", Icon: Store },
+  { key: "usage", label: "Usage", href: "/usage", Icon: Gauge },
+];
+/** What the "..." menu lists (Chat is already on the rail). */
+const MORE_ITEMS = RAIL_ITEMS.filter((i) => i.key !== "chat");
+const DEFAULT_PINS = ["library", "planning", "marketplace", "usage"];
+const PINS_KEY = "av:rail-pins";
+
+/* ---------------- small helpers ---------------- */
+
+function ago(at: number): string {
+  if (!at) return "";
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  if (s < 86400 * 7) return `${Math.round(s / 86400)}d ago`;
+  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** The small status line under a coworker's name. */
+function statusLine(chat: Chat, live: boolean, unread: boolean): string {
+  if (live) return "Working now…";
+  if (unread) return "New reply";
+  const role = PRESET_AGENTS.find((a) => a.name === chat.agentName)?.role;
+  if (role) return role;
+  const at = lastActivity(chat);
+  return at ? `Active ${ago(at)}` : "Ready when you are";
+}
 
 export default function Sidebar({
   chats: allChats,
@@ -57,8 +115,12 @@ export default function Sidebar({
   const [spaceForm, setSpaceForm] = useState(false);
   const [wsNew, setWsNew] = useState("");
   const [wsRename, setWsRename] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [profileMenu, setProfileMenu] = useState<null | "rail" | "list">(null);
+  const [pins, setPins] = useState<string[]>(DEFAULT_PINS);
   // archived coworkers are not in the sidebar, the inbox or the workspace counts
   const chats = useMemo(() => allChats.filter((c) => !c.archived && !isMainChat(c)), [allChats]);
+  const mainChat = useMemo(() => allChats.find((c) => !c.archived && isMainChat(c)), [allChats]);
   const searchRef = useRef<HTMLInputElement>(null);
   const inbox = useInbox(chats, activeId);
   const brief = useBrief();
@@ -74,10 +136,26 @@ export default function Sidebar({
   const drawer = useDrawer();
   const sidebarHidden = useSidebarHidden();
   const router = useRouter();
+  const pathname = usePathname() ?? "/dashboard";
   const touchX = useRef<number | null>(null);
   const busy = useAnyActivity();
   useAvatarStore();
   useDashFlag();
+
+  // pinned rail items, remembered on this device
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PINS_KEY) ?? "null") as unknown;
+      if (Array.isArray(raw)) setPins(raw.filter((k): k is string => typeof k === "string" && MORE_ITEMS.some((i) => i.key === k)));
+    } catch { /* private mode: the default pins it is */ }
+  }, []);
+  const togglePin = (key: string) => {
+    setPins((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      try { localStorage.setItem(PINS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   // tells the header which chat is open (so a changed avatar shows there too); on a phone the list closes by itself
   useEffect(() => {
@@ -110,12 +188,28 @@ export default function Sidebar({
   });
 
   const isMain = isMainChat(allChats.find((c) => c.id === activeId));
-  const go = (fn: () => void) => () => { closeDrawer(); fn(); };
+  const closeMenus = () => { setMoreOpen(false); setProfileMenu(null); };
+  const go = (fn: () => void) => () => { closeMenus(); closeDrawer(); fn(); };
+
+  // Escape closes whichever menu is open
+  useEffect(() => {
+    if (!moreOpen && !profileMenu) return;
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape") closeMenus(); };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [moreOpen, profileMenu]);
+
+  const navigate = (href: string) => {
+    closeMenus();
+    closeDrawer();
+    if (href !== pathname) router.push(href);
+  };
 
   // Venus Dive is PC-only: inside the desktop app the bridge opens the
   // overlay on this PC; on the web (or if the bridge fails) the page shows
   // the demo + download.
   const startVenusDive = () => {
+    closeMenus();
     closeDrawer();
     const bridge = (window as unknown as { venusDesktop?: { startDive?: () => unknown } }).venusDesktop;
     if (typeof bridge?.startDive === "function") {
@@ -130,10 +224,60 @@ export default function Sidebar({
     router.push("/venus-dive");
   };
 
-  const tabs = [
-    { key: "main", label: "Main chat", icon: <MessageCircle size={20} />, on: isMain, badge: inboxCount, run: go(onMainChat) },
-    { key: "artifacts", label: "Artifacts", icon: <LayoutGrid size={20} />, on: false, badge: 0, run: go(() => setHubOpen(true)) },
-  ];
+  const railItems = RAIL_ITEMS.filter((i) => i.key === "chat" || pins.includes(i.key));
+  const isOn = (item: RailItem) => pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+  // big tiles on top: Main + the first coworkers; the open coworker always
+  // gets a tile so the chosen card is visible even when it is further down
+  const tileChats = useMemo(() => {
+    const first = shown.slice(0, 3);
+    const active = shown.find((c) => c.id === activeId);
+    if (active && !first.some((c) => c.id === active.id)) first[2] = active;
+    return first;
+  }, [shown, activeId]);
+
+  const initial = (label.trim()[0] ?? "A").toUpperCase();
+
+  /* The profile menu: every row goes to a real page or modal.
+     Upgrade plan → the signed-in plans page · name → Settings → Account ·
+     Billing → Settings → Plans (manage / renew / cancel) · Get app →
+     Settings → Devices (downloads) · Support → Docs · Settings · Log out. */
+  const profileMenuEl = (anchor: "rail" | "list") => (
+    <div role="menu" aria-label="Profile" className={`vs-menu vs-menu-profile ${anchor === "rail" ? "from-rail" : "from-list"}`}>
+      <button type="button" role="menuitem" className="vs-menu-item vs-menu-upgrade press" onClick={() => navigate("/choose-plan")}>
+        <span className="vs-menu-ic"><Zap size={18} /></span>
+        <span className="vs-menu-text"><b>Upgrade plan</b><small>More cloud computer time</small></span>
+        <ChevronRight size={16} className="vs-menu-chev" />
+      </button>
+      <button type="button" role="menuitem" className="vs-menu-item press" onClick={go(() => onOpenSettings("account"))}>
+        <span className="vs-avatar" aria-hidden="true">{initial}</span>
+        <span className="vs-menu-text"><b title={label}>{label}</b><small>Your account</small></span>
+        <ChevronRight size={16} className="vs-menu-chev" />
+      </button>
+      <hr className="vs-menu-rule" />
+      <button type="button" role="menuitem" className="vs-menu-item press" onClick={go(() => onOpenSettings("plans"))}>
+        <span className="vs-menu-ic"><CreditCard size={18} /></span>
+        <span className="vs-menu-text"><b>Billing</b></span>
+      </button>
+      <button type="button" role="menuitem" className="vs-menu-item press" onClick={go(() => onOpenSettings("downloads"))}>
+        <span className="vs-menu-ic"><Smartphone size={18} /></span>
+        <span className="vs-menu-text"><b>Get app</b></span>
+      </button>
+      <button type="button" role="menuitem" className="vs-menu-item press" onClick={() => navigate("/docs")}>
+        <span className="vs-menu-ic"><CircleHelp size={18} /></span>
+        <span className="vs-menu-text"><b>Support</b></span>
+      </button>
+      <button type="button" role="menuitem" className="vs-menu-item press" onClick={go(() => onOpenSettings("general"))}>
+        <span className="vs-menu-ic"><Settings size={18} /></span>
+        <span className="vs-menu-text"><b>Settings</b></span>
+      </button>
+      <hr className="vs-menu-rule" />
+      <button type="button" role="menuitem" className="vs-menu-item vs-menu-danger press" onClick={go(onSignOut)}>
+        <span className="vs-menu-ic"><LogOut size={18} /></span>
+        <span className="vs-menu-text"><b>Log out</b></span>
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -148,132 +292,287 @@ export default function Sidebar({
         </button>
       )}
 
-      {/* The sidebar sits BEHIND the chat. On a phone the chat page slides to the right to uncover it (see .vs-stage in workspace.css). */}
-      <aside
+      {/* The rail + list sit BEHIND the chat. On a phone the chat page slides to the right to uncover them (see .vs-stage in workspace.css). */}
+      <div
         data-open={drawer ? "true" : "false"}
         onTouchStart={(e) => { touchX.current = e.touches[0].clientX; }}
         onTouchEnd={(e) => {
           if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
-        className={`vs-aside flex flex-col md:static md:z-auto md:w-[264px] lg:w-[300px] md:shrink-0 md:border-r md:border-line ${sidebarHidden ? "md:hidden" : ""}`}
+        className={`vs-shell ${sidebarHidden ? "md:hidden" : ""}`}
       >
-        <div className="vs-scroll">
-          <h2 className="vs-user" title={label}>{label}</h2>
+        {/* click-away layer for the rail / profile menus */}
+        {(moreOpen || profileMenu) && (
+          <button type="button" aria-hidden="true" tabIndex={-1} className="vs-menu-backdrop" onClick={closeMenus} />
+        )}
 
-          <div className="vs-list">
-            {tabs.map((t) => (
-              <button key={t.key} type="button" onClick={t.run} aria-current={t.on ? "page" : undefined} className={`vs-row press ${t.on ? "on" : ""}`}>
-                <span className="vs-glyph">{t.icon}</span>
-                <span className="vs-text">{t.label}</span>
-                {!!t.badge && t.badge > 0 && <span className="vs-badge">{t.badge}</span>}
-              </button>
-            ))}
-          </div>
+        {/* ---------- thin icon rail ---------- */}
+        <nav className="vs-rail" aria-label="AgenticVenus">
+          <button type="button" onClick={() => navigate("/home")} aria-label="Dashboard" data-tip="Dashboard" className="vs-rail-logo press">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="" width={34} height={34} />
+          </button>
 
-          <hr className="vs-rule" />
-          <div className="vs-list">
-            <button type="button" onClick={startVenusDive} className="vs-row press" aria-label="Venus Dive — give a command and watch it work on this PC" title="Venus Dive">
-              <span className="vs-glyph"><VenusDiveLogo size={26} /></span>
-              <span className="vs-text">Venus Dive</span>
-              <span className="vs-badge" style={{ height: 20, minWidth: 30, padding: "0 7px", whiteSpace: "nowrap", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", background: "linear-gradient(135deg,#0b84ff,#19b5ff)" }}>PC</span>
-            </button>
-            <button type="button" onClick={go(() => router.push("/connectors"))} className="vs-row press">
-              <span className="vs-glyph"><Plug size={20} /></span>
-              <span className="vs-text">Connectors</span>
-            </button>
-
-            {/* spaces = workspaces */}
-            {ws.list.map((w) => {
-              const on = w.key === ws.current;
-              const canMove = Boolean(activeChatObj) && wsOf(activeChatObj!) !== w.key;
-              return wsRename === w.key ? (
-                <form
-                  key={w.key || "default"}
-                  className="vs-inline"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const to = cleanWsName(String(new FormData(e.currentTarget).get("n") ?? ""));
-                    setWsRename(null);
-                    if (to && to !== w.key) { onRenameWorkspace(w.key, to); ws.renamed(w.key, to); }
-                  }}
-                >
-                  <input name="n" autoFocus defaultValue={w.label} maxLength={32} aria-label="Space name" onBlur={() => setWsRename(null)} />
-                </form>
-              ) : (
-                <div key={w.key || "default"} className="vs-spacewrap group">
-                  <button type="button" onClick={() => ws.setActive(w.key)} aria-current={on ? "true" : undefined} className={`vs-row press ${on ? "on" : ""}`}>
-                    <span className="vs-glyph"><span className="vs-space" style={{ background: `hsl(${w.hue} 55% 48%)` }}>{w.initial}</span></span>
-                    <span className="vs-text">{w.label}</span>
-                  </button>
-                  <span className="vs-acts">
-                    {canMove && ws.list.length > 1 && (
-                      <button type="button" aria-label={`Move ${activeChatObj!.agentName} to ${w.label}`} title={`Move ${activeChatObj!.agentName} here`} onClick={() => { onMoveChat(activeChatObj!.id, w.key); ws.setActive(w.key); }}><FolderInput size={15} /></button>
-                    )}
-                    {!w.isDefault && <button type="button" aria-label={`Rename ${w.label}`} title="Rename" onClick={() => setWsRename(w.key)}><Pencil size={14} /></button>}
-                  </span>
-                </div>
-              );
-            })}
-
-            {spaceForm ? (
-              <form
-                className="vs-inline"
-                onSubmit={(e) => { e.preventDefault(); if (ws.create(wsNew)) { setWsNew(""); setSpaceForm(false); } }}
+          {railItems.map((item) => {
+            const on = isOn(item);
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigate(item.href)}
+                aria-label={item.label}
+                aria-current={on ? "page" : undefined}
+                data-tip={item.label}
+                className={`vs-rail-btn press ${on ? "on" : ""}`}
               >
-                <input value={wsNew} onChange={(e) => setWsNew(e.target.value)} autoFocus maxLength={32} placeholder="Name your space" aria-label="New space name" onBlur={() => { if (!wsNew.trim()) setSpaceForm(false); }} />
-              </form>
-            ) : (
-              <button type="button" onClick={() => setSpaceForm(true)} className="vs-row vs-row-quiet press">
-                <span className="vs-glyph"><PlusSquare size={20} /></span>
-                <span className="vs-text">Create a space</span>
+                <item.Icon size={21} strokeWidth={on ? 2.2 : 1.9} />
+                {item.key === "chat" && inboxCount > 0 && <span className="vs-rail-badge">{inboxCount > 9 ? "9+" : inboxCount}</span>}
               </button>
+            );
+          })}
+
+          <div className="vs-rail-more">
+            <button
+              type="button"
+              onClick={() => { setProfileMenu(null); setMoreOpen((v) => !v); }}
+              aria-label="More sections"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              data-tip="More"
+              className={`vs-rail-btn press ${moreOpen ? "on" : ""}`}
+            >
+              <MoreHorizontal size={21} />
+            </button>
+            {moreOpen && (
+              <div role="menu" aria-label="Sections" className="vs-menu vs-menu-more">
+                {MORE_ITEMS.map((item) => {
+                  const pinned = pins.includes(item.key);
+                  const on = isOn(item);
+                  return (
+                    <div key={item.key} className={`vs-menu-row ${on ? "on" : ""}`}>
+                      <button type="button" role="menuitem" className="vs-menu-item press" onClick={() => navigate(item.href)} aria-current={on ? "page" : undefined}>
+                        <span className="vs-menu-ic"><item.Icon size={18} /></span>
+                        <span className="vs-menu-text"><b>{item.label}</b></span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePin(item.key)}
+                        aria-pressed={pinned}
+                        aria-label={pinned ? `Unpin ${item.label} from the rail` : `Pin ${item.label} to the rail`}
+                        title={pinned ? "Unpin from rail" : "Pin to rail"}
+                        className={`vs-pin press ${pinned ? "on" : ""}`}
+                      >
+                        <Pin size={15} fill={pinned ? "currentColor" : "none"} />
+                      </button>
+                    </div>
+                  );
+                })}
+                <p className="vs-menu-hint">Pin a section to keep it on the rail.</p>
+              </div>
             )}
           </div>
 
-          <hr className="vs-rule" />
-          <p className="vs-cap">Coworkers</p>
-          <nav key={drawer ? "open" : "closed"} className="vs-chats">
-            {loading && chats.length === 0 && (<div aria-label="Loading coworkers" role="status" className="space-y-2 px-2 pt-1">{[0,1,2].map((n)=>(<div key={n} className="vs-skel" style={{width:`${88-n*14}%`}} />))}</div>)}
-            {!loading && chats.length === 0 && <p className="vs-empty">No coworkers yet. Tap the pen to add one.</p>}
-            {chats.length > 0 && shown.length === 0 && <p className="vs-empty">Nothing matches “{q}”.</p>}
-            {shown.map((chat) => {
-              const active = chat.id === activeId;
-              const live = busy && active;
-              const unread = !live && inbox.unread(chat.id);
-              return (
-                <div key={chat.id} className="group relative">
-                  <button type="button" onClick={() => { onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""}`}>
-                    <span className="vs-buddy"><BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={34} working={live} animate={active ? true : "hover"} /></span>
-                    <span className="truncate">{chat.agentName}</span>
-                    {live && <i className="vs-dot live" />}
-                    {unread && <i className="vs-dot" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onArchive(chat.id)}
-                    aria-label={`Archive ${chat.agentName}`}
-                    title="Archive (Settings → Archived brings it back)"
-                    className="vs-arch"
-                  >
-                    <Archive size={14} />
-                  </button>
-                </div>
-              );
-            })}
-          </nav>
-        </div>
+          <div className="vs-rail-spacer" />
 
-        {/* bottom dock: settings · search · new chat */}
-        <div className="vs-dock">
-          <button type="button" aria-label="Settings" title="Settings" onClick={() => { closeDrawer(); onOpenSettings("general"); }} className="vs-circle press"><Settings size={24} /></button>
-          <label className="vs-find">
-            <Search size={17} className="shrink-0" />
-            <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search chats and messages" />
-          </label>
-          <button type="button" aria-label="New chat" title="New chat" onClick={() => { closeDrawer(); onNewChat(); }} className="vs-circle press"><SquarePen size={24} /></button>
-        </div>
-      </aside>
+          <button type="button" onClick={startVenusDive} aria-label="Venus Dive — give a command and watch it work on this PC" data-tip="Venus Dive" className="vs-rail-btn press">
+            <VenusDiveLogo size={25} />
+            <span className="vs-rail-pc">PC</span>
+          </button>
+          <button type="button" onClick={go(() => setHubOpen(true))} aria-label="Artifacts" data-tip="Artifacts" className="vs-rail-btn press">
+            <LayoutGrid size={21} strokeWidth={1.9} />
+          </button>
+
+          <div className="vs-rail-profile">
+            <button
+              type="button"
+              onClick={() => { setMoreOpen(false); setProfileMenu((v) => (v === "rail" ? null : "rail")); }}
+              aria-label={`Profile — ${label}`}
+              aria-haspopup="menu"
+              aria-expanded={profileMenu === "rail"}
+              data-tip={label}
+              className="vs-avatar vs-avatar-rail press"
+            >
+              {initial}
+            </button>
+            {profileMenu === "rail" && profileMenuEl("rail")}
+          </div>
+        </nav>
+
+        {/* ---------- coworkers list ---------- */}
+        <aside className="vs-panel">
+          <div className="vs-panel-head">
+            <label className="vs-find">
+              <Search size={16} className="shrink-0" />
+              <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search chats and messages" />
+              {q && (
+                <button type="button" aria-label="Clear search" className="vs-find-clear press" onClick={() => { setQ(""); searchRef.current?.focus(); }}>×</button>
+              )}
+            </label>
+            <button type="button" aria-label="New chat" title="New chat" onClick={go(onNewChat)} className="vs-newchat press">
+              <SquarePen size={19} />
+            </button>
+          </div>
+
+          <div className="vs-panel-scroll">
+            {/* big buddy tiles: Main + the first coworkers */}
+            {!needle && (
+              <div className="vs-tiles" role="list" aria-label="Main and first coworkers">
+                <button type="button" onClick={go(onMainChat)} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""}`} title="Main — your personal agent">
+                  <span className="vs-tile-buddy">
+                    <BotAvatar color={avatarFor(mainChat?.id, mainChat?.agentColor ?? "bd.cw-orb:#7c6cff")} size={48} working={busy && isMain} animate={isMain ? true : "hover"} />
+                    {inboxCount > 0 && !isMain && <i className="vs-tile-dot" />}
+                  </span>
+                  <span className="vs-tile-name">Main</span>
+                </button>
+                {tileChats.map((chat) => {
+                  const active = chat.id === activeId;
+                  const live = busy && active;
+                  const unread = !live && inbox.unread(chat.id);
+                  return (
+                    <button key={chat.id} type="button" onClick={() => { onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""}`} title={chat.agentName}>
+                      <span className="vs-tile-buddy">
+                        <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={48} working={live} animate={active ? true : "hover"} />
+                        {(live || unread) && <i className={`vs-tile-dot ${live ? "live" : ""}`} />}
+                      </span>
+                      <span className="vs-tile-name">{chat.agentName}</span>
+                    </button>
+                  );
+                })}
+                {tileChats.length < 3 && (
+                  <button type="button" onClick={go(onNewChat)} className="vs-tile vs-tile-new press" title="New coworker">
+                    <span className="vs-tile-plus"><Plus size={22} /></span>
+                    <span className="vs-tile-name">New</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="vs-cap-row">
+              <p className="vs-cap">{needle ? "Results" : "Coworkers"}</p>
+              <button type="button" onClick={() => setInboxOpen(true)} aria-label={inboxCount > 0 ? `Inbox, ${inboxCount} unread` : "Inbox"} title="Inbox" className="vs-inbox-btn press">
+                <Inbox size={17} />
+                {inboxCount > 0 && <span className="vs-inbox-badge">{inboxCount > 9 ? "9+" : inboxCount}</span>}
+              </button>
+            </div>
+
+            <nav key={drawer ? "open" : "closed"} className="vs-chats" aria-label="Coworkers">
+              {loading && chats.length === 0 && (
+                <div aria-label="Loading coworkers" role="status" className="space-y-2 px-1 pt-1">
+                  {[0, 1, 2].map((n) => (<div key={n} className="vs-skel" style={{ width: `${88 - n * 14}%` }} />))}
+                </div>
+              )}
+              {!loading && chats.length === 0 && <p className="vs-empty">No coworkers yet. Tap the pen to add one.</p>}
+              {chats.length > 0 && shown.length === 0 && (
+                <p className="vs-empty">{needle ? <>Nothing matches “{q}”.</> : "No coworkers in this space yet."}</p>
+              )}
+              {shown.map((chat) => {
+                const active = chat.id === activeId;
+                const live = busy && active;
+                const unread = !live && inbox.unread(chat.id);
+                return (
+                  <div key={chat.id} className="group relative">
+                    <button type="button" onClick={() => { onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""}`}>
+                      <span className="vs-buddy"><BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={40} working={live} animate={active ? true : "hover"} /></span>
+                      <span className="vs-chat-text">
+                        <span className="vs-chat-name" title={chat.agentName}>{chat.agentName}</span>
+                        <span className={`vs-chat-status ${live ? "live" : unread ? "unread" : ""}`}>{statusLine(chat, live, unread)}</span>
+                      </span>
+                      {live && <i className="vs-dot live" />}
+                      {unread && <i className="vs-dot" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onArchive(chat.id)}
+                      aria-label={`Archive ${chat.agentName}`}
+                      title="Archive (Settings → Archived brings it back)"
+                      className="vs-arch"
+                    >
+                      <Archive size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </nav>
+
+            {/* spaces = workspaces */}
+            {!needle && (
+              <>
+                <p className="vs-cap vs-cap-spaces">Spaces</p>
+                <div className="vs-list">
+                  {ws.list.map((w) => {
+                    const on = w.key === ws.current;
+                    const canMove = Boolean(activeChatObj) && wsOf(activeChatObj!) !== w.key;
+                    return wsRename === w.key ? (
+                      <form
+                        key={w.key || "default"}
+                        className="vs-inline"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const to = cleanWsName(String(new FormData(e.currentTarget).get("n") ?? ""));
+                          setWsRename(null);
+                          if (to && to !== w.key) { onRenameWorkspace(w.key, to); ws.renamed(w.key, to); }
+                        }}
+                      >
+                        <input name="n" autoFocus defaultValue={w.label} maxLength={32} aria-label="Space name" onBlur={() => setWsRename(null)} />
+                      </form>
+                    ) : (
+                      <div key={w.key || "default"} className="vs-spacewrap group">
+                        <button type="button" onClick={() => ws.setActive(w.key)} aria-current={on ? "true" : undefined} className={`vs-row press ${on ? "on" : ""}`}>
+                          <span className="vs-glyph"><span className="vs-space" style={{ background: `hsl(${w.hue} 55% 48%)` }}>{w.initial}</span></span>
+                          <span className="vs-text">{w.label}</span>
+                        </button>
+                        <span className="vs-acts">
+                          {canMove && ws.list.length > 1 && (
+                            <button type="button" aria-label={`Move ${activeChatObj!.agentName} to ${w.label}`} title={`Move ${activeChatObj!.agentName} here`} onClick={() => { onMoveChat(activeChatObj!.id, w.key); ws.setActive(w.key); }}><FolderInput size={15} /></button>
+                          )}
+                          {!w.isDefault && <button type="button" aria-label={`Rename ${w.label}`} title="Rename" onClick={() => setWsRename(w.key)}><Pencil size={14} /></button>}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {spaceForm ? (
+                    <form
+                      className="vs-inline"
+                      onSubmit={(e) => { e.preventDefault(); if (ws.create(wsNew)) { setWsNew(""); setSpaceForm(false); } }}
+                    >
+                      <input value={wsNew} onChange={(e) => setWsNew(e.target.value)} autoFocus maxLength={32} placeholder="Name your space" aria-label="New space name" onBlur={() => { if (!wsNew.trim()) setSpaceForm(false); }} />
+                    </form>
+                  ) : (
+                    <button type="button" onClick={() => setSpaceForm(true)} className="vs-row vs-row-quiet press">
+                      <span className="vs-glyph"><PlusSquare size={19} /></span>
+                      <span className="vs-text">Create a space</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* bottom: profile name + Connect apps */}
+          <div className="vs-panel-foot">
+            <button
+              type="button"
+              onClick={() => { setMoreOpen(false); setProfileMenu((v) => (v === "list" ? null : "list")); }}
+              aria-haspopup="menu"
+              aria-expanded={profileMenu === "list"}
+              className="vs-profile press"
+            >
+              <span className="vs-avatar" aria-hidden="true">{initial}</span>
+              <span className="vs-profile-text">
+                <b title={label}>{label}</b>
+                <small>Profile &amp; plan</small>
+              </span>
+              <ChevronRight size={16} className="vs-menu-chev" />
+            </button>
+            <button type="button" onClick={() => navigate("/connectors")} className="vs-connect press">
+              <Plug size={17} /> Connect apps
+            </button>
+            {profileMenu === "list" && profileMenuEl("list")}
+          </div>
+        </aside>
+      </div>
 
       <InboxPanel
         open={inboxOpen}

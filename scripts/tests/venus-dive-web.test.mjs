@@ -45,18 +45,17 @@ test("logo assets exist: blue glossy cloud blob, letter V point down, two ring e
   assert.doesNotMatch(comp, /#ff6fae|#6d5cff/i);
 });
 
-test("sidebar: Venus Dive row above Connectors, logo + PC badge, bridge then page", () => {
+test("sidebar: Venus Dive rail icon, logo + PC badge, bridge then page", () => {
   const sb = read("components/dashboard/Sidebar.tsx");
   const dive = sb.indexOf("Venus Dive");
-  const connectors = sb.indexOf("Connectors");
-  assert.ok(dive > -1 && connectors > -1 && dive < connectors, "Venus Dive must sit above Connectors");
+  assert.ok(dive > -1, "Venus Dive rail entry exists");
   assert.match(sb, /VenusDiveLogo/);
-  assert.match(sb, />PC</);
+  assert.match(sb, /vs-rail-pc">PC</);
   assert.doesNotMatch(sb, /PC\/Android|native-venus-dive/, "Venus Dive is PC-only");
   assert.match(sb, /venusDesktop/);
   assert.match(sb, /startDive/);
   assert.match(sb, /router\.push\("\/venus-dive"\)/);
-  assert.match(sb, /vs-row press/, "matches the vs-row design");
+  assert.match(sb, /vs-rail-btn press/, "rail button design");
 });
 
 test("landing: nav + hero Venus Dive entry with logo, linking to /venus-dive", () => {

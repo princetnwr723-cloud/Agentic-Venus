@@ -98,7 +98,7 @@ test("self-heal: old stuck ended meeting (even without endedAt) is stale and fin
 
 test("placing: panel docks below buddy/header, close + dismiss + auto-close exist", () => {
   const island = read("components/dashboard/MeetingIsland.tsx");
-  assert.match(island, /top-\[calc\(var\(--sat,0px\)\+150px\)\]/, "below header zone (142px), not over buddy");
+  assert.match(island, /top-\[calc\(var\(--sat,0px\)\+96px\)\]/, "below island header, not over buddy");
   assert.doesNotMatch(island, /fixed inset-x-0 top-14/, "old overlapping placement gone");
   assert.match(island, /md:justify-end/, "docked right on tablet/PC");
   assert.match(island, /aria-label="Dismiss meeting card"/, "close X always visible");
