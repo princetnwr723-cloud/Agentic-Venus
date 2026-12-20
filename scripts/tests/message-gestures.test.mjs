@@ -59,7 +59,10 @@ test("buddy header: original look, no glass disc, sizes 56/68/84",()=>{
 
 test("buddy name pill: styled in BOTH themes, right under buddy",()=>{
   const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
-  assert.match(css,/^\.vw-name \{[^}]*margin-top: -5px;[^}]*border-radius: 999px;[^}]*background: rgb\(60 60 64/m);
+  // reference pill: large rounded blue-grey, buddy lightly overlapping its top
+  assert.match(css,/^\.vw-name \{[^}]*border-radius: 999px;[^}]*background: linear-gradient\(180deg, rgb\(74 86 106/m);
+  assert.match(css,/\.vw-name\[data-working="true"\] \{[^}]*margin-top: calc\(var\(--buddy, 68px\) \* -0\.22\);[^}]*border-radius: 24px;/);
+  assert.match(css,/html\[data-theme="light"\] \.vw-name \{/);
   assert.match(css,/\.vw-buddy \{[^}]*flex-direction: column; align-items: center;/);
 });
 test("hold menu anchored in place next to message, native callout suppressed",()=>{
