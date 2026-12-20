@@ -65,7 +65,7 @@ export function buildCreateBody(a: CreateArgs): Record<string, unknown> {
 // ---------------------------------------------------------------- the status of a bot
 export type OurStatus = "joining" | "waiting" | "in_call" | "ended" | "failed";
 const STATUS: Record<string, OurStatus> = {
-  queued: "joining", pickup_delayed: "joining", awaiting_reconciliation: "joining", joining_call: "joining", retrying: "joining",
+  queued: "joining", pickup_delayed: "joining", joining_call: "joining", retrying: "joining",
   in_waiting_room: "waiting", in_waiting_for_host: "waiting",
   in_call_not_recording: "in_call", in_call_recording: "in_call", recording_paused: "in_call", recording_resumed: "in_call",
   call_ended: "ended", recording_succeeded: "ended", transcribing: "ended", completed: "ended", api_request_stop: "ended", bot_removed: "ended", transcription_failed: "ended", awaiting_reconciliation: "ended", bot_left: "ended", meeting_ended: "ended", ALL_PARTICIPANTS_LEFT: "ended",

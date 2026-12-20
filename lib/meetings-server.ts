@@ -953,7 +953,7 @@ export async function tickMeetings(site: string, now = Date.now()): Promise<{ jo
 /** One transcript fetch attempt against MeetingBaaS, classified honestly (processing != no speech != error). */
 async function fetchTranscriptOnce(m: MeetingDoc): Promise<{ rows: LiveSeg[]; state: TxFetchState; reason: string; code: string }> {
   if (!m.baasBotId) return { rows: [], state: "error", reason: "No MeetingBaaS bot id was saved for this meeting, so the transcript cannot be fetched.", code: "" };
-  const art = await botArtifacts(m.baasBotId).catch((e: Error) => ({ code: "", error: e.message }));
+  const art = await botArtifacts(m.baasBotId).catch((e: Error) => ({ code: "", transcription: undefined, participants: undefined, error: e.message }));
   if (!art) return { rows: [], state: "error", reason: "MeetingBaaS could not be reached for the transcript.", code: "" };
   if (art.error) { const c = classifyTranscriptFetch({ error: art.error }); return { rows: [], ...c, code: art.code }; }
   if (art.transcription) {
