@@ -13,8 +13,9 @@ type Live = {
   botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: "notes" | "speak" | "ask";
   /** proof: what MeetingBaaS really said about the bot, and when */
   runnerAt?: number; providerStatus?: string; live?: boolean; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
-  lines?: Array<{ speaker: string; text: string; at: number }>;
+  lines?: Array<{ speaker: string; text: string; at: number }>; voiceReady?: boolean; transcriptLabel?: string; lastSpeakError?: string; lastSpokeOkAt?: number;
   liveNotes?: { decisions: string[]; actions: string[]; questions: string[] };
+  endedAt?: number; txStartedAt?: number; txAttempts?: number; txState?: string; txReason?: string; txRetryable?: boolean; txProgress?: string;
 };
 const ACTIVE: Status[] = ["joining", "waiting", "in_call", "ended", "processing"];
 const PLATFORM: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };
@@ -137,10 +138,10 @@ export default function MeetingIsland() {
   switch (m.status) {
     case "joining": head = `Joining ${m.title}`; sub = m.runnerAt ? `${platform} · the bot is on its way into the meeting` : `${platform} · sending the bot`; break;
     case "waiting": head = "Waiting in the lobby"; sub = `Admit “${m.botName}” to let ${m.agentName} in`; tone = "text-amber-400 border-amber-400/40 bg-amber-400/10"; break;
-    case "in_call": head = `${m.agentName} is in a meeting`; sub = `${m.title} · ${m.mode === "speak" ? "talking for you and taking notes" : m.mode === "ask" ? "taking notes, waiting for your answer in the chat" : "listening and taking notes"}`; tone = "text-red-400 border-red-400/40 bg-red-400/10"; break;
-    case "ended": head = "Meeting ended"; sub = "Getting the transcript"; break;
-    case "processing": head = "Writing the notes"; sub = `${m.agentName} is reading the transcript`; break;
-    case "done": head = "Notes are ready"; sub = m.items ? `${m.items} action item${m.items === 1 ? "" : "s"} · ${m.title}` : m.title; tone = "text-emerald-400 border-emerald-400/40 bg-emerald-400/10"; break;
+    case "in_call": head = `${m.agentName} is in a meeting`; sub = `${m.title} · ${m.mode === "speak" && m.voiceReady ? "talking for you and taking notes" : m.mode === "ask" ? "taking notes, waiting for your answer in the chat" : "listening and taking notes"}`; tone = "text-red-400 border-red-400/40 bg-red-400/10"; break;
+    case "ended": head = "Meeting ended"; sub = m.txProgress || "Getting the transcript · summary in at most 2.5 min"; break;
+    case "processing": head = "Writing the notes"; sub = m.txProgress || `${m.agentName} is reading the transcript`; break;
+    case "done": head = m.txRetryable ? "Summary ready · transcript missing" : "Notes are ready"; sub = m.txRetryable ? "Tap to retry the transcript" : m.items ? `${m.items} action item${m.items === 1 ? "" : "s"} · ${m.title}` : m.title; tone = "text-emerald-400 border-emerald-400/40 bg-emerald-400/10"; break;
     default: head = "Could not finish the meeting"; sub = m.note || `${m.title}`; tone = "text-red-400 border-red-400/40 bg-red-400/10";
   }
 
@@ -149,7 +150,7 @@ export default function MeetingIsland() {
   const proof = ACTIVE.includes(m.status) && m.status !== "ended" && m.status !== "processing"
     ? [m.runnerAt ? `MeetingBaaS confirmed ${secs(m.runnerAt)} s ago${m.providerStatus ? ` (${m.providerStatus})` : ""}` : "Not confirmed by MeetingBaaS yet",
        m.status === "in_call" && typeof m.peopleCount === "number" ? `${m.peopleCount} ${m.peopleCount === 1 ? "person" : "people"} in the call` : "",
-       m.status === "in_call" ? `live transcript ${m.capsOn === true ? "connected" : m.live === false ? "after the call" : m.capsOn === false ? "not connected" : "not known yet"}` : "",
+       m.status === "in_call" && m.transcriptLabel ? m.transcriptLabel : "",
        m.status === "in_call" ? `${m.segCount ?? 0} lines heard` : ""].filter(Boolean).join(" · ")
     : "";
 
@@ -172,6 +173,12 @@ export default function MeetingIsland() {
     setBusy(true); setErr("");
     try { const d = await call({ action: "mode", botId: m.botId, mode }); setAnswer(String(d.message ?? "")); await refresh(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Could not change mode."); } finally { setBusy(false); }
+  }
+  async function retryTranscript() {
+    if (!m) return;
+    setBusy(true); setErr(""); setAnswer("");
+    try { const d = await call({ action: "retry_transcript", botId: m.botId }); setAnswer(String(d.message ?? "")); await refresh(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Could not fetch the transcript."); } finally { setBusy(false); }
   }
   async function leave() {
     if (!m) return;
@@ -242,6 +249,21 @@ export default function MeetingIsland() {
             {m.summary && <p className="text-ink/90">{m.summary}</p>}
             {m.status === "failed" && m.note && <p className="text-red-400">{m.note}</p>}
             {m.status === "done" && <p className="text-muted">The full notes are in this chat.</p>}
+            {(m.status === "ended" || m.status === "processing" || m.status === "done") && (
+              <div className="space-y-1.5">
+                {(m.status === "ended" || m.status === "processing") && <p className="text-[11px] leading-relaxed text-muted">{m.txProgress || "Getting the transcript · summary in at most 2.5 min"}{m.txReason ? ` — ${m.txReason}` : ""}</p>}
+                {m.status === "done" && m.txRetryable && <p className="text-[11px] leading-relaxed text-amber-300">{m.txReason || "The transcript has not arrived yet."} If it arrives later, the summary in this chat will be updated automatically.</p>}
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" disabled={busy} onClick={() => void askCoworker("Summarise the meeting: decisions, action items, open questions.")} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-ink hover:bg-white/15 disabled:opacity-50">Summarise</button>
+                  {(m.txRetryable || m.status === "ended" || m.status === "processing") && (
+                    <button type="button" disabled={busy} onClick={() => void retryTranscript()} className="flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-ink hover:bg-white/15 disabled:opacity-50">
+                      {busy ? <Loader2 size={12} className="mi-spin" /> : null} Retry transcript
+                    </button>
+                  )}
+                </div>
+                {answer && <p className="whitespace-pre-wrap rounded-lg bg-panel px-2.5 py-2 text-[11px] leading-relaxed text-ink/90">{answer}</p>}
+              </div>
+            )}
             {m.status === "in_call" && <p className="text-muted">Everyone left? Tap “Leave meeting” to end it now. The agent also leaves by itself a little while after the last person goes.</p>}
             {m.status === "in_call" && (
               <div className="space-y-2.5 rounded-xl border border-line bg-panel2/60 p-2.5">
@@ -258,6 +280,15 @@ export default function MeetingIsland() {
                     {m.liveNotes.questions.length > 0 && <p><span className="font-medium text-ink">Open questions:</span> <span className="text-muted">{m.liveNotes.questions.join(" · ")}</span></p>}
                   </div>
                 )}
+                {!m.voiceReady && (
+                  <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-200" data-testid="speak-not-set-up">
+                    <span className="font-medium">Speaking is not set up yet.</span> {m.agentName} cannot talk in this meeting and is only taking notes.
+                    To enable speaking: deploy the meeting bridge, set MEETING_BRIDGE_URL and MEETING_BOT_SECRET on the server, choose a voice in Settings &gt; Voice, then redeploy.
+                    “Say this in the meeting” below posts in the meeting chat instead.
+                  </div>
+                )}
+                {m.voiceReady && m.lastSpokeOkAt ? <p className="text-[11px] text-emerald-400">✓ Voice played in the meeting.</p> : null}
+                {m.lastSpeakError ? <p className="text-[11px] text-red-400">Speaking failed: {m.lastSpeakError}</p> : null}
                 <div className="flex gap-1.5">
                   <input value={ask} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ask.trim()) void askCoworker(ask.trim()); }} placeholder={`Message ${m.agentName} during the meeting…`} aria-label="Message coworker during meeting" className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink" />
                   <button type="button" disabled={busy || !ask.trim()} onClick={() => void askCoworker(ask.trim())} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-ink hover:bg-white/15 disabled:opacity-50">Ask</button>
@@ -265,15 +296,15 @@ export default function MeetingIsland() {
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button type="button" disabled={busy || m.mode === "notes"} onClick={() => void setMode("notes")} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-ink hover:bg-white/15 disabled:opacity-50">Notes only</button>
-                  <button type="button" disabled={busy || m.mode === "speak"} onClick={() => void setMode("speak")} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-ink hover:bg-white/15 disabled:opacity-50">Speak for me</button>
+                  <button type="button" disabled={busy || (m.mode === "speak" && m.voiceReady)} onClick={() => void setMode("speak")} className="rounded-lg bg-white/10 px-2.5 py-1.5 text-ink hover:bg-white/15 disabled:opacity-50">Speak for me</button>
                 </div>
                 <div className="space-y-1.5">
-                  <input value={sayText} onChange={(e) => setSayText(e.target.value)} placeholder="Say this in the meeting…" aria-label="Text to speak in meeting" className="w-full rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink" />
+                  <input value={sayText} onChange={(e) => setSayText(e.target.value)} placeholder={m.voiceReady ? "Say this in the meeting…" : "Post this in the meeting chat…"} aria-label="Text to speak in meeting" className="w-full rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink" />
                   <label className="flex items-center gap-2 text-[11px] text-muted">
                     <input type="checkbox" checked={sayOk} onChange={(e) => setSayOk(e.target.checked)} className="h-4 w-4" />
-                    I approve speaking this in the meeting
+                    {m.voiceReady ? "I approve speaking this in the meeting" : "I approve posting this in the meeting chat"}
                   </label>
-                  <button type="button" disabled={busy || !sayText.trim() || !sayOk} onClick={() => void sayApproved()} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white hover:bg-emerald-500 disabled:opacity-50">Speak now</button>
+                  <button type="button" disabled={busy || !sayText.trim() || !sayOk} onClick={() => void sayApproved()} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white hover:bg-emerald-500 disabled:opacity-50">{m.voiceReady ? "Speak now" : "Post in meeting chat"}</button>
                 </div>
                 {answer && <p className="whitespace-pre-wrap rounded-lg bg-panel px-2.5 py-2 text-[11px] leading-relaxed text-ink/90">{answer}</p>}
               </div>

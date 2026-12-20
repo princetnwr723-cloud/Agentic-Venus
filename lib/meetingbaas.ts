@@ -37,7 +37,9 @@ export function buildCreateBody(a: CreateArgs): Record<string, unknown> {
     entry_message: a.entryMessage ? a.entryMessage.slice(0, 4000) : null,
     // one meeting, one key: the id of OUR meeting travels with the bot and comes back in every callback
     extra: { meeting: a.botId },
-    timeout_config: { waiting_room_timeout: 720, no_one_joined_timeout: 600, everyone_left_timeout: 120, silence_timeout: 3600, max_recording_duration: 14_400 },
+    // everyone_left: leave 15 s after the last person goes (MeetingBaaS only starts that check 5 minutes into the recording, so a short
+    // meeting needs our own watchdog too); silence: the provider default 600 s, never an hour of an empty call burning credits
+    timeout_config: { waiting_room_timeout: 720, no_one_joined_timeout: 600, everyone_left_timeout: 15, silence_timeout: 600, max_recording_duration: 14_400 },
     // a guest bot: if a sign-in is not possible the bot joins as an anonymous guest instead of failing at the door
     meet_config: { fallback: "anonymous" },
     teams_config: { fallback: "anonymous" },
@@ -66,7 +68,7 @@ const STATUS: Record<string, OurStatus> = {
   queued: "joining", pickup_delayed: "joining", awaiting_reconciliation: "joining", joining_call: "joining", retrying: "joining",
   in_waiting_room: "waiting", in_waiting_for_host: "waiting",
   in_call_not_recording: "in_call", in_call_recording: "in_call", recording_paused: "in_call", recording_resumed: "in_call",
-  call_ended: "ended", recording_succeeded: "ended", transcribing: "ended", completed: "ended", api_request_stop: "ended", bot_removed: "ended", transcription_failed: "ended",
+  call_ended: "ended", recording_succeeded: "ended", transcribing: "ended", completed: "ended", api_request_stop: "ended", bot_removed: "ended", transcription_failed: "ended", awaiting_reconciliation: "ended", bot_left: "ended", meeting_ended: "ended", ALL_PARTICIPANTS_LEFT: "ended",
   failed: "failed", recording_failed: "failed", bot_rejected: "failed", bot_removed_too_early: "failed", waiting_room_timeout: "failed", invalid_meeting_url: "failed", meeting_error: "failed",
 };
 const REASON: Record<string, string> = {
@@ -119,6 +121,23 @@ export async function leaveBot(baasBotId: string): Promise<void> {
   const r = await api(`/v2/bots/${encodeURIComponent(baasBotId)}/leave`, { method: "POST", body: "{}" });
   if (!r.ok) throw new Error(apiError(r));
 }
+/** Posts a message in the meeting chat as the bot (Google Meet / Teams / Zoom). The honest fallback when speaking is not set up. */
+export async function sendChatMessage(baasBotId: string, message: string): Promise<void> {
+  const r = await api(`/v2/bots/${encodeURIComponent(baasBotId)}/send-chat-message`, { method: "POST", body: JSON.stringify({ message: message.slice(0, 4096) }) });
+  if (!r.ok) throw new Error(r.status === 422 ? "Chat is disabled in this meeting by the host." : r.status === 409 ? "The bot is not in the meeting yet, so it cannot post in the chat." : apiError(r));
+}
+/** The finished bot's artifacts, fetched directly when the callback never arrived (or arrived without the transcript). Tolerant about the shape. */
+export async function botArtifacts(baasBotId: string): Promise<{ code: string; transcription?: string; participants?: number; error?: string } | null> {
+  let r;
+  try { r = await api(`/v2/bots/${encodeURIComponent(baasBotId)}`, { method: "GET", timeoutMs: 8000 }); }
+  catch (e) { return { code: "", error: e instanceof Error ? e.message : "request failed" }; }
+  if (!r.ok) return { code: "", error: apiError(r) };
+  const d = (r.json?.data ?? r.json ?? {}) as Record<string, any>;
+  const code = String(d.status?.code ?? d.status ?? "");
+  const transcription = typeof d.transcription === "string" ? d.transcription : typeof d.artifacts?.transcription === "string" ? d.artifacts.transcription : undefined;
+  const participants = Array.isArray(d.participants) ? d.participants.length : undefined;
+  return { code, ...(transcription ? { transcription } : {}), ...(participants !== undefined ? { participants } : {}) };
+}
 export async function botStatus(baasBotId: string): Promise<{ status: OurStatus; note?: string; code: string } | null> {
   const r = await api(`/v2/bots/${encodeURIComponent(baasBotId)}/status`, { method: "GET", timeoutMs: 8000 });
   if (!r.ok) return null;
@@ -135,14 +154,20 @@ export function safeFileUrl(raw: unknown): string | null {
   if (u.protocol !== "https:" || u.username || u.password || !h.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(":") || /(^|\.)(localhost|local|internal)$/.test(h)) return null;
   return u.toString();
 }
-export async function fetchTranscriptLines(url: unknown, startMs: number): Promise<LiveSeg[]> {
+/** Same fetch, but the failure is reported instead of swallowed as "no speech": an API error must never look like silence. */
+export async function fetchTranscriptResult(url: unknown, startMs: number): Promise<{ rows: LiveSeg[]; error?: string }> {
   const safe = safeFileUrl(url);
-  if (!safe) return [];
-  const r = await fetch(safe, { signal: AbortSignal.timeout(25_000), redirect: "error" });
-  if (!r.ok) return [];
+  if (!safe) return { rows: [], error: "the transcript link was not a safe https address" };
+  let r: Response;
+  try { r = await fetch(safe, { signal: AbortSignal.timeout(25_000), redirect: "error" }); }
+  catch (e) { return { rows: [], error: e instanceof Error ? e.message : "download failed" }; }
+  if (!r.ok) return { rows: [], error: `transcript download answered ${r.status}` };
   const text = await r.text();
-  if (text.length > 8_000_000) return [];
+  if (text.length > 8_000_000) return { rows: [], error: "transcript file too large" };
   let json: unknown;
-  try { json = JSON.parse(text); } catch { return []; }
-  return normalizeTranscript(json).map((s) => ({ speaker: s.speaker, text: s.text, at: Math.round(startMs + s.t * 1000) }));
+  try { json = JSON.parse(text); } catch { return { rows: [], error: "transcript file was not readable" }; }
+  return { rows: normalizeTranscript(json).map((s) => ({ speaker: s.speaker, text: s.text, at: Math.round(startMs + s.t * 1000) })) };
+}
+export async function fetchTranscriptLines(url: unknown, startMs: number): Promise<LiveSeg[]> {
+  return (await fetchTranscriptResult(url, startMs)).rows;
 }

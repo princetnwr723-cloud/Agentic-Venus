@@ -3,7 +3,7 @@ import { readBody, requestStatus, RequestError } from "@/lib/request";
 import { appBaseUrl } from "@/lib/voice-server";
 import { touchPresence } from "@/lib/presence";
 import {
-  askMeeting, deleteTranscript, getAutoSettings, getMeeting, joinMeeting, leaveMeeting, listMeetings, liveMeetings, meetingsConfigured, saveAutoSettings, sayInMeeting, setMeetingMode, skipUpcoming, upcomingMeetings,
+  askMeeting, deleteTranscript, retryTranscript, getAutoSettings, getMeeting, joinMeeting, leaveMeeting, listMeetings, liveMeetings, meetingsConfigured, saveAutoSettings, sayInMeeting, setMeetingMode, skipUpcoming, upcomingMeetings,
 } from "@/lib/meetings-server";
 
 export const runtime = "nodejs";
@@ -41,6 +41,7 @@ export async function POST(req: Request) {
         if (body.approved !== true) throw new RequestError("Speaking in the meeting needs your approval first.", 400);
         return NextResponse.json({ ok: true, message: await sayInMeeting(uid, { id: typeof body.botId === "string" ? body.botId : undefined, chatId: chatOf(body), text: String(body.text ?? "") }) });
       }
+      case "retry_transcript": return NextResponse.json({ ok: true, message: await retryTranscript(uid, String(body.botId ?? ""), siteOf(req)) });
       case "delete_transcript": {
         await deleteTranscript(uid, String(body.botId ?? ""));
         return NextResponse.json({ ok: true });

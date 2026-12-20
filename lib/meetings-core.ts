@@ -418,13 +418,14 @@ export function splitForChat(text: string, max = 450): string[] {
 // ---- messages to the owner in the chat (the owner never has to press a button: everything is said in the chat)
 export const MSG = {
   ask: (title: string, agent: string) =>
-    `🤝 **${title}** mein ${agent} aa gaya hai. Aap abhi online ho, to bataiye: main aapki jagah **baat karun** ya sirf **notes likhun**?\nBas yahin likh dijiye (jaise “baat karo” ya “sirf notes”). ${Math.round(ASK_WAIT_MS / 60_000)} minute mein jawab nahi aaya to main sirf notes likhunga, aur aap kabhi bhi kehkar badal sakte ho.`,
-  askTimeout: (title: string) => `⏱ **${title}**: jawab nahi mila, isliye main sirf notes likh raha hoon. Kabhi bhi “meeting mein baat karo” likh do to main bolna shuru kar dunga.`,
-  speaking: (title: string, owner: string) => `🗣 **${title}**: aap meeting mein nahi ho, to main ${owner || "aapki"} jagah baat kar raha hoon aur saath mein notes bhi likh raha hoon. Kisi bhi baat par aapse poochna ho to yahin poochunga.`,
-  notesOnly: (title: string) => `📝 **${title}**: main sirf sun raha hoon aur notes likh raha hoon.`,
-  ownerInside: (title: string) => `👤 **${title}**: aap meeting mein aa gaye ho, isliye main chup hoon aur sirf notes likh raha hoon.`,
-  modeSpeak: (title: string) => `🗣 Theek hai, **${title}** mein ab main baat karunga (aapki jagah) aur notes bhi likhunga.`,
-  modeNotes: (title: string) => `📝 Theek hai, **${title}** mein ab main chup rahunga aur sirf notes likhunga.`,
+    `🤝 ${agent} is in **${title}**. You are online, so tell me: should I **talk for you** or only **take notes**?\nJust reply here (for example "talk for me" or "notes only"). No answer in ${Math.round(ASK_WAIT_MS / 60_000)} minutes means notes only, and you can change it any time.`,
+  askTimeout: (title: string) => `⏱ **${title}**: no answer, so I am only taking notes. Say "talk for me in the meeting" any time and I will start speaking.`,
+  speaking: (title: string, owner: string) => `🗣 **${title}**: you are not in the meeting, so I am talking for ${owner || "you"} and taking notes. I will ask you here about anything I should not decide alone.`,
+  notesOnly: (title: string) => `📝 **${title}**: I am only listening and taking notes.`,
+  ownerInside: (title: string) => `👤 **${title}**: you joined the meeting, so I am quiet and only taking notes.`,
+  modeSpeak: (title: string) => `🗣 Okay, in **${title}** I will now talk for you and take notes.`,
+  modeNotes: (title: string) => `📝 Okay, in **${title}** I will stay quiet and only take notes.`,
+  speakNotSetUp: (title: string) => `⚠️ **Speaking is not set up yet** for **${title}**, so I cannot talk in the meeting. I will only take notes. To enable speaking: deploy services/meeting-bridge, set MEETING_BRIDGE_URL (wss://…) and MEETING_BOT_SECRET in the server environment, choose a voice in Settings > Voice, then redeploy. See docs/MEETINGS.md.`,
 };
 
 // ---------------------------------------------------------------- what the meeting bridge sends us, and what we send back
@@ -547,6 +548,30 @@ export function countdown(ms: number): string {
   return h >= 24 ? `in ${Math.round(h / 24)}d` : `in ${h}h${r ? ` ${String(r).padStart(2, "0")}m` : ""}`;
 }
 
+
+// ---------------------------------------------------------------- voice + transcript honesty (pure)
+/** Can the agent really talk in this meeting? Only with the live bridge stream. Anything else must never claim "talking for you". */
+export function voiceReady(m: { live?: boolean }): boolean { return m.live === true; }
+export type TranscriptState = { kind: "live" | "after_call" | "not_receiving" | "unknown"; label: string };
+/** What the owner is told about the transcript, in plain English, from facts only. */
+export function transcriptState(m: { live?: boolean; capsOn?: boolean; segCount?: number; status?: string }): TranscriptState {
+  if (m.live === false) return { kind: "after_call", label: "Transcript arrives after the call (live transcript is not set up: it needs the meeting bridge). Nothing can be summarised live." };
+  if (m.capsOn === true) return { kind: "live", label: `Live transcript connected · ${m.segCount ?? 0} lines heard` };
+  if (m.capsOn === false) return { kind: "not_receiving", label: "Live transcript is not receiving audio. Check that the host allowed recording and that people are unmuted." };
+  return { kind: "unknown", label: "Live transcript: not confirmed yet" };
+}
+/** The bot alone in an empty call: MeetingBaaS only starts its everyone-left check 5 minutes into the recording and a short
+ *  meeting can end before that, leaving the bot "LIVE" in an empty room. After 6 minutes with nobody heard (and no sign of
+ *  other people), we end it ourselves and write the summary. A meeting where somebody was heard is never cut by this. */
+export const EMPTY_CALL_MS = 6 * 60_000;
+export function emptyCallReason(m: { status: string; joinedAt?: number; segCount?: number; peopleCount?: number }, now = Date.now()): string {
+  if (m.status !== "in_call" || !m.joinedAt) return "";
+  if ((m.segCount ?? 0) > 0) return "";
+  if (typeof m.peopleCount === "number" && m.peopleCount > 1) return "";
+  if (now - m.joinedAt < EMPTY_CALL_MS) return "";
+  return "Nobody was heard for 6 minutes and no other participant was seen, so the meeting looks over. I left and wrote the summary from what I had.";
+}
+
 // ---------------------------------------------------------------- the truth about a meeting (what the agent may claim)
 // The chat model used to say "I am in the meeting" from nothing. Everything it may say about a meeting now comes from this one function,
 // which looks only at what MeetingBaaS really reported about the bot, never at what anyone hoped.
@@ -639,4 +664,70 @@ export function followUpProposalText(title: string, n: MeetingNotes): string {
   const items = n.items.slice(0, 6).map((i) => `- ${i.task}${i.owner ? ` (${i.owner})` : ""}${i.due ? ` — ${i.due}` : ""}`).join("\n");
   const draft = n.followUp ? `\n\nDraft:\nSubject: ${n.followUp.subject || `Follow-up: ${title}`}\n${n.followUp.body}` : "";
   return `Prepare and send the follow-up for "${title || "the meeting"}"? Summary: ${n.summary.slice(0, 400)}${items ? `\nAction items:\n${items}` : ""}${draft}`;
+}
+
+// ---------------------------------------------------------------- transcript fetch after the call (pure state machine)
+// The 20 Dec bug: the panel sat on "Meeting ended / Getting the transcript" forever. The transcript was fetched
+// twice, 20 s apart, inside one background run; if that run died, or MeetingBaaS was still transcribing, nothing
+// ever tried again and no summary arrived. Now every state has an end: retry with backoff until a deadline,
+// then a fallback summary with the plain reason and a Retry button. A late transcript updates the summary.
+export type TxFetchState = "ready" | "processing" | "no_speech" | "error" | "timeout";
+/** How long we keep asking MeetingBaaS for the transcript before the fallback summary is posted anyway. */
+export const TX_DEADLINE_MS = 150_000;
+/** Backoff between attempts (attempt 1 is immediate). */
+export const TX_BACKOFF_MS = [5_000, 10_000, 20_000, 30_000, 45_000, 60_000];
+export const txBackoffMs = (attempt: number) => TX_BACKOFF_MS[Math.min(Math.max(attempt - 1, 0), TX_BACKOFF_MS.length - 1)];
+/** After the fallback summary, a late transcript is still picked up automatically for this long (checked at most once a minute). */
+export const TX_LATE_WINDOW_MS = 2 * 3600_000;
+export const TX_LATE_EVERY_MS = 60_000;
+
+export type TxFetchInput = {
+  /** MeetingBaaS bot status code, e.g. "transcribing", "completed", "transcription_failed" */
+  code?: string;
+  /** a transcript file link was returned */
+  hasFile?: boolean;
+  /** lines parsed from the file (or heard live) */
+  rows?: number;
+  /** the API/file request itself failed */
+  error?: string;
+};
+/** One fetch attempt, classified honestly: still processing is NOT "no speech", and an API error is NOT either. */
+export function classifyTranscriptFetch(a: TxFetchInput): { state: TxFetchState; reason: string } {
+  if ((a.rows ?? 0) > 0) return { state: "ready", reason: "" };
+  const code = String(a.code ?? "").trim();
+  if (a.error) return { state: "error", reason: `MeetingBaaS could not be reached for the transcript (${a.error.slice(0, 160)}).` };
+  if (code === "transcription_failed" || code === "recording_failed")
+    return { state: "error", reason: "MeetingBaaS reported that transcribing this call failed." };
+  if (a.hasFile) return { state: "no_speech", reason: "The transcript file arrived but contains no speech. Possible causes: nobody spoke, everyone was muted, the host did not allow recording, or the call ended before recording really started." };
+  if (["transcribing", "recording_succeeded", "call_ended", "api_request_stop", "bot_left", "meeting_ended", "bot_removed", "ALL_PARTICIPANTS_LEFT", "in_call_recording", "in_call_not_recording", ""].includes(code))
+    return { state: "processing", reason: "MeetingBaaS is still preparing the transcript." };
+  if (code === "completed") return { state: "no_speech", reason: "MeetingBaaS finished without a transcript for this call. Possible causes: nobody spoke, everyone was muted, or the host did not allow recording." };
+  return { state: "processing", reason: `MeetingBaaS is still preparing the transcript (state: ${code}).` };
+}
+/** Is the retry window over? Then the fallback summary must be posted in this same pass, never another silent wait. */
+export function txDeadlinePassed(startedAt: number, now = Date.now()): boolean {
+  return startedAt > 0 && now - startedAt >= TX_DEADLINE_MS;
+}
+/** Panel progress in plain English, with elapsed time and attempt count. Never a bare infinite "Getting the transcript". */
+export function txProgressLabel(a: { startedAt?: number; attempts?: number; state?: string }, now = Date.now()): string {
+  const secs = a.startedAt ? Math.max(0, Math.round((now - a.startedAt) / 1000)) : 0;
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const tries = Math.max(1, a.attempts ?? 1);
+  const left = Math.max(0, Math.ceil((TX_DEADLINE_MS - (now - (a.startedAt ?? now))) / 1000));
+  return `Getting the transcript · ${clock} · try ${tries} · summary in at most ${left}s`;
+}
+/** The fallback summary posted when the deadline passes without a transcript: what we know, why, and how to retry. */
+export function txFallbackSummary(a: { state: TxFetchState; reason: string; todos?: string[]; escalations?: string[]; note?: string }): string {
+  const head = a.state === "no_speech"
+    ? "The meeting ended and no speech was transcribed, so there is no spoken content to summarise."
+    : a.state === "error"
+      ? "The meeting ended, but the transcript could not be fetched, so this summary is from the meeting notes only."
+      : "The meeting ended, but the transcript was still being prepared after 2.5 minutes, so this summary is from the meeting notes only. If the transcript arrives later, I will post an updated summary here automatically.";
+  const bits = [head];
+  if (a.reason) bits.push(a.reason);
+  if (a.todos?.length) bits.push("Promised during the meeting:\n" + a.todos.slice(0, 6).map((t) => `- ${t}`).join("\n"));
+  if (a.escalations?.length) bits.push("Waiting for you:\n" + a.escalations.slice(0, 6).map((t) => `- ${t}`).join("\n"));
+  if (a.note) bits.push(a.note);
+  bits.push("Tap “Retry transcript” on the meeting card to fetch it again now.");
+  return bits.join("\n\n");
 }

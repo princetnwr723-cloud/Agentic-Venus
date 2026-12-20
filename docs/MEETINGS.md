@@ -107,3 +107,31 @@ The `browser.run` tool also refuses meeting links and sends them to the meeting 
   Settings > Voice. Without them the bot is notes-only and says so.
 - Consent: recording/transcription law varies by place. The bot announces itself and the notice; the host
   decides. Do not use it to record people secretly — the product has no silent mode.
+
+## Speaking setup checklist (exact steps)
+
+Speaking and the live transcript need the bridge. Without it the bot only takes notes, the transcript
+arrives after the call, and the app says **"Speaking is not set up yet"** (it never claims "talking for you").
+"Say this in the meeting" then posts in the meeting chat instead of speaking.
+
+1. Deploy `services/meeting-bridge` (Node 20+ and `ffmpeg`; Dockerfile included) on Fly.io, Railway,
+   Render or a VPS, so it has a public `wss://` address. Check `GET /health` answers `ok`.
+2. In the app server environment (Vercel > Settings > Environment Variables) set:
+   - `MEETINGBAAS_API_KEY` (MeetingBaaS account key, with credits)
+   - `MEETING_BRIDGE_URL=wss://<your-bridge-host>`
+   - `MEETING_BOT_SECRET=<a long random secret, the same value in the bridge environment>`
+   - `NEXT_PUBLIC_APP_URL=https://<your-domain>` (so MeetingBaaS can call back when the bot finishes)
+3. In the bridge environment set `APP_URL=https://<your-domain>` and the same `MEETING_BOT_SECRET`.
+4. Choose a working voice in Settings > Voice (ElevenLabs or OpenAI; the free phone voice cannot be used in a meeting).
+5. Redeploy the app, then do one test call: join, say "talk for me", and check the panel shows the
+   live transcript connected and, after speaking, "Voice played in the meeting".
+
+## Meeting end + summary (20 Dec 2026 fix)
+
+- MeetingBaaS only starts its everyone-left check 5 minutes into the recording, so a short meeting that
+  ends early used to leave the panel stuck on LIVE. Now: `everyone_left_timeout` is 15 s, `silence_timeout`
+  is the provider default 600 s (was 3600), and our own watchdog ends a call where nobody was heard for
+  6 minutes and no other participant was seen. Participant webhooks, when they arrive, end it at once.
+- The summary never waits forever for the callback: without the live stream the transcript file is fetched
+  directly from MeetingBaaS, and even with 0 lines heard a summary is posted saying so and why.
+- Summarise works live (partial, from lines heard so far), after the call, and when nothing was heard.

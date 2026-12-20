@@ -21,13 +21,13 @@ import { makeCtx } from "@/lib/tools/connectors";
 import { extractToolCalls } from "@/lib/tools/prompt";
 import type { ToolResult, ToolSpec } from "@/lib/tools/types";
 import { lastSeenAt } from "@/lib/presence";
-import { bridgeBase, botStatus, createBot, failureReason, fetchTranscriptLines, leaveBot, meetingBaasKey, type OurStatus } from "@/lib/meetingbaas";
+import { bridgeBase, botArtifacts, botStatus, createBot, failureReason, fetchTranscriptLines, fetchTranscriptResult, leaveBot, mapStatus, meetingBaasKey, sendChatMessage, type OurStatus } from "@/lib/meetingbaas";
 import { DEFAULT_SETTINGS, signalsToProposals } from "@/lib/watchers-core";
 import {
   ASK_WAIT_MS, autoJoinFor, autoKey, botDisplayName, botToken, callNamesFor, chooseJoinMode, cleanAutoSettings, cleanMeetingUrl, cleanRunnerBatch, consentNotice, DEFAULT_AUTO,
   defaultBriefing, describeMeeting, extractionPrompt, followUpProposalText, liveNotesFromLines, reminderDue, stuckReason, greetingText, isOnline, isOwnerSpeaker, itemsForAgent, itemsToSignals, liveToSegments, meetingBrainPrompt,
   meetingToolPrompt, MSG, notesMessage, ownerNameVariants, parseBrainReply, parseCalendarMeetings, parseMeetingNotes, parseMode, shouldJoinNow, shouldRespond,
-  speakersOf, talkStats, transcriptTail, transcriptToText, verifyBotToken,
+  classifyTranscriptFetch, emptyCallReason, speakersOf, talkStats, transcriptState, transcriptTail, transcriptToText, txBackoffMs, txDeadlinePassed, txFallbackSummary, txProgressLabel, TX_LATE_EVERY_MS, TX_LATE_WINDOW_MS, verifyBotToken, voiceReady, type TxFetchState,
   type AutoSettings, type BotCommand, type LiveNotes, type LiveSeg, type MeetingMode, type MeetingNotes, type TalkStat,
 } from "@/lib/meetings-core";
 
@@ -52,7 +52,10 @@ export type MeetingDoc = {
   mode?: MeetingMode; modeWhy?: string; modeAskedAt?: number; modeLocked?: boolean; briefing?: string; ownerPresent?: boolean;
   // the MeetingBaaS bot (baasStatus = its own state word, runnerAt = when we last heard it from MeetingBaaS)
   baasBotId?: string; baasStatus?: string; baasCheckedAt?: number; live?: boolean; runnerAt?: number; streamAt?: number; audioOk?: boolean; capsOn?: boolean; peopleCount?: number;
-  segCount?: number; leaveAt?: number; voiceWarned?: boolean;
+  segCount?: number; leaveAt?: number; voiceWarned?: boolean; lastSpeakError?: string; lastSpokeOkAt?: number;
+  // transcript fetch after the call: attempts with backoff until a deadline, then a fallback summary (never an infinite wait)
+  txStartedAt?: number; txAttempts?: number; txNextAt?: number; txState?: TxFetchState; txReason?: string; txCode?: string;
+  txRetryable?: boolean; txFallbackAt?: number; txLateCheckedAt?: number; processingUntil?: number; notesPosted?: boolean;
   // talking
   lastSpokeAt?: number; spokenCount?: number; lastAddressee?: string; brainUntil?: number; outbox?: BotCommand[]; escalations?: string[]; todos?: string[];
 };
@@ -94,14 +97,16 @@ async function transition(botId: string, to: MeetingStatus, patch: Record<string
   });
 }
 /** Only one caller writes the notes of a meeting. Returns the meeting when this caller won. */
-async function claimProcessing(botId: string): Promise<MeetingDoc | null> {
+async function claimProcessing(botId: string, force = false): Promise<MeetingDoc | null> {
   const ref = meetings().doc(botId);
   return db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     if (!s.exists) return null;
     const m = s.data() as MeetingDoc;
-    if (m.status === "done" || m.status === "processing" || m.status === "failed") return null;
-    tx.set(ref, clean({ status: "processing", updatedAt: Date.now() }), { merge: true });
+    if (m.status === "failed") return null;
+    if (m.status === "done" && !force) return null; // force = a late transcript replacing a fallback summary
+    if (m.status === "processing" && (m.processingUntil ?? 0) > Date.now() && !force) return null; // another run holds the lease
+    tx.set(ref, clean({ status: "processing", updatedAt: Date.now(), processingUntil: Date.now() + 90_000 }), { merge: true });
     return m;
   });
 }
@@ -161,7 +166,7 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   await audit(uid, { kind: "meeting_join", chatId, text: `${m.platform} bot ${botId} (${pick.mode})${a.auto ? " (calendar)" : ""}` }).catch(() => {});
 
   const title = doc.title || PLATFORM_NAME[m.platform] || "the meeting";
-  await say(uid, chatId, `${a.auto ? "🗓 Sending the meeting bot from your calendar to" : "🚀 Sending the meeting bot to"} **${title}** (${PLATFORM_NAME[m.platform] || m.platform}) as “${botName}”. It is NOT in the call yet: the status bar at the top shows each step. If there is a waiting room, please admit “${botName}” when it knocks.${wantedVoice && !live ? "\n⚠️ The voice of the agent is not set up on this server (it needs MEETING_BRIDGE_URL and MEETING_BOT_SECRET), so it will only listen and write the notes." : ""}${site ? "" : "\n⚠️ NEXT_PUBLIC_APP_URL is not an https address, so MeetingBaaS cannot report back: I follow the bot while this app is open."}`);
+  await say(uid, chatId, `${a.auto ? "🗓 Sending the meeting bot from your calendar to" : "🚀 Sending the meeting bot to"} **${title}** (${PLATFORM_NAME[m.platform] || m.platform}) as “${botName}”. It is NOT in the call yet: the status bar at the top shows each step. If there is a waiting room, please admit “${botName}” when it knocks.${wantedVoice && !live ? "\n" + MSG.speakNotSetUp(title) : ""}${site ? "" : "\n⚠️ NEXT_PUBLIC_APP_URL is not an https address, so MeetingBaaS cannot report back: I follow the bot while this app is open."}`);
   await startBot(botId, site);
   return { ...doc, url: "" };
 }
@@ -226,7 +231,7 @@ async function applyBaasStatus(m: MeetingDoc, st: { status: OurStatus; note?: st
       if (await transition(m.botId, "in_call", { joinedAt: now })) { const j = { ...m, status: "in_call" as const, joinedAt: now }; await onJoined(j, now); return j; }
       break;
     case "ended":
-      await finishCall(m, site, "", { defer: m.live === false, delayMs: m.live === false ? 0 : 6000 });
+      await finishCall(m, site, "", {});
       return { ...m, status: "ended" };
     case "failed": {
       const hadCall = Boolean(m.joinedAt) && (m.segCount ?? 0) > 0;
@@ -240,7 +245,10 @@ async function applyBaasStatus(m: MeetingDoc, st: { status: OurStatus; note?: st
 /** The bot just got into the call: tell the owner what it will do (the written hello was sent by MeetingBaaS with the bot), and start talking when it is meant to. */
 async function onJoined(m: MeetingDoc, now: number): Promise<void> {
   const title = titleOf(m), mode = modeOf(m);
-  if (mode === "speak") {
+  if (mode === "speak" && !voiceReady(m)) {
+    await patchMeeting(m.botId, { mode: "notes", modeWhy: "no_voice" });
+    await say(m.uid, m.chatId, MSG.speakNotSetUp(title));
+  } else if (mode === "speak") {
     await say(m.uid, m.chatId, MSG.speaking(title, m.ownerName || ""));
     const greeting = greetingText({ agent: m.agentName || "Assistant", owner: m.ownerName || "", mode });
     runAfter(pushSpeech(m, greeting.replace(/ This meeting is being transcribed\.$/, ""), "", { count: false }).catch(() => {}));
@@ -320,7 +328,8 @@ export type LiveMeeting = {
   botName: string; agentName: string; auto?: boolean; note?: string; summary?: string; items?: number; durationSec?: number; mode?: MeetingMode;
   /** the proof: what MeetingBaaS really said about the bot, and when */
   runnerAt?: number; providerStatus?: string; live?: boolean; peopleCount?: number; capsOn?: boolean; segCount?: number; verdict?: string;
-  lines?: Array<{ speaker: string; text: string; at: number }>; liveNotes?: LiveNotes;
+  lines?: Array<{ speaker: string; text: string; at: number }>; liveNotes?: LiveNotes; voiceReady?: boolean; transcriptLabel?: string; lastSpeakError?: string; lastSpokeOkAt?: number;
+  endedAt?: number; txStartedAt?: number; txAttempts?: number; txState?: TxFetchState; txReason?: string; txRetryable?: boolean; txProgress?: string;
 };
 const LIVE: MeetingStatus[] = ["joining", "waiting", "in_call", "ended", "processing"];
 
@@ -332,13 +341,26 @@ export async function liveMeetings(uid: string, _site: string, chatId?: string):
   if (!list.length) return [];
   const snaps = await db().getAll(...list.map((id) => meetings().doc(id)));
   const rows = snaps.filter((s) => s.exists).map((s) => s.data() as MeetingDoc).filter((m) => m.uid === uid);
-  const isShown = (m: MeetingDoc) => m.createdAt > now - 8 * HOUR && (LIVE.includes(m.status) || ((m.status === "done" && now - m.updatedAt < 150_000) || (m.status === "failed" && now - m.updatedAt < 6 * 60_000)));
+  const isShown = (m: MeetingDoc) => m.createdAt > now - 8 * HOUR && (LIVE.includes(m.status) || ((m.status === "done" && now - m.updatedAt < (m.txRetryable ? 30 * 60_000 : 150_000)) || (m.status === "failed" && now - m.updatedAt < 6 * 60_000)));
   const mineFirst = (m: MeetingDoc) => (chatId && m.chatId === chatId ? 1 : 0);
   let shown = rows.filter(isShown).sort((x, y) => mineFirst(y) - mineFirst(x) || y.createdAt - x.createdAt).slice(0, 3);
   // the status bar asks every few seconds: this is also the watchdog that ends a bot that never came, with the reason
   const site = _site || siteNow();
   shown = await Promise.all(shown.map(async (m0) => {
-    let m = await syncBaas(m0, site).catch(() => m0);
+    // stuck-LIVE watchdog: a stale confirmation is rechecked at once, never trusted
+    let m = await syncBaas(m0, site, m0.status === "in_call" && Date.now() - (m0.runnerAt ?? 0) > 90_000).catch(() => m0);
+    if (m.status === "in_call" && emptyCallReason(m)) {
+      // everyone left a short meeting before MeetingBaaS starts its empty-room check: leave and summarise now
+      if (m.baasBotId) await leaveBot(m.baasBotId).catch(() => {});
+      await finishCall(m, site, emptyCallReason(m), { delayMs: 1500 }).catch(() => {});
+      return { ...m, status: "ended" as const, updatedAt: Date.now() };
+    }
+    // the poll drives the transcript state machine: retries after the call and late-transcript pickup
+    // run even if the original background run died, so "Getting the transcript" can never stick
+    if (m.status === "ended" || m.status === "processing" || (m.status === "done" && m.txRetryable)) {
+      runAfter(processNotes(m.botId, site).catch(() => {}));
+      return m;
+    }
     if (m.status !== "joining") return m;
     const why = await failIfStuck(m).catch(() => "");
     return why ? { ...m, status: "failed" as const, updatedAt: now, note: why } : m;
@@ -360,6 +382,12 @@ export async function liveMeetings(uid: string, _site: string, chatId?: string):
     ...(m.segCount ? { segCount: m.segCount } : {}), verdict: describeMeeting({ ...m, providerStatus: m.baasStatus }, now).verdict,
     ...(m.notes ? { summary: m.notes.summary.slice(0, 220), items: m.notes.items.length } : {}), ...(m.durationSec ? { durationSec: m.durationSec } : {}),
     ...(linesByBot.has(m.botId) ? { lines: linesByBot.get(m.botId), liveNotes: liveNotesFromLines(linesByBot.get(m.botId) ?? []) } : {}),
+    voiceReady: voiceReady(m), transcriptLabel: transcriptState(m).label,
+    ...(m.endedAt ? { endedAt: m.endedAt } : {}), ...(m.txStartedAt ? { txStartedAt: m.txStartedAt } : {}),
+    ...(m.txAttempts ? { txAttempts: m.txAttempts } : {}), ...(m.txState ? { txState: m.txState } : {}),
+    ...(m.txReason ? { txReason: m.txReason } : {}), ...(m.txRetryable ? { txRetryable: true } : {}),
+    ...((m.status === "ended" || m.status === "processing") && !m.segCount ? { txProgress: txProgressLabel({ startedAt: m.txStartedAt || m.endedAt, attempts: m.txAttempts, state: m.txState }, now) } : {}),
+    ...(m.lastSpeakError ? { lastSpeakError: m.lastSpeakError } : {}), ...(m.lastSpokeOkAt ? { lastSpokeOkAt: m.lastSpokeOkAt } : {}),
   }));
 }
 
@@ -412,21 +440,23 @@ async function synthSpeech(uid: string, chatId: string, text: string): Promise<{
   return { bytes: a.bytes, ext: /wav/i.test(a.mime) ? "wav" : "mp3" };
 }
 /** Says something in the call, with the voice the owner chose in Settings > Voice. The bridge plays it into the call. Needs the live stream (the bridge); without it the agent only listens. */
-async function pushSpeech(m: MeetingDoc, spoken: string, _chat: string, opts: { addressee?: string; count?: boolean } = {}): Promise<void> {
-  if (m.live !== true) return;
+export type SpeakOutcome = "queued" | "no_bridge" | "no_voice";
+async function pushSpeech(m: MeetingDoc, spoken: string, _chat: string, opts: { addressee?: string; count?: boolean } = {}): Promise<SpeakOutcome> {
+  if (!voiceReady(m)) return "no_bridge";
   const a = await withTimeout(synthSpeech(m.uid, m.chatId, spoken), 14_000, "The voice").catch(() => null);
   if (!a || a.bytes.length <= 200 || a.bytes.length >= 1_500_000) {
     if (!m.voiceWarned) {
       await patchMeeting(m.botId, { voiceWarned: true });
       await say(m.uid, m.chatId, `⚠️ **${titleOf(m)}**: I could not make my voice for the call, so I stay silent there. Choose a voice under Settings > Voice (or add an OpenAI key) and tell me to try again.`);
     }
-    return;
+    return "no_voice";
   }
   const cmd: BotCommand = { id: cmdId(), type: "speak", text: spoken.slice(0, 900), at: Date.now(), audio: { b64: a.bytes.toString("base64"), ext: a.ext } };
   await rawPatch(m.botId, {
     outbox: FieldValue.arrayUnion(cmd), lastSpokeAt: Date.now(), ...(opts.count === false ? {} : { spokenCount: FieldValue.increment(1) }),
     ...(opts.addressee ? { lastAddressee: opts.addressee } : {}),
   });
+  return "queued";
 }
 const titleOf = (m: MeetingDoc) => m.title || PLATFORM_NAME[m.platform] || "the meeting";
 async function askOwner(m: MeetingDoc, what: string): Promise<void> {
@@ -454,7 +484,7 @@ export async function handleBotRequest(botId: string, token: string, body: unkno
   for (const e of events) {
     if (e.type === "lines") lines.push(...e.rows);
     else if (e.type === "stream") { patch.capsOn = e.out; patch.audioOk = e.in; patch.streamAt = now; }
-    else if (e.type === "spoke" && !e.ok) patch.lastSpeakError = (e.error || "could not speak").slice(0, 120);
+    else if (e.type === "spoke") { if (e.ok) { patch.lastSpokeOkAt = now; patch.lastSpeakError = ""; } else patch.lastSpeakError = (e.error || "could not speak").slice(0, 120); }
   }
   if (lines.length) { await storeLines(botId, lines); patch.segCount = (m.segCount ?? 0) + lines.length; }
 
@@ -496,7 +526,20 @@ export async function handleBaasCallback(body: unknown, secret: string, site: st
   const m = (await meetings().doc(botId).get()).data() as MeetingDoc | undefined;
   if (!m || m.status === "done" || m.status === "failed" || m.status === "processing") return { status: 200, json: { ok: true } }; // nothing to do: MeetingBaaS must not retry
   const event = String(o.event ?? "");
-  if (event === "bot.completed") {
+  if (event === "bot.status_change") {
+    const code = String((data.status as Record<string, any> | undefined)?.code ?? "");
+    if (code) await applyBaasStatus(m, mapStatus(code), site).catch(() => m);
+  } else if (event === "bot.meeting_metadata" && typeof data.participant_count === "number") {
+    await patchMeeting(botId, { peopleCount: data.participant_count });
+  } else if (event === "bot.participant_joined" || event === "bot.participant_left") {
+    const delta = event.endsWith("joined") ? 1 : -1;
+    const people = Math.max(0, (m.peopleCount ?? 1) + delta);
+    await patchMeeting(botId, { peopleCount: people });
+    if (people <= 1 && m.status === "in_call") { // only the bot is left: end now, do not sit LIVE in an empty room
+      if (m.baasBotId) await leaveBot(m.baasBotId).catch(() => {});
+      await finishCall(m, site, "Everyone else left the meeting.", { delayMs: 1500 });
+    }
+  } else if (event === "bot.completed") {
     // no live stream (or it heard nothing): the transcript file of MeetingBaaS is the transcript
     if ((m.live === false || !m.segCount) && data.transcription) {
       const rows = await fetchTranscriptLines(data.transcription, m.joinedAt ?? m.createdAt).catch(() => []);
@@ -512,13 +555,14 @@ export async function handleBaasCallback(body: unknown, secret: string, site: st
   return { status: 200, json: { ok: true } };
 }
 
-/** The call is over: the notes are written next. `defer`: the transcript is not here yet (no live stream): the notes wait for MeetingBaaS to send it. */
+/** The call is over: the summary is written next, always. Without the live stream the transcript file is fetched
+ *  directly from MeetingBaaS (processNotes retries it); we never wait forever for a callback that may not come. */
 async function finishCall(m: MeetingDoc, site: string, note: string, opts: { defer?: boolean; delayMs?: number } = {}): Promise<void> {
   if (await transition(m.botId, "ended", { endedAt: Date.now(), ...(note ? { note } : {}) })) {
-    await say(m.uid, m.chatId, `📴 **${titleOf(m)}** is over. I am writing the notes now.`);
+    await say(m.uid, m.chatId, `📴 **${titleOf(m)}** is over. I am writing the summary now.`);
   }
-  if (opts.defer) return;
-  runAfter((async () => { if (opts.delayMs) await sleep(opts.delayMs); await processNotes(m.botId, site); })());
+  const delay = opts.delayMs ?? 3000; // first transcript attempt almost at once; retries back off until the deadline
+  runAfter((async () => { if (delay) await sleep(delay); await processNotes(m.botId, site); })());
 }
 async function claimBrain(botId: string, now: number): Promise<boolean> {
   const ref = meetings().doc(botId);
@@ -589,8 +633,9 @@ async function runBrain(botId: string, trigger: LiveSeg[]): Promise<void> {
     for (const q of p.escalate) await askOwner(m, q);
     if (p.todos.length) await rawPatch(botId, { todos: FieldValue.arrayUnion(...p.todos) }).catch(() => {});
     if (!p.silent) {
-      await pushSpeech(m, p.say, p.chat, { addressee: who });
-      await say(m.uid, m.chatId, `🗣 **${titleOf(m)}** — ${who ? `${who} asked me, and ` : ""}I said: “${p.say}”`);
+      const outcome = await pushSpeech(m, p.say, p.chat, { addressee: who });
+      if (outcome === "queued") await say(m.uid, m.chatId, `🗣 **${titleOf(m)}** — ${who ? `${who} asked me, and ` : ""}I said: “${p.say}”`);
+      else await say(m.uid, m.chatId, `⚠️ **${titleOf(m)}** — I could not speak in the meeting (${outcome === "no_bridge" ? "speaking is not set up" : "no working voice"}). I wanted to say: “${p.say}”`);
     }
     if (p.leave && m.baasBotId) await leaveBot(m.baasBotId).catch(() => {});
   } catch (e) {
@@ -613,6 +658,19 @@ async function findMeeting(uid: string, a: { id?: string; chatId?: string }): Pr
 }
 async function applyMode(m: MeetingDoc, mode: "speak" | "notes", briefing?: string): Promise<string> {
   const title = titleOf(m);
+  if (mode === "speak" && !voiceReady(m)) {
+    // never claim "I will talk for you" without the bridge: stay notes-only, say exactly what is missing,
+    // and post a written hello in the meeting chat instead when the bot is already inside
+    await patchMeeting(m.botId, { mode: "notes", modeWhy: "no_voice", ...(briefing ? { briefing: briefing.slice(0, 1500) } : {}) });
+    let chatNote = "";
+    if (m.status === "in_call" && m.baasBotId) {
+      try {
+        await sendChatMessage(m.baasBotId, `Hello, I am ${m.agentName || "the agent"}, ${m.ownerName || "the owner"}'s AI assistant on AgenticVenus. I cannot speak in this meeting yet (voice is not set up), so I am taking notes and can reply here in chat.`);
+        chatNote = "\nI posted a written hello in the meeting chat instead.";
+      } catch (e) { chatNote = `\nI also could not post in the meeting chat: ${e instanceof Error ? e.message : "unknown error"}`; }
+    }
+    return MSG.speakNotSetUp(title) + chatNote;
+  }
   const was = modeOf(m);
   await patchMeeting(m.botId, { mode, modeWhy: "asked", modeLocked: true, ...(briefing ? { briefing: briefing.slice(0, 1500) } : {}) });
   if (mode === "speak" && was !== "speak" && m.status === "in_call") {
@@ -649,16 +707,39 @@ export async function sayInMeeting(uid: string, a: { id?: string; chatId?: strin
   const m = await findMeeting(uid, a);
   if (!m) return "The agent is not in a meeting right now.";
   if (m.status !== "in_call") return `The agent is not in the call yet (${m.status}). Try again once it is in.`;
-  await pushSpeech(m, text, text);
-  return `Said in **${titleOf(m)}**: “${text}”`;
+  if (!voiceReady(m)) {
+    if (!m.baasBotId) return MSG.speakNotSetUp(titleOf(m));
+    try {
+      await sendChatMessage(m.baasBotId, text);
+      return `⚠️ Speaking is not set up yet, so I did not say it out loud. I posted it in the meeting chat instead: “${text}”\nTo enable speaking: deploy services/meeting-bridge, set MEETING_BRIDGE_URL and MEETING_BOT_SECRET, choose a voice in Settings > Voice, then redeploy.`;
+    } catch (e) {
+      return `⚠️ Speaking is not set up yet, and posting in the meeting chat also failed: ${e instanceof Error ? e.message : "unknown error"}. Nothing was said in the meeting.`;
+    }
+  }
+  const outcome = await pushSpeech(m, text, text);
+  if (outcome !== "queued") return `⚠️ I could not speak in **${titleOf(m)}** (${outcome === "no_bridge" ? "speaking is not set up" : "no working voice in Settings > Voice"}). Nothing was said.`;
+  return `Speaking in **${titleOf(m)}**: “${text}” (the panel confirms once the bridge has played it).`;
 }
 /** The owner messages the coworker during the meeting: ask about what was said / summarise so far. Answer only from the transcript. */
 export async function askMeeting(uid: string, a: { id?: string; chatId?: string; question: string }): Promise<string> {
   const q = String(a.question ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || "Summarise the meeting so far: decisions, action items, open questions.";
-  const m = await findMeeting(uid, a);
+  let m = await findMeeting(uid, a);
+  if (!m && a.id) m = await getMeeting(uid, a.id); // ended meetings summarise too
+  if (!m) m = (await listMeetings(uid, 1))[0] ?? null;
   if (!m) return "The agent is not in a meeting right now.";
+  if (m.status === "done" && m.notes) return `**${titleOf(m)}** summary: ${m.notes.summary}`;
   const rows = await loadLines(m.botId).catch(() => []);
-  if (!rows.length) return "Nothing has been heard in the meeting yet, so there is nothing to summarise.";
+  if (!rows.length) {
+    const bits = [`**${titleOf(m)}** — summary so far: nothing has been heard yet (0 lines), so there is no spoken content to summarise.`, transcriptState(m).label];
+    if (m.status === "ended" || m.status === "processing" || (m.status === "done" && m.txRetryable)) {
+      runAfter(processNotes(m.botId, siteNow(), { force: m.status === "done" }).catch(() => {}));
+      bits.push(txProgressLabel({ startedAt: m.txStartedAt || m.endedAt, attempts: m.txAttempts, state: m.txState }) + ". The summary will be posted in this chat in at most 2.5 minutes, transcript or not.");
+      if (m.txReason) bits.push(m.txReason);
+    } else if (m.live === false) bits.push("The full transcript arrives after the call ends; I will post the summary in this chat then. If the meeting is already over, tap Leave meeting and I will fetch it at once.");
+    if (m.todos?.length) bits.push("Promised during the meeting:\n" + m.todos.map((t) => `- ${t}`).join("\n"));
+    if (m.escalations?.length) bits.push("Waiting for you:\n" + m.escalations.map((t) => `- ${t}`).join("\n"));
+    return bits.join("\n\n");
+  }
   const notes = liveNotesFromLines(rows);
   try {
     const agent = await loadAgent(uid, m.chatId);
@@ -701,7 +782,14 @@ export async function leaveMeeting(uid: string, botId: string): Promise<void> {
   if (m.status !== "in_call") { await cancel(); return; }
   await patchMeeting(botId, { leaveAt: Date.now() });
   await say(uid, m.chatId, "👋 Leaving the meeting now. I will write the notes from what I heard.");
-  runAfter((async () => { await sleep(6000); const cur = (await meetings().doc(botId).get()).data() as MeetingDoc | undefined; if (cur) await syncBaas(cur, siteNow(), true); })().catch(() => {}));
+  runAfter((async () => {
+    await sleep(6000);
+    let cur = (await meetings().doc(botId).get()).data() as MeetingDoc | undefined;
+    if (cur && OPEN.includes(cur.status)) cur = await syncBaas(cur, siteNow(), true).catch(() => cur);
+    await sleep(9000);
+    cur = (await meetings().doc(botId).get()).data() as MeetingDoc | undefined;
+    if (cur && cur.status === "in_call") await finishCall(cur, siteNow(), "You ended the meeting.", { delayMs: 3000 }); // never stuck LIVE after Leave
+  })().catch(() => {}));
 }
 
 // ---------------------------------------------------------------- joining calendar meetings on its own
@@ -824,7 +912,7 @@ export async function tickMeetings(site: string, now = Date.now()): Promise<{ jo
   let joined = 0, refreshed = 0;
   const users = await db().collection("meetingUsers").where("enabled", "==", true).limit(30).get().catch(() => null);
   for (const d of users?.docs ?? []) { try { joined += await runAutoJoinForUser(d.id, site, now); } catch { /* one user's calendar problem must not stop the others */ } }
-  const open = await meetings().where("status", "in", ["joining", "waiting", "in_call", "ended"]).limit(40).get().catch(() => null);
+  const open = await meetings().where("status", "in", ["joining", "waiting", "in_call", "ended", "processing"]).limit(40).get().catch(() => null);
   for (const d of open?.docs ?? []) {
     const m = d.data() as MeetingDoc;
     refreshed++;
@@ -835,8 +923,13 @@ export async function tickMeetings(site: string, now = Date.now()): Promise<{ jo
         continue;
       }
       // the call is over; the notes normally start by themselves, this catches the ones that did not (a transcript file that never came is given 20 minutes)
-      if (m.status === "ended") { if (now - m.updatedAt > (m.live === false ? 20 * MIN : 90_000)) runAfter(processNotes(m.botId, site)); continue; }
+      if (m.status === "ended" || m.status === "processing") { runAfter(processNotes(m.botId, site)); continue; }
       const cur = await syncBaas(m, site, true);
+      if (cur.status === "in_call" && emptyCallReason(cur, now)) {
+        if (cur.baasBotId) await leaveBot(cur.baasBotId).catch(() => {});
+        await finishCall(cur, site, emptyCallReason(cur, now), { delayMs: 1500 });
+        continue;
+      }
       if (cur.status === "joining" && (await failIfStuck(cur))) continue;
       if (OPEN.includes(cur.status) && modeOf(cur) === "ask" && cur.modeAskedAt && now - cur.modeAskedAt > ASK_WAIT_MS) {
         await patchMeeting(cur.botId, { mode: "notes", modeWhy: "timeout" });
@@ -848,51 +941,151 @@ export async function tickMeetings(site: string, now = Date.now()): Promise<{ jo
 }
 
 // ---------------------------------------------------------------- the notes
-/** The meeting is over: write the notes with the owner's own model, post them, propose the owner's action items. */
-export async function processNotes(botId: string, site: string): Promise<void> {
-  const m = await claimProcessing(botId); // two callers can arrive (the bot and the scheduler): only one goes on
-  if (!m) return;
-  try {
-    const rows = await loadLines(botId);
-    if (!rows.length) { await setStatus(botId, "failed", "The meeting had no speech to write down."); await say(m.uid, m.chatId, `📝 **${titleOf(m)}** ended, but I heard nobody, so there are no notes.`); return; }
-    const agent = await loadAgent(m.uid, m.chatId);
-    const startMs = m.joinedAt ?? rows[0].at;
-    const segs = liveToSegments(rows, startMs, ["you", m.botName], m.botName);
-    const speakers = speakersOf(segs);
-    const stats = talkStats(segs);
-    const durationSec = m.joinedAt && m.endedAt && m.endedAt > m.joinedAt ? Math.round((m.endedAt - m.joinedAt) / 1000) : stats.durationSec;
-    const p = extractionPrompt(transcriptToText(segs), { title: m.title, speakers, today: new Date().toISOString().slice(0, 10) });
-    const reply = await callProvider({ provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 3500, messages: [{ role: "system", content: p.system }, { role: "user", content: p.user }] });
-    const notes = parseMeetingNotes(reply);
-    if (!notes) throw new Error("The model did not return usable notes. Try again later.");
-    // what the agent promised to do after the call while it was talking
-    for (const t of (m.todos ?? []).slice(0, 5)) if (!notes.items.some((i) => i.task.toLowerCase() === t.toLowerCase())) notes.items.push({ task: t, owner: "", due: "", priority: "normal" });
-
-    const owner = ((await userDoc(m.uid).get()).data() ?? {}) as { displayName?: string; name?: string; email?: string };
-    const names = [owner.displayName, owner.name, (owner.email ?? "").split("@")[0]].filter((x): x is string => Boolean(x));
-    const mine = itemsForAgent(notes.items, names);
-    let text = notesMessage(m.title || `${PLATFORM_NAME[m.platform] || m.platform} meeting`, notes, Math.min(mine.length, 5), { durationSec, talk: stats.speakers });
-    if (m.escalations?.length) text += `\n\n**Waiting for you** (asked during the meeting)\n${m.escalations.slice(0, 6).map((q) => `- ${q}`).join("\n")}`;
-    await say(m.uid, m.chatId, text);
-    await notifyOwner(m.uid, m.chatId, `📝 Meeting notes are ready: ${notes.summary.slice(0, 600)}`).catch(() => {});
-
-    // the owner's own copy of the transcript (so "give me the transcript of that meeting" works later)
-    await meetings().doc(botId).collection("private").doc("transcript").set({ text: transcriptToText(segs, 300_000), segments: segs.length, savedAt: Date.now() }).catch(() => {});
-
-    // proposals: at most 5 per meeting, each one needs the owner's yes
-    const proposals = signalsToProposals(itemsToSignals(botId, mine, notes.summary), Date.now(), { ...DEFAULT_SETTINGS, enabled: true }).slice(0, 5);
-    // one follow-up card: the draft is ready, sending still needs the owner's yes
-    if (notes.followUp || notes.items.length) {
-      const fu = signalsToProposals([{ source: "meeting" as const, id: `${botId}:followup`, title: `Send follow-up for ${titleOf(m)}`, text: followUpProposalText(titleOf(m), notes), detail: notes.summary.slice(0, 800) }], Date.now(), { ...DEFAULT_SETTINGS, enabled: true });
-      proposals.push(...fu.slice(0, 1));
-    }
-    let sent = 0;
-    for (const pr of proposals) if (await addProposal(m.uid, m.chatId, pr, site).catch(() => false)) sent++;
-    await meetings().doc(botId).set(clean({ status: "done", updatedAt: Date.now(), doneAt: Date.now(), notes, speakers, proposalsSent: sent, durationSec, talk: stats.speakers.slice(0, 8), outbox: [] }), { merge: true });
-    await dropLines(botId); // our finished copy is saved above
-  } catch (e) {
-    const why = e instanceof Error ? e.message.slice(0, 200) : "unknown error";
-    await setStatus(botId, "failed", why);
-    await say(m.uid, m.chatId, `⚠️ The meeting ended but the notes failed: ${why}`);
+/** One transcript fetch attempt against MeetingBaaS, classified honestly (processing != no speech != error). */
+async function fetchTranscriptOnce(m: MeetingDoc): Promise<{ rows: LiveSeg[]; state: TxFetchState; reason: string; code: string }> {
+  if (!m.baasBotId) return { rows: [], state: "error", reason: "No MeetingBaaS bot id was saved for this meeting, so the transcript cannot be fetched.", code: "" };
+  const art = await botArtifacts(m.baasBotId).catch((e: Error) => ({ code: "", error: e.message }));
+  if (!art) return { rows: [], state: "error", reason: "MeetingBaaS could not be reached for the transcript.", code: "" };
+  if (art.error) { const c = classifyTranscriptFetch({ error: art.error }); return { rows: [], ...c, code: art.code }; }
+  if (art.transcription) {
+    const got = await fetchTranscriptResult(art.transcription, m.joinedAt ?? m.createdAt);
+    const c = classifyTranscriptFetch({ code: art.code, hasFile: true, rows: got.rows.length, ...(got.error ? { error: got.error } : {}) });
+    return { rows: got.rows, ...c, code: art.code };
   }
+  const c = classifyTranscriptFetch({ code: art.code });
+  return { rows: [], ...c, code: art.code };
+}
+
+/** The fallback summary: posted at the deadline (or at once for a definite no-speech/error), so a summary is guaranteed.
+ *  The meeting stays retryable: a late transcript still updates it. */
+async function postFallbackSummary(m: MeetingDoc, state: TxFetchState, reason: string): Promise<void> {
+  const summary = txFallbackSummary({ state, reason, todos: m.todos, escalations: m.escalations, note: m.note });
+  await say(m.uid, m.chatId, `📝 **${titleOf(m)}** summary\n\n${summary}`);
+  await meetings().doc(m.botId).set(clean({
+    status: "done", updatedAt: Date.now(), doneAt: Date.now(), notes: { summary, decisions: [], items: [] }, outbox: [],
+    txState: state, txReason: reason, txRetryable: state !== "no_speech", txFallbackAt: Date.now(), txLateCheckedAt: Date.now(), notesPosted: true,
+  }), { merge: true });
+}
+
+/** Write the real notes from transcript rows. `updated` = a late transcript replaced an earlier fallback summary. */
+async function writeNotes(m: MeetingDoc, rows: LiveSeg[], site: string, updated: boolean): Promise<void> {
+  const botId = m.botId;
+  const agent = await loadAgent(m.uid, m.chatId);
+  const startMs = m.joinedAt ?? rows[0].at;
+  const segs = liveToSegments(rows, startMs, ["you", m.botName], m.botName);
+  const speakers = speakersOf(segs);
+  const stats = talkStats(segs);
+  const durationSec = m.joinedAt && m.endedAt && m.endedAt > m.joinedAt ? Math.round((m.endedAt - m.joinedAt) / 1000) : stats.durationSec;
+  const p = extractionPrompt(transcriptToText(segs), { title: m.title, speakers, today: new Date().toISOString().slice(0, 10) });
+  const reply = await callProvider({ provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 3500, messages: [{ role: "system", content: p.system }, { role: "user", content: p.user }] });
+  const notes = parseMeetingNotes(reply);
+  if (!notes) throw new Error("The model did not return usable notes. Try again later.");
+  for (const t of (m.todos ?? []).slice(0, 5)) if (!notes.items.some((i) => i.task.toLowerCase() === t.toLowerCase())) notes.items.push({ task: t, owner: "", due: "", priority: "normal" });
+
+  const owner = ((await userDoc(m.uid).get()).data() ?? {}) as { displayName?: string; name?: string; email?: string };
+  const names = [owner.displayName, owner.name, (owner.email ?? "").split("@")[0]].filter((x): x is string => Boolean(x));
+  const mine = itemsForAgent(notes.items, names);
+  let text = notesMessage(m.title || `${PLATFORM_NAME[m.platform] || m.platform} meeting`, notes, Math.min(mine.length, 5), { durationSec, talk: stats.speakers });
+  if (updated) text = `📝 **Updated summary** — the transcript arrived, so here are the full notes.\n\n${text}`;
+  if (m.escalations?.length) text += `\n\n**Waiting for you** (asked during the meeting)\n${m.escalations.slice(0, 6).map((q) => `- ${q}`).join("\n")}`;
+  await say(m.uid, m.chatId, text);
+  await notifyOwner(m.uid, m.chatId, `📝 Meeting notes are ready: ${notes.summary.slice(0, 600)}`).catch(() => {});
+  await meetings().doc(botId).collection("private").doc("transcript").set({ text: transcriptToText(segs, 300_000), segments: segs.length, savedAt: Date.now() }).catch(() => {});
+
+  const proposals = signalsToProposals(itemsToSignals(botId, mine, notes.summary), Date.now(), { ...DEFAULT_SETTINGS, enabled: true }).slice(0, 5);
+  if (notes.followUp || notes.items.length) {
+    const fu = signalsToProposals([{ source: "meeting" as const, id: `${botId}:followup`, title: `Send follow-up for ${titleOf(m)}`, text: followUpProposalText(titleOf(m), notes), detail: notes.summary.slice(0, 800) }], Date.now(), { ...DEFAULT_SETTINGS, enabled: true });
+    proposals.push(...fu.slice(0, 1));
+  }
+  let sent = 0;
+  for (const pr of proposals) if (await addProposal(m.uid, m.chatId, pr, site).catch(() => false)) sent++;
+  await meetings().doc(botId).set(clean({
+    status: "done", updatedAt: Date.now(), doneAt: Date.now(), notes, speakers, proposalsSent: sent, durationSec, talk: stats.speakers.slice(0, 8), outbox: [],
+    txState: "ready", txReason: "", txRetryable: false, segCount: rows.length, notesPosted: true,
+  }), { merge: true });
+  await dropLines(botId);
+}
+
+/** The meeting is over: get the transcript (retrying with backoff until the deadline) and write the notes.
+ *  Safe to call from anywhere, any number of times: the page poll, the scheduler, the callback and the Retry button
+ *  all drive the same state machine, so a dead background run can never leave "Getting the transcript" stuck.
+ *  Guaranteed end: real notes, or the fallback summary by ~2.5 minutes after the call ended. */
+export async function processNotes(botId: string, site: string, opts: { force?: boolean } = {}): Promise<void> {
+  const snap = await meetings().doc(botId).get();
+  if (!snap.exists) return;
+  let m = snap.data() as MeetingDoc;
+  const now = Date.now();
+
+  // a late transcript after a fallback summary: check at most once a minute, for two hours, then only on Retry
+  if (m.status === "done") {
+    if (!m.txRetryable || !m.baasBotId) return;
+    if (!opts.force && (now - (m.txFallbackAt ?? m.doneAt ?? now) > TX_LATE_WINDOW_MS || now - (m.txLateCheckedAt ?? 0) < TX_LATE_EVERY_MS)) return;
+    await patchMeeting(botId, { txLateCheckedAt: now });
+    const got = await fetchTranscriptOnce(m);
+    if (got.rows.length) {
+      await storeLines(botId, got.rows);
+      const claimed = await claimProcessing(botId, true);
+      if (claimed) { try { await writeNotes({ ...claimed, notesPosted: true }, got.rows, site, true); } catch { await patchMeeting(botId, { status: "done", txRetryable: true }); } }
+    } else if (got.state === "no_speech") {
+      await patchMeeting(botId, { txState: "no_speech", txReason: got.reason, txRetryable: false });
+    }
+    return;
+  }
+  if (m.status !== "ended" && m.status !== "processing") return;
+  if (!opts.force && m.txNextAt && now < m.txNextAt && m.status !== "processing") return; // backoff: the next poll after txNextAt tries
+
+  const claimed = await claimProcessing(botId, opts.force);
+  if (!claimed) return;
+  m = claimed;
+  try {
+    let rows = await loadLines(botId);
+    if (rows.length) { await writeNotes(m, rows, site, Boolean(m.notesPosted)); return; }
+
+    const startedAt = m.txStartedAt || m.endedAt || now;
+    const attempts = (m.txAttempts ?? 0) + 1;
+    const got = await fetchTranscriptOnce(m);
+    if (got.rows.length) {
+      await storeLines(botId, got.rows);
+      await patchMeeting(botId, { segCount: got.rows.length, txAttempts: attempts, txStartedAt: startedAt });
+      await writeNotes(m, got.rows, site, Boolean(m.notesPosted));
+      return;
+    }
+    // definite answers end at once; "still processing" and transient errors retry until the deadline
+    const definite = got.state === "no_speech";
+    if (definite || txDeadlinePassed(startedAt, Date.now())) {
+      await patchMeeting(botId, { txAttempts: attempts, txStartedAt: startedAt, txCode: got.code });
+      await postFallbackSummary(m, definite ? got.state : got.state === "error" ? "error" : "timeout", got.reason);
+      return;
+    }
+    await meetings().doc(botId).set(clean({
+      status: "ended", updatedAt: Date.now(), processingUntil: 0,
+      txStartedAt: startedAt, txAttempts: attempts, txNextAt: Date.now() + txBackoffMs(attempts),
+      txState: got.state, txReason: got.reason, txCode: got.code,
+    }), { merge: true });
+  } catch (e) {
+    // never a stuck panel: a failure here still ends with the fallback summary and a Retry button
+    const why = e instanceof Error ? e.message.slice(0, 200) : "unknown error";
+    await postFallbackSummary(m, "error", `Writing the notes failed: ${why}`).catch(async () => {
+      await setStatus(botId, "failed", why);
+      await say(m.uid, m.chatId, `⚠️ The meeting ended but the notes failed: ${why}`);
+    });
+  }
+}
+
+/** The owner's Retry button: fetch the transcript again right now (also after a fallback summary). */
+export async function retryTranscript(uid: string, botId: string, site: string): Promise<string> {
+  const m = await getMeeting(uid, botId);
+  if (!m) throw fail("Meeting not found.", 404);
+  if (m.status !== "done" && m.status !== "ended" && m.status !== "processing") throw fail("The meeting is not over yet, so there is no transcript to fetch.");
+  if (m.status === "done" && !m.txRetryable && m.txState === "ready") return "The transcript is already here and the full notes are in this chat.";
+  // a fresh retry window from now, then one immediate attempt; the poll keeps retrying until the deadline
+  await meetings().doc(botId).set(clean({
+    status: "ended", updatedAt: Date.now(), processingUntil: 0,
+    txStartedAt: Date.now(), txAttempts: 0, txNextAt: 0, txState: "processing", txReason: "MeetingBaaS is still preparing the transcript.", txRetryable: true, txLateCheckedAt: 0,
+  }), { merge: true });
+  await processNotes(botId, site, { force: true });
+  const after = await getMeeting(uid, botId);
+  if (after?.txState === "ready") return "The transcript arrived. The full notes are in this chat.";
+  if (after?.status === "done") return `Still no transcript. ${after.txReason || ""} The summary in this chat stands; tap Retry transcript again later.`.trim();
+  return "Fetching the transcript again now. I will post the summary here as soon as it arrives, and in at most 2.5 minutes either way.";
 }

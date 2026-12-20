@@ -61,7 +61,7 @@ test("wiring: the question 'talk or notes?' is asked when MeetingBaaS says the b
   assert.match(server, /await patchMeeting\(m\.botId, \{ modeAskedAt: now \}\)/);
   assert.match(server, /async function onJoined/);
   assert.match(server, /async function failIfStuck/);
-  assert.match(server, /syncBaas\(m0, site\)/);                         // the status bar polls MeetingBaaS: the watchdog works without any scheduler
+  assert.match(server, /syncBaas\(m0, site[,)]/);                         // the status bar polls MeetingBaaS: the watchdog works without any scheduler
   assert.match(server, /export async function handleBaasCallback/);
   assert.doesNotMatch(server, /e2b|sandbox/i, "no own bot on a cloud computer any more");
 });
