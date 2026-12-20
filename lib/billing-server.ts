@@ -11,7 +11,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { RequestError } from "@/lib/request";
-import { fmtDuration, fullName, isPaid, nextPlan, planById, type PlanDef, type PlanId } from "@/lib/plans";
+import { fmtDuration, fullName, isPaid, machineForPlan, nextPlan, planById, type PlanDef, type PlanId } from "@/lib/plans";
 import { createStore, type DbLike } from "@/lib/agent/store";
 import { envFailOpen, guarded, type Lost, type Mode } from "@/lib/billing-policy";
 import { isOwner } from "@/lib/owner";
@@ -309,6 +309,7 @@ export async function billingSummary(uid: string) {
       /** true = the platform's cloud computer is included (paid plan or owner) */
       managed: unlimited || c.access === "paid",
       cloudHours: unlimited ? null : c.plan.cloudHours,
+      machine: machineForPlan(unlimited ? "max" : c.plan.id),
       status: c.doc?.status ?? "none",
       cancelled: Boolean(c.doc?.cancelled),
       renewsAt: c.doc?.renewsAt ?? null,
@@ -327,6 +328,15 @@ export async function billingSummary(uid: string) {
 
 // ---------------- access gate ----------------
 /** The state of the account: owner = always paid. Never throws (a failed read counts as "unknown" = null). */
+/** The plan whose machine size a new cloud browser gets. Owner = Max size. Never throws (Free on a failed read). */
+export async function planIdFor(uid: string): Promise<PlanId> {
+  if (!uid) return "free";
+  try {
+    if (await unlimitedUser(uid)) return "max";
+    return effectivePlan((await planRef(uid).get()).data() as PlanDoc | undefined);
+  } catch { return "free"; }
+}
+
 export async function accessFor(uid: string): Promise<Access | null> {
   if (await unlimitedUser(uid)) return "paid";
   try { return accessOf((await planRef(uid).get()).data() as PlanDoc | undefined); } catch { return null; }

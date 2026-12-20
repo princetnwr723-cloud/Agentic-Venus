@@ -1,10 +1,10 @@
 // Single source of truth for plans. Safe to import from client AND server code.
 //
 // FOUR plans:
-//   Free  $0    you bring your own AI key AND your own E2B key (the cloud computer runs on YOUR E2B account)
-//   Pro   $29   cloud computer included: 30 hours / month, bring your own AI
-//   Plus  $59   cloud computer included: 60 hours / month, bring your own AI
-//   Max   $100  cloud computer included: 100 hours / month, bring your own AI
+//   Free  $0    you bring your own AI key AND your own E2B key (the cloud computer runs on YOUR E2B account) · 2 vCPU + 2 GiB RAM
+//   Pro   $29   cloud computer included: 30 hours / month, bring your own AI · 4 vCPU + 4 GiB RAM
+//   Plus  $59   cloud computer included: 60 hours / month, bring your own AI · 4 vCPU + 8 GiB RAM
+//   Max   $100  cloud computer included: 100 hours / month, bring your own AI · 8 vCPU + 8 GiB RAM
 //
 // Paid plans are sold through Gumroad (lib/gumroad-server.ts): the buy buttons are ON.
 // NEXT_PUBLIC_PAID_PLANS_OPEN=false closes them again (maintenance / pause).
@@ -24,6 +24,8 @@ export type PlanDef = {
   badge?: string;
   /** Cloud computing hours per month on the platform's E2B account. null = not limited by us (Free runs on the person's own E2B key). */
   cloudHours: number | null;
+  /** Size of the cloud browser/computer machine for this plan (fixed when the sandbox is created). */
+  machine: { vCpu: number; ramGiB: number };
   /** true = the cloud computer is paid for by the person's own E2B account (Free). */
   ownE2bKey: boolean;
   mult: number; // kept for older code: relative size of the plan (cloud hours / 30, Free = 1)
@@ -54,13 +56,13 @@ export const MONTH_HOURS = 24 * 30;
 /** Videos / websites per day are not a selling point any more: they are only a safety net. */
 const SAFETY_PER_DAY = 1000;
 
-type Step = { id: PlanId; name: string; price: number; tagline: string; blurb: string; badge?: string; hours: number | null; early: number };
+type Step = { id: PlanId; name: string; price: number; tagline: string; blurb: string; badge?: string; hours: number | null; early: number; vCpu: number; ramGiB: number };
 
 const STEPS: Step[] = [
-  { id: "free", name: "Free", price: 0, tagline: "Put your first teammates to work and see what they do.", blurb: "Free to start. Bring your own AI key and your own E2B key.", hours: null, early: 0 },
-  { id: "pro", name: "Pro", price: 29, tagline: "Every teammate your business needs, working every day.", blurb: "Cloud computer included. 30 hours every month.", badge: "Recommended", hours: 30, early: 1 },
-  { id: "plus", name: "Plus", price: 59, tagline: "Run a bigger team with twice the cloud time.", blurb: "Cloud computer included. 60 hours every month.", hours: 60, early: 2 },
-  { id: "max", name: "Max", price: 100, tagline: "Work like a company. The most cloud time.", blurb: "Cloud computer included. 100 hours every month.", hours: 100, early: 3 },
+  { id: "free", name: "Free", price: 0, tagline: "Put your first teammates to work and see what they do.", blurb: "Free to start. Bring your own AI key and your own E2B key.", hours: null, early: 0, vCpu: 2, ramGiB: 2 },
+  { id: "pro", name: "Pro", price: 29, tagline: "Every teammate your business needs, working every day.", blurb: "Cloud computer included. 30 hours every month.", badge: "Recommended", hours: 30, early: 1, vCpu: 4, ramGiB: 4 },
+  { id: "plus", name: "Plus", price: 59, tagline: "Run a bigger team with twice the cloud time.", blurb: "Cloud computer included. 60 hours every month.", hours: 60, early: 2, vCpu: 4, ramGiB: 8 },
+  { id: "max", name: "Max", price: 100, tagline: "Work like a company. The most cloud time.", blurb: "Cloud computer included. 100 hours every month.", hours: 100, early: 3, vCpu: 8, ramGiB: 8 },
 ];
 
 const hoursText = (h: number) => `${h} hours / month`;
@@ -74,6 +76,7 @@ function featuresFor(s: Step): PlanFeature[] {
     { label: "Invite your whole team for free", included: true },
     { label: "Bring your own AI", included: true },
     cloud,
+    { label: "Cloud machine size", included: true, note: `${s.vCpu} vCPU · ${s.ramGiB} GB RAM` },
     s.hours === null
       ? { label: "Your own E2B key needed", included: true, note: "add it in Settings" }
       : { label: "E2B key not needed", included: true, note: "included" },
@@ -95,6 +98,7 @@ export const PLANS: PlanDef[] = STEPS.map((s) => {
     blurb: s.blurb,
     ...(s.badge ? { badge: s.badge } : {}),
     cloudHours: s.hours,
+    machine: { vCpu: s.vCpu, ramGiB: s.ramGiB },
     ownE2bKey: s.hours === null,
     mult,
     rel: s.hours === null ? "your own E2B key" : hoursText(s.hours),
@@ -106,8 +110,8 @@ export const PLANS: PlanDef[] = STEPS.map((s) => {
     sitesPerDay: SAFETY_PER_DAY,
     earlyLevel: s.early,
     perks: s.hours === null
-      ? ["Bring your own AI key", "Cloud computer on your own E2B key", "Unlimited teammates", "Chat, memory and skills"]
-      : [`Cloud computing: ${hoursText(s.hours)}`, "Bring your own AI", "No E2B key needed", "Unlimited teammates"],
+      ? ["Bring your own AI key", "Cloud computer on your own E2B key", `${s.vCpu} vCPU · ${s.ramGiB} GB RAM machine`, "Unlimited teammates", "Chat, memory and skills"]
+      : [`Cloud computing: ${hoursText(s.hours)}`, `${s.vCpu} vCPU · ${s.ramGiB} GB RAM machine`, "Bring your own AI", "No E2B key needed", "Unlimited teammates"],
     features: featuresFor(s),
   };
 });
@@ -139,3 +143,22 @@ export function fmtDuration(seconds: number | null): string {
   const h = Math.round((seconds / 3600) * 10) / 10;
   return `${h} hour${h === 1 ? "" : "s"}`;
 }
+
+/** Machine size for a plan id (legacy ids fold into Max, unknown ids get the Free size). */
+export const machineForPlan = (id: string): { vCpu: number; ramGiB: number } => planById(id).machine;
+
+/** English label, e.g. "4 vCPU · 4 GB RAM". */
+export const machineLabel = (id: string): string => {
+  const m = machineForPlan(id);
+  return `${m.vCpu} vCPU · ${m.ramGiB} GB RAM`;
+};
+
+/**
+ * Awake cost per hour at E2B list rates ($0.000014/vCPU-second + $0.0000045/GiB-second).
+ * Paused time is always $0. Free runs on the person's own E2B account, so this is what
+ * their own credits pay; paid plans draw it from the included cloud hours.
+ */
+export const machineCostPerHourUsd = (id: string): number => {
+  const m = machineForPlan(id);
+  return (m.vCpu * 0.000014 + m.ramGiB * 0.0000045) * 3600;
+};

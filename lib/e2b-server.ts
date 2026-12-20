@@ -6,10 +6,13 @@ import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server"
 import { assertDeviceOnline, localSandbox } from "@/lib/local-relay";
 import { deviceFromKey, isLocalKey, isLocalSandboxId, sandboxIdOf } from "@/lib/local-relay-core";
 import { E2B_NOT_CONFIGURED, resolveE2bKey } from "@/lib/e2b-key";
+import { machineForPlan, type PlanId } from "@/lib/plans";
 
-// How long a cloud computer may sit unused before E2B pauses it (every connect() pushes this forward again). Default 60 minutes;
-// E2B_IDLE_MINUTES lowers it to save money (minimum 5, maximum 240). Lower only if no long background job runs without calls.
-const SANDBOX_TIMEOUT_MS = Math.min(240, Math.max(5, Number(process.env.E2B_IDLE_MINUTES) || 60)) * 60 * 1000;
+// Idle auto-pause: how long the browser may sit unused before E2B pauses it (memory + files + logins kept, paused = free).
+// Default 5 minutes so credits are only spent while work happens; every connect() during a task pushes it forward again.
+// E2B_IDLE_MINUTES overrides (2..240). A paused browser resumes in about a second with tabs and logins intact.
+export const SANDBOX_IDLE_MINUTES = Math.min(240, Math.max(2, Number(process.env.E2B_IDLE_MINUTES) || 5));
+const SANDBOX_TIMEOUT_MS = SANDBOX_IDLE_MINUTES * 60 * 1000;
 
 type DesktopSandbox = InstanceType<typeof SandboxClass>;
 
@@ -185,15 +188,28 @@ export async function recoveryDownloadUrl(path: string, expiresIn = 600): Promis
 
 export type PersistenceMode = "lifecycle" | "autoPause" | "none";
 
+/**
+ * E2B fixes a sandbox's CPU/RAM in the TEMPLATE it is built from, so each plan has its own
+ * template (same image, bigger machine): E2B_TEMPLATE_FREE / _PRO / _PLUS / _MAX, falling back
+ * to the shared E2B_TEMPLATE. A paused sandbox keeps the size it was created with; a plan
+ * upgrade applies to the next new browser (the saved one is never silently recreated, so
+ * logins and tabs are never lost). See docs/BROWSER_PERSISTENCE.md.
+ */
+export function templateForPlan(planId: PlanId): string {
+  const per = String(process.env[`E2B_TEMPLATE_${planId.toUpperCase()}`] ?? "").trim();
+  return per || String(process.env.E2B_TEMPLATE ?? "").trim();
+}
+
 export async function createSandbox(
   apiKeyInput: string,
-  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string } }
-): Promise<{ sandboxId: string; persistence: PersistenceMode }> {
+  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string }; planId?: PlanId }
+): Promise<{ sandboxId: string; persistence: PersistenceMode; planId: PlanId; machine: { vCpu: number; ramGiB: number } }> {
   const apiKey = cleanKey(apiKeyInput);
   if (isLocalKey(apiKey)) {
     const deviceId = deviceFromKey(apiKey);
     await assertDeviceOnline(deviceId);
-    return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle" };
+    const planId = opts?.planId ?? "free";
+    return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle", planId, machine: machineForPlan(planId) };
   }
   if (!apiKey) throw new Error(E2B_NOT_CONFIGURED);
 
@@ -202,7 +218,8 @@ export async function createSandbox(
   // The live screen (noVNC iframe), previews and the voice server are opened by the browser, which cannot send that header: it showed "403 MISSING TRAFFIC ACCESS TOKEN".
   // E2B_TEMPLATE = the prebuilt browser image (see e2b-template/): Chrome, Node, tools and the live view are already inside,
   // so the sandbox is ready in a second or two. TZ / VENUS_LANG make the browser show the person's own time and language.
-  const template = String(process.env.E2B_TEMPLATE ?? "").trim();
+  const planId: PlanId = opts?.planId ?? "free";
+  const template = templateForPlan(planId);
   const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
   const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
   const envs: Record<string, string> = { ...(tz ? { TZ: tz } : {}), ...(lang ? { VENUS_LANG: lang } : {}) };
@@ -239,7 +256,7 @@ export async function createSandbox(
   const probe = await exec(sandbox, "command -v google-chrome >/dev/null 2>&1 && echo chrome; echo probed", 10_000).catch(() => null);
   if (!probe?.stdout.includes("chrome") && opts?.provision !== false) await startProvisioningInBackground(sandbox);
   await ensureBrowserOnly(sandbox, { timezone: tz, lang, agent: opts?.agent });
-  return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence };
+  return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence, planId, machine: machineForPlan(planId) };
 }
 
 /**
@@ -275,25 +292,27 @@ while true; do
   if command -v google-chrome >/dev/null 2>&1 && ! pgrep -f "remote-debugging-port=9222" >/dev/null 2>&1; then
     GEO=$(xdotool getdisplaygeometry 2>/dev/null || echo "1920 1080")
     setsid nohup google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --disable-blink-features=AutomationControlled --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --window-position=0,0 --window-size=$(echo $GEO | tr ' ' ',') --password-store=basic ${lang ? "--lang=" + shellQuote(lang) : ""} ${NEWTAB_URL} >/dev/null 2>&1 < /dev/null &
-    sleep 3
+    sleep 1
   fi
   fit
   sleep 1
 done
 `.trim();
   const b64 = Buffer.from(script, "utf8").toString("base64");
-  try {
-    // The page, its colours and the buddy are written on EVERY call (the watchdog below may already be running and then exits at its lock).
-    const setup = Buffer.from(newtabSetupScript(opts?.agent ? { ...opts.agent, tz, lang } : undefined), "utf8").toString("base64");
-    await exec(sandbox, `echo ${setup} | base64 -d > /tmp/newtab-setup.sh && bash /tmp/newtab-setup.sh`, 20_000);
-  } catch {
-    // not fatal
-  }
-  try {
-    await exec(sandbox, `pkill -f "[b]rowser-watch.sh"; echo ${b64} | base64 -d > /tmp/browser-watch-v2.sh && (setsid nohup bash /tmp/browser-watch-v2.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000);
-  } catch {
-    // not fatal
-  }
+  // Setup page + watchdog start in parallel (they were sequential round-trips on every resume).
+  const setup = Buffer.from(newtabSetupScript(opts?.agent ? { ...opts.agent, tz, lang } : undefined), "utf8").toString("base64");
+  await Promise.allSettled([
+    exec(sandbox, `echo ${setup} | base64 -d > /tmp/newtab-setup.sh && bash /tmp/newtab-setup.sh`, 20_000),
+    exec(sandbox, `pkill -f "[b]rowser-watch.sh"; echo ${b64} | base64 -d > /tmp/browser-watch-v2.sh && (setsid nohup bash /tmp/browser-watch-v2.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000),
+  ]);
+}
+
+/** Fast health check used on warm/resume: is Chrome's control port answering? Never recreates anything. */
+export async function browserHealth(apiKey: string, sandboxId: string): Promise<{ ok: boolean; chrome: boolean; ms: number }> {
+  const t0 = Date.now();
+  const sandbox = await connect(apiKey, sandboxId);
+  const r = await exec(sandbox, "curl -fsS -m 2 http://127.0.0.1:9222/json/version >/dev/null && echo chrome-ok || echo chrome-down", 6_000).catch(() => null);
+  return { ok: true, chrome: Boolean(r?.stdout.includes("chrome-ok")), ms: Date.now() - t0 };
 }
 
 export async function pauseSandbox(apiKeyInput: string, sandboxId: string): Promise<void> {
@@ -554,7 +573,7 @@ export async function performAction(apiKey: string, sandboxId: string, action: P
         await d.write(text);
       } else if (text) {
         const b64 = Buffer.from(text, "utf8").toString("base64");
-        const r = await exec(sandbox, `${DISPLAY_PREFIX}echo ${b64} | base64 -d > /tmp/venus-type.txt && xdotool type --delay 15 --file /tmp/venus-type.txt; code=$?; rm -f /tmp/venus-type.txt; exit $code`, Math.min(120_000, 20_000 + text.length * 40));
+        const r = await exec(sandbox, `${DISPLAY_PREFIX}echo ${b64} | base64 -d > /tmp/venus-type.txt && xdotool type --delay 6 --file /tmp/venus-type.txt; code=$?; rm -f /tmp/venus-type.txt; exit $code`, Math.min(120_000, 20_000 + text.length * 40));
         if (r.exitCode !== 0) throw new Error(`Typing failed: ${(r.stderr || r.stdout || "xdotool error").trim().slice(-200)}`);
       }
       return `type "${text.slice(0, 60)}"`;
@@ -580,20 +599,20 @@ export async function performAction(apiKey: string, sandboxId: string, action: P
     case "open_url": {
       const url = normalizeUrl(action.url ?? "");
       await openUrl(sandbox, url);
-      await sleep(4000);
+      await sleep(1200); // smart wait: the next screenshot/step re-checks; no fixed 4s page wait
       return `open ${url}`;
     }
     case "search": {
       const q = (action.query ?? "").trim();
       if (!q) throw new Error("search needs a query.");
       await openUrl(sandbox, `https://duckduckgo.com/?q=${encodeURIComponent(q)}`);
-      await sleep(4000);
+      await sleep(1200);
       return `search "${q.slice(0, 80)}"`;
     }
     case "launch": {
       // There is only the browser. "launch" is kept so older callers still work: every app name opens the browser.
       if (local) await exec(sandbox, `DISPLAY=:0 nohup ${CHROME_CMD} >/dev/null 2>&1 &`, 15_000); else await startOnDesktop(sandbox, CHROME_CMD);
-      await sleep(2500);
+      await sleep(1000);
       return "browser";
     }
     default:

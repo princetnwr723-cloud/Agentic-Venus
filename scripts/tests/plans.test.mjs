@@ -101,3 +101,20 @@ test("pricing shows on the landing page, /pricing, the plan page and Settings fr
   assert.match(read("components/dashboard/PlansPanel.tsx"), /<PlanCards/);
   assert.equal(existsSync(new URL("../../components/AccessGate.tsx", import.meta.url)), false, "nobody is forced to the plan page any more");
 });
+
+test("bigger cloud machine on paid plans, with honest awake cost", async () => {
+  const { machineForPlan, machineLabel, machineCostPerHourUsd } = await import("../../lib/plans.ts");
+  assert.deepEqual(PLANS.map((p) => [p.id, p.machine.vCpu, p.machine.ramGiB]),
+    [["free", 2, 2], ["pro", 4, 4], ["plus", 4, 8], ["max", 8, 8]]);
+  assert.deepEqual(machineForPlan("ultra"), { vCpu: 8, ramGiB: 8 }); // legacy folds into Max
+  assert.deepEqual(machineForPlan("nonsense"), { vCpu: 2, ramGiB: 2 });
+  assert.equal(machineLabel("pro"), "4 vCPU · 4 GB RAM");
+  // E2B list rates: $0.000014/vCPU-s + $0.0000045/GiB-s, paused = $0
+  assert.ok(Math.abs(machineCostPerHourUsd("free") - 0.1332) < 0.001);
+  assert.ok(Math.abs(machineCostPerHourUsd("pro") - 0.2664) < 0.001);
+  assert.ok(Math.abs(machineCostPerHourUsd("plus") - 0.3312) < 0.001);
+  assert.ok(Math.abs(machineCostPerHourUsd("max") - 0.5328) < 0.001);
+  // included hours at full use stay well under the plan price
+  for (const p of PLANS) if (p.cloudHours) assert.ok(machineCostPerHourUsd(p.id) * p.cloudHours < p.price, p.id);
+  for (const p of PLANS) assert.ok(p.features.some((f) => f.label === "Cloud machine size"), p.id);
+});

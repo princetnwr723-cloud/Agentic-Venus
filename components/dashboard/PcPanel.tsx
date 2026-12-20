@@ -32,6 +32,8 @@ import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import BotAvatar from "@/components/BotAvatar";
 import BrowserTools from "@/components/dashboard/BrowserTools";
 import { avatarFor, getActiveChat } from "@/lib/avatar-activity";
+import { useAccess } from "@/lib/billing-client";
+import { machineLabel } from "@/lib/plans";
 import type { AvatarColor } from "@/lib/bots";
 
 /** Live clock in the person's own time zone (the browser's, so it matches the sandbox, which is created with the same zone). */
@@ -328,6 +330,8 @@ export default function PcPanel({
 }) {
   const [takeControl, setTakeControl] = useState(false);
   const clock = useClock();
+  const access = useAccess();
+  const machinePlan = access?.plan ?? "free";
 
   // ---- the workspace tabs (Cloud browser, Changes, Side chat, Terminal, Files) ----
   const boxKey = sandboxId ?? "none";
@@ -436,7 +440,9 @@ export default function PcPanel({
               status === "ready" ? "bg-avatar-teal" : busy ? "bg-gold" : "bg-faint"
             }`}
           />
-          {status === "paused" && <span className="shrink-0 text-[11px] text-muted">asleep · saved</span>}
+          {status === "paused" && <span className="shrink-0 text-[11px] text-muted" title="Logins, tabs and files are saved. A paused browser uses no credits.">Paused · saved · no credits used</span>}
+          {status === "ready" && <span className="shrink-0 text-[11px] text-muted" title="Credits are used only while the browser is awake. It pauses itself when idle.">Awake · credits in use</span>}
+          <span className="hidden shrink-0 text-[11px] text-faint md:inline" title={machinePlan === "free" ? "Free plan machine. Upgrade to Pro for a bigger, faster machine (4 vCPU · 4 GB RAM)." : "Your plan's cloud machine size. A saved browser keeps the size it was created with."}>{machineLabel(machinePlan)}{machinePlan === "free" ? " · Upgrade for bigger" : ""}</span>
           {clock && (
             <span className="ml-1 hidden shrink-0 text-[11px] tabular-nums text-faint sm:inline" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
               {clock.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}

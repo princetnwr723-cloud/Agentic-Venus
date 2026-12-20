@@ -666,7 +666,7 @@ async function wirePage(page) {
 }
 async function settle(page) {
   await page.waitForLoadState("domcontentloaded", {timeout: 6000}).catch(() => {});
-  await page.waitForLoadState("networkidle", {timeout: 1200}).catch(() => {});
+  await page.waitForLoadState("networkidle", {timeout: 600}).catch(() => {});
 }
 async function dismissBanners(page) {
   try {

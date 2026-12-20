@@ -59,7 +59,7 @@ const STEPS = [
     n: "Step 2",
     icon: <Keyboard size={24} />,
     title: "Speak or type one command",
-    body: "Open Venus Dive from the sidebar and just say it — “reply to Priya, invoice paid, receipt attached” — or type it. The live mic keeps listening while it works, so you can redirect mid-task: “ruko, pehle ye karo”. The pill at the top centre shows live status, speed and what it is doing.",
+    body: "Open Venus Dive from the sidebar and just say it — “reply to Priya, invoice paid, receipt attached” — or type it. The live mic keeps listening while it works, so you can redirect mid-task: “stop, do this first”. The pill at the top centre shows live status, speed and what it is doing.",
   },
   {
     n: "Step 3",

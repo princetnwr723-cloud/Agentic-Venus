@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { connect, createSandbox, exec, loadSdk, recoveryDownloadUrl, restoreComputerState } from "@/lib/e2b-server";
 import { chatOfRecoveryPath, restoreBrowserProfile } from "@/lib/browser-profile";
 import { readBody, requestStatus } from "@/lib/request";
-import { assertPcAllowed } from "@/lib/billing-server";
+import { assertPcAllowed, planIdFor } from "@/lib/billing-server";
+import { machineLabel } from "@/lib/plans";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,8 @@ export async function POST(req: Request) {
     const timezone = typeof body.timezone === "string" ? body.timezone : undefined;
     const lang = typeof body.lang === "string" ? body.lang : undefined;
     const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? ""), svg: typeof (body.agent as { svg?: unknown }).svg === "string" ? String((body.agent as { svg?: string }).svg) : "" } : undefined;
-    const { sandboxId, persistence } = await createSandbox(apiKey, { timezone, lang, agent });
+    const planId = await planIdFor(String(body.uid || ""));
+    const { sandboxId, persistence, machine } = await createSandbox(apiKey, { timezone, lang, agent, planId });
     // The browser reports the person's own location (from the request, no permission prompt): pages that ask for it get the same place.
     const lat = Number(req.headers.get("x-vercel-ip-latitude")), lon = Number(req.headers.get("x-vercel-ip-longitude"));
     if (Number.isFinite(lat) && Number.isFinite(lon) && req.headers.get("x-vercel-ip-latitude")) {
@@ -50,7 +52,7 @@ export async function POST(req: Request) {
       const chat = chatOfRecoveryPath(recoveryPath);
       if (chat) await restoreBrowserProfile(sb, owner2, chat).catch(() => false);
     }
-    return NextResponse.json({ sandboxId, persistence, restored });
+    return NextResponse.json({ sandboxId, persistence, restored, planId, machine, machineNote: `Your cloud browser runs on a ${machineLabel(planId)} machine (${planId} plan). A paused browser keeps the size it was created with; a bigger plan applies to the next new browser.` });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not create a computer.";
     return NextResponse.json({ error: message }, { status: requestStatus(err) });

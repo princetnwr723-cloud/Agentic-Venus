@@ -1,28 +1,24 @@
 import { NextResponse } from "next/server";
-import { connect } from "@/lib/e2b-server";
+import { browserHealth, SANDBOX_IDLE_MINUTES } from "@/lib/e2b-server";
 import { readBody, requestStatus } from "@/lib/request";
 
 export const maxDuration = 60;
 export const runtime = "nodejs";
 
 /**
- * Pre-warm an existing computer when the dashboard opens, so the first task/screen
- * does not pay the resume latency. connect() alone resumes a paused sandbox and
- * extends its idle timeout (E2B_IDLE_MINUTES, default 60m) — it does NOT start the
- * screen stream. Honest cost note: that extension means the computer stays awake
- * (and billable) for up to that idle window even if no task follows, so the client
- * calls this only once per sandbox, only for a chat that already has a computer.
+ * Pre-warm the saved browser when the dashboard opens: connect() resumes the paused
+ * sandbox (about a second, tabs and logins intact) so the first task starts at once.
+ * Credits: a paused browser is free; while awake it bills per second, and it
+ * auto-pauses again after the idle window, so warming costs at most that window.
  */
 export async function POST(req: Request) {
   try {
     const { apiKey, sandboxId } = await readBody(req);
-    if (!sandboxId) {
-      return NextResponse.json({ error: "Missing sandbox id." }, { status: 400 });
-    }
-    await connect(apiKey, sandboxId);
-    return NextResponse.json({ ok: true, warm: true });
+    if (!sandboxId) return NextResponse.json({ error: "Missing browser id." }, { status: 400 });
+    const health = await browserHealth(apiKey, sandboxId);
+    return NextResponse.json({ ok: true, warm: true, state: "Awake", chrome: health.chrome, resumeMs: health.ms, idlePauseMinutes: SANDBOX_IDLE_MINUTES, pausedIsFree: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not warm the computer.";
+    const message = err instanceof Error ? err.message : "Could not wake the browser.";
     return NextResponse.json({ error: message }, { status: requestStatus(err) });
   }
 }

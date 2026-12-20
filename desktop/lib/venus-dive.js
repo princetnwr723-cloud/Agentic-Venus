@@ -23,8 +23,8 @@ const modelById = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
 // perception never waits for the model. Only changed frames are sent (frame-diff on top), and
 // only the LATEST frame is ever sent — a stale frame is dropped, never queued.
 const SPEED_PROFILES = {
-  fast: { id: "fast", label: "Fast", frameWidth: 1280, jpegQuality: 55, intervalMs: 120, diffSampleWidth: 160, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 5, diffThreshold: 0.0015, staleFrameMs: 2500 },
-  balanced: { id: "balanced", label: "Balanced", frameWidth: 1600, jpegQuality: 72, intervalMs: 300, diffSampleWidth: 192, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 2, diffThreshold: 0.002, staleFrameMs: 4000 },
+  fast: { id: "fast", label: "Fast", frameWidth: 1152, jpegQuality: 50, intervalMs: 60, diffSampleWidth: 144, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 8, diffThreshold: 0.0015, staleFrameMs: 1800 },
+  balanced: { id: "balanced", label: "Balanced", frameWidth: 1440, jpegQuality: 68, intervalMs: 180, diffSampleWidth: 176, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 4, diffThreshold: 0.002, staleFrameMs: 3000 },
 };
 const speedProfile = (id) => SPEED_PROFILES[id] || SPEED_PROFILES.fast;
 

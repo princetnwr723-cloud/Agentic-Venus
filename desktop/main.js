@@ -236,7 +236,7 @@ async function runDive({ command, model, speed }) {
   // Frames flow into the pipeline; unchanged ones are skipped, changed ones replace any
   // pending frame (latest wins). The step loop below only ever sends the newest frame.
   const captureLoop = (async () => {
-    const frameMs = Math.max(120, Math.round(1000 / profile.captureFps));
+    const frameMs = Math.max(80, Math.round(1000 / profile.captureFps));
     while (captureAlive && !dive.stopFlag) {
       const started = Date.now();
       try {

@@ -78,7 +78,7 @@
     <button id="close" title="Close Venus Dive" aria-label="Close Venus Dive">×</button>
   </div>
   <div class="row" id="cmdrow">
-    <input id="cmd" placeholder="e.g. Chrome kholo aur Delhi ki flight search karo" autocomplete="off" maxlength="2000">
+    <input id="cmd" placeholder="e.g. Open Chrome and search for flights to Delhi" autocomplete="off" maxlength="2000">
     <button id="mic" title="Live mic on/off — kaam ke beech me bolkar disha badlo" aria-label="Live microphone">🎙</button>
     <button id="go">Dive</button>
   </div>
@@ -97,7 +97,7 @@
     <span class="metaChip">🎙 <b id="mMic">mic off</b></span>
   </div>
   <div id="note"></div>
-  <div id="status"><span id="dot"></span><span id="statusText">Ready. Mic dabao aur bolo, ya type karo. Esc do baar = stop.</span></div>
+  <div id="status"><span id="dot"></span><span id="statusText">Ready. Tap the mic and speak, or type. Press Esc twice to stop.</span></div>
   <div id="confirm">
     <b>Pause — check this step</b>
     <p id="confirmText"></p>
@@ -184,11 +184,11 @@ async function onFinalUtterance(text) {
 }
 function startMic() {
   if (!SR) {
-    setStatus("Is computer par voice available nahi hai. Type karo — utna hi tez chalega.", "err");
-    $("mMic").textContent = "mic nahi hai";
+    setStatus("Voice is not available on this computer. Type instead — it is just as fast.", "err");
+    $("mMic").textContent = "no mic";
     return;
   }
-  if (micDenied) { setStatus("Mic permission band hai. Browser/OS settings me AgenticVenus ko mic allow karo, phir dobara dabao.", "err"); $("help").style.display = "block"; return; }
+  if (micDenied) { setStatus("Microphone permission is off. Allow the mic for AgenticVenus in your system settings, then tap again.", "err"); $("help").style.display = "block"; return; }
   micLive = true;
   $("mic").classList.add("live");
   $("mMic").textContent = "mic live";
@@ -217,7 +217,7 @@ function spawnRecogniser() {
   rec.onerror = (e) => {
     if (e && (e.error === "not-allowed" || e.error === "service-not-allowed")) {
       micDenied = true; stopMic();
-      setStatus("Mic permission nahi mili. Settings me AgenticVenus ko mic allow karo.", "err", "ready");
+      setStatus("Microphone permission was not granted. Allow the mic for AgenticVenus in Settings.", "err", "ready");
       $("help").style.display = "block";
     }
     // no-speech / network / aborted: onend restarts us while live
@@ -242,14 +242,14 @@ document.addEventListener("keydown", (e) => {
 const isMac = D.platform === "darwin";
 $("help").innerHTML = isMac
   ? "<b>Mac permissions (one time):</b><ol>" +
-    "<li><b>Screen Recording</b> — System Settings → Privacy &amp; Security → Screen Recording → <b>AgenticVenus</b> on (live screen dekhne ke liye).</li>" +
-    "<li><b>Accessibility</b> — wahi jagah Accessibility → <b>AgenticVenus</b> on (click/type ke liye).</li>" +
-    "<li><b>Microphone</b> — Privacy &amp; Security → Microphone → <b>AgenticVenus</b> on (live mic ke liye).</li>" +
-    "<li>Quit karke AgenticVenus dobara kholo, phir Venus Dive shortcut dabao.</li></ol>" +
-    "Screen video aur mic audio kabhi store nahi hota. Send/delete/pay se pehle hamesha approval mangta hai."
-  : "<b>Windows:</b> screen dekhne aur control ke liye khaas permission nahi chahie; admin (Run as administrator) windows aur sign-in screen Windows khud rokta hai. " +
-    "Live mic ke liye pehli baar Windows mic permission puchega — <b>Allow</b> kar do (Settings → Privacy → Microphone). " +
-    "Screen video aur mic audio kabhi store nahi hota. Send/delete/pay se pehle hamesha approval mangta hai.";
+    "<li><b>Screen Recording</b> — System Settings → Privacy &amp; Security → Screen Recording → <b>AgenticVenus</b> on (to see the live screen).</li>" +
+    "<li><b>Accessibility</b> — same place, Accessibility → <b>AgenticVenus</b> on (to click and type).</li>" +
+    "<li><b>Microphone</b> — Privacy &amp; Security → Microphone → <b>AgenticVenus</b> on (for the live mic).</li>" +
+    "<li>Quit and reopen AgenticVenus, then press the Venus Dive shortcut.</li></ol>" +
+    "Screen video and mic audio are never stored. It always asks for approval before sending, deleting or paying."
+  : "<b>Windows:</b> no special permission is needed to see and control the screen; Windows itself blocks administrator windows and the sign-in screen. " +
+    "For the live mic, Windows asks for microphone permission the first time — choose <b>Allow</b> (Settings → Privacy → Microphone). " +
+    "Screen video and mic audio are never stored. It always asks for approval before sending, deleting or paying.";
 $("helpBtn").onclick = () => { $("help").style.display = $("help").style.display === "block" ? "none" : "block"; };
 
 D.onEvent((ev) => {

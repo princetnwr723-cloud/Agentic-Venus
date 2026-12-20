@@ -16,7 +16,7 @@ import KeysSection from "@/components/settings/KeysSection";
 import { AccountSection, AppearanceSection, DownloadsSection, GeneralSection, PlansSection, ToolsSection, UsageSection } from "@/components/settings/sections";
 import { ArchivedSection, NotificationsSection, ShortcutsSection, WalletSection, WorkspacesSection } from "@/components/settings/sections2";
 import { useAccess } from "@/lib/billing-client";
-import { planById } from "@/lib/plans";
+import { machineCostPerHourUsd, machineLabel, planById } from "@/lib/plans";
 import type { Chat } from "@/lib/chats";
 
 export type SettingsSection = "general" | "notifications" | "account" | "appearance" | "usage" | "plans" | "wallet" | "keys" | "workspaces" | "tools" | "shortcuts" | "downloads" | "archived";
@@ -116,6 +116,10 @@ function PlanCard({ onUpgrade }: { onUpgrade: () => void }) {
       </div>
       <p className="mt-1 text-[15px] text-muted">
         {plan.cloudHours ? `${plan.cloudHours} hours every month, included` : "Bring your own AI plan or key — never metered by AgenticVenus"}
+      </p>
+      <p className="mt-1 text-[15px] text-muted">
+        Machine: {machineLabel(plan.id)} · about ${machineCostPerHourUsd(plan.id).toFixed(2)}/hour while awake, $0 while paused.
+        {plan.id === "free" ? " Upgrade for a bigger, faster machine (Pro: 4 vCPU · 4 GB RAM)." : " A saved browser keeps its size; a bigger plan applies to the next new browser."}
       </p>
       <div className="mt-4 h-[9px] overflow-hidden rounded-full bg-line/60" aria-hidden="true">
         <div className="h-full rounded-full bg-[#0a84ff]/70 transition-all" style={{ width: `${pct}%` }} />

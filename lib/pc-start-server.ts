@@ -10,7 +10,8 @@ import { connect, createSandbox, GONE_PREFIX } from "@/lib/e2b-server";
 import { codeState, nodeReady, startCodeSetup } from "@/lib/sandbox-core";
 import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
 import { startPcJob } from "@/lib/pc-runner-server";
-import { assertPcAllowed, openPcJob } from "@/lib/billing-server";
+import { assertPcAllowed, openPcJob, planIdFor } from "@/lib/billing-server";
+import { machineForPlan, machineLabel } from "@/lib/plans";
 import { contractPrompt, extractContract, NO_CONTRACT } from "@/lib/contract";
 import { appBaseUrl } from "@/lib/voice-server";
 import { notifyOwner } from "@/lib/channels";
@@ -98,7 +99,8 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     if (Date.now() - q.createdAt > SETUP_TIMEOUT_MS) return fail("The browser took too long to get ready (25 minutes). Please send it again.");
     const e2bKey = await e2bKeyOf(uid);
     const chatRef = userRef(uid).collection("chats").doc(q.chatId);
-    const chat = ((await chatRef.get()).data() ?? {}) as { pcSandboxId?: string | null };
+    const chat = ((await chatRef.get()).data() ?? {}) as { pcSandboxId?: string | null; pcMachinePlan?: string; pcMachineNoteShown?: string };
+    const planId = await planIdFor(uid);
 
     let sandboxId = chat.pcSandboxId || "";
     let sb: Awaited<ReturnType<typeof connect>> | null = null;
@@ -108,11 +110,19 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     }
     if (!sb) {
       await say("create", "🖥️ Creating a new browser…");
-      sandboxId = (await createSandbox(e2bKey)).sandboxId;
+      sandboxId = (await createSandbox(e2bKey, { planId })).sandboxId;
       sb = await connect(e2bKey, sandboxId);
-      await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now() });
+      await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now(), pcMachinePlan: planId });
     } else {
       await chatRef.update({ pcPaused: false, pcActiveAt: Date.now() }).catch(() => {});
+      // A saved browser keeps the machine size it was created with (recreating it would lose
+      // logins/tabs). After a plan upgrade, say so once, in English, instead of silently
+      // keeping the smaller machine.
+      const madeFor = chat.pcMachinePlan || "free";
+      if (machineForPlan(planId).vCpu + machineForPlan(planId).ramGiB > machineForPlan(madeFor).vCpu + machineForPlan(madeFor).ramGiB && chat.pcMachineNoteShown !== planId) {
+        await chatRef.update({ pcMachineNoteShown: planId }).catch(() => {});
+        await notifyOwner(uid, q.chatId, `Your ${planId} plan includes a bigger cloud machine (${machineLabel(planId)}). This saved browser keeps its current size so your logins and tabs stay safe; the bigger machine applies to the next new browser.`).catch(() => null);
+      }
     }
 
     const st = await codeState(sb);
