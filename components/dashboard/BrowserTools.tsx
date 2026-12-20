@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Download, FolderOpen, Keyboard, Loader2, Upload } from "lucide-react";
+import { downloadInChunks, saveBlob, uploadFileInChunks } from "./pc/api";
 
 type BoxFile = { dir: "Downloads" | "Documents"; name: string; size: number; at: number };
 
@@ -29,12 +30,13 @@ export default function BrowserTools({ apiKey, sandboxId }: { apiKey: string; sa
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   const [text, setText] = useState("");
+  const [transfer, setTransfer] = useState<{ label: string; percent: number } | null>(null);
   const pick = useRef<HTMLInputElement>(null);
 
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
     setMsg("");
-    try { await fn(); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); } finally { setBusy(""); }
+    try { await fn(); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); } finally { setBusy(""); setTransfer(null); }
   };
   const refresh = () => run("list", async () => setFiles((await call(apiKey, sandboxId, { action: "list" })).files ?? []));
   const toggle = (k: "files" | "type") => {
@@ -44,26 +46,25 @@ export default function BrowserTools({ apiKey, sandboxId }: { apiKey: string; sa
   };
   const download = (f: BoxFile) =>
     run("get:" + f.name, async () => {
-      const d = await call(apiKey, sandboxId, { action: "get", dir: f.dir, name: f.name });
-      const bytes = Uint8Array.from(atob(String(d.data)), (c) => c.charCodeAt(0));
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([bytes]));
-      a.download = f.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      setTransfer({ label: `Downloading ${f.name}`, percent: 0 });
+      const blob = await downloadInChunks(
+        f.size,
+        async (offset, length) => String((await call(apiKey, sandboxId, { action: "get-chunk", dir: f.dir, name: f.name, offset, length })).data ?? ""),
+        (percent) => setTransfer({ label: `Downloading ${f.name}`, percent }),
+      );
+      saveBlob(f.name, blob);
     });
   const upload = (file: File) =>
     run("put", async () => {
-      if (file.size > 3 * 1024 * 1024) throw new Error("Files up to 3 MB can be uploaded here.");
-      const b64 = await new Promise<string>((res, rej) => {
-        const r = new FileReader();
-        r.onload = () => res(String(r.result).split(",")[1] ?? "");
-        r.onerror = () => rej(new Error("Could not read the file."));
-        r.readAsDataURL(file);
-      });
-      await call(apiKey, sandboxId, { action: "put", name: file.name, data: b64 });
-      setMsg(`Sent “${file.name}”. In the browser choose it from the Downloads folder.`);
+      const uploadId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      setTransfer({ label: `Uploading ${file.name}`, percent: 0 });
+      await uploadFileInChunks(
+        file,
+        (chunk) => call(apiKey, sandboxId, { action: "put-chunk", name: file.name, uploadId, ...chunk }),
+        (percent) => setTransfer({ label: `Uploading ${file.name}`, percent }),
+      );
       await refresh();
+      setMsg(`Sent “${file.name}”. In the browser choose it from the Downloads folder.`);
     });
   const send = (enter: boolean) =>
     run("type", async () => {
@@ -85,7 +86,7 @@ export default function BrowserTools({ apiKey, sandboxId }: { apiKey: string; sa
         <div className="w-full max-w-md rounded-xl border border-line bg-panel p-2 text-xs">
           <div className="mb-1 flex items-center justify-between px-1 text-muted">
             <span>Downloads & documents of this browser</span>
-            <button onClick={() => pick.current?.click()} className="flex items-center gap-1 rounded-full bg-panel2 px-2 py-0.5 text-ink hover:opacity-80">
+            <button onClick={() => pick.current?.click()} title="Upload a file (up to 25 MB)" className="flex items-center gap-1 rounded-full bg-panel2 px-2 py-0.5 text-ink hover:opacity-80">
               {busy === "put" ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Upload
             </button>
             <input ref={pick} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
@@ -117,6 +118,17 @@ export default function BrowserTools({ apiKey, sandboxId }: { apiKey: string; sa
           />
           <button onClick={() => void send(false)} disabled={!text || busy === "type"} className="rounded-full bg-panel2 px-3 py-1.5 text-xs text-ink disabled:opacity-40">Type</button>
           <button onClick={() => void send(true)} disabled={!text || busy === "type"} className="rounded-full bg-ink px-3 py-1.5 text-xs text-bg disabled:opacity-40">Type + Enter</button>
+        </div>
+      )}
+      {transfer && (
+        <div className="w-full max-w-md">
+          <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+            <span className="min-w-0 truncate">{transfer.label}</span>
+            <span className="shrink-0 pl-2">{transfer.percent}%</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-panel2">
+            <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${transfer.percent}%` }} />
+          </div>
         </div>
       )}
       {msg && <p className="max-w-md text-center text-[11px] text-muted">{msg}</p>}

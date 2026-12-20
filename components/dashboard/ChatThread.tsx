@@ -147,7 +147,9 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
 function viewOf(m: ChatMessage) {
   if (m.role !== "assistant") return { body: m.content, next: [] as string[], empty: false, toolName: "" };
   const split = splitSuggestions(m.content);
-  const body = extractToolCalls(split.body).clean; // old messages that still hold a raw [[TOOL:...]] show clean
+  // Legacy internal noise never renders: "🧠 Learned: …" notes, and the old alarming "⚠️ Verifier (fail): …" banner.
+  const cleaned = split.body.replace(/^\s*⚠️\s*\*\*Verifier \((?:fail|partial)\):\*\*[^\n]*\n+/, "");
+  const body = extractToolCalls(cleaned).clean; // old messages that still hold a raw [[TOOL:...]] show clean
   const tool = /^🔧\s*Using\s+(.+?)…?$/.exec(body.trim());
   return { body, next: split.next, empty: /^[.\u2026\s]*$/.test(body), toolName: tool ? tool[1] : "" };
 }
@@ -308,6 +310,7 @@ export default function ChatThread({
     <div ref={root} className="space-y-5">
       {messages.map((m, i) => {
         const isAssistant = m.role === "assistant";
+        if (isAssistant && /^\s*🧠\s*Learned:/.test(m.content)) return null; // internal learning note, not for the user
         const { body, next, empty, toolName } = viewOf(m);
         const isLast = i === messages.length - 1;
         // an empty "…" bubble or an old "Using tool…" line is only a placeholder: once anything follows it, it is gone

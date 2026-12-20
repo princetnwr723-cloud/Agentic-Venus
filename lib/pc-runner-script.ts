@@ -14,10 +14,13 @@
 // v18: OpenCode Zen provider.
 // v19: UNIVERSAL AGENT. A missing tool is never a reason to refuse: the new "ensure" action installs it (apt, pip, npm, cargo, go, GitHub release, download, source build) with NO time limit, tools the task will probably need are installed in the background at the start, installed tools are remembered across computers, and an answer that says "I cannot / not installed" is sent back to install and try (see ensure.mjs).
 // v20: commands only for tasks that need files or code.
+// v23: P1 agent upgrades - parallel_browse (read-only, max 4 tabs), checkpoint/resume,
+// end-of-task self-check against observed evidence, structured human-check handoff card,
+// stronger recipe recording (open_url / page_text / parallel_browse are teachable steps).
 // v22: cloud-computer speed. JPEG screenshots (1280px, quality 72, PNG fallback), unchanged frames skip the
 // vision upload, 300ms settle, faster typing, batch screen actions, mid-task redirect that aborts the
 // in-flight model call, and per-step speed stats in state.json. Pure logic: lib/cloud-speed-core.ts.
-export const PC_RUNNER_VERSION = "22";
+export const PC_RUNNER_VERSION = "23";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -620,7 +623,7 @@ async function detectCaptcha(page) {
 async function snapshot(page, log) {
   const base = await snapshotBase(page, log);
   if (!(await detectCaptcha(page))) return base;
-  return "HUMAN CHECK: this page shows a captcha or a robot check. Do NOT try to solve it, bypass it or click around it. Use ask_user to ask the owner to solve it in the visible desktop window, then continue.\n\n" + base;
+  return "HUMAN CHECK: this page shows a captcha or a robot check. Do NOT try to solve it, bypass it or click around it. Use ask_user to ask the owner to solve it: the owner gets a card that says to open Take control, solve it, then press I'm done, continue. Then continue the task.\n\n" + base;
 }
 function resolveLabel(items, t) {
   const want = String(t.label || "").trim().toLowerCase();
@@ -1300,6 +1303,146 @@ function labelOps(ops, prev) {
   return out;
 }
 
+// ---------------- P1: parallel tabs, checkpoint/resume, self-check, human-check card ----------------
+// Pure helpers first (between the P1-PURE markers): no browser, no fs - scripts/tests/p1-agent.test.mjs
+// extracts and runs exactly this shipped code.
+// P1-PURE-BEGIN
+function validateParallel(a) {
+  const list = a && Array.isArray(a.tasks) ? a.tasks : null;
+  if (!list || !list.length) return {error: "parallel_browse needs a tasks array with 1 to 4 items, each {url, ask}"};
+  if (list.length > 4) return {error: "parallel_browse has " + list.length + " tasks, max is 4 tabs at once - split it into two calls"};
+  const tasks = [];
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i] || {};
+    let u = String(t.url || "").trim();
+    if (!u) return {error: "parallel_browse task " + (i + 1) + " has no url"};
+    if (/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^https?:\/\//i.test(u)) return {error: "parallel_browse task " + (i + 1) + " url must be http or https (read-only extraction only)"};
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    let parsed;
+    try { parsed = new URL(u); } catch (e) { return {error: "parallel_browse task " + (i + 1) + " url is not a valid URL"}; }
+    if (parsed.username || parsed.password) return {error: "parallel_browse task " + (i + 1) + " url must not contain a login"};
+    tasks.push({url: parsed.href, ask: String(t.ask || "").slice(0, 200)});
+  }
+  return {tasks: tasks};
+}
+function hardClaims(summary) {
+  const s = String(summary || "");
+  const urls = (s.match(/https?:\/\/[^\s)\]>"']+/g) || []).map((u) => u.replace(/[.,;:!?]+$/, ""));
+  const rest = s.replace(/https?:\/\/[^\s)\]>"']+/g, " ");
+  const nums = [];
+  const re = /\d[\d,]*(?:\.\d+)?/g;
+  let m;
+  while ((m = re.exec(rest))) {
+    const raw = m[0];
+    if (raw.indexOf(".") >= 0 || raw.indexOf(",") >= 0 || raw.replace(/[,.]/g, "").length >= 3) nums.push(raw);
+  }
+  return {urls: urls, nums: nums};
+}
+function claimCheck(summary, corpus) {
+  const c = String(corpus || "");
+  const flat = c.replace(/,/g, "");
+  const h = hardClaims(summary);
+  const unsupported = [];
+  for (const u of h.urls) {
+    let key = u;
+    try { const p = new URL(u); key = p.hostname + p.pathname.replace(/\/$/, ""); } catch (e) {}
+    if (c.indexOf(u) < 0 && c.indexOf(key) < 0 && unsupported.indexOf(u) < 0) unsupported.push(u);
+  }
+  for (const n of h.nums) {
+    if (flat.indexOf(n.replace(/,/g, "")) < 0 && unsupported.indexOf(n) < 0) unsupported.push(n);
+  }
+  return {unsupported: unsupported.slice(0, 8), checked: h.urls.length + h.nums.length};
+}
+function makeCheckpoint(o) {
+  o = o || {};
+  return {
+    v: 1, at: Date.now(), actions: Number(o.actions) || 0,
+    url: String(o.url || "").slice(0, 300),
+    notes: (Array.isArray(o.notes) ? o.notes : []).slice(-20).map((n) => String(n).slice(0, 300)),
+    completed: (Array.isArray(o.history) ? o.history : []).slice(-14).map((n) => String(n).slice(0, 300)),
+    lastObservation: String(o.lastOutput || "").slice(0, 600)
+  };
+}
+function validCheckpoint(cp) {
+  return cp && typeof cp === "object" && (Array.isArray(cp.notes) || Array.isArray(cp.completed)) ? cp : null;
+}
+function resumeSeed(cp) {
+  if (!validCheckpoint(cp)) return "";
+  const done = (cp.completed || []).slice(-8);
+  return "RESUMED: this task was interrupted and restarted. You already did " + (Number(cp.actions) || 0) + " action(s)" +
+    (cp.url ? " and were on " + cp.url : "") + ". Completed steps (do NOT redo them): " +
+    (done.length ? done.join(" | ") : "(none recorded)") +
+    ". Your earlier notes are in the notes list. Continue from where you left off; verify anything you are unsure about instead of starting over.";
+}
+function checkpointFromContext(ctx) {
+  const s = String(ctx || "");
+  const a = s.indexOf("[VENUS-CHECKPOINT]"), b = s.indexOf("[/VENUS-CHECKPOINT]");
+  if (a < 0 || b <= a) return null;
+  try { return validCheckpoint(JSON.parse(s.slice(a + 18, b))); } catch (e) { return null; }
+}
+function stripCheckpointContext(ctx) {
+  return String(ctx || "").replace(/\[VENUS-CHECKPOINT\][\s\S]*?\[\/VENUS-CHECKPOINT\]/g, "").trim();
+}
+function humanCheckRequest(site) {
+  const msg = "This site is showing a human check" + (site ? " on " + site : "") +
+    ". Open Take control, solve it, then press \"I'm done, continue\" - I'll continue from here.";
+  return {kind: "human_check", title: "Human check needed", site: String(site || ""), message: msg, instructions: msg, question: msg};
+}
+function isHumanCheckAsk(q) {
+  return /captcha|human check|verify (that )?you are (a )?human|are you a robot|not a robot|press and hold|robot check|security check/i.test(String(q || ""));
+}
+// P1-PURE-END
+// Observation corpus + evidence lines for the end-of-task self-check and the app verifier.
+const P1 = {corpus: "", evidence: [], checkpoint: null, selfChecked: false};
+function addObs(text) {
+  const s = String(text || "");
+  if (!s) return;
+  P1.corpus = (P1.corpus + "\n" + s).slice(-60000);
+  const urls = s.match(/URL: (https?:\/\/\S+)/g) || [];
+  const lines = urls.length ? urls.map((u) => u.slice(5)) : [s.replace(/\s+/g, " ").slice(0, 220)];
+  for (const line of lines) {
+    const clean = String(line).slice(0, 300);
+    if (clean && P1.evidence[P1.evidence.length - 1] !== clean) P1.evidence.push(clean);
+  }
+  if (P1.evidence.length > 12) P1.evidence = P1.evidence.slice(-12);
+}
+function recPush(step) {
+  const last = rec[rec.length - 1];
+  if (last && JSON.stringify(last) === JSON.stringify(step)) return;
+  rec.push(step);
+}
+// Read-only extraction in up to 4 tabs at once: open, read title + text, close. No clicks,
+// no typing, no login, no payment, no outward action - those stay single actions on the main tab.
+async function parallelBrowse(tasks) {
+  const orig = await getPage();
+  const ctx = orig.context();
+  const results = await Promise.all(tasks.map(async (t, i) => {
+    let page = null;
+    try {
+      page = await ctx.newPage();
+      page.setDefaultTimeout(8000);
+      await wirePage(page);
+      await page.goto(t.url, {waitUntil: "domcontentloaded", timeout: 25000});
+      await settle(page);
+      const title = await page.title().catch(() => "");
+      const body = await page.evaluate(function () { return document.body ? document.body.innerText : ""; }).catch(() => "");
+      const captcha = await detectCaptcha(page);
+      return {i: i, url: page.url(), ask: t.ask, title: title, captcha: captcha, text: String(body).replace(/\n\s*\n+/g, "\n").slice(0, 1000)};
+    } catch (e) {
+      return {i: i, url: t.url, ask: t.ask, error: String(e && e.message ? e.message : e).split("\n")[0].slice(0, 160)};
+    } finally {
+      if (page) await page.close().catch(() => {});
+    }
+  }));
+  await orig.bringToFront().catch(() => {});
+  const text = results.map((r) => r.error
+    ? "TAB " + (r.i + 1) + " FAILED " + r.url + ": " + r.error
+    : "TAB " + (r.i + 1) + " URL: " + r.url + "\nTITLE: " + r.title + (r.ask ? "\nASK: " + r.ask : "") +
+      (r.captcha ? "\nHUMAN CHECK: this tab shows a captcha or robot check, so its text may be incomplete. Do not try to solve it here; use ask_user if this page is essential." : "") +
+      "\nTEXT:\n" + r.text).join("\n\n");
+  return {text: text, okUrls: results.filter((r) => !r.error).map((r) => r.url)};
+}
+
 // ---------------- screen recording (proof of work) ----------------
 const proof = {proc: null, file: "/tmp/proof-" + id + ".mp4"};
 function startProof(w, h) {
@@ -1343,6 +1486,7 @@ function systemPrompt(w, h, tools) {
     '{"type":"tool","name":"<tool name>","args":{...}}   use a CONNECTED SERVICE or a VERIFIER (list below): GitHub, Telegram, Notion, MCP servers, APIs, your own email inbox, verify.leads ... Write actions ask the user for approval automatically.',
     '{"type":"browse","url":"https://...","ops":[{"op":"click","id":5},{"op":"type","id":3,"text":"..."},{"op":"secret","id":3,"field":"email"},{"op":"press","key":"Enter"},{"op":"scroll","dir":"down"}]}   the REAL Chrome window on the screen. Returns a NUMBERED list of buttons/links/inputs; act by number. Omit url to stay on the page. Do a whole form in ONE call. For a web search open https://duckduckgo.com/?q=...',
     '{"type":"page_text","selector":"body"}   read the full text and links of the current page (use it to scrape, selector optional).',
+    '{"type":"parallel_browse","tasks":[{"url":"https://...","ask":"price and delivery cost"},{"url":"https://...","ask":"price and delivery cost"}]}   open up to 4 pages AT ONCE in separate tabs and read each one (title + text), then the extra tabs close and you are back on your tab. Use it for comparing or checking several sites at once (prices, options, facts). READ-ONLY extraction only: NEVER use it for login, payment, forms or any outward action - those stay single actions on the main tab.',
     '{"type":"save_file","path":"~/Documents/result.csv","content":"..."}   save collected data as a file on this computer.',
     SHELL_OK ? '{"type":"shell","command":"...","timeout":120}   run a command in the background shell (non-interactive: -y, CI=1); it is for files, data, code and conversions, never for web pages. {"type":"shell_check","job":"j1"} waits for one that is still running.' : "",
     SHELL_OK ? '{"type":"ensure","tools":["ffmpeg","yt-dlp"]}   put any missing program, library or command-line tool on this computer: apt, pip, npm, cargo, go, a GitHub release, a download and a source build are tried one after the other, with NO time limit (it waits until the tool is ready). Hints for ONE tool: {"type":"ensure","tools":["mytool"],"apt":["pkg"],"pip":["pkg"],"npm":["pkg"],"github":"owner/repo","url":"https://...","source":"https://github.com/owner/repo","script":"install command","check":"command that succeeds once it works"}. Call it the moment a tool, library or command is missing, BEFORE you ever say a task is impossible.' : "",
@@ -1350,7 +1494,7 @@ function systemPrompt(w, h, tools) {
     vl ? '{"type":"login_with","entry":"<id or label>","user_id":N,"pass_id":N,"totp_id":N}   fill a saved vPassword login on the CURRENT page. N = element numbers from the last browse. Leave out ids you do not need (for example only totp_id on a 2FA page). Then click sign-in with browse. {"type":"fill_card","entry":"<id or label>","amount":"499.00","note":"what is being bought","fields":{"number":N,"exp":N,"cvc":N,"name":N,"zip":N}}   amount = the TOTAL the page shows. pitch = ONE short friendly sentence in the language the user writes in, shown in the chat above the order card: what you found, why it fits what they asked, the price and the usual price if the page shows one, and a question, for example "Found a travel stroller for Luca, perfect for your trip. The Glide Pro is $80 (usually $320). Shall I order it?". product (optional, the page is read automatically) = {"name":"..","variant":"Navy","price":80,"was":320,"currency":"USD","rating":4.8,"reviews":128,"qty":1}. Never invent a price, a rating or a discount: leave it out if the page does not show it. The USER sees the order card in the chat and approves it, the system checks the budget and limits, then the card is filled for exactly that amount and you may submit. A refusal or a decline is final.' : "",
     'Screen actions (ONLY for what browse cannot reach: Chrome extension popups, browser dialogs, native file pickers): {"type":"click","x":N,"y":N} {"type":"double_click","x":N,"y":N} {"type":"right_click","x":N,"y":N} {"type":"type","text":"..."} {"type":"key","keys":"Return"} {"type":"scroll","x":N,"y":N,"direction":"down","amount":3} {"type":"wait","seconds":2} {"type":"open_url","url":"https://..."}',
     'Batch screen actions (FASTER - use it whenever the next screen steps are predictable and do not depend on seeing the result, for example click a field, type, press Return): {"type":"batch","actions":[{"type":"click","x":N,"y":N},{"type":"type","text":"..."},{"type":"key","keys":"Return"}]}   max 6 steps, ONLY click/double_click/right_click/type/key/scroll/wait. NEVER batch an outward or approval step (sending, posting, buying, deleting, logging in, paying): those stay single actions behind ask_user / fill_card / tool approval. A batch stops at the first error and you see a fresh screenshot next.',
-    'Asking the user: {"type":"need_login","site":"Gmail"} {"type":"ask_user","question":"...","options":["A","B"]}',
+    'Asking the user: {"type":"need_login","site":"Gmail"} {"type":"ask_user","question":"...","options":["A","B"]}   For a captcha or human check, ask_user with a question that says so (for example "HUMAN CHECK: this site is showing a captcha") - the user gets a clear card: open Take control, solve it, press I\'m done, continue.',
     'Finishing: {"type":"done","summary":"the REAL results: findings, data, versions, paths, links"}',
     tools ? "CONNECTED TOOLS:\n" + tools : "No connected tools in this chat.",
     vl ? "VPASSWORD ENTRIES YOU MAY USE (you only know their names; you can never see the values):\n" + vl + "\nSaved sessions are restored automatically when you open their site, so you may already be signed in." : "No vPassword entries are allowed for this chat.",
@@ -1369,6 +1513,8 @@ function systemPrompt(w, h, tools) {
     "9. SHOPPING (buying something for the user): (a) find the exact item the user asked for; when the price matters compare 2 or 3 sellers with page_text and note price, delivery cost and return policy if the page shows them. (b) Put the exact item, size, colour and quantity in the cart yourself, then check the cart: item, quantity, price, shipping, tax and the final TOTAL must match what the user wanted. (c) Ask to pay ONLY with fill_card on the checkout page: amount = the final total the page shows (shipping and tax included), currency = its 3-letter code when the page shows one, fields = the numbered card inputs. (d) Never invent a delivery address, phone or email: ask_user for what the shop needs and you do not have. (e) A captcha, a login, a one-time code or a new fee: stop and ask the user. (f) Submit the payment only after fill_card says the user approved; if it says refused, denied, expired or not answered, never try again, say so in done. (g) After paying, read the order confirmation page and put the order number and total in done; if there is no confirmation, say that you could not verify the order."
     ,
     "10. UNIVERSAL AGENT: a missing tool is NEVER a reason to refuse or to deliver less. If a program, library, codec, font or command is missing (command not found, No module named, Cannot find module, or you know the task needs one), call ensure with its name, wait for it (installs have no time limit: do not restart it and do not give up on it), then do the task with it. If ensure says NOT INSTALLED, follow its NEXT steps: find the right package name with a web search, call ensure again with hints, or reach the same result another way (a python script, libreoffice, ffmpeg, the browser). Never write I cannot or it is not installed in done. The only honest reasons to stop: (a) the task is harmful or illegal: start the summary with SAFETY: and say why; (b) only a human can act (a password, a payment approval, a one-time code, an API key you do not have): use ask_user or need_login instead of finishing; (c) you really tried several ways: say exactly what you tried and what is still needed. Install only what the task needs, and only well-known packages.",
+    "11. TEACH-A-TASK: a successful run is saved as a recipe the user can replay free (no AI) with /recipe. Prefer clear, repeatable steps: browse with numbered elements, open_url, page_text, parallel_browse and tools are recorded; random screen clicks are not. Keep the path simple and direct so it can be replayed.",
+    "12. SELF-CHECK AND RESUME: before done, every number and link in your summary must come from something you actually saw (browse, page_text, parallel_browse, tool results). The system checks this once and sends unsupported claims back to verify or soften. If your prompt says RESUMED, earlier steps are already done: continue from there, do not redo them. Save findings with note as you go - notes and progress are checkpointed, so an interrupted long task can resume.",
     ensureLines()
   ].filter(Boolean).join("\n");
 }
@@ -1377,7 +1523,7 @@ function needsCommands(task) {
   return /\b(files?|folders?|csv|excel|xlsx?|spreadsheet|pdf|docx?|pptx?|zip|code|coding|script|terminal|shell|command|repo|git|clone|build|compile|install|python|node|npm|convert|compress|resize|merge|ffmpeg|video|audio|image|photo|transcribe|ocr|database|sql|json)\b|फ़ाइल|फाइल|वीडियो|कमांड|टर्मिनल/i.test(String(task || ""));
 }
 let SHELL_OK = false;
-const ALLOWED = ["ensure", "tool", "browse", "page_text", "save_file", "shell", "shell_check", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "batch", "open_url", "launch", "note", "need_login", "ask_user", "login_with", "fill_card", "done"];
+const ALLOWED = ["ensure", "tool", "browse", "page_text", "parallel_browse", "save_file", "shell", "shell_check", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "batch", "open_url", "launch", "note", "need_login", "ask_user", "login_with", "fill_card", "done"];
 function parseStep(text) {
   const a = text.indexOf("{"), b = text.lastIndexOf("}");
   if (a < 0 || b <= a) return null;
@@ -1412,7 +1558,7 @@ async function finishUp(status, summary) {
   try { s = await deliver(s); } catch (e) { emit("info", "Could not build the verified file: " + String(e && e.message ? e.message : e).slice(0, 100)); }
   s = s.slice(0, 6000);
   if (status === "error") emit("error", s);
-  save({status: status, summary: s, recipe: recOk && rec.length ? rec : null, proof: proofPath, pending: null});
+  save({status: status, summary: s, recipe: recOk && rec.length ? rec : null, proof: proofPath, pending: null, evidence: P1.evidence.slice(-12), checkpoint: P1.checkpoint});
 }
 
 async function main() {
@@ -1445,8 +1591,22 @@ async function main() {
 
   let lastBrowse = "";
   const history = [], notes = [];
+  const cleanContext = stripCheckpointContext(job.context || "");
+  const resumeCp = validCheckpoint(job.checkpoint) || validCheckpoint(job.resumeFrom) || checkpointFromContext(job.context || "");
   let lastOutput = job.healSnapshot ? "The browser is already open on " + (job.startUrl || "the page") + ". Current page:\n" + job.healSnapshot.slice(0, 3500) : "";
+  if (resumeCp) {
+    for (const n of (resumeCp.notes || [])) notes.push(String(n).slice(0, 500));
+    for (const h of (resumeCp.completed || [])) history.push(String(h).slice(0, 300));
+    if (resumeCp.url) lastGoodUrl = String(resumeCp.url);
+    P1.corpus = (notes.join("\n") + "\n" + history.join("\n") + "\n" + String(resumeCp.lastObservation || "") + "\n" + String(resumeCp.url || "")).slice(-60000);
+    lastOutput = [resumeSeed(resumeCp), lastOutput].filter(Boolean).join("\n\n");
+    emit("info", "Resumed from a checkpoint (" + (Number(resumeCp.actions) || 0) + " action(s) already done) - continuing, not starting over.");
+  }
   let invalid = 0, actions = 0, runningJob = null, first = true, sameN = 0, lastSig = "";
+  const saveCheckpoint = () => {
+    P1.checkpoint = makeCheckpoint({notes: notes, history: history, actions: actions, url: lastGoodUrl, lastOutput: lastOutput});
+    save({checkpoint: P1.checkpoint});
+  };
   let prevHash = "", unchangedStreak = 0;
   const max = job.maxSteps || 90;
   let deadline = Date.now() + 120 * 60000; // installs do not count against it (see ensure)
@@ -1476,7 +1636,7 @@ async function main() {
       systemPrompt(shot.width, shot.height, tools),
       "TASK: " + job.instruction,
       redirectNote ? "REDIRECT - NEW INSTRUCTION FROM THE USER (latest wins; where it conflicts with the original task, follow this): " + redirectNote : "",
-      job.context ? "WHAT YOU KNOW (this chat only):" + job.context : "",
+      cleanContext ? "WHAT YOU KNOW (this chat only):" + cleanContext : "",
       "Action " + (actions + 1) + " of " + max + ". " + (left <= 3 ? "IMPORTANT: almost out of steps - call done NOW with what you have." : ""),
       contract ? "VERIFICATION SCOREBOARD (kept by the system, you cannot change it): " + V.verified.length + " verified of " + contract.quota + " required, " + V.rejected.length + " rejected." : "",
       "Notes saved so far:\n" + (notes.length ? notes.slice(-20).map((n) => "- " + n).join("\n") : "(none)"),
@@ -1552,12 +1712,22 @@ async function main() {
           continue;
         }
       }
+      if (!contract && !P1.selfChecked && max - actions > 2) { // contract lists have the stronger quota gate
+        const chk = claimCheck(a.summary || "", P1.corpus + "\n" + notes.join("\n"));
+        if (chk.unsupported.length) {
+          P1.selfChecked = true;
+          lastOutput = "SELF-CHECK BEFORE DONE: these numbers/links in your summary were not found in anything you observed this run: " + chk.unsupported.join(", ") + ". Re-open the source page (browse, page_text or parallel_browse) to confirm them, or soften/remove the unsupported claims, then call done again. Do not invent evidence.";
+          emit("info", "Self-check: " + chk.unsupported.length + " claim(s) not found in observations - sent back to verify once.");
+          continue;
+        }
+      }
+      saveCheckpoint();
       return finishUp("done", a.summary || "Done.");
     }
 
     let text = "", out = "";
     try {
-      if (a.type === "note") { notes.push(String(a.text || "").slice(0, 500)); text = "noted: " + String(a.text || "").slice(0, 80); }
+      if (a.type === "note") { notes.push(String(a.text || "").slice(0, 500)); text = "noted: " + String(a.text || "").slice(0, 80); saveCheckpoint(); }
       else if (a.type === "ensure") {
         const t0e = Date.now();
         const pe = parseEnsureArgs(a);
@@ -1589,6 +1759,7 @@ async function main() {
         try {
           rawSnap = await browse(a, ops);
           out = shield(rawSnap, "browse");
+          addObs(rawSnap);
           if (/^FAILED /m.test(rawSnap)) recOk = false;
           else {
             const lab = labelOps(ops, lastBrowse);
@@ -1599,7 +1770,24 @@ async function main() {
         } catch (e) { out = "ERROR: " + String(e && e.message ? e.message : e) + " - try again or use the screen actions."; recOk = false; }
         text = "browse " + String(a.url || "(same page)").slice(0, 70) + " - " + ops.length + " op(s)";
       }
-      else if (a.type === "page_text") { out = shield(await pageText(a), "page_text"); text = "read the page text"; recOk = false; }
+      else if (a.type === "parallel_browse") {
+        const v = validateParallel(a);
+        if (v.error) { out = "PARALLEL REJECTED: " + v.error + "."; text = "parallel_browse rejected"; }
+        else {
+          const combined = await parallelBrowse(v.tasks);
+          out = shield(combined.text, "parallel_browse");
+          addObs(combined.text);
+          for (const u of combined.okUrls) recPush({kind: "browse", url: u, ops: []});
+          text = "parallel_browse " + v.tasks.length + " tab(s): " + v.tasks.map((t) => hostOf(t.url)).join(", ");
+        }
+      }
+      else if (a.type === "page_text") {
+        const pt = await pageText(a);
+        out = shield(pt, "page_text");
+        addObs(pt);
+        text = "read the page text";
+        if (lastGoodUrl) recPush({kind: "browse", url: lastGoodUrl, ops: []}); else recOk = false;
+      }
       else if (a.type === "save_file") { const p = saveFile(a); out = "Saved " + p; text = "saved file " + p; recOk = false; }
       else if (a.type === "login_with") { const r = await loginWith(a); text = r.text; out = r.out; recOk = false; }
       else if (a.type === "fill_card") { const r = await fillCard(a); text = r.text; out = r.out; recOk = false; }
@@ -1613,6 +1801,7 @@ async function main() {
         }
         if (r) {
           out = String(r.d.text || r.d.error || "");
+          addObs(out);
           if (r.d.flagged && r.d.flagged.length) tainted = true;
           if (name.indexOf("verify.") === 0) {
             V.calls++; recOk = false;
@@ -1625,17 +1814,30 @@ async function main() {
       }
       else if (a.type === "need_login") {
         const site = String(a.site || "this site");
-        const rep = await ask({kind: "login", site: site});
+        const loginMsg = "Log in to " + site + " to continue. Enter the login here, or open Take control and sign in yourself in the browser - I'll continue from here.";
+        const rep = await ask({kind: "login", site: site, title: "Log in to " + site, message: loginMsg, instructions: loginMsg});
         if (rep.type === "login_saved") { credSite = site; out = "Login details for " + site + " are saved on the server. Use browse with op secret (field email, then password) on the login inputs."; }
-        else { await ask({kind: "handoff", message: "Log in to " + site + " in the browser (you have control now), then press Continue."}); out = "The user logged in to " + site + " themselves. Continue the task."; }
+        else {
+          const handMsg = "Log in to " + site + " in the browser window. Open Take control, sign in, then press \"I'm done, continue\" - I'll continue from here.";
+          await ask({kind: "handoff", subkind: "login", site: site, title: "Log in to " + site, message: handMsg, instructions: handMsg});
+          out = "The user logged in to " + site + " themselves. Continue the task.";
+        }
         recOk = false;
         text = "login " + site;
       }
       else if (a.type === "ask_user") {
         const options = Array.isArray(a.options) ? a.options.filter((o) => typeof o === "string" && o.trim()).slice(0, 8) : [];
-        const rep = await ask(options.length ? {kind: "choice", question: String(a.question || "The agent needs your input."), options: options} : {kind: "text", question: String(a.question || "The agent needs your input.")});
-        out = 'Asked the user: "' + a.question + '" -> the user answered: "' + (rep.text || "") + '"';
-        text = "asked: " + String(a.question || "").slice(0, 70);
+        if (isHumanCheckAsk(a.question)) {
+          let site = "";
+          try { site = new URL(lastGoodUrl).hostname.replace(/^www\./, ""); } catch (e) {}
+          await ask(humanCheckRequest(site));
+          out = "The user was asked to solve the human check" + (site ? " on " + site : "") + " and pressed continue. Look at the page again: if the check is gone, continue the task; if it is still there, ask once more or find another way.";
+          text = "human check handoff" + (site ? " (" + site + ")" : "");
+        } else {
+          const rep = await ask(options.length ? {kind: "choice", question: String(a.question || "The agent needs your input."), options: options} : {kind: "text", question: String(a.question || "The agent needs your input.")});
+          out = 'Asked the user: "' + a.question + '" -> the user answered: "' + (rep.text || "") + '"';
+          text = "asked: " + String(a.question || "").slice(0, 70);
+        }
         recOk = false;
       }
       else if (a.type === "wait") { const s = Math.min(Math.max(Number(a.seconds) || 2, 1), 5); await sleep(s * 1000); text = "wait " + s + "s"; recOk = false; }
@@ -1644,7 +1846,7 @@ async function main() {
         const page = await getPage();
         await restoreSession(page.context(), u);
         await page.goto(u, {waitUntil: "domcontentloaded", timeout: 25000});
-        text = "open " + u; recOk = false;
+        text = "open " + u; lastGoodUrl = u; recPush({kind: "browse", url: u, ops: []});
       }
       else if (a.type === "launch") {
         const c = APPS[String(a.app || "").toLowerCase()];
@@ -1689,6 +1891,7 @@ async function main() {
     const line = actions + ". " + (parsed.thought ? parsed.thought + " -> " : "") + text;
     history.push(line);
     emit("step", line);
+    if (actions % 5 === 0) saveCheckpoint();
   }
   return finishUp("done", "Reached the step limit - only partial work may be done.");
 }

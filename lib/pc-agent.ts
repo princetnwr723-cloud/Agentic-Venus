@@ -1,4 +1,4 @@
-import { deleteField, doc, setDoc } from "firebase/firestore";
+import { deleteField, doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { contractPrompt, extractContract, NO_CONTRACT, type Contract } from "@/lib/contract";
 import type { Recipe, RecipeStep } from "@/lib/recipes";
@@ -6,8 +6,15 @@ import type { ProviderId } from "@/lib/providers";
 
 export type PcEnv = { uid: string; token: () => Promise<string>; e2bKey: string };
 export type HealCtx = { recipe: Recipe; keep: RecipeStep[]; session: unknown; snapshot: string; url: string };
-export type PcOutcome = { status: string; summary: string; recipe: RecipeStep[] | null; proof: string | null };
-export type PcPending = { id: string; kind: string; site?: string; question?: string; options?: string[]; message?: string };
+export type PcOutcome = {
+  status: string; summary: string; recipe: RecipeStep[] | null; proof: string | null;
+  /** What the run actually saw: page text / observations / URLs / tool output lines, for the verifier.
+   *  Without this the verifier only had step-log lines and failed correct browser work. */
+  evidence: string[];
+};
+export type PcPending = { id: string; kind: string; site?: string; question?: string; options?: string[]; message?: string; title?: string; instructions?: string; subkind?: string };
+/** Long-task checkpoint written by the runner into its state (notes, completed steps, current URL). */
+export type PcCheckpoint = { v?: number; at?: number; actions?: number; url?: string; notes?: string[]; completed?: string[]; lastObservation?: string };
 /** Per-step timings from the runner's state (see RunnerState.speed in lib/runner-server.ts). */
 export type PcSpeed = { captureMs?: number; modelMs?: number; stepMs?: number; unchanged?: boolean };
 
@@ -72,21 +79,32 @@ async function contractForSlow(env: PcEnv, a: { provider: ProviderId; model: str
 
 export async function startPcJob(env: PcEnv, a: {
   sandboxId: string; chatId: string; jobKey?: string; task: string; provider: ProviderId; model: string; apiKey: string; context?: string; heal?: HealCtx;
+  /** Resume an interrupted long task from its checkpoint. Omit to reuse the stored checkpoint for this exact task. */
+  checkpoint?: PcCheckpoint | null;
   /** work that must finish before the agent starts (the browser's setup); it runs at the same time as the contract step */
   before?: Promise<unknown>;
 }): Promise<string> {
   const contractP = a.heal ? Promise.resolve(NO_CONTRACT) : contractFor(env, a).catch(() => NO_CONTRACT);
-  const [contract] = await Promise.all([contractP, a.before ?? Promise.resolve()]);
+  // Resume: an explicit checkpoint wins; otherwise reuse the one followPcJob stored for this
+  // exact task (same stored task text, under a day old), so an interrupted run continues.
+  const storedCpP = a.checkpoint !== undefined || a.heal ? Promise.resolve(a.checkpoint ?? null)
+    : getDoc(pcJobRef(env.uid, a.jobKey ?? a.chatId)).then((d) => {
+        const v = d.exists() ? (d.data() as { task?: string; checkpoint?: PcCheckpoint }) : null;
+        const cp = v?.checkpoint;
+        return cp && v?.task === a.task.slice(0, 300) && Date.now() - (cp.at ?? 0) < 24 * 3600_000 ? cp : null;
+      }).catch(() => null);
+  const [contract, checkpoint] = await Promise.all([contractP, a.before ?? Promise.resolve(), storedCpP]).then(([c, , cp]) => [c, cp] as const);
   const instruction = a.heal ? a.task : a.task + contractPrompt(contract);
   const r = await post(env, "/api/runner", {
     action: "pcstart", sandboxId: a.sandboxId, chatId: a.chatId, task: instruction, provider: a.provider, model: a.model, apiKey: a.apiKey,
     context: a.context, appUrl: window.location.origin, proof: false,
+    checkpoint: checkpoint ?? undefined,
     contract: contract.kind === "list" ? contract : undefined,
     maxSteps: contract.kind === "list" ? Math.max(10000, 70 + (contract.quota || 0)) : 10000,
     ...(a.heal ? { session: a.heal.session, healSnapshot: a.heal.snapshot, startUrl: a.heal.url } : {}),
   });
   const jobId = String(r.jobId);
-  await setDoc(pcJobRef(env.uid, a.jobKey ?? a.chatId), { running: true, task: a.task.slice(0, 300), startedAt: Date.now(), job: { id: jobId, sandboxId: a.sandboxId, offset: 0, hb: Date.now() } });
+  await setDoc(pcJobRef(env.uid, a.jobKey ?? a.chatId), { running: true, task: a.task.slice(0, 300), startedAt: Date.now(), job: { id: jobId, sandboxId: a.sandboxId, offset: 0, hb: Date.now() }, ...(checkpoint ? { checkpoint } : {}) });
   return jobId;
 }
 
@@ -152,6 +170,19 @@ async function factCheck(env: PcEnv, chatId: string, summary: string): Promise<s
   }
 }
 
+
+/** Pull every evidence-shaped string out of a runner event/state value (page text, observations, URLs, tool output). */
+function evidenceStrings(v: unknown, out: string[], depth = 0): void {
+  if (depth > 3 || out.length > 400) return;
+  if (typeof v === "string") { const t = v.trim(); if (t && !out.includes(t)) out.push(t); return; } // state is polled: never let repeats fill the cap
+  if (Array.isArray(v)) { for (const x of v) evidenceStrings(x, out, depth + 1); return; }
+  if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (/^(evidence|observations?|page_?text|tool_?outputs?|outputs?|notes?|history|memories|last_?output|url|text|lines?)$/i.test(k)) evidenceStrings(x, out, depth + 1);
+    }
+  }
+}
+
 /** Follows a running job while this tab is open. If the tab closes, the job keeps going and /api/runner/tick finishes it. */
 export async function followPcJob(a: {
   env: PcEnv; chatId: string; jobKey?: string; sandboxId: string; jobId: string;
@@ -160,10 +191,18 @@ export async function followPcJob(a: {
 }): Promise<PcOutcome> {
   const { env, sandboxId, jobId } = a;
   const key = a.jobKey ?? a.chatId;
-  let offset = 0, fails = 0, lastAsk = "", stopSent = false;
+  let offset = 0, fails = 0, lastAsk = "", stopSent = false, lastCpActions = -1;
   const beat = () => void setDoc(pcJobRef(env.uid, key), { running: true, job: { id: jobId, sandboxId, offset, hb: Date.now() } }, { merge: true }).catch(() => {});
   const hb = setInterval(beat, 8000);
-  const pump = (events: Array<{ k: string; text: string }>) => { for (const e of events) if (e.k === "step" || e.k === "info" || e.k === "error") a.onStep(e.text); };
+  // Everything the runner reports is potential verifier evidence, not just the step lines shown to the user:
+  // observations, page text, URLs visited and tool outputs ride along in event/state fields when present.
+  const seenEvidence: string[] = [];
+  const pump = (events: Array<{ k: string; text: string }>) => {
+    for (const e of events) {
+      evidenceStrings(e, seenEvidence);
+      if (e.k === "step" || e.k === "info" || e.k === "error") a.onStep(e.text);
+    }
+  };
 
   try {
     for (;;) {
@@ -173,13 +212,25 @@ export async function followPcJob(a: {
       try { st = await post(env, "/api/runner", { action: "status", sandboxId, jobId, offset }); fails = 0; }
       catch (e) { if (++fails >= 25) throw e; continue; }
       pump(st.events ?? []);
+      evidenceStrings(st.state, seenEvidence);
       offset = st.next ?? offset;
       a.onSpeed?.(st.state?.speed as PcSpeed | undefined, typeof st.state?.step === "number" ? st.state.step : undefined);
+      // Persist the runner checkpoint so a later start of the same task can resume from it.
+      const cp = st.state?.checkpoint as PcCheckpoint | undefined;
+      if (cp && typeof cp.actions === "number" && cp.actions !== lastCpActions) {
+        lastCpActions = cp.actions;
+        void setDoc(pcJobRef(env.uid, key), { checkpoint: cp }, { merge: true }).catch(() => {});
+      }
 
       const p = st.state?.pending as PcPending | undefined;
       if (p && p.id !== lastAsk) {
         lastAsk = p.id;
-        const reply = await a.onAsk(p);
+        // human_check rides the existing handoff card (Take control + "I'm done, continue");
+        // the structured kind/title/instructions stay on the object for newer UIs.
+        const askReq: PcPending = p.kind === "human_check"
+          ? { ...p, kind: "handoff", message: p.message || p.instructions || p.question || "" }
+          : p;
+        const reply = await a.onAsk(askReq);
         await post(env, "/api/runner", { action: "answer", sandboxId, jobId, qid: p.id, reply }).catch(() => {});
         continue;
       }
@@ -188,17 +239,20 @@ export async function followPcJob(a: {
         for (let i = 0; i < 4; i++) {
           const m = await post(env, "/api/runner", { action: "status", sandboxId, jobId, offset });
           pump(m.events ?? []);
+          evidenceStrings(m.state, seenEvidence);
           offset = m.next ?? offset;
           a.onSpeed?.(m.state?.speed as PcSpeed | undefined, typeof m.state?.step === "number" ? m.state.step : undefined);
           if ((m.events ?? []).length < 300) break;
         }
-        await setDoc(pcJobRef(env.uid, key), { running: false, job: deleteField() }, { merge: true }).catch(() => {});
+        // A finished task clears its checkpoint; an error/stop keeps it so the same task can resume.
+        await setDoc(pcJobRef(env.uid, key), { running: false, job: deleteField(), ...(String(s.status) === "done" ? { checkpoint: deleteField() } : {}) }, { merge: true }).catch(() => {});
         let summary = String(s.summary || "");
         if (String(s.status) === "done" && summary) {
           a.onStep("🔎 Checking the cited claims against their sources…");
           summary = await factCheck(env, a.chatId, summary);
         }
-        return { status: String(s.status), summary, recipe: (s.recipe as RecipeStep[] | null) ?? null, proof: (s.proof as string | null) ?? null };
+        evidenceStrings(s, seenEvidence);
+        return { status: String(s.status), summary, recipe: (s.recipe as RecipeStep[] | null) ?? null, proof: (s.proof as string | null) ?? null, evidence: Array.from(new Set(seenEvidence)) };
       }
     }
   } finally {

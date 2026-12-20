@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { GitBranch, Loader2, RefreshCw, X } from "lucide-react";
+import { GitBranch, Loader2, RefreshCw, Undo2, X } from "lucide-react";
 import { ago, kb, pcPost } from "./api";
 
 type Repo = { repo: string; items: Array<{ code: string; path: string }> };
@@ -17,6 +17,7 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
   const [view, setView] = useState<{ path: string; kind: string; text: string } | null>(null);
+  const [reverting, setReverting] = useState("");
 
   const call = useCallback((action: string, extra: Record<string, unknown> = {}) => pcPost<any>("/api/e2b/fs", { action, apiKey, sandboxId, ...extra }), [apiKey, sandboxId]);
 
@@ -35,6 +36,26 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
     setMsg("");
     try { const d = await call("diff", { path }); setView({ path, kind: d.kind, text: d.text ?? "" }); }
     catch (e) { setMsg(e instanceof Error ? e.message : "Could not open it."); }
+  };
+
+  // Repo items only (recent files are not necessarily in git). A new file has nothing to revert
+  // to, so reverting it means deleting it — the confirm says so, and the route needs the flag.
+  const revert = async (repo: string, it: { code: string; path: string }) => {
+    const path = repo === "." ? it.path : `${repo}/${it.path}`;
+    const isNew = it.code.includes("?") || it.code === "A";
+    const ok = window.confirm(
+      isNew
+        ? `Delete new file “${it.path}”? It is not in git yet, so reverting removes it.`
+        : `Revert “${it.path}” to the last committed version? Your changes to it will be lost.`,
+    );
+    if (!ok) return;
+    setMsg(""); setReverting(path);
+    try {
+      await call("revert", { path, deleteUntracked: isNew });
+      if (view?.path === path) setView(null);
+      await load();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not revert it."); }
+    finally { setReverting(""); }
   };
 
   if (view) {
@@ -69,12 +90,25 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
         {repos.map((r) => (
           <div key={r.repo} className="mb-3">
             <p className="flex items-center gap-1.5 px-2 pb-1 text-[11px] text-muted"><GitBranch size={12} /> {r.repo} · {r.items.length ? `${r.items.length} changed` : "clean"}</p>
-            {r.items.map((it) => (
-              <button key={it.path} onClick={() => void show(r.repo === "." ? it.path : `${r.repo}/${it.path}`)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-panel2">
-                <span className={`w-6 shrink-0 rounded px-1 text-center font-mono text-[10px] ${badge(it.code)}`}>{it.code}</span>
-                <span className="min-w-0 flex-1 truncate text-ink">{it.path}</span>
-              </button>
-            ))}
+            {r.items.map((it) => {
+              const full = r.repo === "." ? it.path : `${r.repo}/${it.path}`;
+              return (
+                <div key={it.path} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-panel2">
+                  <button onClick={() => void show(full)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                    <span className={`w-6 shrink-0 rounded px-1 text-center font-mono text-[10px] ${badge(it.code)}`}>{it.code}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink">{it.path}</span>
+                  </button>
+                  <button
+                    onClick={() => void revert(r.repo, it)}
+                    disabled={reverting === full}
+                    title={it.code.includes("?") || it.code === "A" ? "Delete this new file" : "Revert to the last committed version"}
+                    className="shrink-0 rounded p-1 text-muted hover:text-ink disabled:opacity-40"
+                  >
+                    {reverting === full ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ))}
         <p className="px-2 pb-1 text-[11px] text-muted">Touched in the last 24 hours</p>

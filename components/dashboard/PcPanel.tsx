@@ -670,7 +670,7 @@ export default function PcPanel({
                     </button>
                   </div>
                 </div>
-                {takeControl && apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
+                {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
               </div>
             )}
           </div>

@@ -1,6 +1,5 @@
 // Server-only brain: memory (per chat + one owner profile for the whole account), skills (with files, patching, rollback),
 // recall over the whole history, and the self-improvement loop that runs after every task.
-import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { semanticRank } from "@/lib/semantic-server";
 import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
@@ -9,7 +8,7 @@ import { categoriesOf, rankSkillList, scoreSkills, skillsPromptBlock, SKILL_FULL
 import { libraryPromptBlock } from "@/lib/skill-library";
 import { MEMORY_CAP, SOUL_CAP, addLogLine, agentFilesPrompt, defaultMemory, defaultSoul } from "@/lib/agent-files";
 import { INJECTION_PATTERNS } from "@/lib/shield";
-import { verifyResult } from "@/lib/critic";
+import { boundEvidence, verifyResult } from "@/lib/critic";
 import {
   MEM_CAP, OWNER_CAP, SKILL_CAP, applyPatch, clipText, looksSecret, nextSkillState, parseJsonLoose,
   sanitizeFiles, slugOf, stepCountOf, validateSkillPath,
@@ -513,7 +512,7 @@ async function finalVerdict(agent: Llm, input: RunInput, stepCount: number): Pro
         provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 300,
         messages: [{ role: "system", content: system }, { role: "user", content: prompt }] as ChatMsg[],
       }),
-      { task: input.task, summary: input.outcome, evidence: [clip(input.steps, 3000)] }
+      { task: input.task, summary: input.outcome, evidence: boundEvidence([input.steps]) } // figures/URLs first, not just the first 3000 chars of log
     );
     return v.verdict;
   } catch { return input.verdict; }
@@ -600,9 +599,8 @@ ${used.length ? "SKILLS THAT WERE USED:\n" + used.map((x) => `### ${x.name}\n${c
     await consolidateServer(uid, chatId, agent).catch(() => {});
     await compactMemoryFile(uid, chatId, agent).catch(() => {});
 
-    if (learned.length) {
-      await chatRef(uid, chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: "🧠 Learned: " + learned.join("; "), at: Date.now() }) }).catch(() => {});
-    }
+    // Learned notes are internal only: they are already saved to memory/skills above and returned to the
+    // caller for its own bookkeeping — never posted into the user's chat.
   } catch { /* learning is best-effort and never breaks the run */ }
   return learned;
 }

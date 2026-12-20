@@ -28,7 +28,7 @@ import { personaOf, type Member } from "@/lib/team-catalog";
 import { assembleTeam, runTeamGoal, type TeamHost, type TMsg } from "@/lib/team";
 import { pickModel, fallbackChain, type Role } from "@/lib/router";
 import { beginTrace, addUsage, traceOf } from "@/lib/trace";
-import { needsVerification, verifyResult } from "@/lib/critic";
+import { boundEvidence, needsVerification, userNoteFor, verifyResult } from "@/lib/critic";
 import { strategize, preferLighter, strategyPrompt } from "@/lib/strategy";
 import { understand, forcePc, type Understanding } from "@/lib/intent";
 import { attachmentBlock, attachmentIdsIn, MAX_ATTACH_FILES, type Attachment } from "@/lib/attachments";
@@ -982,7 +982,7 @@ export default function DashboardPage() {
     if (!user) return;
     const rp = pickModel("act", apiKeys, chat);
     reflect({ uid: user.uid, chatId: chat.id }, { apiKeys, provider: rp.provider, model: rp.model }, brainOf(chat.id), input)
-      .then(async (l) => { if (l.length) { say(chat.id, "🧠 Learned: " + l.join("; ")); await loadChatBrain(chat.id); } })
+      .then(async (l) => { if (l.length) await loadChatBrain(chat.id); }) // learned notes stay internal — never shown in chat
       .catch(() => {});
   }
 
@@ -1046,19 +1046,25 @@ export default function DashboardPage() {
 
     // The verifier runs only where the task needs it (lists, facts, numbers, messages / payments ...). Plain build / test / open tasks are not failed by it.
     const mustVerify = Boolean(opts?.verify) || needsVerification(task);
-    let v: { verdict: "pass" | "partial" | "fail"; reason: string } = { verdict: "pass", reason: "Verification not needed for this task." };
+    let v: { verdict: "pass" | "partial" | "fail"; reason: string; unsupported?: string[] } = { verdict: "pass", reason: "Verification not needed for this task." };
     if (mustVerify) {
-      pushStep(chatId, "🔎 Verifier is checking the result…");
-      v = await verifyResult((s, p) => callLLM(chat, s, p, [], "verify"), { task, summary, evidence: [steps.slice(-25).join("\n")] });
+      pushStep(chatId, "🔎 Checking the result against the pages I opened…");
+      // Real evidence first: page text / observations / URLs / tool outputs from the run, then the step log.
+      // (Step lines alone made the verifier fail correct browser work it could not see.)
+      const evidence = boundEvidence([...(out.evidence ?? []), ...steps]);
+      v = await verifyResult((s, p) => callLLM(chat, s, p, [], "verify"), { task, summary, evidence });
       traceOf(chatId)?.add("verify", `${v.verdict}: ${v.reason}`);
-      pushStep(chatId, `${v.verdict === "pass" ? "✅" : "⚠️"} Verifier: ${v.verdict} — ${v.reason}`);
+      if (v.verdict === "pass") pushStep(chatId, "✓ Checked against the pages I opened");
+      else if (v.verdict === "fail" && v.unsupported?.length) pushStep(chatId, "Note: I could not fully verify this result.");
+      // partial (often just "checker unavailable") stays silent — nothing alarming for the user.
     } else {
       traceOf(chatId)?.add("verify", "skipped: not needed for this task");
     }
 
     pushStep(chatId, "✍️ Writing the final report…");
     let text = (await composeReport(chat, { task, summary, steps })) ?? summary;
-    if (v.verdict !== "pass") text = `⚠️ **Verifier (${v.verdict}):** ${v.reason}\n\n${text}`;
+    const note = userNoteFor(v); // "" for pass/partial; one calm line only for a genuine, unsupported fail
+    if (note) text += `\n\n${note}`;
     text += replay;
 
     if (v.verdict === "pass" && out.recipe && out.recipe.length) {

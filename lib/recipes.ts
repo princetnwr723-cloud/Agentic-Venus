@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDocs, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { bm25 } from "@/lib/bm25";
 
@@ -19,7 +19,15 @@ export type RecipeStep = BrowseStep | ToolStep | ShellStep;
 export type Recipe = {
   id: string; name: string; task: string; site: string; steps: RecipeStep[];
   createdAt: number; runs: number; fails: number; lastOk?: number;
+  /** Teach-a-task metadata: the task whose successful run taught this recipe. */
+  createdFrom?: string;
 };
+
+/** Site a recipe belongs to, derived from its first browse step when not stored. */
+export function recipeSite(steps: RecipeStep[]): string {
+  const first = steps.find((s) => (s.kind ?? "browse") === "browse" && "url" in s && s.url) as { url?: string } | undefined;
+  try { return new URL(/^https?:/i.test(first?.url ?? "") ? (first?.url as string) : `https://${first?.url}`).hostname; } catch { return ""; }
+}
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "recipe";
 const col = (uid: string) => collection(db, "users", uid, "recipes");
@@ -44,12 +52,20 @@ export function describeStep(s: RecipeStep): string {
   const bits = s.ops.map((o) =>
     o.op === "click_label" ? `click "${o.label}"` : o.op === "type_label" ? `type into "${o.label}"` :
     o.op === "secret_label" ? `fill ${o.field} in "${o.label}"` : o.op === "press" ? `press ${o.key}` : o.op);
-  return `${s.url ? `open ${s.url}, ` : ""}${bits.join(", ") || "look at the page"}`;
+  return `${s.url ? `open ${s.url}, ` : ""}${bits.join(", ") || "read the page"}`;
 }
 
-export async function saveRecipe(uid: string, r: { name: string; task: string; site: string; steps: RecipeStep[] }) {
+export async function saveRecipe(uid: string, r: { name: string; task: string; site?: string; steps: RecipeStep[]; createdFrom?: string }) {
   const id = slug(r.name); // same name = overwrite = the recipe re-learns / heals itself
-  const recipe: Recipe = { id, ...r, createdAt: Date.now(), runs: 0, fails: 0 };
+  const prev = await getDoc(doc(col(uid), id)).then((d) => (d.exists() ? (d.data() as Recipe) : null)).catch(() => null);
+  const recipe: Recipe = {
+    id, name: r.name, task: r.task, steps: r.steps,
+    site: r.site || prev?.site || recipeSite(r.steps),
+    createdFrom: r.createdFrom ?? prev?.createdFrom ?? r.task,
+    // a healed/re-taught recipe keeps its history instead of resetting to zero
+    createdAt: prev?.createdAt ?? Date.now(), runs: prev?.runs ?? 0, fails: prev?.fails ?? 0,
+    ...(prev?.lastOk ? { lastOk: prev.lastOk } : {}),
+  };
   await setDoc(doc(col(uid), id), JSON.parse(JSON.stringify(recipe)));
   return recipe;
 }
@@ -70,11 +86,16 @@ export async function replayRecipe(a: {
   shell?: (command: string) => Promise<{ ok: boolean; text: string }>;
   approve?: (summary: string) => Promise<boolean>;
   onLine?: (l: string) => void;
-}): Promise<{ ok: boolean; snapshot: string; failedAt?: number; session: unknown; url: string }> {
+}): Promise<{ ok: boolean; snapshot: string; failedAt?: number; failedStep?: string; failedReason?: string; session: unknown; url: string }> {
   let session: unknown = null;
   let snapshot = "";
   const n = a.recipe.steps.length;
-  const fail = (i: number, text: string) => ({ ok: false, snapshot: text || snapshot, failedAt: i, session, url: (session as { url?: string } | null)?.url ?? "" });
+  const fail = (i: number, text: string) => {
+    const failedStep = a.recipe.steps[i] ? describeStep(a.recipe.steps[i]) : "";
+    const failedReason = String(text || snapshot).split("\n").find((l) => l.trim())?.slice(0, 200) ?? "";
+    a.onLine?.(`recipe step ${i + 1}/${n} broke: ${failedStep}`);
+    return { ok: false, snapshot: text || snapshot, failedAt: i, failedStep, failedReason, session, url: (session as { url?: string } | null)?.url ?? "" };
+  };
 
   for (let i = 0; i < n; i++) {
     const step = a.recipe.steps[i];

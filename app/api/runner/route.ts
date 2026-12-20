@@ -9,6 +9,21 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const fail = (m: string, s = 500) => NextResponse.json({ error: m }, { status: s });
+
+/** Long-task resume checkpoint, rebuilt from plain fields and carried to the runner inside the
+ *  context (the runner parses the marker and strips it from what the model sees). */
+function checkpointMarker(c: unknown): string {
+  const x = c as { actions?: unknown; url?: unknown; notes?: unknown; completed?: unknown; lastObservation?: unknown; at?: unknown } | null;
+  if (!x || typeof x !== "object") return "";
+  const lines = (v: unknown) => (Array.isArray(v) ? v.slice(-8).map((n) => String(n).slice(0, 160)) : []);
+  const cp = {
+    v: 1, at: Number(x.at) || Date.now(), actions: Math.max(0, Math.floor(Number(x.actions)) || 0),
+    url: String(x.url ?? "").slice(0, 300), notes: lines(x.notes), completed: lines(x.completed),
+    lastObservation: String(x.lastObservation ?? "").slice(0, 400),
+  };
+  if (!cp.notes.length && !cp.completed.length) return "";
+  return `[VENUS-CHECKPOINT]${JSON.stringify(cp)}[/VENUS-CHECKPOINT]`;
+}
 type Sb = Awaited<ReturnType<typeof connect>>;
 
 /** Called on every status poll of a computer-agent job (ids start with "p"): counts its time, and stops it when the plan's time is used up. */
@@ -63,7 +78,8 @@ export async function POST(req: Request) {
         try {
           const r = await startPcJob(sb, {
             uid, chatId: String(body.chatId || ""), task, provider, model, apiKey, appUrl: String(body.appUrl || ""),
-            context: typeof body.context === "string" ? body.context : undefined,
+            // checkpoint marker first: the server caps context length, and the marker must survive the cut
+            context: [checkpointMarker(body.checkpoint), typeof body.context === "string" ? body.context : ""].filter(Boolean).join("\n\n") || undefined,
             maxSteps: Number(body.maxSteps) || undefined, proof: body.proof !== false,
             session: body.session, healSnapshot: typeof body.healSnapshot === "string" ? body.healSnapshot : undefined,
             startUrl: typeof body.startUrl === "string" ? body.startUrl : undefined,
