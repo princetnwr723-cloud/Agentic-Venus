@@ -263,6 +263,7 @@ export default function AvatarEditor({
 
           {buddy ? (
             <>
+              {!buddy.def.img && (
               <div>
                 <p className="mb-2 text-xs text-muted">Face</p>
                 <div className="grid grid-cols-5 gap-1.5">
@@ -283,6 +284,7 @@ export default function AvatarEditor({
                   ))}
                 </div>
               </div>
+              )}
 
               <Colours hex={buddy.hex} onPick={setBuddyHex} />
 
@@ -296,7 +298,7 @@ export default function AvatarEditor({
             </>
           ) : (
             <p className="rounded-xl border border-line bg-bg p-3 text-xs text-muted">
-              Pick a buddy above, then change its face and colour.
+              Pick a buddy above, then change its colour.
             </p>
           )}
         </>

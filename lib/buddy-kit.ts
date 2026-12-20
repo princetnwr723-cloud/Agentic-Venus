@@ -82,6 +82,8 @@ export type BuddyDef = {
   skew?: number;
   /** y of a small smile drawn under the eyes (faces without their own mouth); omit for no smile */
   smile?: number;
+  /** picture-based buddy: the file name (without colour) in /public/buddies, e.g. "ears" -> /buddies/ears-pink.webp */
+  img?: string;
 };
 
 type Extra = {
@@ -92,6 +94,7 @@ type Extra = {
   tags?: string;
   skew?: number;
   smile?: number;
+  img?: string;
 };
 
 export function b(
@@ -115,6 +118,7 @@ export function b(
     tags: extra.tags ?? "",
     skew: extra.skew,
     smile: extra.smile,
+    img: extra.img,
   };
 }
 

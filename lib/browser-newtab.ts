@@ -33,6 +33,9 @@ export function cleanBuddySvg(raw: unknown): string {
   let s = typeof raw === "string" ? raw.trim() : "";
   if (!s || s.length > 60_000 || !/^<(div|svg)[\s>]/i.test(s) || !/<svg[\s>]/i.test(s)) return "";
   s = s.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<(iframe|object|embed|link|meta|foreignObject)[\s\S]*?(<\/\1>|\/>)/gi, "");
+  // the buddy pictures live on the app, the sandbox page is served from somewhere else
+  const origin = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  if (/^https?:\/\/[^\s"'<>]+$/.test(origin)) s = s.replace(/href="\/buddies\//g, `href="${origin}/buddies/`);
   s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/javascript:/gi, "");
   return s;
 }

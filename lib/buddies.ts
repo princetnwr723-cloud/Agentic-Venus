@@ -9,7 +9,7 @@ import {
   type BuddyGroup,
   type BuddyValue,
 } from "@/lib/buddy-kit";
-import { CUBES } from "@/lib/buddy-cubes";
+import { CUBES, SHAPES, VARIANTS } from "@/lib/buddy-cubes";
 import { stateOverlays } from "@/lib/buddy-fluffy";
 
 export type { BuddyFace, BuddyGroup, BuddyValue, BuddyDef } from "@/lib/buddy-kit";
@@ -247,9 +247,63 @@ const ORBIT =
 const DOTS =
   `<g class="bd-dots" fill="#9aa0ad"><circle cx="76" cy="10" r="2.2"/><circle cx="83" cy="6" r="2.9" style="animation-delay:.2s"/><circle cx="91" cy="2" r="3.6" style="animation-delay:.4s"/></g>`;
 
+// ---------------------------------------------------------------- picture buddies
+
+function hsv(hex: string): [number, number, number] {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const bl = parseInt(hex.slice(5, 7), 16) / 255;
+  const mx = Math.max(r, g, bl);
+  const d = mx - Math.min(r, g, bl);
+  let h = 0;
+  if (d) h = mx === r ? ((g - bl) / d + 6) % 6 : mx === g ? (bl - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, mx ? d / mx : 0, mx];
+}
+
+/**
+ * Pick the picture whose colour is closest to the wanted colour, then nudge it the rest of the way with a hue turn and
+ * a brightness step. Greys, black and white use the picture's own shading in grayscale.
+ */
+function pictureFor(key: string, hex: string): { file: string; style: string } {
+  const own = SHAPES.find((x) => x.key === key);
+  const cands: [string, string][] = [[key, own ? own.hex : "#808080"], ...VARIANTS.map(([cn, h]): [string, string] => [`${key}-${cn}`, h])];
+  const [h, sat, v] = hsv(hex);
+  if (sat < 0.12) {
+    const br = Math.max(0.25, Math.min(2.2, v * 1.25));
+    return { file: key, style: `filter:grayscale(1) brightness(${n2(br)})` };
+  }
+  let best = cands[0];
+  let bestD = Infinity;
+  let bestC: [number, number, number] = hsv(cands[0][1]);
+  for (const c of cands) {
+    const [ch, cs, cv] = hsv(c[1]);
+    const dh = Math.min(Math.abs(h - ch), 360 - Math.abs(h - ch));
+    const d = dh / 60 + Math.abs(sat - cs) * 0.8 + Math.abs(v - cv) * 0.8;
+    if (d < bestD) (bestD = d), (best = c), (bestC = [ch, cs, cv]);
+  }
+  let dh = h - bestC[0];
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  const br = Math.max(0.55, Math.min(1.6, v / Math.max(bestC[2], 0.2)));
+  const parts: string[] = [];
+  if (Math.abs(dh) > 3) parts.push(`hue-rotate(${Math.round(dh)}deg)`);
+  if (Math.abs(br - 1) > 0.04) parts.push(`brightness(${n2(br)})`);
+  return { file: best[0], style: parts.length ? `filter:${parts.join(" ")}` : "" };
+}
+
 /** the inside of the <svg> (viewBox 0 0 100 100) for one buddy. */
 export function buddyInner(def: BuddyDef, hexIn: string, face: BuddyFace): string {
   const hex = normHex(hexIn) ?? def.hex;
+  if (def.img) {
+    const pic = pictureFor(def.img, hex);
+    return (
+      `<ellipse class="bd-shadow" cx="50" cy="93" rx="30" ry="3.6" fill="#000" opacity=".18"/>` +
+      `<g class="bd-body"><image href="/buddies/${pic.file}.webp" x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid meet"${pic.style ? ` style="${pic.style}"` : ""}/></g>` +
+      ORBIT +
+      DOTS +
+      stateOverlays(def.eyes)
+    );
+  }
   const pal = palette(hex, def.id);
   return (
     `<ellipse class="bd-shadow" cx="50" cy="94" rx="34" ry="4" fill="#000" opacity=".18"/>` +
