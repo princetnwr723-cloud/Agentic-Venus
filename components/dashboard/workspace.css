@@ -397,9 +397,11 @@ html[data-theme="light"] .vw-island { color: #1c1c22; background: rgb(255 255 25
 .vw-island-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .vw-island-dot { width: 8px; height: 8px; flex: none; border-radius: 999px; background: #3fc9ae; box-shadow: 0 0 8px rgb(63 201 174 / 0.9); animation: vs-island-pulse 1.6s ease-in-out infinite; }
 @keyframes vs-island-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-@media (max-width: 767px) { .vw-island { max-width: calc(100% - 236px); } }
-@media (max-width: 430px) { .vw-island { max-width: calc(100% - 212px); padding: 6px 13px 6px 7px; font-size: 15px; } }
-@media (max-width: 400px) { .vw-island { max-width: calc(100% - 196px); gap: 8px; } }
+/* phone header is menu orb + island + ONE browser orb, so the island
+   only reserves room for those two orbs and the name gets the rest */
+@media (max-width: 767px) { .vw-island { max-width: calc(100% - 140px); } }
+@media (max-width: 430px) { .vw-island { max-width: calc(100% - 128px); padding: 6px 13px 6px 7px; font-size: 15px; } }
+@media (max-width: 400px) { .vw-island { max-width: calc(100% - 120px); gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .vw-island-dot { animation: none; } }
 
 /* the island is shorter than the old big buddy: messages start higher */

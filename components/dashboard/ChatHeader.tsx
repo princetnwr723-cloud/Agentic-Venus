@@ -58,7 +58,12 @@ export default function ChatHeader({
   // the buddy lives inside the dynamic-island pill now: the Buddy size
   // setting still applies, scaled to the pill (small / medium / large)
   const buddyPx = { small: 34, medium: 40, large: 46 }[useBuddySize()];
-  const headerKeys = useHeaderButtons();
+  const savedHeaderKeys = useHeaderButtons();
+  // Phone: one clean Browser button only, like the website. Routines,
+  // connectors and the rest stay reachable from the rail / profile tools
+  // (the "venus:tool" listener below still serves every key). Tablet and
+  // PC keep the saved header buttons exactly as they were.
+  const headerKeys = isMobile ? ["pc"] : savedHeaderKeys;
   useAvatarStore();
   useDashFlag();
   const router = useRouter();

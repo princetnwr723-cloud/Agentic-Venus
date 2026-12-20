@@ -108,7 +108,7 @@ export default function AboutModal({ open, onClose }: { open: boolean; onClose: 
           {tab === "header" && (
             <div>
               <p className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">Header buttons</p>
-              <p className="mb-3 text-[11px] text-muted">Pick up to three buttons for the dashboard header, beside your buddy. The rest stay in Settings.</p>
+              <p className="mb-3 text-[11px] text-muted">Pick up to three buttons for the dashboard header on tablet and computer, beside your buddy. On a phone the header always shows just the Browser button. The rest stay in Settings.</p>
               <div className="mb-2 grid grid-cols-2 gap-2">
                 {HEADER_BUTTONS.map((b) => {
                   const on = headerKeys.includes(b.key);
