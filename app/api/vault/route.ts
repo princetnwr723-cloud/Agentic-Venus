@@ -4,7 +4,7 @@ import { authFromRequest } from "@/lib/job-token";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { audit } from "@/lib/audit";
 import { isPlaceholder, vaultDelete, vaultPut } from "@/lib/vault";
-import { cleanLoginValue, loginSiteKey, loginValueError, VAULT_SUFFIX, type LoginFieldKind } from "@/lib/login-card-core";
+import { cleanLoginValue, loginSiteKey, loginValueError, mergeSavedLogin, VAULT_SUFFIX, type LoginFieldKind } from "@/lib/login-card-core";
 import { looksLikeE2bKey, providerKeyError } from "@/lib/onboarding-core";
 
 export const runtime = "nodejs";
@@ -72,15 +72,20 @@ export async function POST(req: Request) {
           given.push([field, cleanLoginValue(field, raw)]);
         }
         if (!site || site.length > 40 || !given.length) return fail("Bad login details.", 400);
-        const saved: Record<string, string | boolean> = {};
+        // Step saves merge, complete saves replace (mergeSavedLogin): a username card then a
+        // password card must keep both, and a password taken early survives the username card.
+        const existing = ((await userRef.get()).data() as { pcCredentials?: Record<string, Record<string, unknown>> } | undefined)?.pcCredentials?.[site];
+        const merge = mergeSavedLogin(
+          existing ? { fields: LOGIN_FIELDS.filter((f) => typeof existing[f] === "string" && existing[f]), once: existing.once === true, onceFields: (Array.isArray(existing.onceFields) ? existing.onceFields : []) as LoginFieldKind[] } : null,
+          given.map(([f]) => f), body.once === true);
+        const saved: Record<string, string | boolean | string[]> = {};
+        for (const f of merge.keep) saved[f] = existing![f] as string;
         for (const [field, v] of given) saved[field] = await vaultPut(uid, `cred.${site}.${VAULT_SUFFIX[field]}`, v);
-        saved.once = body.once === true;
-        // Replace the whole saved login, never deep-merge: merging kept a stale field from
-        // the previous login (a one-time username quietly became permanent, and a one-time
-        // save deleted the permanent login it had merged into).
+        saved.once = merge.once;
+        saved.onceFields = merge.onceFields;
         await userRef.set({ pcCredentials: { [site]: saved } }, { mergeFields: [`pcCredentials.${site}`] });
         for (const field of LOGIN_FIELDS) {
-          if (!given.some(([f]) => f === field)) await vaultDelete(uid, `cred.${site}.${VAULT_SUFFIX[field]}`).catch(() => {});
+          if (!merge.keep.includes(field) && !given.some(([f]) => f === field)) await vaultDelete(uid, `cred.${site}.${VAULT_SUFFIX[field]}`).catch(() => {});
         }
         await audit(uid, { kind: "vault_login_saved", text: site });
         return NextResponse.json(saved);

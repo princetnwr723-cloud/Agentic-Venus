@@ -7,6 +7,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isPrivateAddress, normalizePublicHttpUrl } from "@/lib/browser-url-safety.mjs";
 import { checkFill, classifyField, loginSignature, nextLoginGuard, validationErrorIn, type FieldInfo, type LoginGuardState } from "@/lib/form-field-core";
+import { loginScreenNote } from "@/lib/login-card-core";
 
 export type BrowserStorageState = {
   cookies: any[];
@@ -105,12 +106,15 @@ async function tagAll(page: Page): Promise<{ text: string; items: Item[] }> {
 }
 
 async function snapshot(page: Page, log: string[], guardNote = ""): Promise<string> {
-  const { text: elements } = await tagAll(page);
+  const { text: elements, items } = await tagAll(page);
+  const loginNote = loginScreenNote(items.filter((i) => i.tag === "input" || i.tag === "textarea")
+    .map((i) => ({ kind: classifyField(i.field), label: [i.field.label, i.field.placeholder, i.field.ariaLabel].filter(Boolean).join(" ") })));
   const text = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
   const title = await page.title().catch(() => "");
   const formError = validationErrorIn(text);
   return [
     guardNote,
+    loginNote,
     formError ? `FORM ERROR (the site refused — read this, do NOT repeat the same value): ${formError}` : "",
     log.length ? `ACTIONS:\n${log.join("\n")}\n` : "",
     `URL: ${page.url()}`,
@@ -193,7 +197,7 @@ export async function runBrowser(input: {
           const id = op.op === "secret" ? op.id : resolveLabel(items, op);
           const item = items.find((i) => i.id === id);
           const chk = item ? checkFill(item.field, v, op.field) : { ok: true as const };
-          if (!chk.ok) { log.push(`BLOCKED secret ${op.field}: ${chk.reason} ${chk.ask}`); break; }
+          if (!chk.ok) { log.push(`BLOCKED secret ${op.field}: ${chk.reason} ${chk.ask} This screen is an earlier login step: ask for ONLY the field this screen shows; the ${op.field} already entered is saved and will be used on its own screen - do not ask for it again.`); break; }
           await el(page, id).fill(v, { timeout: 6000 });
           log.push(`filled ${op.field} (hidden)`);
         } else if (op.op === "press") {

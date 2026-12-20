@@ -2,7 +2,7 @@
 // A card pauses the run (nothing runs, nothing is billed) until the owner answers. Secrets never pass through the model:
 // the owner types them into the card, they go straight to the encrypted vault and the model only gets a "vault:NAME" reference.
 import type { Pending, PendingKind, Reply, ToolDef } from "./types.ts";
-import { loginCardTtl, modelSafeLoginNote, normalizeLoginFields } from "../login-card-core.ts";
+import { loginCardTtl, loginStepFields, modelSafeLoginNote, normalizeLoginFields, type PageLoginField } from "../login-card-core.ts";
 import { redactSecretsInText } from "../form-field-core.ts";
 
 export const HITL_NAMES = ["ask_user", "request_approval", "request_secret", "request_login", "request_takeover"] as const;
@@ -32,8 +32,8 @@ export const HITL_TOOLS: ToolDef[] = [
   },
   {
     name: "request_login", risk: "read",
-    description: "A site needs the owner's login (or a one-time code). The owner gets a private card in the chat with exactly the boxes you name - email, username, phone, password, otp, each separate - and types them there. You only learn that they were entered (hidden); fill each input with the browser secret op and the matching field name. Name ONLY the fields the page asks for: a username box means fields [\"username\",\"password\"], never ask for an email to type into it. If the site refused a login, call again with error set to the site's own message. NEVER ask for a password or code in chat text.",
-    schema: { type: "object", properties: { site: { type: "string", description: "site name, e.g. X or Gmail" }, fields: { type: "array", items: { type: "string" }, description: "the boxes the page asks for: any of email, username, phone, password, otp" }, reason: { type: "string", description: "one plain sentence shown on the card" }, error: { type: "string", description: "on a retry, the site's own refusal message" } }, required: ["site", "fields"] },
+    description: "A site needs the owner's login (or a one-time code). The owner gets a private card in the chat with exactly the boxes THIS screen asks for - email, username, phone, password, otp, each separate - and types them there. Logins are often in steps (username screen, then password screen, then code): ask ONLY for the current screen, fill and submit, read the next screen, then ask again for only that step. NEVER ask for a password on a username/email screen. Pass pageFields with the wants= kinds visible on the page and the system corrects the card to this step. You only learn that they were entered (hidden); fill each input with the browser secret op and the matching field name. If the site refused a login, call again with error set to the site's own message. NEVER ask for a password or code in chat text.",
+    schema: { type: "object", properties: { site: { type: "string", description: "site name, e.g. X or Gmail" }, fields: { type: "array", items: { type: "string" }, description: "the boxes THIS screen asks for: any of email, username, phone, password, otp" }, pageFields: { type: "array", items: { type: "string" }, description: "the wants= kinds visible on the page right now, e.g. [\"username\"] or [\"identifier\",\"password\"]" }, reason: { type: "string", description: "one plain sentence shown on the card" }, error: { type: "string", description: "on a retry, the site's own refusal message" } }, required: ["site", "fields"] },
   },
   {
     name: "request_takeover", risk: "read",
@@ -57,7 +57,12 @@ export function pendingFromHitl(call: { id: string; name: HitlName; input: Recor
     case "request_approval": return { ...base, summary: clip(i.summary, 600) };
     case "request_secret": return { ...base, summary: clip(i.reason, 300), secretName: safeSecretName(i.name) || "secret" };
     case "request_login": {
-      const fields = normalizeLoginFields(i.fields);
+      // Step order is enforced in code, not left to the model: when the page's visible
+      // inputs are known, the card asks only what this screen asks (no password box on
+      // the username screen — the X login bug).
+      const pageFields: PageLoginField[] = (Array.isArray(i.pageFields) ? i.pageFields : [])
+        .map((k) => typeof k === "string" ? { kind: k } : (k && typeof k === "object" ? { kind: String((k as any).kind ?? ""), label: String((k as any).label ?? "") } : { kind: "" }));
+      const fields = pageFields.length ? loginStepFields(pageFields, i.fields) : normalizeLoginFields(i.fields);
       // The card really expires when its countdown says so (30 min, 5 for a code) — the
       // server used to accept a login/OTP answer for 24 hours after it was asked.
       return { ...base, expiresAt: now + loginCardTtl(fields), summary: clip(i.reason, 300) || `Log in to ${clip(i.site, 60)}`, loginSite: clip(i.site, 60), loginFields: fields, ...(clip(i.error, 200) ? { loginError: clip(i.error, 200) } : {}) };

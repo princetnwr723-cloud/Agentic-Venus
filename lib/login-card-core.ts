@@ -112,7 +112,8 @@ export function modelSafeLoginNote(site: string, fields: LoginFieldKind[]): stri
   const names = fields.map((f) => FIELD_META[f].label.toLowerCase()).join(", ");
   const safeSite = redactSecretsInText(String(site ?? "").replace(/\s+/g, " ").trim().slice(0, 60)) || "the site";
   return `Login details for ${safeSite} were entered privately (${names}: ••••). ` +
-    `Fill each login input with browse op secret and the matching field name (${fields.join(", ")}). Never ask for them in chat.`;
+    `Fill each login input with browse op secret and the matching field name (${fields.join(", ")}), submit (Next / Log in), then READ the next screen before asking for anything else. ` +
+    `If the next screen asks for another field (password, username or code), ask with a card for ONLY that field; what was already entered is saved and must never be asked again. Never ask for them in chat.`;
 }
 
 /** Vault slot suffix per field under cred.<site>.* (email/password keep their historic e/p slots). */
@@ -167,4 +168,91 @@ export function retryLoginFields(fields: LoginFieldKind[], siteError: string): L
   else if (/\b(phone|mobile)\b/.test(err) && !out.includes("phone") && /not|invalid|incorrect|enter/.test(err)) swap("phone");
   if (/\b(code|otp|verification)\b/.test(err) && !out.includes("otp")) out.push("otp");
   return normalizeLoginFields(out);
+}
+
+// ---- login STEP order (20 Dec 2026, X login): the card must ask what THIS screen asks ----
+//
+// X (and Google, Microsoft, banks...) log in in steps: first a username/email screen, THEN a
+// password screen, then maybe a code. The model guessed fields ["password"] on the username
+// screen, the owner typed the password into the card, and it went nowhere because the site
+// wanted the username first. So the card's boxes are derived in CODE from the inputs actually
+// visible on the page, never from the model's guess alone: password is asked only when a
+// password input is on this screen, a code only on the code screen.
+
+export type PageLoginField = { kind: string; label?: string };
+
+/** A combined "Phone, email, or username" box: ask for the identity it names first (X -> username, Google -> email). */
+function identifierAsk(label: string): LoginFieldKind {
+  const hay = label.toLowerCase();
+  if (/\buser ?name\b|\bhandle\b/.test(hay)) return "username";
+  if (/\be-?mail\b/.test(hay)) return "email";
+  if (/\b(phone|mobile)\b/.test(hay)) return "phone";
+  return "email";
+}
+
+/** The login fields visible on the current screen, in card order. */
+export function pageLoginFields(page: PageLoginField[] | undefined | null): LoginFieldKind[] {
+  const present = new Set<LoginFieldKind>();
+  for (const p of page ?? []) {
+    const kind = String(p?.kind ?? "").toLowerCase().trim();
+    if (kind === "identifier") present.add(identifierAsk(String(p?.label ?? "")));
+    else {
+      const f = ALIASES[kind];
+      if (f) present.add(f);
+    }
+  }
+  const order: LoginFieldKind[] = ["email", "username", "phone", "password", "otp"];
+  return order.filter((f) => present.has(f));
+}
+
+/**
+ * Which boxes the card shows for THIS step. The page wins over the model's request: fields the
+ * screen does not show yet (password on the username screen) are NOT asked now — they get their
+ * own card on their own screen. With no login input visible, identity comes first and a
+ * password/code is never asked blind (a lone code request stays a code card).
+ */
+export function loginStepFields(page: PageLoginField[] | undefined | null, requested: unknown): LoginFieldKind[] {
+  const onPage = pageLoginFields(page);
+  if (onPage.length) return onPage;
+  const req = normalizeLoginFields(requested);
+  if (req.length === 1 && req[0] === "otp") return ["otp"];
+  const identity = req.find((f) => f === "email" || f === "username" || f === "phone");
+  return [identity ?? "email"];
+}
+
+/** One plain line for the model snapshot: what this screen asks, and the exact card to show. */
+export function loginScreenNote(page: PageLoginField[] | undefined | null): string {
+  const fields = pageLoginFields(page);
+  if (!fields.length) return "";
+  const names = fields.map((f) => FIELD_META[f].label.toLowerCase()).join(" + ");
+  return `LOGIN SCREEN: this screen asks for ${names} only. If you need the owner, ask with fields ${JSON.stringify(fields)} — ` +
+    `never ask for a password or code before its own screen appears. Fill, submit, then read the next screen.`;
+}
+
+// ---- step saves must not wipe earlier steps ----
+//
+// A two-step login saves twice (username card, then password card). Replacing the whole saved
+// login on the second save deleted the first step — and a password taken early was deleted by
+// the username card that followed it. A PARTIAL save (one step) merges; only a COMPLETE save
+// (identity + password together) replaces, so a stale field from an old login still dies.
+// "Once" (Save for next time unticked) is tracked per field, so a one-time step never turns a
+// permanent field one-time, and reading one step never deletes a later step still held.
+
+export type SavedLoginShape = { fields: LoginFieldKind[]; onceFields: LoginFieldKind[] };
+export function mergeSavedLogin(
+  existing: { fields?: LoginFieldKind[]; once?: boolean; onceFields?: LoginFieldKind[] } | null | undefined,
+  given: LoginFieldKind[],
+  once: boolean,
+): { keep: LoginFieldKind[]; once: boolean; onceFields: LoginFieldKind[] } {
+  const identity: LoginFieldKind[] = ["email", "username", "phone"];
+  const complete = given.includes("password") && given.some((f) => identity.includes(f));
+  const oldFields = (existing?.fields ?? []).filter((f) => LOGIN_FIELDS.includes(f) && f !== "otp");
+  const keep = complete ? [] : oldFields.filter((f) => !given.includes(f));
+  let onceFields = new Set<LoginFieldKind>(
+    existing?.onceFields?.length ? existing.onceFields : existing?.once ? oldFields : [],
+  );
+  for (const f of given) { if (once) onceFields.add(f); else onceFields.delete(f); }
+  const all = [...keep, ...given];
+  onceFields = new Set([...onceFields].filter((f) => all.includes(f)));
+  return { keep, once: all.length > 0 && all.every((f) => onceFields.has(f)), onceFields: [...onceFields] };
 }

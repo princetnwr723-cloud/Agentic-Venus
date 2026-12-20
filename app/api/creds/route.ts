@@ -51,12 +51,24 @@ export async function POST(req: Request) {
         continue;
       }
       await audit(auth.uid, { kind: "login_used", chatId: auth.chatId, text: k });
-      if (v?.once === true && FIELDS.some(([f]) => out[f])) {
-        // The one-time login is consumed: delete the whole entry and every slot.
-        await userRef.update(new FieldPath("pcCredentials", k), FieldValue.delete()).catch(() => {});
-        for (const [, suffix] of FIELDS) await vaultDelete(auth.uid, `cred.${k}.${suffix}`).catch(() => {});
-        await vaultDelete(auth.uid, `cred.${k}.otp`).catch(() => {});
-      } else if (otpPh) {
+      // One-time fields are consumed only when THIS step reads them: reading the username
+      // must not delete a password still held for the next screen (and vice versa).
+      const onceFields = Array.isArray(v?.onceFields) && v.onceFields.length
+        ? (v.onceFields as string[])
+        : v?.once === true ? FIELDS.map(([f]) => f as string) : [];
+      const usedField = typeof body.field === "string" ? body.field : "";
+      const consumed = onceFields.filter((f) => out[f as keyof typeof out] && (!usedField || f === usedField));
+      if (consumed.length) {
+        for (const f of consumed) {
+          await userRef.update(new FieldPath("pcCredentials", k, f), FieldValue.delete()).catch(() => {});
+          const suffix = FIELDS.find(([x]) => x === f)?.[1];
+          if (suffix) await vaultDelete(auth.uid, `cred.${k}.${suffix}`).catch(() => {});
+        }
+        const left = onceFields.filter((f) => !consumed.includes(f));
+        await userRef.update(new FieldPath("pcCredentials", k, "onceFields"), left).catch(() => {});
+        await userRef.update(new FieldPath("pcCredentials", k, "once"), left.length > 0 && FIELDS.every(([f]) => !out[f] || left.includes(f))).catch(() => {});
+      }
+      if (otpPh) {
         // Only the code is consumed; a permanent saved login stays saved.
         await userRef.update(new FieldPath("pcCredentials", k, "otp"), FieldValue.delete()).catch(() => {});
         await userRef.update(new FieldPath("pcCredentials", k, "otpAt"), FieldValue.delete()).catch(() => {});

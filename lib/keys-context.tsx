@@ -11,7 +11,7 @@ import { loginSiteKey } from "@/lib/login-card-core";
 
 // Every field is a vault placeholder ("vault:cred.site.e"), never the real login. Only the fields
 // the owner entered on the secure login card exist; once=true means delete after first use.
-export type SavedLogin = { email?: string; username?: string; phone?: string; password?: string; once?: boolean; otp?: string; otpAt?: number };
+export type SavedLogin = { email?: string; username?: string; phone?: string; password?: string; once?: boolean; onceFields?: string[]; otp?: string; otpAt?: number };
 
 type KeysState = {
   apiKeys: Partial<Record<ProviderId, string>>;
@@ -141,8 +141,8 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
   async function savePcCredential(siteKey: string, login: Partial<Record<"email" | "username" | "phone" | "password", string>>, once = false) {
     if (!user) throw new Error("You are signed out. Sign in again, then save the login.");
     // One canonical key however the site was named ("github.com" / "GitHub" -> "githubcom"),
-    // and the new login REPLACES the old one: merging kept a stale field from a previous
-    // (possibly one-time) login and quietly made it permanent.
+    // A complete login replaces the old one; a one-step save (username card, then password
+    // card) merges server-side so neither step wipes the other (mergeSavedLogin).
     const site = loginSiteKey(siteKey);
     if (!site) throw new Error("Which site is this login for?");
     const d = await vault({ action: "saveCredential", site, values: login, once });

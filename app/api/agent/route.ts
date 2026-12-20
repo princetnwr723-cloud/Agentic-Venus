@@ -12,7 +12,7 @@ import { summarizeRuns } from "@/lib/agent/budget";
 import { autoDecision } from "@/lib/agent/autopilot";
 import { beat, handBack, nextCheck, startTakeover, takeoverSeconds, decline } from "@/lib/agent/takeover";
 import { replyFor } from "@/lib/agent/actions";
-import { VAULT_SUFFIX, type LoginFieldKind } from "@/lib/login-card-core";
+import { mergeSavedLogin, VAULT_SUFFIX, type LoginFieldKind } from "@/lib/login-card-core";
 import { getAdminDb } from "@/lib/firebase-admin";
 import type { Reply } from "@/lib/agent/types";
 import type { RunDoc } from "@/lib/agent/store";
@@ -205,16 +205,24 @@ export async function POST(req: Request) {
         const savable = Object.entries(ans.login.values).filter(([f, v]) => f !== "otp" && v);
         const otp = ans.login.values.otp;
         if (savable.length) {
-          const saved: Record<string, string | boolean | number> = {};
+          // Step saves merge, complete saves replace (mergeSavedLogin): username card then
+          // password card keeps both; a password taken early survives the username card.
+          const existing = ((await userRef.get()).data() as { pcCredentials?: Record<string, Record<string, unknown>> } | undefined)?.pcCredentials?.[site];
+          const merge = mergeSavedLogin(
+            existing ? { fields: (["email", "username", "phone", "password"] as const).filter((f) => typeof existing[f] === "string" && existing[f]), once: existing.once === true, onceFields: (Array.isArray(existing.onceFields) ? existing.onceFields : []) as LoginFieldKind[] } : null,
+            savable.map(([f]) => f as LoginFieldKind), !ans.login.remember);
+          const saved: Record<string, string | boolean | number | string[]> = {};
+          for (const f of merge.keep) saved[f] = existing![f] as string;
           for (const [field, value] of savable) {
             saved[field] = await vaultPut(uid, `cred.${site}.${VAULT_SUFFIX[field as LoginFieldKind]}`, value);
           }
-          saved.once = !ans.login.remember;
+          saved.once = merge.once;
+          saved.onceFields = merge.onceFields;
           if (otp) { saved.otp = await vaultPut(uid, `cred.${site}.otp`, otp); saved.otpAt = Date.now(); }
-          // Replace, never deep-merge: a stale field from the previous login must not survive.
+          else if (existing && typeof existing.otp === "string" && existing.otp) { saved.otp = existing.otp; saved.otpAt = existing.otpAt as number; }
           await userRef.set({ pcCredentials: { [site]: saved } }, { mergeFields: [`pcCredentials.${site}`] });
           for (const f of ["email", "username", "phone", "password"] as const) {
-            if (!savable.some(([x]) => x === f)) await vaultDelete(uid, `cred.${site}.${VAULT_SUFFIX[f]}`).catch(() => {});
+            if (!merge.keep.includes(f) && !savable.some(([x]) => x === f)) await vaultDelete(uid, `cred.${site}.${VAULT_SUFFIX[f]}`).catch(() => {});
           }
         } else if (otp) {
           // Code-only card: park the code beside any permanent login, do not replace it.

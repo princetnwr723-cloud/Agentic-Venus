@@ -21,7 +21,7 @@ const profileName = (uid: string, chatId: string, url?: string) => {
  *  first read, and a one-time code is handed over once, only while fresh, then deleted. */
 const CRED_FIELDS = [["email", "e"], ["username", "u"], ["phone", "ph"], ["password", "p"]] as const;
 type Creds = Partial<Record<"email" | "username" | "phone" | "password" | "otp", string>>;
-async function credsFor(uid: string, site: string): Promise<Creds | undefined> {
+async function credsFor(uid: string, site: string, usedFields: string[] = []): Promise<Creds | undefined> {
   if (!site.trim()) return undefined;
   const userRef = getAdminDb().collection("users").doc(uid);
   const snap = await userRef.get();
@@ -46,11 +46,22 @@ async function credsFor(uid: string, site: string): Promise<Creds | undefined> {
       }
       continue;
     }
-    if (v?.once === true && CRED_FIELDS.some(([f]) => out[f])) {
-      await userRef.update(new FieldPath("pcCredentials", k), FieldValue.delete()).catch(() => {});
-      for (const [, suffix] of CRED_FIELDS) await vaultDelete(uid, `cred.${k}.${suffix}`).catch(() => {});
-      await vaultDelete(uid, `cred.${k}.otp`).catch(() => {});
-    } else if (otpPh) {
+    // One-time fields die only when this step actually fills them: reading the username
+    // step must not delete a password held for the next screen.
+    const onceFields = Array.isArray(v?.onceFields) && v.onceFields.length
+      ? (v.onceFields as string[]) : v?.once === true ? CRED_FIELDS.map(([f]) => f as string) : [];
+    const consumed = onceFields.filter((f) => out[f as keyof Creds] && (!usedFields.length || usedFields.includes(f)));
+    if (consumed.length) {
+      for (const f of consumed) {
+        await userRef.update(new FieldPath("pcCredentials", k, f), FieldValue.delete()).catch(() => {});
+        const suffix = CRED_FIELDS.find(([x]) => x === f)?.[1];
+        if (suffix) await vaultDelete(uid, `cred.${k}.${suffix}`).catch(() => {});
+      }
+      const left = onceFields.filter((f) => !consumed.includes(f));
+      await userRef.update(new FieldPath("pcCredentials", k, "onceFields"), left).catch(() => {});
+      await userRef.update(new FieldPath("pcCredentials", k, "once"), left.length > 0).catch(() => {});
+    }
+    if (otpPh) {
       await userRef.update(new FieldPath("pcCredentials", k, "otp"), FieldValue.delete()).catch(() => {});
       await userRef.update(new FieldPath("pcCredentials", k, "otpAt"), FieldValue.delete()).catch(() => {});
       await vaultDelete(uid, `cred.${k}.otp`).catch(() => {});
@@ -82,7 +93,9 @@ export async function POST(req: Request) {
       }
     }
 
-    const creds = body.creds ?? (typeof body.credSite === "string" ? await credsFor(uid, body.credSite) : undefined);
+    const usedSecretFields = (Array.isArray(body.ops) ? body.ops : [])
+      .filter((o: any) => o && (o.op === "secret" || o.op === "secret_label") && typeof o.field === "string").map((o: any) => o.field as string);
+    const creds = body.creds ?? (typeof body.credSite === "string" ? await credsFor(uid, body.credSite, usedSecretFields) : undefined);
     const r = await runBrowser({
       session,
       url: typeof body.url === "string" ? body.url : undefined,

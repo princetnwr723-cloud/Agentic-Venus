@@ -99,3 +99,54 @@ test("a generic wrong-password error does not swap the identity box", () => {
   assert.deepEqual(retryLoginFields(["email", "password"], "Wrong password for username"), ["email", "password"]);
   assert.deepEqual(retryLoginFields(["email", "password"], "Enter your username to continue"), ["username", "password"]);
 });
+
+import { loginStepFields, loginScreenNote, mergeSavedLogin } from "../../lib/login-card-core.ts";
+
+test("X two-step login: card asks what THIS screen asks, never password first", () => {
+  // Screen 1: "Phone, email, or username" — model wrongly asked for the password (Prince's bug)
+  assert.deepEqual(
+    loginStepFields([{ kind: "identifier", label: "Phone, email, or username" }], ["password"]),
+    ["username"]);
+  // Confirm-your-account screen: username only, even if model asks username+password
+  assert.deepEqual(loginStepFields([{ kind: "username", label: "Username" }], ["username", "password"]), ["username"]);
+  // Password screen: password only
+  assert.deepEqual(loginStepFields([{ kind: "password", label: "Password" }], ["username", "password"]), ["password"]);
+  // Code screen: otp only
+  assert.deepEqual(loginStepFields([{ kind: "otp", label: "Verification code" }], ["password"]), ["otp"]);
+  // Classic one-screen login keeps both boxes
+  assert.deepEqual(
+    loginStepFields([{ kind: "email", label: "Email" }, { kind: "password", label: "Password" }], ["password"]),
+    ["email", "password"]);
+  // Google-style identifier asks email; no visible login input = identity first, never blind password
+  assert.deepEqual(loginStepFields([{ kind: "identifier", label: "Email or phone" }], ["password"]), ["email"]);
+  assert.deepEqual(loginStepFields([], ["password"]), ["email"]);
+  assert.deepEqual(loginStepFields([{ kind: "other", label: "Search" }], ["otp"]), ["otp"]);
+  assert.match(loginScreenNote([{ kind: "username", label: "Username" }]), /LOGIN SCREEN: this screen asks for username only/);
+  assert.equal(loginScreenNote([{ kind: "other", label: "Search" }]), "");
+});
+
+test("request_login card is corrected to the page step in code", () => {
+  const p = pendingFromHitl(
+    { id: "c9", name: "request_login", input: { site: "X", fields: ["password"], pageFields: [{ kind: "identifier", label: "Phone, email, or username" }] } }, 1000);
+  assert.deepEqual(p.loginFields, ["username"]); // password box must not appear on the username screen
+  const q = pendingFromHitl(
+    { id: "c10", name: "request_login", input: { site: "X", fields: ["username"], pageFields: ["password"] } }, 1000);
+  assert.deepEqual(q.loginFields, ["password"]);
+});
+
+test("step saves merge: an early password survives the username card, and vice versa", () => {
+  // password taken first (one-time), then username card: password kept, still one-time
+  let m = mergeSavedLogin({ fields: ["password"], once: true, onceFields: ["password"] }, ["username"], true);
+  assert.deepEqual(m.keep, ["password"]);
+  assert.deepEqual([...m.onceFields].sort(), ["password", "username"]);
+  assert.equal(m.once, true);
+  // username saved for next time, then password one-time: username stays permanent
+  m = mergeSavedLogin({ fields: ["username"], once: false, onceFields: [] }, ["password"], true);
+  assert.deepEqual(m.keep, ["username"]);
+  assert.deepEqual(m.onceFields, ["password"]);
+  assert.equal(m.once, false);
+  // complete login (identity + password) replaces a stale old login
+  m = mergeSavedLogin({ fields: ["username", "password"], once: false, onceFields: [] }, ["email", "password"], false);
+  assert.deepEqual(m.keep, []);
+  assert.deepEqual(m.onceFields, []);
+});
