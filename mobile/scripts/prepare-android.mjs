@@ -90,6 +90,15 @@ const FILTER = `            <intent-filter>
 `;
 if (!xml.includes('android:scheme="agenticvenus"')) xml = xml.replace("</activity>", FILTER + "        </activity>");
 
+// 3b. keyboard: resize the WebView when the keyboard opens, so the message
+// box rides just above it instead of hiding behind it (adjustPan would
+// only slide the page and can leave the composer covered).
+if (/android:windowSoftInputMode="[^"]*"/.test(xml)) {
+  xml = xml.replace(/android:windowSoftInputMode="[^"]*"/, 'android:windowSoftInputMode="adjustResize"');
+} else {
+  xml = xml.replace(/(<activity[^>]*android:name="\.MainActivity")/, '$1 android:windowSoftInputMode="adjustResize"');
+}
+
 fs.writeFileSync(manifestPath, xml);
 
 // 4. the small white notification icon

@@ -334,7 +334,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
           )}
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[12px] text-muted"><ShieldCheck size={14} className="text-emerald-500" /> Nothing sends, posts or pays without your approval.</p>
-          <button type="button" onClick={finish} className="mx-auto mt-2 block text-[12px] font-medium text-muted underline-offset-2 hover:underline">Don't show setup again</button>
+          <button type="button" onClick={finish} className="mx-auto mt-2 block text-[12px] font-medium text-muted underline-offset-2 hover:underline">Don&apos;t show setup again</button>
         </div>
       </div>
     </div>

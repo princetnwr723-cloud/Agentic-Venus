@@ -4,6 +4,7 @@ import { AuthProvider } from "@/lib/auth-context";
 import { KeysProvider } from "@/lib/keys-context";
 import LimitModal from "@/components/LimitModal";
 import NativeBridge from "@/components/NativeBridge";
+import KeyboardViewport from "@/components/KeyboardViewport";
 import RunKeeper from "@/components/agent/RunKeeper";
 import ThemeProvider from "@/components/ThemeProvider";
 import I18nEngine from "@/components/I18nEngine";
@@ -73,6 +74,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Android: shrink the page when the keyboard opens, so the message box
+  // rides just above it instead of hiding behind it.
+  interactiveWidget: "resizes-content",
   themeColor: "#0a0a0b",
 };
 
@@ -95,7 +99,7 @@ export default function RootLayout({
             <AutoRepair />
           </KeysProvider>
           <LimitModal />
-          <NativeBridge />
+          <KeyboardViewport /><NativeBridge />
           <RunKeeper />
           <ThemeProvider />
           <I18nEngine />

@@ -105,14 +105,13 @@ export default function NewChatScreen({
         <div
           className="rise cc-strip mt-6 flex max-w-full gap-2 overflow-x-auto px-1 py-1"
           style={{ animationDelay: "260ms" }}
-          role="list"
+          role="group"
           aria-label="Things to try"
         >
           {IDEAS.map((i) => (
             <button
               key={i.label}
               type="button"
-              role="listitem"
               onClick={() => {
                 if (i.kind) { setCat(i.kind); window.requestAnimationFrame(() => gal.current?.scrollIntoView({ behavior: "smooth", block: "start" })); }
                 else fill(i.text);

@@ -272,3 +272,15 @@ html[data-dash]:not([data-theme="light"]) body { background: rgb(var(--c-bg)); }
     border-width: 0 0 1px 0;
   }
 }
+/* App shell = the visible screen, keyboard included in the maths.
+   --av-vvh/--av-vvtop come from KeyboardViewport (visualViewport), so on
+   Android (browser + WebView) the composer sits just above the keyboard,
+   with the typed text and the send button visible. */
+.av-app-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--av-vvtop, 0px);
+  height: 100dvh;
+  height: var(--av-vvh, 100dvh);
+}

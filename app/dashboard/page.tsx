@@ -82,6 +82,8 @@ import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import TeamPanel from "@/components/dashboard/TeamPanel";
 import GateBanner from "@/components/coworker/GateBanner";
 import ConnectorsModal from "@/components/connectors/ConnectorsModal";
+import ComposioHub from "@/components/connectors/ComposioHub";
+import ViewErrorBoundary from "@/components/ViewErrorBoundary";
 import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import { DOCK_EVENT, type DockDetail } from "@/lib/artifact-dock";
 import PcPanel, { RequestCard, type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
@@ -1981,7 +1983,7 @@ export default function DashboardPage() {
   const coopOn = (activeChat as ChatX | null)?.cooperation === true;
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-bg">
+    <div className="av-app-shell flex w-full overflow-hidden bg-bg">
       <Sidebar loading={!chatsLoaded} chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
 
       <div className="vs-stage flex min-w-0 flex-1" data-open={drawerOpen ? "true" : "false"}
@@ -1990,7 +1992,7 @@ export default function DashboardPage() {
           // links inside embedded surfaces stay in the workspace too
           const a = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
           const href = a?.getAttribute("href") ?? "";
-          const m = href.match(/^\/(home|library|planning|workflows|marketplace|usage)(\?|$)/);
+          const m = href.match(/^\/(home|library|planning|workflows|marketplace|usage|connectors)(\?|$)/);
           if (m) { e.preventDefault(); e.stopPropagation(); setWorkspaceView(m[1] as typeof workspaceView); }
           else if (href === "/dashboard") { e.preventDefault(); e.stopPropagation(); setWorkspaceView("chat"); }
         }}
@@ -2144,12 +2146,22 @@ export default function DashboardPage() {
         {workspaceView !== "chat" && (
           <div className="relative min-w-0 flex-1 overflow-hidden">
             <button type="button" onClick={openDrawer} aria-label="Open menu" className="absolute left-3 top-3 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-line bg-panel text-ink md:hidden">=</button>
+            <ViewErrorBoundary key={workspaceView} onBack={() => setWorkspaceView("chat")}>
             {workspaceView === "home" && <HomeView />}
             {workspaceView === "library" && <LibraryView />}
             {workspaceView === "planning" && <PlanningView />}
             {workspaceView === "workflows" && <WorkflowsView />}
             {workspaceView === "usage" && <UsageView />}
             {workspaceView === "marketplace" && <div className="h-full overflow-y-auto"><MarketplaceHub /></div>}
+            {workspaceView === "connectors" && (
+              <div className="h-full overflow-y-auto">
+                <div className="cx-top"><h1 className="cx-title">Connectors</h1></div>
+                <ViewErrorBoundary title="Connectors could not open" onBack={() => setWorkspaceView("chat")}>
+                  <ComposioHub mode="page" getToken={() => user!.getIdToken()} />
+                </ViewErrorBoundary>
+              </div>
+            )}
+            </ViewErrorBoundary>
           </div>
         )}
       </div>
@@ -2186,7 +2198,7 @@ export default function DashboardPage() {
           getToken={() => user.getIdToken()}
           onEmailCreated={(ph) => { patchChat(activeChat.id, { connectors: { ...(activeChat.connectors ?? {}), identity: ph } }); delete toolCache.current[activeChat.id]; }}
           cooperation={coopOn} onToggleCooperation={(on) => void setCooperation(on)}
-          onApps={() => router.push("/connectors")}
+          onApps={() => setWorkspaceView("connectors")}
           onSkills={() => router.push(`/skills?chat=${activeChat.id}#skills`)}
           onKnowledge={() => router.push(`/skills?chat=${activeChat.id}#memory`)}
           onRoutines={() => setRoutinesOpen(true)}

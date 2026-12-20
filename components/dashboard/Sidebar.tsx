@@ -26,7 +26,7 @@ import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import { closeDrawer, openDrawer, useDashFlag, useDrawer, useSidebarHidden } from "@/lib/mobile-ui";
-import { setWorkspaceView, useWorkspaceView, type WorkspaceView } from "@/lib/workspace-view";
+import { isWorkspaceView, setWorkspaceView, useWorkspaceView } from "@/lib/workspace-view";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import ArtifactsHub from "@/components/artifacts/ArtifactsHub";
 import type { SettingsSection } from "@/components/dashboard/SettingsModal";
@@ -207,7 +207,9 @@ export default function Sidebar({
     // Side buttons swap the right side of THIS workspace; no new page/tab,
     // and the chat stays mounted underneath exactly as it was left.
     const key = href.replace("/", "") || "chat";
-    setWorkspaceView(key === "dashboard" ? "chat" : (key as WorkspaceView));
+    if (key === "dashboard") setWorkspaceView("chat");
+    else if (isWorkspaceView(key)) setWorkspaceView(key);
+    else router.push(href); // a real page (plans, docs…): go there, never blank the workspace
   };
 
   // Venus Dive is PC-only: inside the desktop app the bridge opens the

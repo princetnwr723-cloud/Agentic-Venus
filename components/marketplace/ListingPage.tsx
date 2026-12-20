@@ -36,7 +36,8 @@ function AppTile({ id }: { id: string }) {
     <Link href="/marketplace?tab=apps" className="lp-card">
       <div className="lp-art" style={{ background: gradientArt(`app-${id}`) }}>
         <span className="lp-logo">
-          {bad ? <b>{name[0]}</b> : /* eslint-disable-next-line @next/next/no-img-element */ <img src={logoOf(id)} alt="" loading="lazy" onError={() => setBad(true)} />}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {bad ? <b>{name[0]}</b> : <img src={logoOf(id)} alt="" loading="lazy" onError={() => setBad(true)} />}
         </span>
       </div>
       <div className="lp-cap"><span>{name}</span></div>

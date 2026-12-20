@@ -4,8 +4,12 @@
 // it exactly where it was left (scroll, draft, running task).
 import { useSyncExternalStore } from "react";
 
-export type WorkspaceView = "chat" | "home" | "library" | "planning" | "workflows" | "marketplace" | "usage";
-export const WORKSPACE_VIEWS: WorkspaceView[] = ["chat", "home", "library", "planning", "workflows", "marketplace", "usage"];
+export type WorkspaceView = "chat" | "home" | "library" | "planning" | "workflows" | "marketplace" | "usage" | "connectors";
+export const WORKSPACE_VIEWS: WorkspaceView[] = ["chat", "home", "library", "planning", "workflows", "marketplace", "usage", "connectors"];
+
+export function isWorkspaceView(v: string): v is WorkspaceView {
+  return (WORKSPACE_VIEWS as string[]).includes(v);
+}
 
 let view: WorkspaceView = "chat";
 let booted = false;
@@ -21,6 +25,9 @@ function boot() {
 
 export function setWorkspaceView(next: WorkspaceView) {
   boot();
+  // An unknown view would hide the chat and render nothing (a black page).
+  // Never allow it: fall back to chat instead.
+  if (!isWorkspaceView(next)) next = "chat";
   if (typeof window !== "undefined") {
     const url = new URL(window.location.href);
     if (next === "chat") url.searchParams.delete("view");

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import ComposioHub from "@/components/connectors/ComposioHub";
+import ViewErrorBoundary from "@/components/ViewErrorBoundary";
 import { track } from "@/lib/analytics";
 
 function Inner() {
@@ -35,7 +36,19 @@ function Inner() {
     })();
   }, [user, justConnected]);
   const getToken = useCallback(() => (user as NonNullable<typeof user>).getIdToken(), [user]);
-  if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
+  if (!user) return (
+    <div className="cx-page" aria-label="Loading connectors">
+      <div className="cx-top"><h1 className="cx-title">Connectors</h1></div>
+      <div className="cx" aria-hidden="true">
+        <div className="cx-search animate-pulse" />
+        <div className="cx-card mt-6">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="cx-row"><span className="h-10 w-10 animate-pulse rounded-xl bg-ink/10" /><span className="h-4 w-32 animate-pulse rounded bg-ink/10" /></div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
   return (
     <div className="cx-page">
       <div className="cx-top">
@@ -43,7 +56,9 @@ function Inner() {
         <h1 className="cx-title">Connectors</h1>
       </div>
       {kickNote && <div className="mx-auto mb-3 w-[min(880px,calc(100vw-32px))] rounded-2xl border border-line bg-panel px-4 py-3 text-[14px] leading-relaxed">{kickNote} <button type="button" className="font-semibold underline" onClick={() => router.push("/dashboard")}>Open dashboard</button></div>}
-      <ComposioHub mode="page" getToken={getToken} justConnected={justConnected} />
+      <ViewErrorBoundary title="Connectors could not open" onBack={() => router.push("/dashboard")}>
+        <ComposioHub mode="page" getToken={getToken} justConnected={justConnected} />
+      </ViewErrorBoundary>
     </div>
   );
 }

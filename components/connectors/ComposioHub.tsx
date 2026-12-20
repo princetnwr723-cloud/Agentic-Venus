@@ -253,7 +253,13 @@ export default function ComposioHub({
       </div>
 
       {(err || note) && (
-        <p role="status" className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${err ? "border-red-900/60 bg-red-950/30 text-red-200" : "border-avatar-teal/40 bg-avatar-teal/10 text-ink"}`}>{err || note}</p>
+        <div role="status" className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${err ? "border-red-900/60 bg-red-950/30 text-red-200" : "border-avatar-teal/40 bg-avatar-teal/10 text-ink"}`}>
+          <p>{err || note}</p>
+          {err && (
+            <button type="button" onClick={() => { setErr(""); void refresh(true); void load(1, false); }}
+              className="press mt-3 rounded-full bg-white px-5 py-2 text-sm font-medium text-black hover:opacity-90">Try again</button>
+          )}
+        </div>
       )}
 
       {category && (

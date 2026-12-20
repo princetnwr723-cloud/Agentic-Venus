@@ -185,7 +185,8 @@ export function Rings() {
             <i className="l2-ring" style={{ ["--s" as string]: "380px", ["--sp" as string]: "46s" }} />
             <i className="l2-ring" style={{ ["--s" as string]: "540px", ["--sp" as string]: "70s", ["--a" as string]: "140deg" }} />
             <i className="l2-ring" style={{ ["--s" as string]: "700px", ["--sp" as string]: "100s", ["--a" as string]: "260deg" }} />
-            <div className="l2-core">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.png" alt="" /></div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <div className="l2-core"><img src="/logo.png" alt="" /></div>
             {SATS.map((s) => (
               <div key={s.n} className="l2-sat" style={{ ["--s" as string]: `${s.s}px`, ["--sp" as string]: `${s.sp}s`, ["--dl" as string]: `${s.dl}s` }}>
                 <span><i style={{ ["--c" as string]: s.c }} />{s.n}</span>

@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- external tool logos with CSS sizing */
 "use client";
 // Rerun-type landing sections, written for AgenticVenus: job cards first,
 // then what makes each teammate independent, bring-your-own-AI, teams,

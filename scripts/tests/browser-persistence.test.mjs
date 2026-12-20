@@ -32,7 +32,7 @@ test("Venus Dive overlay copy is English", () => {
 
 test("sandbox template is chosen per plan, upgrade never recreates the saved browser", () => {
   assert.match(server, /E2B_TEMPLATE_\$\{planId\.toUpperCase\(\)\}/);
-  assert.match(server, /templateForPlan\(planId\)/);
+  assert.match(server, /export function templateForPlan\(planId: PlanId\)/); assert.match(server, /templateCandidates\(perPlanTemplate, sharedTemplate/);
   const pcStart = readFileSync(new URL("../../lib/pc-start-server.ts", import.meta.url), "utf8");
   assert.match(pcStart, /createSandbox\(e2bKey, \{ planId, idempotencyKey \}\)/);
   assert.match(pcStart, /bigger machine applies to the next new browser/);

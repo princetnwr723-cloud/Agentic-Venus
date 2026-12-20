@@ -110,7 +110,7 @@ test("wiring: one-click tools, instant card, resume and marketplace recipe are r
   assert.match(onb, /shouldResumeSetup\(/);
   assert.match(onb, /const pause = /); // X / Finish later keeps the saved step
   assert.match(onb, /bestFirstTask\(connectedTools\)/);
-  assert.match(onb, /Don't show setup again/); // resume by default, never trapped // done step names the prepared first job
+  assert.match(onb, /Don(&apos;|')t show setup again/); // resume by default, never trapped // done step names the prepared first job
   assert.doesNotMatch(onb, /href="\/connectors" target="_blank" className="press flex items-center gap-3\.5/);
 
   const hub = src("components/marketplace/MarketplaceHub.tsx");
