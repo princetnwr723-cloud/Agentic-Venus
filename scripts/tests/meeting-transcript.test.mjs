@@ -81,3 +81,28 @@ test("server: poll drives retries, late transcript updates, panel has Retry", ()
   const baas = read("lib/meetingbaas.ts");
   assert.match(baas, /fetchTranscriptResult/); // download errors are reported, not swallowed as silence
 });
+
+test("self-heal: old stuck ended meeting (even without endedAt) is stale and finishes", async () => {
+  const { isStaleEndedMeeting, staleEndedAnchor } = await import("../../lib/meetings-core.ts");
+  const now = 10_000_000;
+  assert.equal(isStaleEndedMeeting({ status: "ended", endedAt: now - TX_DEADLINE_MS }, now), true);
+  assert.equal(isStaleEndedMeeting({ status: "processing", updatedAt: now - TX_DEADLINE_MS - 1 }, now), true, "old record without endedAt heals via updatedAt");
+  assert.equal(isStaleEndedMeeting({ status: "ended", endedAt: now - 1000 }, now), false);
+  assert.equal(isStaleEndedMeeting({ status: "in_call", endedAt: now - 999999 }, now), false);
+  assert.equal(staleEndedAnchor({ status: "done", endedAt: 5 }), 0);
+  const server = read("lib/meetings-server.ts");
+  assert.match(server, /isStaleEndedMeeting\(m, now\)/, "poll heals stale records");
+  assert.match(server, /processNotes\(m\.botId, healSite, \{ force: true \}\)/, "heal finishes in this poll, not background");
+  assert.doesNotMatch(server, /Leaving the meeting now\. I will write the notes/, "no duplicate leaving bubble");
+});
+
+test("placing: panel docks below buddy/header, close + dismiss + auto-close exist", () => {
+  const island = read("components/dashboard/MeetingIsland.tsx");
+  assert.match(island, /top-\[calc\(var\(--sat,0px\)\+150px\)\]/, "below header zone (142px), not over buddy");
+  assert.doesNotMatch(island, /fixed inset-x-0 top-14/, "old overlapping placement gone");
+  assert.match(island, /md:justify-end/, "docked right on tablet/PC");
+  assert.match(island, /aria-label="Dismiss meeting card"/, "close X always visible");
+  assert.match(island, /Dismiss/, "Dismiss button in expanded panel");
+  assert.match(island, /10_000/, "finished panel auto-closes");
+  assert.match(read("app/globals.css"), /meeting-panel-open \.vw-scroll/, "chat content pushed below panel");
+});

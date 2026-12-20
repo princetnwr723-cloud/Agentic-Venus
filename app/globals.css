@@ -737,6 +737,8 @@ font[style] { background: transparent !important; box-shadow: none !important; }
 /* enough room under the floating buddy + name pill that the FIRST message
    sits fully below the header blur instead of disappearing behind it */
 .vw-scroll { padding-top: calc(var(--sat) + 142px) !important; scroll-padding-top: calc(var(--sat) + 142px); }
+/* meeting card docks below the buddy/header; chat content moves below it instead of hiding under it */
+html.meeting-panel-open .vw-scroll { padding-top: calc(var(--sat) + 216px) !important; scroll-padding-top: calc(var(--sat) + 216px); }
 .vw-note { margin-top: calc(var(--sat) + 124px); }
 /* message options dots: a real mouse only. On touch/tablet a tap used to leave them stuck on the message; hold opens the same menu there. */
 .vw-msg-dots { display: none; }

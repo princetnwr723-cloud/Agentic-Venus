@@ -708,6 +708,17 @@ export function classifyTranscriptFetch(a: TxFetchInput): { state: TxFetchState;
 export function txDeadlinePassed(startedAt: number, now = Date.now()): boolean {
   return startedAt > 0 && now - startedAt >= TX_DEADLINE_MS;
 }
+/** Self-heal: an ended/processing meeting older than the transcript deadline must finish NOW
+ *  (fallback summary + panel closes), even if it got stuck before this fix shipped. The anchor
+ *  falls back to updatedAt/createdAt so old records without endedAt/txStartedAt still heal. */
+export function staleEndedAnchor(m: { status?: string; endedAt?: number; txStartedAt?: number; updatedAt?: number; createdAt?: number }): number {
+  if (m.status !== "ended" && m.status !== "processing") return 0;
+  return m.txStartedAt || m.endedAt || m.updatedAt || m.createdAt || 0;
+}
+export function isStaleEndedMeeting(m: { status?: string; endedAt?: number; txStartedAt?: number; updatedAt?: number; createdAt?: number }, now = Date.now()): boolean {
+  const anchor = staleEndedAnchor(m);
+  return anchor > 0 && now - anchor >= TX_DEADLINE_MS;
+}
 /** Panel progress in plain English, with elapsed time and attempt count. Never a bare infinite "Getting the transcript". */
 export function txProgressLabel(a: { startedAt?: number; attempts?: number; state?: string }, now = Date.now()): string {
   const secs = a.startedAt ? Math.max(0, Math.round((now - a.startedAt) / 1000)) : 0;

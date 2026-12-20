@@ -27,7 +27,7 @@ import {
   ASK_WAIT_MS, autoJoinFor, autoKey, botDisplayName, botToken, callNamesFor, chooseJoinMode, cleanAutoSettings, cleanMeetingUrl, cleanRunnerBatch, consentNotice, DEFAULT_AUTO,
   defaultBriefing, describeMeeting, extractionPrompt, followUpProposalText, liveNotesFromLines, reminderDue, stuckReason, greetingText, isOnline, isOwnerSpeaker, itemsForAgent, itemsToSignals, liveToSegments, meetingBrainPrompt,
   meetingToolPrompt, MSG, notesMessage, ownerNameVariants, parseBrainReply, parseCalendarMeetings, parseMeetingNotes, parseMode, shouldJoinNow, shouldRespond,
-  classifyTranscriptFetch, emptyCallReason, speakersOf, talkStats, transcriptState, transcriptTail, transcriptToText, txBackoffMs, txDeadlinePassed, txFallbackSummary, txProgressLabel, TX_LATE_EVERY_MS, TX_LATE_WINDOW_MS, verifyBotToken, voiceReady, type TxFetchState,
+  classifyTranscriptFetch, emptyCallReason, speakersOf, talkStats, transcriptState, transcriptTail, transcriptToText, txBackoffMs, txDeadlinePassed, isStaleEndedMeeting, staleEndedAnchor, txFallbackSummary, txProgressLabel, TX_LATE_EVERY_MS, TX_LATE_WINDOW_MS, verifyBotToken, voiceReady, type TxFetchState,
   type AutoSettings, type BotCommand, type LiveNotes, type LiveSeg, type MeetingMode, type MeetingNotes, type TalkStat,
 } from "@/lib/meetings-core";
 
@@ -340,7 +340,16 @@ export async function liveMeetings(uid: string, _site: string, chatId?: string):
   const list = ids.filter((x): x is string => typeof x === "string").slice(-6);
   if (!list.length) return [];
   const snaps = await db().getAll(...list.map((id) => meetings().doc(id)));
-  const rows = snaps.filter((s) => s.exists).map((s) => s.data() as MeetingDoc).filter((m) => m.uid === uid);
+  let rows = snaps.filter((s) => s.exists).map((s) => s.data() as MeetingDoc).filter((m) => m.uid === uid);
+  // self-heal old stuck records (incl. ones from before the transcript fix): an ended meeting past
+  // the 2.5-minute deadline finishes in THIS poll — fallback summary in chat, panel closes.
+  const healSite = _site || siteNow();
+  rows = await Promise.all(rows.map(async (m) => {
+    if (!isStaleEndedMeeting(m, now)) return m;
+    await processNotes(m.botId, healSite, { force: true }).catch(() => {});
+    const fresh = (await meetings().doc(m.botId).get()).data() as MeetingDoc | undefined;
+    return fresh && fresh.uid === uid ? fresh : m;
+  }));
   const isShown = (m: MeetingDoc) => m.createdAt > now - 8 * HOUR && (LIVE.includes(m.status) || ((m.status === "done" && now - m.updatedAt < (m.txRetryable ? 30 * 60_000 : 150_000)) || (m.status === "failed" && now - m.updatedAt < 6 * 60_000)));
   const mineFirst = (m: MeetingDoc) => (chatId && m.chatId === chatId ? 1 : 0);
   let shown = rows.filter(isShown).sort((x, y) => mineFirst(y) - mineFirst(x) || y.createdAt - x.createdAt).slice(0, 3);
@@ -781,7 +790,7 @@ export async function leaveMeeting(uid: string, botId: string): Promise<void> {
   }
   if (m.status !== "in_call") { await cancel(); return; }
   await patchMeeting(botId, { leaveAt: Date.now() });
-  await say(uid, m.chatId, "👋 Leaving the meeting now. I will write the notes from what I heard.");
+  // no separate "leaving" bubble: finishCall posts the single "meeting is over" status
   runAfter((async () => {
     await sleep(6000);
     let cur = (await meetings().doc(botId).get()).data() as MeetingDoc | undefined;
@@ -1032,7 +1041,7 @@ export async function processNotes(botId: string, site: string, opts: { force?: 
     return;
   }
   if (m.status !== "ended" && m.status !== "processing") return;
-  if (!opts.force && m.txNextAt && now < m.txNextAt && m.status !== "processing") return; // backoff: the next poll after txNextAt tries
+  if (!opts.force && m.txNextAt && now < m.txNextAt && m.status !== "processing" && !isStaleEndedMeeting(m, now)) return; // backoff, but never past the deadline
 
   const claimed = await claimProcessing(botId, opts.force);
   if (!claimed) return;
@@ -1041,7 +1050,7 @@ export async function processNotes(botId: string, site: string, opts: { force?: 
     let rows = await loadLines(botId);
     if (rows.length) { await writeNotes(m, rows, site, Boolean(m.notesPosted)); return; }
 
-    const startedAt = m.txStartedAt || m.endedAt || now;
+    const startedAt = staleEndedAnchor(m) || now;
     const attempts = (m.txAttempts ?? 0) + 1;
     const got = await fetchTranscriptOnce(m);
     if (got.rows.length) {

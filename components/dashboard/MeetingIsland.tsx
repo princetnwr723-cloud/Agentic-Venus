@@ -126,6 +126,18 @@ export default function MeetingIsland() {
     return () => window.clearInterval(t);
   }, [ticking]);
 
+  // finished panels close themselves; the summary is already in the chat
+  useEffect(() => {
+    if (!m || (m.status !== "done" && m.status !== "failed")) return;
+    const t = window.setTimeout(() => setHidden((h) => ({ ...h, [m.botId]: true })), 10_000);
+    return () => window.clearTimeout(t);
+  }, [m?.botId, m?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  // push chat content below the docked panel so it never covers the first message
+  useEffect(() => {
+    document.documentElement.classList.toggle("meeting-panel-open", Boolean(m) && !open);
+    return () => document.documentElement.classList.remove("meeting-panel-open");
+  }, [m, open]);
+
   if (!user || !m) return null;
 
   const platform = PLATFORM[m.platform] || "Meeting";
@@ -187,10 +199,10 @@ export default function MeetingIsland() {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-14 z-[45] flex justify-center px-3 sm:top-16" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(var(--sat,0px)+150px)] z-[45] flex justify-center px-3 md:justify-end md:px-5" role="status" aria-live="polite">
       <style>{CSS}</style>
-      <div key={m.botId} data-state={m.status} className="mi-card pointer-events-auto relative w-full max-w-md overflow-hidden rounded-2xl border border-line bg-panel shadow-xl">
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left">
+      <div key={m.botId} data-state={m.status} className="mi-card pointer-events-auto relative w-full max-w-md md:max-w-sm overflow-hidden rounded-2xl border border-line bg-panel shadow-xl">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 py-2.5 pl-3.5 pr-9 text-left">
           <span className="relative flex h-9 w-9 shrink-0 items-center justify-center">
             {m.status === "in_call" && (<><span className="mi-ring absolute inset-0 rounded-full bg-red-400/40" /><span className="mi-ring mi-d2 absolute inset-0 rounded-full bg-red-400/30" /></>)}
             {m.status === "waiting" && <span className="mi-ring absolute inset-0 rounded-full bg-amber-400/40" />}
@@ -219,6 +231,11 @@ export default function MeetingIsland() {
             </span>
           )}
           <ChevronDown size={14} className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Dismiss meeting card" title="Dismiss"
+          onClick={() => setHidden((h) => ({ ...h, [m.botId]: true }))}
+          className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink">
+          <X size={13} aria-hidden="true" />
         </button>
 
         {(m.status === "waiting" || m.status === "ended" || m.status === "processing") && (
@@ -316,11 +333,9 @@ export default function MeetingIsland() {
                   {busy ? <Loader2 size={12} className="mi-spin" /> : <LogOut size={12} aria-hidden="true" />} STOP · Leave meeting
                 </button>
               )}
-              {finished && (
-                <button type="button" onClick={() => setHidden((h) => ({ ...h, [m.botId]: true }))} className="flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-ink hover:bg-white/15">
-                  <X size={12} aria-hidden="true" /> Hide
-                </button>
-              )}
+              <button type="button" onClick={() => setHidden((h) => ({ ...h, [m.botId]: true }))} className="flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-ink hover:bg-white/15">
+                <X size={12} aria-hidden="true" /> Dismiss
+              </button>
             </div>
           </div>
         )}
