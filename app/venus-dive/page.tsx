@@ -20,7 +20,7 @@ import "./venus-dive.css";
 export const metadata: Metadata = {
   title: "Venus Dive — give a command, watch it work on your PC",
   description:
-    "Venus Dive is the AgenticVenus desktop overlay for Windows and Mac. Speak or type a command — it watches your screen live, listens live, works in your real apps, asks before anything that sends, deletes or pays, and stops any time. Watch the demo and download the app.",
+    "Venus Dive is the AgenticVenus overlay for Windows and Mac. Speak or type a command — safe preparation starts while you speak, it watches your screen live, works in your real apps, asks before anything that sends, deletes or pays, and stops any time. Watch the demo and get the app.",
   keywords: ["Venus Dive", "AI computer control", "AI desktop agent", "AgenticVenus", "Windows", "Mac"],
   alternates: { canonical: "/venus-dive" },
   openGraph: {
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary",
     title: "Venus Dive — give a command, watch it work on your PC",
-    description: "Command it, watch it work on your Windows or Mac, approve the sensitive steps, stop any time.",
+    description: "Command it, watch it work on Windows or Mac, approve the sensitive steps, stop any time.",
     images: ["/venus-dive-logo.png"],
   },
 };
@@ -52,14 +52,14 @@ const STEPS = [
   {
     n: "Step 1",
     icon: <Download size={24} />,
-    title: "Download and sign in",
+    title: "Install and sign in",
     body: "Install the AgenticVenus desktop app on Windows or Mac and sign in with the same account. Venus Dive lives inside it — no separate setup, no browser extension.",
   },
   {
     n: "Step 2",
     icon: <Keyboard size={24} />,
     title: "Speak or type one command",
-    body: "Open Venus Dive from the sidebar and just say it — “reply to Priya, invoice paid, receipt attached” — or type it. The live mic keeps listening while it works, so you can redirect mid-task: “stop, do this first”. The pill at the top centre shows live status, speed and what it is doing.",
+    body: "Just say it — “reply to Priya, invoice paid, receipt attached” — or type it. Safe preparation starts while you are still speaking (opening the app, finding the thread), and your finished sentence completes the command. The live mic keeps listening while it works, so you can redirect mid-task: “stop, do this first”. The pill at the top centre shows live status and what it is doing.",
   },
   {
     n: "Step 3",
@@ -89,8 +89,8 @@ const SAFETY = [
 
 const FAQ = [
   {
-    q: "Which computers does Venus Dive work on?",
-    a: "Windows 10 or 11 (Intel/AMD and ARM64 PCs) and macOS 11 or later (Intel and Apple silicon Macs), through the AgenticVenus desktop app. Windows 7/8 and macOS 10.15 or older cannot run it — modern Electron/Chromium dropped those systems. The website shows the demo and the download — the actual control of your computer happens in the desktop app, never from a web page.",
+    q: "Which devices does Venus Dive work on?",
+    a: "Windows 10 or 11 (Intel/AMD and ARM64 PCs) and macOS 11 or later (Intel and Apple silicon Macs), through the AgenticVenus desktop app. Venus Dive is a PC feature — it does not run on phones. Windows 7/8 and macOS 10.15 or older cannot run it — modern Electron/Chromium dropped those systems. The website shows the demo and the downloads — control of your computer happens in the desktop app, never from a web page.",
   },
   {
     q: "Which model should I choose?",
@@ -110,11 +110,11 @@ const FAQ = [
   },
   {
     q: "How live is it, really?",
-    a: "The screen is captured continuously (up to about 5 frames a second in Fast mode) and the mic listens continuously when you switch it on. To stay fast and light, only the newest frame that actually changed is sent to the model — old frames are dropped, never queued — and speaking mid-task cancels the current step and redirects it. The overlay shows the measured frame rate and reply time live. It is a continuous stream with changed-region sending, not a stored video.",
+    a: "The screen is captured continuously (up to about 10 frames a second in Fast mode) and the mic listens continuously when you switch it on, showing an interim transcript as you speak. Safe preparation — opening the right app, finding the thread — starts from that interim transcript while you are still speaking, and your finished sentence completes the command; nothing that sends, deletes or pays ever starts early. To stay fast and light, only the newest frame that actually changed is sent to the model — old frames are dropped, never queued — and speaking mid-task cancels the current step and redirects it. It is a continuous stream with changed-region sending, not a stored video.",
   },
   {
     q: "Can the website control my PC?",
-    a: "No — and that is deliberate. On the web you get this page: the demo and the download. Venus Dive itself runs in the desktop app on your computer, signed in as you, where you can see it and stop it.",
+    a: "No — and that is deliberate. On the web you get this page: the demo and the downloads. Venus Dive itself runs in the desktop app on your computer, signed in as you, where you can see it and stop it.",
   },
 ];
 
@@ -146,10 +146,10 @@ export default function VenusDivePage() {
             Say it. Venus Dive <em>does it on your PC.</em>
           </h1>
           <p className="vd-sub">
-            Speak or type one command. Venus Dive watches your screen live, listens live, and gets
-            to work in your real apps — opening, typing, filing, drafting — while you watch every
-            step. Redirect it mid-task just by speaking. It asks before anything that sends,
-            deletes or pays, and STOP is always one tap away.
+            Speak or type one command. Safe preparation starts while you are still speaking, and
+            your finished sentence completes it — Venus Dive watches your screen live, listens
+            live, and works in your real apps while you watch every step. It asks before anything
+            that sends, deletes or pays, and STOP is always one click away.
           </p>
           <div className="vd-hero-btns">
             <DownloadButton href={dl.windows} label="Download for Windows" primary />
@@ -160,6 +160,11 @@ export default function VenusDivePage() {
             Free with your AgenticVenus account. Runs on the AI you already pay for.{" "}
             <a href={dl.macIntel} rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Intel Mac? Get that build.</a>
           </p>
+          <p className="vd-hero-note">
+            One honest heads-up: the Windows/Mac download today is desktop v0.1.0 — the current
+            desktop app, without the new Venus Dive overlay yet. The new overlay arrives in
+            the next release; the buttons above will point at it as soon as it is published.
+          </p>
 
           <div id="demo">
             <VenusDiveDemo />
@@ -168,7 +173,7 @@ export default function VenusDivePage() {
 
         <section className="vd-sec" id="how">
           <h2>How it works</h2>
-          <p className="vd-lead">No new workflow to learn. If you can say the instruction — English or Hinglish — Venus Dive can follow it on your screen, live.</p>
+          <p className="vd-lead">No new workflow to learn. If you can say the instruction — English or Hinglish — Venus Dive can follow it on your PC screen, live — safe preparation even starts while you are still speaking.</p>
           <div className="vd-steps">
             {STEPS.map((s) => (
               <article key={s.title} className="vd-card">
@@ -204,8 +209,8 @@ export default function VenusDivePage() {
         <section className="vd-sec" id="safety">
           <h2>You stay in control</h2>
           <p className="vd-lead">
-            Venus Dive works on your computer, in your apps, signed in as you. That only works if
-            you can trust it — so the guardrails are built in, not bolted on.
+            Venus Dive works on your computer, in your apps, signed in as you.
+            That only works if you can trust it — so the guardrails are built in, not bolted on.
           </p>
           <div className="vd-safety">
             {SAFETY.map((s) => (
@@ -230,8 +235,8 @@ export default function VenusDivePage() {
             </div>
             <h2 style={{ marginTop: 20 }}>Get Venus Dive</h2>
             <p className="vd-lead">
-              Venus Dive is part of the AgenticVenus desktop app. On the web you get the demo and
-              the download; the diving happens on your PC.
+              Venus Dive is part of the AgenticVenus desktop app. On the web you get the demo
+              and the downloads; the diving happens on your PC.
             </p>
           </div>
           <div className="vd-dl">
@@ -252,8 +257,10 @@ export default function VenusDivePage() {
             </article>
           </div>
           <p className="vd-hero-note" style={{ textAlign: "center", marginTop: 20 }}>
-            Current desktop build: v0.1.0. Your system may warn that the app is from an
-            unidentified developer — that is the unsigned-build warning; allow it in system
+            Current desktop build: v0.1.0 (8 Nov) — the desktop app without the new Venus Dive
+            overlay yet; the overlay arrives in the next release, and these buttons will
+            point at it once published. Your system may warn that the app is from
+            an unidentified developer — that is the unsigned-build warning; allow it in system
             settings if you trust the download. All builds:{" "}
             <a href={dl.releases} rel="noopener noreferrer" style={{ textDecoration: "underline" }}>GitHub releases</a>.
           </p>

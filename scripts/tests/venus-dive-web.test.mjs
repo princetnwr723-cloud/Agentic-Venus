@@ -52,6 +52,7 @@ test("sidebar: Venus Dive row above Connectors, logo + PC badge, bridge then pag
   assert.ok(dive > -1 && connectors > -1 && dive < connectors, "Venus Dive must sit above Connectors");
   assert.match(sb, /VenusDiveLogo/);
   assert.match(sb, />PC</);
+  assert.doesNotMatch(sb, /PC\/Android|native-venus-dive/, "Venus Dive is PC-only");
   assert.match(sb, /venusDesktop/);
   assert.match(sb, /startDive/);
   assert.match(sb, /router\.push\("\/venus-dive"\)/);
@@ -96,6 +97,28 @@ test("page: hero, labelled demo, verbatim model copy, safety, FAQ, metadata, dow
   assert.match(demo, /Approve &amp; send|Approve/);
   assert.match(demo, /GPT-6\.3 Astra/);
   assert.match(demo, /Fable 5\.2/);
+});
+
+test("page: PC-only demo, streaming prep, old-build warning, no mobile dive claims", () => {
+  const page = read("app/venus-dive/page.tsx");
+  const demo = read("components/venus-dive/VenusDiveDemo.tsx");
+  const css = read("app/venus-dive/venus-dive.css");
+  assert.doesNotMatch(demo, /vd-device-toggle|vd-phone/, "no device toggle / phone mockup");
+  assert.match(demo, /vd-window/, "PC window mockup");
+  assert.match(demo, /vd-transcript/, "interim transcript bar");
+  assert.match(demo, /interim transcript/i);
+  assert.match(demo, /safe preparation starts while you are still speaking/i, "streaming prep copy");
+  assert.match(page, /Safe preparation starts while you are still speaking/, "hero streaming copy");
+  assert.match(css, /\.vd-transcript \{/, "transcript bar styles");
+  for (const src of [page, demo]) {
+    assert.doesNotMatch(src, /Android|iPhone|APK/, "Venus Dive is PC-only");
+  }
+  assert.match(page, /title: "Venus Dive — give a command, watch it work on your PC"/);
+  assert.match(page, /Which devices does Venus Dive work on\?/);
+  assert.match(page, /Venus Dive is a PC feature/);
+  assert.match(page, /10 frames a second in Fast mode/, "new-style PC speed copy");
+  assert.match(page, /desktop v0\.1\.0 — the current\s+desktop app, without the new Venus Dive overlay yet/);
+  assert.match(page, /Current desktop build: v0\.1\.0 \(8 Nov\)/);
 });
 
 test("api route: existing auth pattern, vision call, frame never stored", () => {

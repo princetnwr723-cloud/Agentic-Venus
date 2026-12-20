@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /**
- * Venus Dive — one step of desktop control.
+ * Venus Dive — one step of desktop (PC) control.
  *
  * The desktop overlay POSTs { command, frame, model, history, provider?,
  * apiKey?, screen?, step? } where `frame` is one base64 JPEG screenshot.
@@ -40,7 +40,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     endpoint: "POST /api/venus-dive/step",
-    accepts: { command: "string", frame: "base64 JPEG (newest frame of the live screen stream)", stream: "optional {live, frameSeq}", redirect: "optional spoken mid-task instruction", model: "string", history: "array", provider: "optional", apiKey: "optional, vault reference ok", screen: "optional {width,height}" },
+    accepts: { platform: "windows|mac|desktop", provisional: "optional true while command still being spoken (safe prep only)", command: "string", frame: "base64 JPEG (newest frame of the live screen stream)", stream: "optional {live, frameSeq}", redirect: "optional spoken mid-task instruction", model: "string", history: "array", provider: "optional", apiKey: "optional, vault reference ok", screen: "optional {width,height}" },
     returns: { status: "working|needs_approval|done|stuck|blocked", annotation: "string", actions: "array, coords 0..1000" },
     frameStored: false,
   });
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     if (!checked.ok) {
       return NextResponse.json({ error: checked.error, code: checked.code }, { status: checked.status });
     }
-    const { command, frame, mediaType, model, provider, apiKey, history, screen, step, redirect } = checked.value;
+    const { command, frame, mediaType, model, provider, apiKey, history, screen, step, redirect, platform, provisional } = checked.value;
 
     if (!provider || !PROVIDERS.some((p) => p.id === provider)) {
       return NextResponse.json(
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
 
     await assertTokens(String(body.uid));
 
-    const { system, user } = buildDivePrompt({ command, history, screen, step, redirect });
+    const { system, user } = buildDivePrompt({ command, history, screen, step, redirect, platform, provisional });
     const messages: ChatMsg[] = [
       { role: "system", content: system },
       { role: "user", content: user, image: { mediaType, data: frame } },
@@ -86,7 +86,7 @@ export async function POST(req: Request) {
 
     let raw: string;
     try {
-      raw = await callProvider({ provider: provider as ProviderId, apiKey, model, messages, maxTokens: 1200 });
+      raw = await callProvider({ provider: provider as ProviderId, apiKey, model, messages, maxTokens: 700 });
     } catch (err) {
       const message = err instanceof Error ? err.message : "The model request failed.";
       return NextResponse.json(
@@ -98,8 +98,8 @@ export async function POST(req: Request) {
     // meter text + a flat allowance for the image; the frame itself is not kept
     await addTokens(String(body.uid), estTokens(system.length + user.length + raw.length) + 1500);
 
-    const gated = applyDiveSafetyGate(parseDiveReply(raw));
-    return NextResponse.json({ ...gated, model, provider });
+    const gated = applyDiveSafetyGate(parseDiveReply(raw), { provisional });
+    return NextResponse.json({ ...gated, model, provider, platform, provisional });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Something went wrong." },

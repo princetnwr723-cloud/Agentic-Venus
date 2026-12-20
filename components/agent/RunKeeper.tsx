@@ -17,7 +17,6 @@ const CHECK_EVERY_MS = 15_000;
 export default function RunKeeper() {
   const { user } = useAuth();
   const pathname = usePathname();
-  const [now, setNow] = useState(Date.now());
   const [runs, setRuns] = useState<RunView[]>([]);
   const runsRef = useRef<RunView[]>([]);
   const lastNudge = useRef<Record<string, number>>({});
@@ -51,33 +50,27 @@ export default function RunKeeper() {
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", onVisible); };
   }, [user]);
 
-  // The run bar never disappears: on every page except the dashboard itself (which has
-  // its own in-chat run bar), active work shows as a small floating bar that opens the chat.
+  // On pages without the chat header, status shows in the same buddy style at the
+  // top centre: logo, name pill, small light text under it. One place only, and
+  // never on the dashboard (there the header buddy already shows it).
   const active = runs.filter(isActiveRun);
-  useEffect(() => {
-    if (!active.length) return;
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [active.length]);
   if (!active.length || pathname?.startsWith("/dashboard")) return null;
   const r = active[0];
-  const secs = Math.max(0, Math.floor((now - r.createdAt) / 1000));
-  const mm = String(Math.floor(secs / 60)).padStart(2, "0");
-  const ss = String(secs % 60).padStart(2, "0");
   return (
     <Link
       href={`/dashboard?chat=${encodeURIComponent(r.chatId)}`}
-      className="fixed bottom-4 left-1/2 z-[80] flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-full border border-line bg-panel/95 py-2 pl-3 pr-4 text-[13px] text-ink shadow-panel backdrop-blur"
+      aria-label="Open the working chat"
+      className="fixed left-1/2 top-3 z-[80] flex max-w-[92vw] -translate-x-1/2 flex-col items-center"
     >
-      <span className="relative flex h-2.5 w-2.5 shrink-0">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold opacity-60" />
-        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-gold" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo.png" alt="" className="h-11 w-11 rounded-full object-cover shadow-panel" />
+      <span className="-mt-2 flex max-w-full flex-col items-center rounded-2xl border border-line bg-panel/95 px-4 py-1 shadow-panel backdrop-blur">
+        <span className="text-[14px] font-medium leading-tight text-ink">AgenticVenus</span>
+        <span className="max-w-[70vw] truncate text-[12px] leading-tight text-muted">
+          {r.status === "paused" ? "Waiting for your OK" : "Working"}
+          {active.length > 1 ? ` (+${active.length - 1} more)` : ""}
+        </span>
       </span>
-      <span className="min-w-0 truncate">
-        {r.status === "paused" ? "Waiting for your OK" : "Working"} · {r.task.slice(0, 60)}
-        {active.length > 1 ? ` (+${active.length - 1} more)` : ""}
-      </span>
-      <span className="shrink-0 tabular-nums text-muted">{mm}:{ss}</span>
     </Link>
   );
 }

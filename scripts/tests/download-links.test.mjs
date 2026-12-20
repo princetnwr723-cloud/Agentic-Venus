@@ -14,8 +14,21 @@ test("download links point at verified desktop-v0.1.0 assets", () => {
 test("every download surface uses the shared links, no Coming soon", () => {
   for (const f of ["app/venus-dive/page.tsx","components/landing2/data.ts","components/settings/sections.tsx"])
     assert.ok(readFileSync(new URL("../../"+f, import.meta.url),"utf8").includes("DOWNLOAD_LINKS"), f);
-  const vd = readFileSync(new URL("../../app/venus-dive/page.tsx", import.meta.url),"utf8");
-  assert.ok(!vd.includes("Coming soon"));
+  for (const f of ["app/venus-dive/page.tsx","components/landing2/Lower.tsx","components/venus-dive/VenusDiveDemo.tsx"]) {
+    const s = readFileSync(new URL("../../"+f, import.meta.url),"utf8");
+    assert.ok(!s.includes("Coming soon"), f);
+  }
+});
+
+test("no Android APK download surface: Venus Dive is PC-only", () => {
+  assert.ok(!src.includes("NEXT_PUBLIC_DOWNLOAD_ANDROID_URL"), "no APK env link");
+  assert.ok(!src.includes("ANDROID_APK_READY"), "no APK ready flag");
+  assert.ok(!/releases\/download\/[^"'\s]*\.apk/.test(src), "no hardcoded APK download URL");
+  for (const f of ["app/venus-dive/page.tsx","components/landing2/Lower.tsx"]) {
+    const s = readFileSync(new URL("../../"+f, import.meta.url),"utf8");
+    assert.ok(!s.includes("ANDROID_APK_READY"), f);
+    assert.ok(!/Download Android APK|Download APK/.test(s), `${f}: no APK button`);
+  }
 });
 
 test("desktop build covers widest arch range (next release)", () => {

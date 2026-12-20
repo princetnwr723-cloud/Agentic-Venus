@@ -339,6 +339,7 @@ function redirectPending() { return fs.existsSync(BASE + "/redirect.txt"); }
 // v5 guard (best effort): the agent must not read the runner folder (job files, answers) or /proc (other processes' memory/env).
 const SHELL_GUARD = /(\/home\/user\/runner|~\/runner|\$HOME\/runner|(^|[\s"'=:])\.?\/?runner\/(jobs|job|key|pc-runner|runner)|\/proc\/|\/proc(\s|$))/;
 let shN = 0;
+const shellCache = new Map(); // same command twice = cached answer, never run again
 function startShell(cmd) {
   fs.mkdirSync(SH, {recursive: true});
   const jid = "j" + (++shN);
@@ -369,16 +370,17 @@ async function doShell(a, check) {
     if (!cmd) return {text: "FAILED shell: empty command", output: "ERROR: empty command"};
     if (/\bcurl\b/.test(cmd) && /https?:\/\//.test(cmd) && !/(\s-[a-zA-Z]*[oO]\b|--output|--remote-name|>\s*\S)/.test(cmd)) return {text: "BLOCKED shell: curl on a web page", output: "BLOCKED: do not read web pages with curl. Open the page with browse (a real click-and-type browser) instead."};
     if (SHELL_GUARD.test(cmd)) return {text: "BLOCKED shell: protected path", output: "BLOCKED: that command touches the agent's own runner folder or /proc, which is off limits. Do the task another way."};
+    if (shellCache.has(cmd)) return {text: "$ " + cmd.slice(0, 80) + " -> cached (already ran, not repeated)", output: shellCache.get(cmd)};
     jid = startShell(cmd);
   }
-  const wait = a.background === true ? 4000 : Math.min(Math.max(5, Number(a.timeout) || 120), 900) * 1000;
+  const wait = a.background === true ? 4000 : Math.min(Math.max(5, Number(a.timeout) || 45), 900) * 1000;
   const deadline = Date.now() + wait;
   for (;;) {
     await sleep(300);
     const s = readShell(jid);
-    if (s.done) return {text: "$ " + String(a.command || ("check " + jid)).slice(0, 80) + " -> exit " + s.exitCode, output: "exit code: " + s.exitCode + "\n" + s.log.slice(-3500), shellOk: s.exitCode === 0};
+    if (s.done) { const out = "exit code: " + s.exitCode + "\n" + s.log.slice(-3500); if (!check && a.command) shellCache.set(String(a.command).trim(), out); return {text: "$ " + String(a.command || ("check " + jid)).slice(0, 80) + " -> exit " + s.exitCode, output: out, shellOk: s.exitCode === 0}; }
     if (stopped()) throw new Error("STOPPED");
-    if (Date.now() >= deadline) return {text: "shell still running (" + jid + ")", output: "STILL RUNNING (job " + jid + "). Use shell_check with this job id to wait for it. NEVER start the same command again.\n" + s.log.slice(-2500)};
+    if (Date.now() >= deadline) return {text: "shell still running (" + jid + ")", output: "STILL RUNNING (job " + jid + ") after " + Math.round(wait / 1000) + "s. If this was a lookup (a count, price or fact), do NOT wait: answer it with parallel_browse/search in the browser instead. Otherwise shell_check this job id. NEVER start the same command again.\n" + s.log.slice(-2500)};
   }
 }
 
@@ -1338,9 +1340,26 @@ function hardClaims(summary) {
   }
   return {urls: urls, nums: nums};
 }
+function scaledNums(text) {
+  // every number in the text, expanded: "531M", "531 million", "31.5M", "531,000,000" all -> 531000000
+  const out = new Set();
+  const re = /(\d[\d,]*(?:\.\d+)?)\s*(billion|million|thousand|crore|lakh|[BMK])?\b/gi;
+  let m;
+  const mult = {billion: 1e9, million: 1e6, thousand: 1e3, crore: 1e7, lakh: 1e5, b: 1e9, m: 1e6, k: 1e3};
+  while ((m = re.exec(String(text || "")))) {
+    const base = parseFloat(m[1].replace(/,/g, ""));
+    if (!isFinite(base)) continue;
+    const v = base * (m[2] ? mult[m[2].toLowerCase()] : 1);
+    out.add(String(Math.round(v)));
+    if (m[2]) out.add(String(base)); // "531" alone also matches a "531M" sighting
+  }
+  return out;
+}
+function s0(x) { return String(x || ""); }
 function claimCheck(summary, corpus) {
   const c = String(corpus || "");
   const flat = c.replace(/,/g, "");
+  const seen = scaledNums(c);
   const h = hardClaims(summary);
   const unsupported = [];
   for (const u of h.urls) {
@@ -1348,8 +1367,15 @@ function claimCheck(summary, corpus) {
     try { const p = new URL(u); key = p.hostname + p.pathname.replace(/\/$/, ""); } catch (e) {}
     if (c.indexOf(u) < 0 && c.indexOf(key) < 0 && unsupported.indexOf(u) < 0) unsupported.push(u);
   }
+  const mult = {billion: 1e9, million: 1e6, thousand: 1e3, crore: 1e7, lakh: 1e5, b: 1e9, m: 1e6, k: 1e3};
   for (const n of h.nums) {
-    if (flat.indexOf(n.replace(/,/g, "")) < 0 && unsupported.indexOf(n) < 0) unsupported.push(n);
+    const bare = n.replace(/,/g, "");
+    if (flat.indexOf(bare) >= 0 || seen.has(bare) || seen.has(String(Math.round(parseFloat(bare))))) continue;
+    // a scaled claim ("531 million" / "531M" -> 531000000) is supported if that value was seen
+    const esc = n.split(".").join("\\.").split(",").join(",?");
+    const mm = new RegExp(esc + "\\s*(billion|million|thousand|crore|lakh|[BMK])\\b", "i").exec(s0(summary));
+    const scaled = mm ? String(Math.round(parseFloat(bare) * mult[mm[1].toLowerCase()])) : "";
+    if ((!scaled || !seen.has(scaled)) && unsupported.indexOf(n) < 0) unsupported.push(n);
   }
   return {unsupported: unsupported.slice(0, 8), checked: h.urls.length + h.nums.length};
 }
@@ -1422,7 +1448,7 @@ async function parallelBrowse(tasks) {
       page = await ctx.newPage();
       page.setDefaultTimeout(8000);
       await wirePage(page);
-      await page.goto(t.url, {waitUntil: "domcontentloaded", timeout: 25000});
+      await page.goto(t.url, {waitUntil: "domcontentloaded", timeout: 15000});
       await settle(page);
       const title = await page.title().catch(() => "");
       const body = await page.evaluate(function () { return document.body ? document.body.innerText : ""; }).catch(() => "");
@@ -1488,7 +1514,7 @@ function systemPrompt(w, h, tools) {
     '{"type":"page_text","selector":"body"}   read the full text and links of the current page (use it to scrape, selector optional).',
     '{"type":"parallel_browse","tasks":[{"url":"https://...","ask":"price and delivery cost"},{"url":"https://...","ask":"price and delivery cost"}]}   open up to 4 pages AT ONCE in separate tabs and read each one (title + text), then the extra tabs close and you are back on your tab. Use it for comparing or checking several sites at once (prices, options, facts). READ-ONLY extraction only: NEVER use it for login, payment, forms or any outward action - those stay single actions on the main tab.',
     '{"type":"save_file","path":"~/Documents/result.csv","content":"..."}   save collected data as a file on this computer.',
-    SHELL_OK ? '{"type":"shell","command":"...","timeout":120}   run a command in the background shell (non-interactive: -y, CI=1); it is for files, data, code and conversions, never for web pages. {"type":"shell_check","job":"j1"} waits for one that is still running.' : "",
+    SHELL_OK ? '{"type":"shell","command":"...","timeout":45}   run a command in the background shell (non-interactive: -y, CI=1); it is for files, data, code and conversions, never for web pages. {"type":"shell_check","job":"j1"} waits for one that is still running.' : "",
     SHELL_OK ? '{"type":"ensure","tools":["ffmpeg","yt-dlp"]}   put any missing program, library or command-line tool on this computer: apt, pip, npm, cargo, go, a GitHub release, a download and a source build are tried one after the other, with NO time limit (it waits until the tool is ready). Hints for ONE tool: {"type":"ensure","tools":["mytool"],"apt":["pkg"],"pip":["pkg"],"npm":["pkg"],"github":"owner/repo","url":"https://...","source":"https://github.com/owner/repo","script":"install command","check":"command that succeeds once it works"}. Call it the moment a tool, library or command is missing, BEFORE you ever say a task is impossible.' : "",
     '{"type":"note","text":"..."}   save a short finding for the whole task',
     vl ? '{"type":"login_with","entry":"<id or label>","user_id":N,"pass_id":N,"totp_id":N}   fill a saved vPassword login on the CURRENT page. N = element numbers from the last browse. Leave out ids you do not need (for example only totp_id on a 2FA page). Then click sign-in with browse. {"type":"fill_card","entry":"<id or label>","amount":"499.00","note":"what is being bought","fields":{"number":N,"exp":N,"cvc":N,"name":N,"zip":N}}   amount = the TOTAL the page shows. pitch = ONE short friendly sentence in the language the user writes in, shown in the chat above the order card: what you found, why it fits what they asked, the price and the usual price if the page shows one, and a question, for example "Found a travel stroller for Luca, perfect for your trip. The Glide Pro is $80 (usually $320). Shall I order it?". product (optional, the page is read automatically) = {"name":"..","variant":"Navy","price":80,"was":320,"currency":"USD","rating":4.8,"reviews":128,"qty":1}. Never invent a price, a rating or a discount: leave it out if the page does not show it. The USER sees the order card in the chat and approves it, the system checks the budget and limits, then the card is filled for exactly that amount and you may submit. A refusal or a decline is final.' : "",
@@ -1514,12 +1540,17 @@ function systemPrompt(w, h, tools) {
     ,
     "10. UNIVERSAL AGENT: a missing tool is NEVER a reason to refuse or to deliver less. If a program, library, codec, font or command is missing (command not found, No module named, Cannot find module, or you know the task needs one), call ensure with its name, wait for it (installs have no time limit: do not restart it and do not give up on it), then do the task with it. If ensure says NOT INSTALLED, follow its NEXT steps: find the right package name with a web search, call ensure again with hints, or reach the same result another way (a python script, libreoffice, ffmpeg, the browser). Never write I cannot or it is not installed in done. The only honest reasons to stop: (a) the task is harmful or illegal: start the summary with SAFETY: and say why; (b) only a human can act (a password, a payment approval, a one-time code, an API key you do not have): use ask_user or need_login instead of finishing; (c) you really tried several ways: say exactly what you tried and what is still needed. Install only what the task needs, and only well-known packages.",
     "11. TEACH-A-TASK: a successful run is saved as a recipe the user can replay free (no AI) with /recipe. Prefer clear, repeatable steps: browse with numbered elements, open_url, page_text, parallel_browse and tools are recorded; random screen clicks are not. Keep the path simple and direct so it can be replayed.",
-    "12. SELF-CHECK AND RESUME: before done, every number and link in your summary must come from something you actually saw (browse, page_text, parallel_browse, tool results). The system checks this once and sends unsupported claims back to verify or soften. If your prompt says RESUMED, earlier steps are already done: continue from there, do not redo them. Save findings with note as you go - notes and progress are checkpointed, so an interrupted long task can resume.",
+    "12. FAST PATH FOR SIMPLE LOOKUPS: a count, price, rating or fact check (for example subscriber counts of several channels) is done in ONE parallel_browse call with one search/channel URL per item, or one browse search - never shell, never ensure/install a tool for a lookup, never check items one after another when they can run in parallel. Then done at once with each number exactly as the page showed it (531M stays 531M) plus its source link. A small lookup should finish in well under a minute.",
+    "13. SELF-CHECK AND RESUME: before done, every number and link in your summary must come from something you actually saw (browse, page_text, parallel_browse, tool results). The system checks this once and sends unsupported claims back to verify or soften. If your prompt says RESUMED, earlier steps are already done: continue from there, do not redo them. Save findings with note as you go - notes and progress are checkpointed, so an interrupted long task can resume.",
     ensureLines()
   ].filter(Boolean).join("\n");
 }
 // Commands are for tasks that need files or code. A plain browsing task is done in the browser only.
 function needsCommands(task) {
+  const t = String(task || "");
+  const lookup = /\b(subscribers?|followers?|views?|price|cost|how many|how much|count|rating|score|check|checking|tell me|what is|who is|latest|current)\b/i.test(t);
+  const heavy = /\b(download|convert|edit|trim|merge|compress|resize|transcribe|install|build|compile|script|code|csv|excel|pdf|zip|file|folder)\b/i.test(t);
+  if (lookup && !heavy) return false;
   return /\b(files?|folders?|csv|excel|xlsx?|spreadsheet|pdf|docx?|pptx?|zip|code|coding|script|terminal|shell|command|repo|git|clone|build|compile|install|python|node|npm|convert|compress|resize|merge|ffmpeg|video|audio|image|photo|transcribe|ocr|database|sql|json)\b|फ़ाइल|फाइल|वीडियो|कमांड|टर्मिनल/i.test(String(task || ""));
 }
 let SHELL_OK = false;

@@ -9,6 +9,8 @@ import { useAuth } from "@/lib/auth-context";
 import type { TeamMark } from "@/lib/chats";
 import type { TeamRunDoc, TeamStepDoc } from "@/lib/steps";
 import { byId, type Member } from "@/lib/team-catalog";
+import { clearRunStatus, setRunStatus } from "@/lib/run-status";
+import { beginActivity } from "@/lib/avatar-activity";
 
 export const memberOf = (id: string): Member => byId(id) ?? (byId("chief") as Member);
 
@@ -87,7 +89,14 @@ export function TeamWorking({ chatId }: { chatId: string }) {
     const t = setInterval(ask, 10_000);
     return () => clearInterval(t);
   }, [open, chatId]);
-  // an old run that never closed (server gone) must not look busy forever
-  if (!run || run.status !== "running" || Date.now() - run.updatedAt > 30 * 60_000) return null;
-  return <WorkingList steps={run.steps} />;
+  // Status shows in ONE place only: under the buddy's name in the header.
+  // This renders nothing in the chat; it only keeps the run moving and publishes the line.
+  const live = Boolean(run && run.status === "running" && Date.now() - run.updatedAt <= 30 * 60_000);
+  useEffect(() => {
+    if (!live) return;
+    setRunStatus("Team is working");
+    const stop = beginActivity();
+    return () => { stop(); clearRunStatus("Team is working"); };
+  }, [live]);
+  return null;
 }

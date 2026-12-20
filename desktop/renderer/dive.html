@@ -73,16 +73,16 @@
 <div id="pill" data-state="ready">
   <div class="row">
     <img class="logo" src="venus-dive-logo.svg" alt="Venus Dive">
-    <div><h1>Venus Dive</h1><div class="sub" id="shortcut">Bolo ya likho — live dekhta hai, live sunta hai</div></div>
+    <div><h1>Venus Dive</h1><div class="sub" id="shortcut">Speak or type — it watches and listens live</div></div>
     <div id="liveBadge"><span id="liveDot"></span>LIVE</div>
     <button id="close" title="Close Venus Dive" aria-label="Close Venus Dive">×</button>
   </div>
   <div class="row" id="cmdrow">
     <input id="cmd" placeholder="e.g. Open Chrome and search for flights to Delhi" autocomplete="off" maxlength="2000">
-    <button id="mic" title="Live mic on/off — kaam ke beech me bolkar disha badlo" aria-label="Live microphone">🎙</button>
+    <button id="mic" title="Live mic on/off — speak mid-task to change direction" aria-label="Live microphone">🎙</button>
     <button id="go">Dive</button>
   </div>
-  <div id="heard"><span id="wave"><i></i><i></i><i></i><i></i><i></i></span><span id="heardText">Sun raha hu… bolo.</span></div>
+  <div id="heard"><span id="wave"><i></i><i></i><i></i><i></i><i></i></span><span id="heardText">Listening… speak now.</span></div>
   <div class="row" id="controls">
     <select id="model" aria-label="Model"></select>
     <div class="seg" role="group" aria-label="Speed">
@@ -92,7 +92,8 @@
   </div>
   <div id="meta">
     <span class="metaChip">📹 <b id="mFps">— fps</b> live stream</span>
-    <span class="metaChip">⚡ <b id="mLat">— ms</b> jawab</span>
+    <span class="metaChip">⚡ <b id="mLat">— ms</b> response</span>
+    <span class="metaChip">▶ <b id="mPrep">prep — ms</b> while you speak</span>
     <span class="metaChip">🧠 <b id="mModel">GPT-6.3 Astra</b></span>
     <span class="metaChip">🎙 <b id="mMic">mic off</b></span>
   </div>
@@ -116,7 +117,7 @@ const MODELS = [
   ["gpt-5.2", "GPT-5.2"], ["claude-sonnet-4.5", "Claude Sonnet 4.5"], ["gemini-3-pro", "Gemini 3 Pro"],
 ];
 let speed = "fast", running = false;
-$("note").textContent = MODEL_NOTE;
+$("note").textContent = MODEL_NOTE + " Fast starts the safe part while you speak and uses a lighter frame; switch to Balanced when small text matters.";
 for (const [id, label] of MODELS) { const o = document.createElement("option"); o.value = id; o.textContent = label; $("model").append(o); }
 $("model").onchange = () => { $("mModel").textContent = $("model").selectedOptions[0].textContent.replace(" ★", ""); };
 
@@ -141,14 +142,15 @@ async function dive(commandOverride) {
   if (!command || running) { if (!command) $("cmd").focus(); return; }
   $("cmd").value = command;
   $("notes").style.display = "none"; $("notes").textContent = "";
+  prepStarted = false; // main hands the prep history to this command
   setRunning(true);
-  setStatus("Live — screen dekh raha hu…", "work", "working");
+  setStatus("Live — watching your screen…", "work", "working");
   const r = await D.command({ command, model: $("model").value, speed });
   if (!r || !r.ok) { setRunning(false); setStatus((r && r.error) || "Venus Dive could not start.", "err", "ready"); }
 }
 $("go").onclick = () => dive();
 $("cmd").addEventListener("keydown", (e) => { if (e.key === "Enter") dive(); });
-$("stop").onclick = async () => { await D.stop(); setRunning(false); setStatus("Stopped.", "", "ready"); };
+$("stop").onclick = async () => { cancelPrepTimer(); prepStarted = false; await D.stop(); setRunning(false); setStatus("Stopped.", "", micLive ? "listening" : "ready"); };
 $("close").onclick = () => { stopMic(); D.close(); };
 $("yes").onclick = async () => { $("confirm").style.display = "none"; setStatus("Approved — continuing…", "work", "working"); await D.confirm(true); };
 $("no").onclick = async () => { $("confirm").style.display = "none"; await D.confirm(false); };
@@ -163,7 +165,37 @@ function heard(finalText, interimText) {
   t.textContent = "";
   if (finalText) t.append(document.createTextNode(finalText + " "));
   if (interimText) { const s = document.createElement("span"); s.className = "interim"; s.textContent = interimText; t.append(s); }
-  if (!finalText && !interimText) t.textContent = running ? "Sun raha hu — beech me bolo to disha badal dunga." : "Sun raha hu… bolo, kaam shuru kar dunga.";
+  if (!finalText && !interimText) t.textContent = running ? "Listening — speak to change direction." : "Listening… speak and I will start while you talk.";
+}
+// ---------- STREAMING PREP: start the safe part while the person is still speaking ----------
+// Interim words are debounced ~300ms, then sent to main, which runs at most one deterministic
+// safe open (known app/site, explicit address, or a stable web search) and dedupes per
+// utterance. Nothing that sends, deletes, pays, submits or types ever preps. A bare stop
+// phrase acts immediately, without waiting for the final transcript.
+let prepTimer = null, lastPrepSent = "", prepStarted = false;
+function cancelPrepTimer() { if (prepTimer) { clearTimeout(prepTimer); prepTimer = null; } }
+function isStopPhrase(text) {
+  const raw = String(text || "").trim().toLowerCase();
+  if (/^(stop|ruko|ruk jao|band karo|band kar|pause|cancel)\s*[,—-]/.test(raw)) return true;
+  const t = raw.replace(/[.,!?]/g, " ").replace(/\s+/g, " ").trim();
+  return /^(please )?(stop|ruko|ruk jao|rukjao|band karo|band kar|pause|cancel)( please| stop| now)?$/.test(t);
+}
+function onInterim(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return;
+  if (isStopPhrase(clean) && (running || prepStarted)) {
+    cancelPrepTimer(); lastPrepSent = ""; prepStarted = false;
+    void D.stop().then(() => { setRunning(false); setStatus("Stopped.", "", micLive ? "listening" : "ready"); });
+    return;
+  }
+  if (running) return; // prep is for the command being spoken; mid-task changes land on final
+  cancelPrepTimer();
+  prepTimer = setTimeout(() => {
+    prepTimer = null;
+    if (running || clean === lastPrepSent) return;
+    lastPrepSent = clean;
+    void D.prep(clean).then((r) => { if (r && r.prep) prepStarted = true; }).catch(() => {});
+  }, 300);
 }
 function voiceIntent(text) {
   const clean = text.trim();
@@ -172,11 +204,12 @@ function voiceIntent(text) {
   return running ? { kind: "redirect", text: clean } : { kind: "command", text: clean };
 }
 async function onFinalUtterance(text) {
+  cancelPrepTimer(); lastPrepSent = "";
   const intent = voiceIntent(text);
   if (intent.kind === "ignore") return;
-  if (intent.kind === "stop") { await D.stop(); setRunning(false); setStatus("Bolne par ruk gaya.", "", "listening"); return; }
+  if (intent.kind === "stop") { prepStarted = false; await D.stop(); setRunning(false); setStatus("Stopped.", "", "listening"); return; }
   if (intent.kind === "redirect") {
-    setStatus("Samajh gaya — disha badal raha hu: " + intent.text, "listen", "listening");
+    setStatus("Got it — changing direction: " + intent.text, "listen", "listening");
     await D.redirect(intent.text);
     return;
   }
@@ -194,7 +227,7 @@ function startMic() {
   $("mMic").textContent = "mic live";
   setState("listening");
   heard("", "");
-  setStatus(running ? "Live mic on — beech me bolkar disha badlo." : "Live mic on — bolo, kaam shuru kar dunga.", "listen", "listening");
+  setStatus(running ? "Live mic on — speak mid-task to change direction." : "Live mic on — speak and I will start while you talk.", "listen", "listening");
   spawnRecogniser();
 }
 function spawnRecogniser() {
@@ -212,7 +245,7 @@ function spawnRecogniser() {
       if (r.isFinal) { const t = r[0].transcript.trim(); if (t) { heard(t, ""); void onFinalUtterance(t); } }
       else interim += r[0].transcript;
     }
-    if (interim) heard("", interim);
+    if (interim) { heard("", interim); onInterim(interim); }
   };
   rec.onerror = (e) => {
     if (e && (e.error === "not-allowed" || e.error === "service-not-allowed")) {
@@ -227,6 +260,8 @@ function spawnRecogniser() {
 }
 function stopMic() {
   micLive = false;
+  cancelPrepTimer(); lastPrepSent = "";
+  if (!running && prepStarted) { prepStarted = false; $("stop").disabled = true; void D.prepClear().catch(() => {}); }
   $("mic").classList.remove("live");
   $("mMic").textContent = "mic off";
   $("heard").classList.remove("on");
@@ -246,10 +281,10 @@ $("help").innerHTML = isMac
     "<li><b>Accessibility</b> — same place, Accessibility → <b>AgenticVenus</b> on (to click and type).</li>" +
     "<li><b>Microphone</b> — Privacy &amp; Security → Microphone → <b>AgenticVenus</b> on (for the live mic).</li>" +
     "<li>Quit and reopen AgenticVenus, then press the Venus Dive shortcut.</li></ol>" +
-    "Screen video and mic audio are never stored. It always asks for approval before sending, deleting or paying."
+    "Screen video and mic audio are never stored. While you speak it may start the safe part early (opening an app, a site or a search); it always asks for approval before sending, deleting or paying."
   : "<b>Windows:</b> no special permission is needed to see and control the screen; Windows itself blocks administrator windows and the sign-in screen. " +
     "For the live mic, Windows asks for microphone permission the first time — choose <b>Allow</b> (Settings → Privacy → Microphone). " +
-    "Screen video and mic audio are never stored. It always asks for approval before sending, deleting or paying.";
+    "Screen video and mic audio are never stored. While you speak it may start the safe part early (opening an app, a site or a search); it always asks for approval before sending, deleting or paying.";
 $("helpBtn").onclick = () => { $("help").style.display = $("help").style.display === "block" ? "none" : "block"; };
 
 D.onEvent((ev) => {
@@ -257,17 +292,24 @@ D.onEvent((ev) => {
   if (ev.type === "telemetry") {
     if (ev.fps) $("mFps").textContent = ev.fps + " fps";
     if (ev.latencyMs != null) $("mLat").textContent = ev.latencyMs + " ms";
+    if (ev.prepMs != null) $("mPrep").textContent = "prep " + ev.prepMs + " ms";
     if (ev.model) $("mModel").textContent = ev.model;
     $("liveBadge").classList.add("on");
+  }
+  else if (ev.type === "prep") {
+    // Prep is not a dive: do not setRunning(true) or the final command could not start.
+    if (ev.latencyMs != null) $("mPrep").textContent = "prep " + ev.latencyMs + " ms";
+    if (ev.ok) { prepStarted = true; $("stop").disabled = false; setStatus(ev.text || "Started while you speak…", "listen", "listening"); }
+    else setStatus(ev.text || "Could not start that yet.", "err", "listening");
   }
   else if (ev.type === "status") {
     setRunning(true);
     const st = ev.state || "working";
     setStatus(ev.text || "Working…", st === "listening" ? "listen" : st === "approval" ? "approve" : "work", st);
   }
-  else if (ev.type === "done") { setRunning(false); setStatus(ev.text || "Done.", "ok", micLive ? "listening" : "ready"); }
-  else if (ev.type === "error") { setRunning(false); setStatus(ev.text || "Something went wrong. Try the other model.", "err", micLive ? "listening" : "ready"); if (ev.permission) $("help").style.display = "block"; }
-  else if (ev.type === "stopped") { setRunning(false); setStatus("Stopped.", "", micLive ? "listening" : "ready"); }
+  else if (ev.type === "done") { prepStarted = false; setRunning(false); setStatus(ev.text || "Done.", "ok", micLive ? "listening" : "ready"); }
+  else if (ev.type === "error") { prepStarted = false; setRunning(false); setStatus(ev.text || "Something went wrong. Try the other model.", "err", micLive ? "listening" : "ready"); if (ev.permission) $("help").style.display = "block"; }
+  else if (ev.type === "stopped") { prepStarted = false; setRunning(false); setStatus("Stopped.", "", micLive ? "listening" : "ready"); }
   else if (ev.type === "confirm") {
     $("confirmText").textContent = (ev.reasons || []).join(" ") + " Venus Dive is paused — nothing has happened yet.";
     $("confirm").style.display = "block";

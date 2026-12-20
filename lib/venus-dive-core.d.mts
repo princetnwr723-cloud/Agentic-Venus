@@ -10,6 +10,7 @@ export type DiveAction = {
   text?: string;
   key?: string;
   label?: string;
+  name?: string;
 };
 export type DiveStepValue = {
   command: string;
@@ -23,6 +24,8 @@ export type DiveStepValue = {
   step: number;
   stream: { live: boolean; frameSeq: number } | null;
   redirect: string | null;
+  platform: string;
+  provisional: boolean;
 };
 export type DiveStepResult = {
   status: DiveStatus;
@@ -32,6 +35,7 @@ export type DiveStepResult = {
   approval?: { reason: string; proposed: DiveAction[] };
   blockedReason?: string;
   parseError?: boolean;
+  provisional?: boolean;
 };
 
 export const DIVE_STATUSES: DiveStatus[];
@@ -53,6 +57,8 @@ export function buildDivePrompt(input: {
   screen?: { width: number; height: number } | null;
   step?: number;
   redirect?: string | null;
+  platform?: string;
+  provisional?: boolean;
 }): { system: string; user: string };
 export function parseDiveReply(text: string): DiveStepResult;
-export function applyDiveSafetyGate(result: DiveStepResult): DiveStepResult;
+export function applyDiveSafetyGate(result: DiveStepResult, opts?: { provisional?: boolean }): DiveStepResult;

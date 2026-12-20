@@ -105,7 +105,7 @@ fs.writeFileSync(
 `
 );
 
-// 5. the native scheduler: copy the Java files next to MainActivity and register the plugin
+// 5. the native scheduler: copy the Java files next to MainActivity and register the plugins
 const javaDir = path.join(main, "java", ...PKG.split("."));
 fs.mkdirSync(javaDir, { recursive: true });
 const srcDir = path.join(root, "native", "android");

@@ -17,6 +17,9 @@ const { spawn } = require("child_process");
 const { isSafeKey, normaliseKey, toScreenPoint } = require("./venus-dive");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Pause between actions in a batch so the app can react. 45ms is enough for focus/paint on
+// modern Windows/Mac and halves the old 90ms dead time; model steps still re-check the screen.
+const BATCH_GAP_MS = 45;
 
 // Well-known apps by friendly name -> what each OS calls them. Anything not here (and not an
 // https URL) is refused, so open_app can never launch an arbitrary binary or script.
@@ -122,8 +125,8 @@ function buildWinScript(action, point) {
   if (action.type === "click") {
     const down = action.button === "right" ? "0x0008" : "0x0002";
     const up = action.button === "right" ? "0x0010" : "0x0004";
-    const once = `[V.M]::mouse_event(${down},0,0,0,[System.IntPtr]::Zero); Start-Sleep -Milliseconds 40; [V.M]::mouse_event(${up},0,0,0,[System.IntPtr]::Zero)`;
-    return [WIN_MOUSE, `[V.M]::SetCursorPos(${int(point.x)},${int(point.y)}) | Out-Null; Start-Sleep -Milliseconds 60; ${once}${action.double ? "; Start-Sleep -Milliseconds 90; " + once : ""}`].join("\n");
+    const once = `[V.M]::mouse_event(${down},0,0,0,[System.IntPtr]::Zero); Start-Sleep -Milliseconds 20; [V.M]::mouse_event(${up},0,0,0,[System.IntPtr]::Zero)`;
+    return [WIN_MOUSE, `[V.M]::SetCursorPos(${int(point.x)},${int(point.y)}) | Out-Null; Start-Sleep -Milliseconds 25; ${once}${action.double ? "; Start-Sleep -Milliseconds 60; " + once : ""}`].join("\n");
   }
   if (action.type === "scroll") {
     const delta = Math.max(-20, Math.min(20, Math.round(action.dy || 0))) * -120; // wheel down = negative
@@ -207,7 +210,7 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
     return { ok: false, error: "Venus Dive works on Windows and Mac. This computer is not supported yet." };
   }
 
-  async function executeBatch(actions, { gapMs = 90, onAction } = {}) {
+  async function executeBatch(actions, { gapMs = BATCH_GAP_MS, onAction } = {}) {
     for (const action of actions || []) {
       if (stopped) return { ok: false, error: "Stopped.", stopped: true };
       if (interrupted) return { ok: false, error: "Redirected.", interrupted: true };
@@ -229,4 +232,4 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
   };
 }
 
-module.exports = { createExecutor, validateOpenTarget, validatePoint, buildMacArgs, buildWinScript, escapeSendKeys, winSendKeysFor, KNOWN_APPS };
+module.exports = { BATCH_GAP_MS, createExecutor, validateOpenTarget, validatePoint, buildMacArgs, buildWinScript, escapeSendKeys, winSendKeysFor, KNOWN_APPS };

@@ -52,7 +52,7 @@ const GROUPS: RowDef[][] = [
   [
     { label: "Notifications", icon: icon(Bell), words: "alerts sound push phone browser reply buddy", section: "notifications" },
     { label: "Appearance", icon: icon(Paintbrush), words: "theme dark light accent buddy size colour color", section: "appearance" },
-    { label: "Venus Dive", icon: <VenusDiveLogo size={27} />, words: "pc control voice live mic video windows mac overlay", action: "venus-dive" },
+    { label: "Venus Dive", icon: <VenusDiveLogo size={27} />, words: "pc computer control voice live mic video windows mac overlay", action: "venus-dive" },
     { label: "Meetings", icon: icon(Video), words: "meet zoom teams join notes transcript calendar", action: "meetings" },
   ],
   [

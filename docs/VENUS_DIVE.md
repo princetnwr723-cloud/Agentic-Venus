@@ -130,3 +130,36 @@ type blocked, Esc×2 / STOP hamesha.
 **Rating (design par, naapa test baki):** speed design 7.5 → **8.5**, bol kar kaam
 7.5 → **8.5**, polish 8 → **8.5**. Kul design rating ~**8/10** (Skydive 8.5 speed/polish
 me aage, hum Windows/keemat/model-azaadi me aage). Asli number Prince ke PC test ke baad.
+
+## 8. Streaming command + PC speed (20 Dec 2026)
+
+Prince ka order: Skydive ki tarah **command ke saath-saath kaam** — sentence
+khatam hone ka intezaar nahi, aur PC Venus Dive aur fast. (Mobile Venus Dive
+usi din try karke Prince ne hata diya — Venus Dive PC-only hai, Windows/Mac.)
+
+### Streaming command (PC)
+- Bolte hue interim transcript aata hai. ~300ms debounce ke baad **sirf safe,
+  reversible prep** shuru hota hai: naam liya app kholna, website kholna,
+  stable search chalana. Overlay me dikhta hai
+  "Started while you speak: Opening Chrome…".
+- Send / delete / pay / submit / password / unknown field me typing **kabhi**
+  interim par nahi hota. Final sentence par model loop chalta hai, history me
+  likha hota hai kya pehle khul chuka hai taaki repeat na ho; final command
+  prep se alag ho to final hi jeetega.
+- "Stop / ruko" interim par hi turant rukta hai. Kaam ke beech nayi command =
+  redirect, purani in-flight request cancel.
+- Sach: ye deterministic intent prep hai, Skydive jaisa raw-audio model nahi.
+  Jo shabd saaf naam lete hain wahi pehle khulta hai; tone/partial word se
+  andaza nahi lagta. Yahi safety trade aadhi sentence par kaam shuru karne ko
+  theek banata hai.
+- PC speed: Fast **10 fps** capture target, 1024px, JPEG q45, step interval
+  20ms, frame poll 20ms, action gap 45ms; Balanced 5 fps saaf frame. Overlay
+  measured fps / response ms / prep ms dikhata hai — target nahi, naapa number.
+  Fast me chhota text blur ho sakta hai, tab Balanced.
+- Page `/venus-dive` PC mockup dikhata hai; download Windows/Mac desktop app.
+  Current download v0.1.0 (8 Nov) hai, naya overlay next release me — page par
+  ye saaf likha hai.
+
+### Baki verification
+PC streaming Prince ke Windows/Mac par naapa test mange hai. Dawa tabhi jab
+number ho.

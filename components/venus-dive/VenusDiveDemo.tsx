@@ -1,21 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, CircleStop, Mail, Pause, Play } from "lucide-react";
+import { Check, CircleStop, Mail, Mic, Pause, Play } from "lucide-react";
 import VenusDiveLogo from "@/components/VenusDiveLogo";
 
 /**
- * Animated Venus Dive demo: a mock desktop window with the centre-top overlay
- * pill walking through command → annotation → approval → done. This is a
- * preview only — it never touches the visitor's computer. The real overlay
- * runs in the desktop app and calls /api/venus-dive/step.
+ * Animated Venus Dive demo — PC only (Windows / Mac desktop overlay).
+ * Mock desktop window with the centre-top overlay pill, live interim transcript (safe preparation starts while you are still speaking),
+ * approval card and STOP. Preview only — it never touches the visitor's
+ * computer. The real overlay runs in the desktop app and calls
+ * /api/venus-dive/step.
  */
 const PHASES = ["command", "working", "approval", "done"] as const;
-const PILL_TEXT: Record<(typeof PHASES)[number], string> = {
+type Phase = (typeof PHASES)[number];
+
+const PILL_TEXT: Record<Phase, string> = {
   command: "Reply to Priya: invoice paid, receipt attached",
   working: "Opening Priya's email and drafting your reply…",
   approval: "Ready to send — needs your approval",
   done: "Done — reply sent with your approval",
+};
+/** Interim (still-speaking) transcript shown while safe preparation runs. */
+const INTERIM: Record<Phase, string> = {
+  command: "\u201cReply to Priya, invoice paid, receipt attach—\u201d",
+  working: "\u201cReply to Priya, invoice paid, receipt attached.\u201d",
+  approval: "Command complete — waiting for your approval.",
+  done: "Done. Say the next command whenever you are ready.",
 };
 const MODELS = ["GPT-6.3 Astra", "Fable 5.2"] as const;
 
@@ -47,6 +57,10 @@ export default function VenusDiveDemo() {
 
   return (
     <div className="vd-demo">
+      <p className="vd-device-note">
+        On Windows and Mac, Venus Dive is a floating overlay that works in your real apps while you watch.
+      </p>
+
       <div className="vd-demo-bar">
         <span className="vd-demo-badge">Demo</span>
         <div className="vd-model-picker" role="group" aria-label="Recommended model">
@@ -72,7 +86,7 @@ export default function VenusDiveDemo() {
         </button>
       </div>
 
-      <div className="vd-window" role="img" aria-label={`Venus Dive demo: ${PILL_TEXT[current]}`}>
+      <div className="vd-window" role="img" aria-label={`Venus Dive demo on PC: ${PILL_TEXT[current]}`}>
         <div className="vd-win-top">
           <i /><i /><i />
           <span>Mail — Inbox</span>
@@ -124,13 +138,20 @@ export default function VenusDiveDemo() {
             {stopped && (
               <div className="vd-approve">
                 <b>Stopped.</b>
-                <p>One tap on STOP and Venus Dive lets go instantly. Your mouse is yours again.</p>
+                <p>One click on STOP and Venus Dive lets go instantly. Your mouse is yours again.</p>
                 <div>
                   <button type="button" className="vd-approve-yes" onClick={() => { setStopped(false); setPhase(0); }}>Run the demo again</button>
                 </div>
               </div>
             )}
           </div>
+        </div>
+
+        <div className="vd-transcript" aria-hidden="true">
+          <Mic size={16} />
+          <span key={current} className={current === "command" ? "interim" : ""}>
+            {stopped ? "Stopped." : INTERIM[current]}
+          </span>
         </div>
 
         <div className="vd-cursor" style={cursorPos} aria-hidden="true" />
@@ -149,7 +170,11 @@ export default function VenusDiveDemo() {
             />
           ))}
         </div>
-        <p>Demo — a preview of the overlay. On your PC, Venus Dive works in your real apps, and only after you approve.</p>
+        <p>
+          Demo — a preview of the overlay. Venus Dive starts safe preparation while you are still
+          speaking and completes the command when you finish; anything that sends, deletes or
+          pays still waits for your approval.
+        </p>
       </div>
     </div>
   );

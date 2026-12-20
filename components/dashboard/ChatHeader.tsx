@@ -7,6 +7,7 @@ import BotAvatar from "@/components/BotAvatar";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
+import { useRunStatus } from "@/lib/run-status";
 import type { AvatarColor } from "@/lib/bots";
 import { BUDDY_SIZES, openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
 
@@ -59,6 +60,12 @@ export default function ChatHeader({
   const router = useRouter();
   const shown = avatarFor(getActiveChat(), color);
   const working = busy || teamRunning;
+  const runLine = useRunStatus();
+  const statusLine = working ? (runLine || "is working") : "";
+  useEffect(() => {
+    document.documentElement.classList.toggle("run-status-on", Boolean(statusLine));
+    return () => document.documentElement.classList.remove("run-status-on");
+  }, [statusLine]);
 
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   useEffect(() => {
@@ -103,7 +110,10 @@ export default function ChatHeader({
           </button>
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
             <BotAvatar color={shown} size={buddyPx} working={working} />
-            <span className="vw-name">{name}</span>
+            <span className="vw-name">
+              <span className="vw-name-text">{name}</span>
+              {statusLine && <span className="vw-status" role="status" aria-live="polite">{statusLine}</span>}
+            </span>
           </button>
           <div className="vw-actions">
             <button type="button" onClick={onPc} aria-label={pcLabel} title={pcLabel} aria-pressed={pcOpen} className={`vw-orb press ${pcOpen ? "vw-orb-on" : ""}`}>

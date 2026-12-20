@@ -1864,9 +1864,9 @@ export default function DashboardPage() {
                         replyingAt={replyTo?.at ?? null}
                         agentColor={activeChat.agentColor}
                       />
-                      {/* the one run bar: a short generic line + timer, right under the last message (video / code / team runs and normal work all use it) */}
+                      {/* status publisher only: renders nothing; status shows solely under the buddy name in the header */}
                       {(activeWork || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={null} codeRun={null} teamRun={teamRun} />}
-                      {/* background agent: its run bar (plain words, timer, steps, Stop) and the cards (approve / question / secret / take over) also live HERE in the chat, never above the message box */}
+                      {/* background agent cards (approve / question / secret / take over) live in the chat; status itself is header-only */}
                       <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
                     </div>
                   </div>

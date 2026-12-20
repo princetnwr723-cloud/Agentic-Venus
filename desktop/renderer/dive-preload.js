@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld("venusDive", {
     speed: o && o.speed === "balanced" ? "balanced" : "fast",
   }),
   stop: () => ipcRenderer.invoke("dive:stop"),
+  // Streaming prep: interim speech text; main decides the one safe open (if any) and dedupes.
+  prep: (text) => ipcRenderer.invoke("dive:prep", String(text || "").slice(0, 500)),
+  prepClear: () => ipcRenderer.invoke("dive:prepClear"),
   // Live mic redirect while working: new spoken instruction, dive keeps running.
   redirect: (text) => ipcRenderer.invoke("dive:redirect", String(text || "").slice(0, 500)),
   close: () => ipcRenderer.invoke("dive:close"),

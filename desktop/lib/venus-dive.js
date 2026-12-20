@@ -19,12 +19,15 @@ const modelById = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
 
 // Speed first: Fast sends a smaller, lighter frame more often; Balanced trades a little speed
 // for a sharper picture when small text matters. intervalMs is the pause between loop steps.
+// Accuracy note: Fast's 1024px/q45 frame can blur tiny text and small icons — that is the
+// price of the speed; Balanced (1440px/q68) is the pick when small text matters.
 // Live stream: capture runs CONTINUOUSLY at captureFps whether or not a step is in flight, so
 // perception never waits for the model. Only changed frames are sent (frame-diff on top), and
-// only the LATEST frame is ever sent — a stale frame is dropped, never queued.
+// only the LATEST frame is ever sent — a stale frame is dropped, never queued. captureFps is
+// the target clock; the overlay telemetry reports the measured fps, which is lower on slow PCs.
 const SPEED_PROFILES = {
-  fast: { id: "fast", label: "Fast", frameWidth: 1152, jpegQuality: 50, intervalMs: 60, diffSampleWidth: 144, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 8, diffThreshold: 0.0015, staleFrameMs: 1800 },
-  balanced: { id: "balanced", label: "Balanced", frameWidth: 1440, jpegQuality: 68, intervalMs: 180, diffSampleWidth: 176, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 4, diffThreshold: 0.002, staleFrameMs: 3000 },
+  fast: { id: "fast", label: "Fast", frameWidth: 1024, jpegQuality: 45, intervalMs: 20, diffSampleWidth: 144, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 10, diffThreshold: 0.0015, staleFrameMs: 1200 },
+  balanced: { id: "balanced", label: "Balanced", frameWidth: 1440, jpegQuality: 68, intervalMs: 180, diffSampleWidth: 176, maxSteps: 80, stepTimeoutMs: 30000, captureFps: 5, diffThreshold: 0.002, staleFrameMs: 3000 },
 };
 const speedProfile = (id) => SPEED_PROFILES[id] || SPEED_PROFILES.fast;
 
@@ -270,6 +273,7 @@ function createFramePipeline(profile) {
 function createTelemetry(windowSize = 12) {
   const latencies = [];
   const captures = [];
+  let prepMs = null; // last streaming-prep execution time (interim words -> app/site open)
   return {
     noteCapture(now) {
       captures.push(now);
@@ -278,11 +282,14 @@ function createTelemetry(windowSize = 12) {
     noteLatency(ms) {
       if (Number.isFinite(ms) && ms >= 0) { latencies.push(ms); if (latencies.length > windowSize) latencies.shift(); }
     },
+    notePrep(ms) {
+      if (Number.isFinite(ms) && ms >= 0) prepMs = Math.round(ms);
+    },
     snapshot(now) {
       while (captures.length && now - captures[0] > 3000) captures.shift();
       const fps = captures.length > 1 ? Math.round(((captures.length - 1) / Math.max(1, now - captures[0])) * 10000) / 10 : 0;
       const latencyMs = latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null;
-      return { fps, latencyMs };
+      return { fps, latencyMs, prepMs };
     },
   };
 }
@@ -324,8 +331,190 @@ function voiceIntent(text, running) {
   return { kind: "command", text: clean };
 }
 
+// A bare stop phrase (interim or final): "stop", "ruko", "band karo", "stop, not that".
+// Word-boundary matched, so "stopwatch kholo" is a command, not a stop.
+function isStopCommand(text) {
+  const raw = String(text || "").trim().toLowerCase();
+  if (!raw) return false;
+  if (/^(stop|ruko|ruk jao|band karo|band kar|pause|cancel|रुको|बंद करो)\s*[,—-]/.test(raw)) return true;
+  const t = raw.replace(/[.,!?]/g, " ").replace(/\s+/g, " ").trim();
+  return /^(please )?(stop|ruko|ruk jao|rukjao|band karo|band kar|pause|cancel|रुको|बंद करो)( please| stop| now)?$/.test(t);
+}
+
+// ---- streaming prep (pure): start the safe part WHILE the person is still speaking ----
+// Interim speech-recognition text goes in; at most one prep comes out, and it is always a
+// single open_app action (known app, known site, explicit https/domain, or a web-search URL).
+// Prep NEVER sends, deletes, pays, submits, types, or touches a password/OTP field — those
+// still wait for the final command, the model, and the safety gate. Deterministic patterns
+// (English + Hinglish) only: unlike a raw-audio model this cannot guess intent it cannot see
+// in the words, which is exactly why it is safe to run on half-finished sentences.
+// doneKeys (Set or array) is the dedupe ledger for the current utterance: call again with the
+// same interim text and the NEXT not-yet-done prep is returned (open Chrome, then search).
+// One search per utterance: the query is still growing while speaking, so a second, longer
+// query must not open a second tab — the final command/model refine from the first results.
+const PREP_APPS = [
+  { name: "chrome", label: "Chrome", aliases: ["google chrome", "chrome"] },
+  { name: "safari", label: "Safari", aliases: ["safari"] },
+  { name: "edge", label: "Edge", aliases: ["microsoft edge", "edge"] },
+  { name: "firefox", label: "Firefox", aliases: ["firefox"] },
+  { name: "notepad", label: "Notepad", aliases: ["notepad"] },
+  { name: "textedit", label: "TextEdit", aliases: ["textedit", "text edit"] },
+  { name: "finder", label: "Finder", aliases: ["finder"] },
+  { name: "explorer", label: "File Explorer", aliases: ["file explorer", "explorer"] },
+  { name: "calculator", label: "Calculator", aliases: ["calculator", "calc"] },
+  { name: "mail", label: "Mail", aliases: ["mail app", "mail"] },
+  { name: "outlook", label: "Outlook", aliases: ["microsoft outlook", "outlook"] },
+  { name: "word", label: "Word", aliases: ["microsoft word", "word"] },
+  { name: "excel", label: "Excel", aliases: ["microsoft excel", "excel"] },
+  { name: "vscode", label: "VS Code", aliases: ["visual studio code", "vs code", "vscode"] },
+  { name: "terminal", label: "Terminal", aliases: ["terminal"] },
+  { name: "spotify", label: "Spotify", aliases: ["spotify"] },
+  { name: "whatsapp", label: "WhatsApp", aliases: ["whatsapp"] },
+  { name: "slack", label: "Slack", aliases: ["slack"] },
+  { name: "zoom", label: "Zoom", aliases: ["zoom"] },
+];
+const PREP_SITES = [
+  { label: "YouTube", url: "https://www.youtube.com", aliases: ["youtube"] },
+  { label: "Gmail", url: "https://mail.google.com", aliases: ["gmail"] },
+  { label: "Google", url: "https://www.google.com", aliases: ["google"] },
+  { label: "GitHub", url: "https://github.com", aliases: ["github"] },
+  { label: "Facebook", url: "https://www.facebook.com", aliases: ["facebook"] },
+  { label: "Instagram", url: "https://www.instagram.com", aliases: ["instagram"] },
+  { label: "LinkedIn", url: "https://www.linkedin.com", aliases: ["linkedin"] },
+  { label: "Amazon", url: "https://www.amazon.in", aliases: ["amazon"] },
+  { label: "Flipkart", url: "https://www.flipkart.com", aliases: ["flipkart"] },
+  { label: "Netflix", url: "https://www.netflix.com", aliases: ["netflix"] },
+  { label: "ChatGPT", url: "https://chatgpt.com", aliases: ["chatgpt", "chat gpt"] },
+  { label: "WhatsApp Web", url: "https://web.whatsapp.com", aliases: ["whatsapp web"] },
+];
+const PREP_OPEN_BEFORE = "(?:open(?: up)?|launch|start|run|visit|go to|kholo|khol do|chalao|chalu karo|खोलो)";
+const PREP_OPEN_AFTER = "(?:kholo|khol do|kholna|khol|chalao|chalu karo|open karo|open kar do|open karna|jao|chalo|खोलो)";
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Where does "<verb> <alias>" or "<alias> <verb>" occur? Returns index or -1.
+function prepAliasIndex(t, alias) {
+  const a = escapeRegExp(alias);
+  const before = new RegExp(`\\b${PREP_OPEN_BEFORE}\\s+(?:the\\s+|my\\s+)?${a}\\b`).exec(t);
+  if (before) return before.index;
+  const after = new RegExp(`\\b${a}\\s+(?:ko\\s+|pe\\s+|par\\s+|me\\s+|mein\\s+)?${PREP_OPEN_AFTER}\\b`).exec(t);
+  return after ? after.index : -1;
+}
+const PREP_UNSTABLE_END = new Set(["to", "for", "in", "on", "at", "of", "the", "a", "an", "and", "aur", "ka", "ki", "ke", "me", "mein", "par", "pe", "se", "with", "from", "near"]);
+function cleanPrepQuery(raw) {
+  let q = String(raw || "").trim().replace(/\s+/g, " ");
+  q = q.replace(/^(?:please\s+|zara\s+)/, "").replace(/\s+(?:please|na|now|jaldi|karo|kar do)$/, "");
+  // "open chrome and search ..." / "chrome me ..." prefixes are instructions, not query words.
+  q = q.replace(/^(?:open|launch|kholo)\s+\w+(?:\s+\w+)?\s+(?:and|aur)\s+/, "");
+  q = q.replace(/^(?:chrome|google|youtube|internet|web)\s+(?:me|mein|pe|par|on)\s+/, "");
+  q = q.replace(/\s+(?:on|in)\s+(?:google|chrome|youtube|the web|web)$/, "");
+  return q.trim();
+}
+function prepSearchCandidate(t) {
+  let query = null, explicit = false, index = -1;
+  let m = /\b(search for|search about|look up|lookup|google|search|find)\s+(.+)$/.exec(t);
+  if (m && !/^(karo|kar do|karna)\b/.test(m[2])) {
+    explicit = m[1] !== "find";
+    query = m[2]; index = m.index;
+  } else if ((m = /\b(?:search karo|search kar do|dhundho|dhoondho|dhundo|khojo|google karo|google kar do)\s+(.+)$/.exec(t))) {
+    explicit = true; query = m[1]; index = m.index;
+  } else if ((m = /^(.+?)\s+(?:search karo|search kar do|search karna|dhundho|dhoondho|dhundo|khojo|google karo|google kar do)\b/.exec(t))) {
+    explicit = true; query = m[1]; index = m.index;
+  }
+  if (query == null) return null;
+  query = cleanPrepQuery(query);
+  const words = query ? query.split(" ") : [];
+  // Still mid-phrase ("flights to…") or too short to be stable: wait for more words.
+  if (!words.length || PREP_UNSTABLE_END.has(words[words.length - 1])) return null;
+  if (words.length < 3 && !(explicit && words.length >= 2)) return null;
+  if (PREP_APPS.some((a) => a.aliases.includes(query)) || PREP_SITES.some((s) => s.aliases.includes(query))) return null;
+  const onYouTube = /\byoutube\b/.test(t);
+  const url = onYouTube
+    ? "https://www.youtube.com/results?search_query=" + encodeURIComponent(query)
+    : "https://www.google.com/search?q=" + encodeURIComponent(query);
+  return {
+    key: `search:${onYouTube ? "youtube" : "google"}:${query}`,
+    kind: "search", index, confidence: words.length >= 5 ? 0.92 : 0.85,
+    label: `Search: ${query}`, query,
+    status: `Started while you speak: Searching for “${query}”…`,
+    action: { type: "open_app", name: url, label: `Search: ${query}` },
+  };
+}
+function streamingPrep(text, doneKeys) {
+  const raw = String(text || "").trim().toLowerCase().slice(0, 500);
+  if (!raw || isStopCommand(raw)) return null;
+  // Secrets are never prepped on, and a negated/question command is not a command to start.
+  if (/\b(password|passwd|otp|cvv|pin code|card number|secret key|one time code)\b/.test(raw)) return null;
+  if (/\b(don't|dont|do not|never)\s+(open|launch|start|search|go)\b/.test(raw)) return null;
+  if (/\bmat\s+(kholo|kholna|chalao|search)\b/.test(raw) || /\b(kholo|open)\s+mat\b/.test(raw)) return null;
+  if (/^(how|kaise|kya|why|kyun)\b/.test(raw)) return null;
+  const done = doneKeys instanceof Set ? doneKeys : new Set(doneKeys || []);
+  const t = raw.replace(/[.,!?;:"'()]/g, " ").replace(/\s+/g, " ").trim();
+  const candidates = [];
+  for (const site of PREP_SITES) {
+    for (const alias of site.aliases) {
+      const index = prepAliasIndex(t, alias);
+      if (index >= 0) {
+        candidates.push({
+          key: `site:${site.label.toLowerCase()}`, kind: "site", index, confidence: 0.95,
+          label: site.label, status: `Started while you speak: Opening ${site.label}…`,
+          action: { type: "open_app", name: site.url, label: site.label },
+        });
+        break;
+      }
+    }
+  }
+  for (const app of PREP_APPS) {
+    // WhatsApp Web (site, above) wins over the WhatsApp app when "web" was said.
+    if (app.name === "whatsapp" && /\bwhatsapp web\b/.test(t)) continue;
+    for (const alias of app.aliases) {
+      const index = prepAliasIndex(t, alias);
+      if (index >= 0) {
+        candidates.push({
+          key: `app:${app.name}`, kind: "app", index, confidence: 0.95,
+          label: app.label, status: `Started while you speak: Opening ${app.label}…`,
+          action: { type: "open_app", name: app.name, label: app.label },
+        });
+        break;
+      }
+    }
+  }
+  // Explicit https / www / bare domain ("open example.com", "github.com kholo").
+  const urlMatch = /(https:\/\/[^\s]+|www\.[^\s]+|\b[a-z0-9][a-z0-9-]*\.(?:com|in|org|net|io|co|ai|dev|xyz|app|me|tv)(?:\.[a-z]{2})?(?:\/[^\s]*)?)/.exec(raw);
+  if (urlMatch) {
+    const explicitUrl = /^(https:\/\/|www\.)/.test(urlMatch[1]);
+    const hasOpenVerb = new RegExp(`\\b${PREP_OPEN_BEFORE}\\b|\\b${PREP_OPEN_AFTER}\\b`).test(t);
+    if (explicitUrl || hasOpenVerb) {
+      try {
+        const u = new URL(explicitUrl && urlMatch[1].startsWith("https://") ? urlMatch[1].replace(/[.,!?)]+$/, "") : "https://" + urlMatch[1].replace(/[.,!?)]+$/, ""));
+        const host = u.hostname.toLowerCase();
+        const local = host === "localhost" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+        if (u.protocol === "https:" && host.includes(".") && !u.username && !local) {
+          candidates.push({
+            key: `url:${host}${u.pathname === "/" ? "" : u.pathname}`, kind: "url",
+            index: urlMatch.index, confidence: 0.95, label: host,
+            status: `Started while you speak: Opening ${host}…`,
+            action: { type: "open_app", name: u.toString(), label: host },
+          });
+        }
+      } catch { /* not a usable address: no prep */ }
+    }
+  }
+  const search = prepSearchCandidate(t);
+  if (search) candidates.push(search);
+  const fresh = candidates.filter((c) => !done.has(c.key)
+    && !(c.kind === "search" && [...done].some((k) => String(k).startsWith("search:")))
+    // A site and its own domain are the same prep ("open youtube.com").
+    && !(c.kind === "url" && candidates.some((o) => o.kind === "site" && o.action.name.includes(c.label))));
+  fresh.sort((a, b) => a.index - b.index || b.confidence - a.confidence);
+  if (!fresh.length) return null;
+  const { index, ...prep } = fresh[0];
+  return prep;
+}
+
 // The JSON body for POST /api/venus-dive/step (backend built separately; this is the contract).
-function buildStepRequest({ command, model, speed, step, frame, display, history, stream, redirect }) {
+// prepHistory lists what streaming prep already opened while the person was speaking, so the
+// model continues from there instead of repeating it (and follows the final command if the
+// finished sentence contradicts the prep).
+function buildStepRequest({ command, model, speed, step, frame, display, history, stream, redirect, prepHistory }) {
   return {
     command: String(command || "").slice(0, 2000),
     model: modelById(model).id,
@@ -344,6 +533,12 @@ function buildStepRequest({ command, model, speed, step, frame, display, history
       changedRatio: Number.isFinite(stream.changedRatio) ? stream.changedRatio : null,
     } : null,
     redirect: redirect ? String(redirect).slice(0, 500) : null,
+    prepHistory: (Array.isArray(prepHistory) ? prepHistory : []).slice(-6).map((p) => (typeof p === "string"
+      ? { label: p.slice(0, 160) }
+      : {
+        key: str(p && p.key, 200), kind: str(p && p.kind, 20), label: str(p && p.label, 160),
+        action: str(p && (p.actionName || (p.action && p.action.name)), 300),
+      })),
   };
 }
 
@@ -353,5 +548,6 @@ module.exports = {
   clampCoord, toScreenPoint, parseActions, safetyGate, RISKY_WORDS,
   frameDiff, batchActions, buildStepRequest,
   createFramePipeline, createTelemetry, MIC_STATES, micTransition,
-  INTERRUPT_WORDS, isInterruptCommand, voiceIntent,
+  INTERRUPT_WORDS, isInterruptCommand, voiceIntent, isStopCommand,
+  streamingPrep, PREP_APPS, PREP_SITES,
 };

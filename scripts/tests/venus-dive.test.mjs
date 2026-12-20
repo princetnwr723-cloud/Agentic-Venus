@@ -249,3 +249,102 @@ test("executor interrupt halts the batch but is not a full stop", async () => {
   const ok = await ex.executeBatch([{ type: "wait", ms: 1 }]);
   assert.equal(ok.ok, true);
 });
+
+test("speed profiles: Fast 10fps lighter frame, Balanced 5fps sharper frame", () => {
+  const f = core.SPEED_PROFILES.fast, b = core.SPEED_PROFILES.balanced;
+  assert.deepEqual(
+    { fps: f.captureFps, w: f.frameWidth, q: f.jpegQuality, stale: f.staleFrameMs },
+    { fps: 10, w: 1024, q: 45, stale: 1200 },
+  );
+  assert.ok(f.intervalMs >= 0 && f.intervalMs <= 30, `fast interval ${f.intervalMs}`);
+  assert.equal(b.captureFps, 5);
+  assert.ok(b.frameWidth > f.frameWidth && b.jpegQuality > f.jpegQuality); // accuracy trade-off stays
+});
+
+test("streaming prep: safe opens from interim speech, English and Hinglish", () => {
+  const chrome = core.streamingPrep("open chrome");
+  assert.equal(chrome.key, "app:chrome");
+  assert.equal(chrome.action.type, "open_app");
+  assert.equal(chrome.status, "Started while you speak: Opening Chrome…");
+  assert.ok(chrome.confidence >= 0.9);
+  assert.equal(core.streamingPrep("chrome kholo").key, "app:chrome");
+  assert.equal(core.streamingPrep("youtube kholo").action.name, "https://www.youtube.com");
+  assert.equal(core.streamingPrep("open whatsapp web").action.name, "https://web.whatsapp.com");
+  assert.equal(core.streamingPrep("open example.com").action.name, "https://example.com/");
+  assert.equal(core.streamingPrep("github.com kholo").label, "github.com");
+  // Opening the app is safe prep even when the rest of the sentence is a gated step.
+  assert.equal(core.streamingPrep("open mail and send the invoice").key, "app:mail");
+});
+
+test("streaming prep: web search only once the query is stable enough", () => {
+  assert.equal(core.streamingPrep("search for flights"), null); // too short, still growing
+  assert.equal(core.streamingPrep("search for flights to"), null); // mid-phrase ending
+  const s = core.streamingPrep("search for flights to delhi");
+  assert.equal(s.kind, "search");
+  assert.equal(s.action.name, "https://www.google.com/search?q=flights%20to%20delhi");
+  assert.equal(core.streamingPrep("google flights delhi").kind, "search"); // explicit: 2 words enough
+  assert.equal(core.streamingPrep("flights to delhi search karo").query, "flights to delhi");
+  assert.equal(core.streamingPrep("chrome me flights to delhi dhundho").query, "flights to delhi");
+  const yt = core.streamingPrep("open youtube and search lofi beats music", new Set(["site:youtube"]));
+  assert.match(yt.action.name, /^https:\/\/www\.youtube\.com\/results\?search_query=/);
+});
+
+test("streaming prep: never preps send/delete/pay/submit/password or negations", () => {
+  for (const text of [
+    "send the email now", "delete this file", "pay the bill", "submit the form",
+    "type my password", "enter the otp", "don't open chrome", "chrome mat kholo",
+    "how to open chrome", "stop", "close chrome", "open the payment page and pay",
+  ]) assert.equal(core.streamingPrep(text), null, text);
+  // Every prep that does fire is a single open_app the safety gate lets through.
+  for (const text of ["open chrome", "search for flights to delhi", "youtube kholo"]) {
+    const prep = core.streamingPrep(text);
+    assert.equal(prep.action.type, "open_app");
+    assert.equal(core.safetyGate([prep.action], text).needsConfirm, false);
+  }
+});
+
+test("streaming prep: dedupe ledger returns the next prep, one search per utterance", () => {
+  const done = new Set();
+  const text = "open chrome and search for flights to delhi";
+  const first = core.streamingPrep(text, done); done.add(first.key);
+  const second = core.streamingPrep(text, done); done.add(second.key);
+  assert.deepEqual([first.key, second.kind], ["app:chrome", "search"]);
+  assert.equal(core.streamingPrep(text, done), null);
+  // The query growing longer must not open a second search tab.
+  assert.equal(core.streamingPrep("open chrome and search for flights to delhi tomorrow morning", done), null);
+  assert.equal(core.streamingPrep("open chrome", ["app:chrome"]), null); // array ledger works too
+});
+
+test("stop phrases act on interim; lookalikes do not", () => {
+  for (const t of ["stop", "ruko", "band karo", "stop, not that", "please stop"]) assert.equal(core.isStopCommand(t), true, t);
+  for (const t of ["stopwatch kholo", "open chrome", ""]) assert.equal(core.isStopCommand(t), false, t);
+});
+
+test("step request carries prepHistory so the model does not repeat prep", () => {
+  const body = core.buildStepRequest({
+    command: "open chrome and search for flights to delhi", model: "fable-5.2", speed: "fast", step: 0,
+    frame: { width: 1024, height: 576, data: "abc" },
+    display: { width: 1920, height: 1080, scaleFactor: 1 },
+    history: [], prepHistory: [{ key: "app:chrome", kind: "app", label: "Chrome", actionName: "chrome", at: 1, latencyMs: 120 }],
+  });
+  assert.deepEqual(body.prepHistory, [{ key: "app:chrome", kind: "app", label: "Chrome", action: "chrome" }]);
+  assert.deepEqual(core.buildStepRequest({ command: "x" }).prepHistory, []);
+});
+
+test("telemetry reports prep latency alongside measured fps/latency", () => {
+  const t = core.createTelemetry();
+  t.noteCapture(0); t.noteCapture(100); t.noteLatency(700); t.notePrep(132.6);
+  const snap = t.snapshot(100);
+  assert.equal(snap.prepMs, 133);
+  assert.equal(snap.latencyMs, 700);
+  assert.ok(snap.fps > 0);
+});
+
+test("executor speed: 45ms batch gap and reduced Windows click sleeps", () => {
+  assert.equal(exec.BATCH_GAP_MS, 45);
+  const click = exec.buildWinScript({ type: "click", x: 10, y: 10, button: "left", double: true }, { x: 10, y: 10 });
+  assert.match(click, /Start-Sleep -Milliseconds 25/); // cursor settle
+  assert.match(click, /Start-Sleep -Milliseconds 20/); // button hold
+  assert.match(click, /Start-Sleep -Milliseconds 60/); // double-click gap
+  assert.doesNotMatch(click, /Start-Sleep -Milliseconds (90|40)\b/);
+});

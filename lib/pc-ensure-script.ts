@@ -122,7 +122,7 @@ ALIAS["opencv"] = "opencv-python-headless"; ALIAS["cv2"] = "opencv-python-headle
 // what a task usually needs: asked for in the background while the model is still thinking
 const HINTS = [
   [/\b(video|mp4|mov|mkv|webm|trim|clip|subtitle|subtitles|gif|thumbnail|frames?|audio|mp3|wav|waveform)\b/i, ["ffmpeg"]],
-  [/\b(youtube|yt-dlp|download (?:the |a )?video|tiktok video|instagram reel)\b/i, ["yt-dlp", "ffmpeg"]],
+  [/\b(yt-dlp|download (?:the |a )?(?:youtube |tiktok |instagram )?(?:video|reel|audio|mp3)|youtube (?:video )?(?:download|mp3)|tiktok video download|instagram reel download)\b/i, ["yt-dlp", "ffmpeg"]],
   [/\b(latex|\.tex|beamer|overleaf)\b/i, ["latex"]],
   [/\b(ocr|scanned|scan(?:s)? to text|image to text)\b/i, ["tesseract", "poppler"]],
   [/\b(transcribe|transcription|speech[- ]to[- ]text|whisper)\b/i, ["faster-whisper", "ffmpeg"]],
@@ -222,6 +222,11 @@ export function restoreWanted(names) {
 export function suggestTools(task) {
   const out = [];
   const t = String(task || "");
+  // FAST PATH: a simple lookup (subscriber/follower count, price, "how many", checking a page)
+  // is answered in the browser/search directly - never install tools for it.
+  const lookup = /\b(subscribers?|followers?|views?|price|cost|how many|how much|count|rating|score|check|checking|tell me|what is|who is|latest|current)\b/i.test(t);
+  const heavy = /\b(download|convert|edit|trim|merge|compress|resize|transcribe|install|build|compile|script|code|csv|excel|pdf|zip)\b/i.test(t);
+  if (lookup && !heavy) return [];
   for (const h of HINTS) if (h[0].test(t)) for (const n of h[1]) if (out.indexOf(n) < 0) out.push(n);
   return out.filter((n) => { const e = REG[n]; return !have(checkFor(e || null, n)); }).slice(0, 6);
 }

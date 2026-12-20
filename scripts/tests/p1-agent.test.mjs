@@ -50,6 +50,12 @@ test("self-check: hard claims (numbers/URLs) are checked against the observation
   // small plain counts are not hard claims; numbers inside URLs are not double-counted
   assert.deepEqual(pure.hardClaims("found 3 options at https://x.example/p12345").nums, []);
   assert.deepEqual(pure.claimCheck("Done, no figures here.", "").unsupported, []);
+
+  // scaled counts: page said 531M / 31.5M, summary says 531 million - same fact, no self-check loop
+  const yt = "MrBeast 531M subscribers. Sourav Joshi 31.5M subscribers.";
+  assert.deepEqual(pure.claimCheck("MrBeast has 531 million subscribers and Sourav Joshi 31.5 million.", yt).unsupported, []);
+  assert.deepEqual(pure.claimCheck("MrBeast: 531,000,000 subscribers.", yt).unsupported, []);
+  assert.ok(pure.claimCheck("MrBeast has 999 million subscribers.", yt).unsupported.length > 0);
 });
 
 test("checkpoint shape + resume seed: continue, do not redo", () => {

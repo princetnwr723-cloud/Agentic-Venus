@@ -22,8 +22,8 @@ test("no fixed 4 second page wait remains in browser actions", () => {
   assert.doesNotMatch(server, /await sleep\(4000\)/);
 });
 test("Venus Dive fast profile is 8 fps with a smaller frame", () => {
-  assert.match(dive, /captureFps: 8/);
-  assert.match(dive, /frameWidth: 1152/);
+  assert.match(dive, /captureFps: 10/);
+  assert.match(dive, /frameWidth: 1024/);
 });
 test("Venus Dive overlay copy is English", () => {
   assert.doesNotMatch(diveHtml, /kholo|dabao|nahi hai|ke liye|dobara/);
