@@ -16,11 +16,11 @@ export async function POST(req: Request) {
     if (!sandboxId || !uid || !chatId) {
       return NextResponse.json({ error: "sandboxId, uid and chatId are required." }, { status: 400 });
     }
-    const [path] = await Promise.all([
+    const [path, profileSaved] = await Promise.all([
       backupComputerState(apiKey, sandboxId, uid, chatId),
       backupBrowserProfile(apiKey, sandboxId, uid, chatId).catch(() => false), // encrypted logins / extensions; never blocks the main backup
     ]);
-    return NextResponse.json({ ok: true, path, savedAt: Date.now() });
+    return NextResponse.json({ ok: true, path, profileSaved, savedAt: Date.now() });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Computer backup failed." }, { status: requestStatus(err) });
   }

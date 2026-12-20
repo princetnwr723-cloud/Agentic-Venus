@@ -219,7 +219,7 @@ test("report adds up runs by model and day", () => {
 
 // ---------- HITL ----------
 test("four HITL tools exist with schemas", () => {
-  assert.deepEqual(HITL_TOOLS.map((t) => t.name), ["ask_user", "request_approval", "request_secret", "request_takeover"]);
+  assert.deepEqual(HITL_TOOLS.map((t) => t.name), ["ask_user", "request_approval", "request_secret", "request_login", "request_takeover"]);
   assert.ok(isHitlName("ask_user"));
   assert.ok(!isHitlName("plan.set"));
 });
@@ -228,7 +228,11 @@ test("pending cards are built clean and expire", () => {
   assert.equal(p.kind, "ask_user");
   assert.equal(p.question, "Which one?");
   assert.deepEqual(p.options, ["A", "B", "C", "D", "E"]);
-  assert.equal(p.expiresAt, 1000 + 24 * 3600_000);
+  assert.equal(p.expiresAt, 1000 + 24 * 3600_000); // ordinary cards: 24 hours
+  const login = pendingFromHitl({ id: "c9", name: "request_login", input: { site: "X", fields: ["username", "password"] } }, 1000);
+  assert.equal(login.expiresAt, 1000 + 30 * 60_000); // a login card expires with its countdown, not in 24 hours
+  const otp = pendingFromHitl({ id: "c10", name: "request_login", input: { site: "X", fields: ["otp"] } }, 1000);
+  assert.equal(otp.expiresAt, 1000 + 5 * 60_000); // a one-time code card: 5 minutes
   const s = pendingFromHitl({ id: "c2", name: "request_secret", input: { name: "Stripe Key!!", reason: "pay" } }, 1);
   assert.equal(s.secretName, "stripe_key");
   assert.equal(safeSecretName("  A/B c "), "a_b_c");
@@ -242,7 +246,7 @@ test("replies become tool results, secrets never contain the value", () => {
   const app = pendingFromApproval({ id: "c", name: "mail.send", input: {} }, "s", 1, false);
   assert.equal(resultFromReply(app, { action: "approve" }).isError, false);
   assert.equal(resultFromReply(app, { action: "deny", note: "no" }).isError, true);
-  assert.match(resultFromReply(app, { action: "timeout" }).content, /24 hours/);
+  assert.match(resultFromReply(app, { action: "timeout" }).content, /did not answer in time/);
   const sec = pendingFromHitl({ id: "c", name: "request_secret", input: { name: "k", reason: "r" } }, 1);
   const r = resultFromReply(sec, { action: "secret", name: "agent.chat.k" });
   assert.match(r.content, /vault:agent\.chat\.k/);

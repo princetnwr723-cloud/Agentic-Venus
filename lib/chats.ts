@@ -1,5 +1,5 @@
 import {
-  collection, addDoc, doc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, serverTimestamp, arrayUnion, type Timestamp,
+  collection, addDoc, doc, getDoc, getDocs, updateDoc, deleteDoc, query, orderBy, runTransaction, serverTimestamp, arrayUnion, type Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import type { AvatarColor } from "@/lib/bots";
@@ -86,6 +86,42 @@ export async function appendChatMessages(uid: string, chatId: string, msgs: Chat
 
 export async function updateChatMessages(uid: string, chatId: string, messages: ChatMessage[]) {
   await updateDoc(doc(db, "users", uid, "chats", chatId), { messages });
+}
+
+/**
+ * Set (or clear) the reaction on ONE message, in a transaction over the freshest copy of the chat.
+ * Writing back the whole array this screen happens to hold would erase a message the server (or
+ * another tab) appended in the meantime. Only the first message with that time is touched, so a
+ * legacy pair stamped in the same millisecond does not both get the reaction.
+ */
+export async function reactToMessage(uid: string, chatId: string, at: number, reaction: string | undefined): Promise<boolean> {
+  const ref = doc(db, "users", uid, "chats", chatId);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return false;
+    const messages = ((snap.data() as { messages?: ChatMessage[] }).messages ?? []).slice();
+    const i = messages.findIndex((m) => m.at === at);
+    if (i < 0) return false;
+    const copy = { ...messages[i] };
+    if (reaction) copy.reaction = reaction; else delete copy.reaction;
+    messages[i] = copy;
+    tx.update(ref, { messages });
+    return true;
+  });
+}
+
+/** Delete one conversation (its messages + its tab) over the freshest chat, in one transaction. */
+export async function deleteChatThread(uid: string, chatId: string, threadId: string): Promise<{ messages: ChatMessage[]; threads: ThreadMeta[] } | null> {
+  const ref = doc(db, "users", uid, "chats", chatId);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data() as { messages?: ChatMessage[]; threads?: ThreadMeta[] };
+    const messages = (data.messages ?? []).filter((m) => m.thread !== threadId);
+    const threads = (data.threads ?? []).filter((t) => t.id !== threadId);
+    tx.update(ref, { messages, threads });
+    return { messages, threads };
+  });
 }
 
 export async function updateChatThreads(uid: string, chatId: string, threads: ThreadMeta[]) {

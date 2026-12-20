@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { connect, exec } from "@/lib/e2b-server";
+import { connect, exec, sandboxPaused } from "@/lib/e2b-server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import { readBody, requestStatus } from "@/lib/request";
@@ -50,18 +50,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    // The tab strip polls "list" every few seconds. That poll must neither wake a paused
+    // browser nor reset its idle clock, or the browser could never auto-pause while the
+    // panel is open and would burn credits forever.
+    if (action === "list" || action === "screen") {
+      if (await sandboxPaused(apiKey, sandboxId)) {
+        return NextResponse.json(action === "list" ? { tabs: [], down: true, paused: true } : { w: 0, h: 0, paused: true });
+      }
+      const sb = await connect(apiKey, sandboxId, { keepTimeout: true });
+      if (action === "list") return NextResponse.json(await listTabs(sb));
+      const r = await exec(sb, "DISPLAY=:0 xdotool getdisplaygeometry", 8_000).catch(() => null);
+      const [w, h] = (r?.stdout ?? "").trim().split(/\s+/).map(Number);
+      return NextResponse.json({ w: w || 0, h: h || 0 });
+    }
+
     const sb = await connect(apiKey, sandboxId);
     switch (action) {
-      case "list":
-        return NextResponse.json(await listTabs(sb));
       case "new": {
         const url = typeof b.url === "string" && b.url.trim() ? addressFromInput(b.url) : undefined;
         return NextResponse.json({ ok: true, id: await newTab(sb, url) });
-      }
-      case "screen": {
-        const r = await exec(sb, "DISPLAY=:0 xdotool getdisplaygeometry", 8_000).catch(() => null);
-        const [w, h] = (r?.stdout ?? "").trim().split(/\s+/).map(Number);
-        return NextResponse.json({ w: w || 0, h: h || 0 });
       }
       case "activate":
         await activateTab(sb, id);

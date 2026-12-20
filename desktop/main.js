@@ -12,7 +12,7 @@ const { inspect } = require("./lib/host");
 const loopback = require("./lib/loopback");
 const agents = require("./lib/cli-agents");
 const diveCore = require("./lib/venus-dive");
-const { createExecutor } = require("./lib/dive-executor");
+const { createExecutor, validateOpenTarget } = require("./lib/dive-executor");
 
 const APP_URL = String(process.env.VENUS_APP_URL || cfg.appUrl).replace(/\/+$/, "");
 const API_KEY = process.env.VENUS_FIREBASE_API_KEY || cfg.firebaseApiKey;
@@ -180,10 +180,11 @@ function redirectDive(text) {
 // itself still requires sign-in. Prep never runs while a dive is working (it would race the
 // action batch on screen) — a mid-task redirect still goes through the final utterance.
 function prepDive(text) {
+  const generation = dive.prepGeneration; // captured at enqueue: queued prep from before STOP/final must not run after it
   const run = async () => {
+    if (generation !== dive.prepGeneration) return { ok: true, prep: null, skipped: "stopped" };
     if (dive.running) return { ok: true, prep: null, skipped: "running" };
     if (dive.prepHistory.length && Date.now() - dive.prepHistory[dive.prepHistory.length - 1].at > PREP_TTL_MS) clearPrep();
-    const generation = dive.prepGeneration;
     const prep = diveCore.streamingPrep(String(text || "").slice(0, 500), dive.prepKeys);
     if (!prep) return { ok: true, prep: null };
     if (diveCore.safetyGate([prep.action], "").needsConfirm) return { ok: true, prep: null };
@@ -216,6 +217,7 @@ function takePrepHistory() {
   const fresh = dive.prepHistory.filter((e) => Date.now() - e.at <= PREP_TTL_MS);
   dive.prepHistory = [];
   dive.prepKeys = new Set();
+  dive.prepGeneration += 1; // interim prep still queued belongs to the finished utterance
   return fresh;
 }
 function closeDive() {
@@ -224,6 +226,7 @@ function closeDive() {
 }
 
 function askDiveConfirm(reasons) {
+  if (dive.confirmResolve) { const old = dive.confirmResolve; dive.confirmResolve = null; old(false); }
   sendDive({ type: "confirm", reasons });
   return new Promise((resolve) => {
     const timer = setTimeout(() => { dive.confirmResolve = null; resolve(false); }, 90000);
@@ -293,6 +296,7 @@ async function runDive({ command, model, speed, prepHistory }) {
   const telemetry = diveCore.createTelemetry();
   if (prep.length) telemetry.notePrep(prep[prep.length - 1].latencyMs);
   let latestFrame = null;      // newest captured frame (jpeg + sample), replaced continuously
+  let newestFrame = null;      // newest capture even when unchanged (verification look)
   let prevSample = null;
   let captureAlive = true;
   let captureFailures = 0;
@@ -312,8 +316,10 @@ async function runDive({ command, model, speed, prepHistory }) {
         if (prevSample) ratio = diveCore.frameDiff(prevSample, frame.sampleBitmap, frame.sampleWidth, frame.sampleHeight, { threshold: profile.diffThreshold }).ratio;
         prevSample = frame.sampleBitmap;
         const force = Boolean(dive.redirectText);
+        if (!captureAlive || dive.stopFlag) break;
         const offered = pipeline.offer(started, ratio, force);
-        if (offered.accepted) latestFrame = { ...frame, seq: offered.seq, capturedAt: started, changedRatio: ratio };
+        newestFrame = { ...frame, seq: offered.seq, capturedAt: started, changedRatio: ratio };
+        if (offered.accepted) latestFrame = newestFrame;
         telemetry.noteCapture(started);
         if (started - lastTelemetryAt > 700) {
           lastTelemetryAt = started;
@@ -335,17 +341,21 @@ async function runDive({ command, model, speed, prepHistory }) {
   })();
 
   const waitForFrame = async (forceFresh) => {
-    // Wait until the pipeline has a sendable frame. After actions run, the screen needs a
-    // beat to react; a redirect forces the very next capture through.
+    // Prefer a changed frame, but an unchanged screen is also an answer (the click did
+    // nothing): after a short settle, send the newest capture instead of waiting 12 s.
+    const settleMs = profile.id === "fast" ? 350 : 700;
+    const startedAt = Date.now();
     for (let i = 0; i < 600; i++) {
       if (dive.stopFlag) return null;
       const taken = pipeline.take(Date.now());
       if (taken && !taken.stale && latestFrame && latestFrame.seq === taken.seq) return { meta: taken, frame: latestFrame };
       if (taken && taken.stale) continue; // dropped; a fresher capture is already coming
-      if (forceFresh && latestFrame) return { meta: { seq: latestFrame.seq, capturedAt: latestFrame.capturedAt, changedRatio: latestFrame.changedRatio }, frame: latestFrame };
+      if ((forceFresh || Date.now() - startedAt > settleMs) && newestFrame) {
+        return { meta: { seq: newestFrame.seq, capturedAt: newestFrame.capturedAt, changedRatio: newestFrame.changedRatio }, frame: newestFrame };
+      }
       await diveSleep(20); // poll fast: a fresh frame should never wait on our sleep
     }
-    return latestFrame ? { meta: { seq: latestFrame.seq, capturedAt: latestFrame.capturedAt, changedRatio: null }, frame: latestFrame } : null;
+    return newestFrame ? { meta: { seq: newestFrame.seq, capturedAt: newestFrame.capturedAt, changedRatio: null }, frame: newestFrame } : null;
   };
 
   try {
@@ -359,9 +369,10 @@ async function runDive({ command, model, speed, prepHistory }) {
         history.push({ step, actions: ["redirect:" + redirect.slice(0, 80)] });
         if (dive.executor) dive.executor.clearInterrupt();
       }
-      const got = await waitForFrame(step === 0 || Boolean(redirect));
-      if (!got || dive.stopFlag) { if (dive.stopFlag) sendDive({ type: "stopped" }); return { ok: true }; }
       const generation = dive.generation;
+      const got = await waitForFrame(step === 0 || Boolean(redirect));
+      if (!got || dive.stopFlag) { if (dive.stopFlag) sendDive({ type: "stopped" }); else sendDive({ type: "error", text: "Venus Dive could not capture the screen. Check the Screen Recording permission (Mac) and try again." }); return { ok: true }; }
+      if (generation !== dive.generation) { step -= 1; continue; } // redirected while waiting: never act on the old plan
       sendDive({ type: "status", text: step === 0 ? "Looking at your screen…" : "Checking the result…", state: "working" });
       let reply = null;
       // Pipelined request with reconnect: network drops retry with backoff; a voice redirect
@@ -407,18 +418,33 @@ async function runDive({ command, model, speed, prepHistory }) {
       if (!reply) continue; // redirected mid-request: next loop uses the new instruction
       if (generation !== dive.generation) continue; // stale reply after redirect: never act on it
       const parsed = diveCore.parseActions(reply);
-      if (parsed.say) sendDive({ type: "status", text: parsed.say, state: "working" });
-      if (!parsed.actions.length) {
-        if (parsed.done) { sendDive({ type: "done", text: parsed.summary || "Done." }); return { ok: true }; }
-        sendDive({ type: "error", text: "The model sent a step Venus Dive could not use. Try the other model." });
+      if (parsed.done) { sendDive({ type: "done", text: parsed.summary || parsed.say || "Done." }); return { ok: true }; }
+      if (parsed.status === "blocked" || parsed.status === "stuck") {
+        sendDive({ type: "error", text: parsed.say || "Venus Dive is stuck. Try the other model." });
         return { ok: true };
+      }
+      // No partial batches: one unusable action stops the whole step before anything runs.
+      const unusable = parsed.errors.length > 0
+        || parsed.actions.some((a) => a.type === "drag" && process.platform === "darwin")
+        || parsed.actions.some((a) => a.type === "open_app" && !validateOpenTarget(a.name, process.platform).ok);
+      if (unusable || !parsed.actions.length) {
+        sendDive({ type: "error", text: "The model sent a step Venus Dive could not use safely. Try the other model." });
+        return { ok: true };
+      }
+      if (parsed.say) sendDive({ type: "status", text: parsed.say, state: parsed.needsApproval ? "approval" : "working" });
+      let stepApproved = false;
+      if (parsed.needsApproval) {
+        const approved = await askDiveConfirm([parsed.approvalReason || "This step needs your approval before it happens."]);
+        if (generation !== dive.generation) continue;
+        if (!approved || dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
+        stepApproved = true; // the batch gate below must not ask a second time for the same step
       }
       history.push({ step, actions: parsed.actions.map((a) => a.type + (a.label ? ":" + a.label : "")) });
       for (const batch of diveCore.batchActions(parsed.actions, text)) {
         if (dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
         if (generation !== dive.generation) break; // voice redirect mid-batch
         const gate = diveCore.safetyGate(batch, text);
-        if (gate.needsConfirm) {
+        if (gate.needsConfirm && !stepApproved) {
           sendDive({ type: "status", text: "Paused for your OK.", state: "approval" });
           const approved = await askDiveConfirm(gate.reasons);
           if (generation !== dive.generation) break;
@@ -452,6 +478,7 @@ async function runDive({ command, model, speed, prepHistory }) {
     dive.abortCtrl = null;
     void captureLoop.catch(() => {});
   }
+  // (one run at a time is enforced by dive.running + the IPC guard below)
 }
 
 // Ctrl+Space on Windows; Cmd+Space on Mac (that clashes with Spotlight, so if macOS refuses it
@@ -566,7 +593,12 @@ ipcMain.handle("venus:openAgents", (e) => { if (fromApp(e)) openAgents(); });
 // cannot send commands. Commands/confirm/stop are accepted only from the local overlay window.
 ipcMain.handle("venus:startDive", (e) => { if (!fromApp(e)) return { ok: false, error: "Not allowed." }; return openDive(); });
 const fromDive = (e) => Boolean(diveWin && !diveWin.isDestroyed() && e.sender === diveWin.webContents);
-ipcMain.handle("dive:command", (e, o) => { if (!fromDive(e)) return { ok: false, error: "Not allowed." }; void runDive({ ...(o || {}), prepHistory: takePrepHistory() }); return { ok: true }; });
+ipcMain.handle("dive:command", (e, o) => {
+  if (!fromDive(e)) return { ok: false, error: "Not allowed." };
+  if (dive.running) return { ok: false, error: "Venus Dive is still working or stopping. Press STOP, wait a moment, then dive again." };
+  void runDive({ ...(o || {}), prepHistory: takePrepHistory() });
+  return { ok: true };
+});
 // Streaming prep: interim speech from the overlay only, never from the website window.
 ipcMain.handle("dive:prep", (e, text) => (fromDive(e) ? prepDive(text) : { ok: false, error: "Not allowed." }));
 ipcMain.handle("dive:prepClear", (e) => { if (fromDive(e) && !dive.running) clearPrep(); return { ok: true }; });

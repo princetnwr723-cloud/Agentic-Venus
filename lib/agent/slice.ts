@@ -6,6 +6,7 @@ import { DEFAULT_LOOP, resolvePending, runLoop, type LoopDeps, type LoopOpts } f
 import { describeLatch, latchActive } from "./budget.ts";
 import { requestTakeover } from "./takeover.ts";
 import type { AgentEvent, RunState } from "./types.ts";
+import { redactSecretsInText } from "../form-field-core.ts";
 
 type Wake = { kind: "run" | "takeover" | "expire"; at: number } | null;
 type Common = {
@@ -62,9 +63,10 @@ export async function runSliceCore(a: Common & { state: RunState; deps: LoopDeps
   switch (res.status) {
     case "done":
     case "maxrounds": {
-      await a.finish({ ...common, status: "done", ...(res.status === "maxrounds" ? { incomplete: true } : {}), result: res.text.slice(0, 20_000), endedAt: now, pending: null, reply: null, error: null }, null);
-      await io.postToChat(res.text.slice(0, 20_000), now);
-      if (run.slices > 1 || now - run.createdAt > 60_000) io.notify(`Done: ${res.text.slice(0, 600)}`);
+      const result = redactSecretsInText(res.text).slice(0, 20_000); // stored + posted + notified: never with a secret in plain text
+      await a.finish({ ...common, status: "done", ...(res.status === "maxrounds" ? { incomplete: true } : {}), result, endedAt: now, pending: null, reply: null, error: null }, null);
+      await io.postToChat(result, now);
+      if (run.slices > 1 || now - run.createdAt > 60_000) io.notify(`Done: ${result.slice(0, 600)}`);
       await a.cleanup();
       io.afterDone();
       return { status: "done" };
@@ -95,12 +97,12 @@ export async function runSliceCore(a: Common & { state: RunState; deps: LoopDeps
       }
       if (shared) await S.armLatch(uid, res.latch);
       await a.emit({ kind: "latch", text: res.message });
-      await a.finish({ ...common, status: "budget", error: { code: res.latch.kind, message: res.message }, ...(shared ? { resumeAt: res.latch.until } : { endedAt: now }) }, shared ? { kind: "run", at: res.latch.until } : null);
-      if (!shared) await a.cleanup();
+      await a.finish({ ...common, status: "budget", error: { code: res.latch.kind, message: redactSecretsInText(res.message) }, ...(shared ? { resumeAt: res.latch.until } : {}) }, shared ? { kind: "run", at: res.latch.until } : null);
+      // no cleanup here: "Continue" resumes this same run, and it still needs its temporary key
       return { status: "budget" };
     }
     default:
-      await a.finish({ ...common, status: "error", endedAt: now, error: { code: res.code, message: res.message } }, null);
+      await a.finish({ ...common, status: "error", endedAt: now, error: { code: res.code, message: redactSecretsInText(res.message) } }, null);
       await a.cleanup();
       return { status: "error" };
   }

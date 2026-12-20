@@ -127,7 +127,8 @@ export async function claimRoutine(uid: string, id: string, o: { trigger: Trigge
       const runId = sched ? `${scheduledFor}_${attempt}` : `${o.trigger}_${now}_${rid()}`;
       tx.update(ref, {
         leaseUntil: now + (mode === "agent" ? LEASE_AGENT : LEASE_LITE), activeRunId: runId, scheduledFor,
-        dayKey: today, dayRuns: used + 1, lastStatus: "running",
+        // "Run now" is exempt from the daily cap, so it must not consume the scheduled quota either
+        dayKey: today, dayRuns: o.trigger === "manual" ? used : used + 1, lastStatus: "running",
         ...(r.schedule ? {} : { schedule: eff }), // old routines are upgraded the first time they run
         ...(o.trigger === "hook" ? { lastHookAt: now } : {}),
       });
@@ -228,10 +229,21 @@ function applyNext(patch: Any, r: Routine, eff: Schedule, from: number) {
 export async function finishRun(uid: string, id: string, runId: string, o: Outcome): Promise<{ status: string; output?: string }> {
   const ref = routineRef(uid, id);
   const runRef = ref.collection("runs").doc(runId);
-  const [rs, runSnap] = await Promise.all([ref.get(), runRef.get()]);
-  if (!rs.exists) return { status: "gone" };
-  const run = (runSnap.data() ?? {}) as Any;
-  if (run.status && run.status !== "running") return { status: String(run.status) }; // already settled: safe to call twice
+  // Claim the settle atomically: mission-end, stop and stale-recovery can race, and only one of
+  // them may deliver the result (chat post + notifications) and count the run.
+  const claimed = await db().runTransaction(async (tx) => {
+    const [rs, runSnap] = await Promise.all([tx.get(ref), tx.get(runRef)]);
+    if (!rs.exists) return { kind: "gone" as const };
+    const run = (runSnap.data() ?? {}) as Any;
+    if (run.status && run.status !== "running") return { kind: "done" as const, status: String(run.status) };
+    if (run.settleClaimAt && Date.now() - Number(run.settleClaimAt) < 120_000) return { kind: "done" as const, status: "running" };
+    tx.set(runRef, { settleClaimAt: Date.now() }, { merge: true });
+    return { kind: "mine" as const, rs, run };
+  });
+  if (claimed.kind === "gone") return { status: "gone" };
+  if (claimed.kind === "done") return { status: claimed.status };
+  const rs = claimed.rs;
+  const run = claimed.run;
 
   const r = { id, ...(rs.data() as Omit<Routine, "id">) } as Routine;
   const now = Date.now();

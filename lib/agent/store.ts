@@ -10,6 +10,7 @@
 import type { AgentEvent, Latch, Pending, Reply, RunState, RunStatus, Usage } from "./types.ts";
 import type { Takeover } from "./takeover.ts";
 import type { StepRow } from "./loop.ts";
+import { redactSecretArgs, redactSecretsInText } from "../form-field-core.ts";
 
 type Snap = { exists: boolean; id: string; data(): any };
 type DocRef = { get(): Promise<Snap>; set(d: any, o?: { merge?: boolean }): Promise<unknown>; update(d: any): Promise<unknown>; delete(): Promise<unknown>; collection(n: string): ColRef };
@@ -45,6 +46,8 @@ export type RunDoc = {
   steer?: string | null;
   /** how the run was started: "owner" (chat), "research" (proactive read-only), "chief" (a team step) ... shown in the Activity view */
   source?: string;
+  /** the client request that started this run: a retry with the same id returns this run, never a second one */
+  clientRequestId?: string;
 };
 
 export const CHUNK_CHARS = 180_000;
@@ -58,8 +61,124 @@ export function createStore(db: DbLike) {
   const latchDoc = (uid: string) => db.collection("users").doc(uid).collection("billing").doc("latch");
 
   const createRun = async (uid: string, d: RunDoc) => { await run(uid, d.id).set(d); return d; };
+
+  /**
+   * Create a run only if its id is still free (the id is derived from the client's request id, so a
+   * double-click, a second tab or a retry after a dropped connection lands on the SAME run instead
+   * of starting the same work twice). Returns the run that is there now and whether we created it.
+   */
+  async function createRunIfAbsent(uid: string, d: RunDoc): Promise<{ run: RunDoc; created: boolean }> {
+    const ref = run(uid, d.id);
+    return db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (s.exists) return { run: s.data() as RunDoc, created: false };
+      tx.set(ref, d);
+      return { run: d, created: true };
+    });
+  }
+
+  /**
+   * Add a redirect without losing an earlier one that the loop has not read yet, and without a
+   * read-modify-write race between two redirects (or a redirect and the loop consuming one).
+   */
+  async function appendSteer(uid: string, id: string, text: string): Promise<boolean> {
+    const ref = run(uid, id);
+    return db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return false;
+      const r = s.data() as RunDoc;
+      if (r.status !== "queued" && r.status !== "running" && r.status !== "paused") return false;
+      const joined = [r.steer, text].filter(Boolean).join("\n");
+      tx.update(ref, { steer: joined.slice(-6000), updatedAt: Date.now() });
+      return true;
+    });
+  }
+
+  /** Take the waiting redirect(s) exactly once: a redirect that lands during the take is kept, not erased. */
+  async function consumeSteer(uid: string, id: string): Promise<string | null> {
+    const ref = run(uid, id);
+    return db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      const t = (s.data() as RunDoc).steer;
+      if (!t) return null;
+      tx.update(ref, { steer: null, updatedAt: Date.now() });
+      return String(t);
+    });
+  }
+
+  /**
+   * Stop a run in one transaction, so a slice claiming the lease at the same moment cannot
+   * resurrect a run the owner just stopped (or the stop overwrite a slice that just started).
+   * A running slice is asked to stop after its current step; anything else ends at once.
+   */
+  async function stopRun(uid: string, id: string): Promise<{ status: RunStatus; ended: boolean; tempKey?: string } | null> {
+    const ref = run(uid, id);
+    const out = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      const r = s.data() as RunDoc;
+      if (r.status === "running") {
+        tx.update(ref, { stopRequested: true, updatedAt: Date.now() });
+        return { status: r.status, ended: false, tempKey: r.tempKey };
+      }
+      if (r.status === "queued" || r.status === "paused" || r.status === "budget") {
+        tx.update(ref, { status: "stopped", endedAt: Date.now(), pending: null, reply: null, lease: null, stopRequested: false, updatedAt: Date.now() });
+        return { status: "stopped" as RunStatus, ended: true, tempKey: r.tempKey };
+      }
+      return { status: r.status, ended: false, tempKey: r.tempKey };
+    });
+    if (out?.ended) await clearQueue(id);
+    return out;
+  }
+
+  /**
+   * Answer a waiting card exactly once. Two tabs (or a double-tap) answering the same card used to
+   * both pass the check and the second answer silently overwrote the first (approve vs deny).
+   * Returns false when the card was already answered or is no longer waiting.
+   */
+  async function claimReply(uid: string, id: string, pendingId: string, reply: Reply, extra: Record<string, unknown> = {}): Promise<boolean> {
+    const ref = run(uid, id);
+    const ok = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return false;
+      const r = s.data() as RunDoc;
+      if (r.status !== "paused" || !r.pending || r.pending.id !== pendingId || r.reply) return false;
+      tx.update(ref, { reply, ...extra, updatedAt: Date.now() });
+      return true;
+    });
+    if (ok) await setQueue(uid, id, "run", Date.now() + 90_000);
+    return ok;
+  }
+
+  /**
+   * Continue a limit-paused run exactly once: a double-tap on Continue used to grant the extra
+   * cost allowance twice. Returns the run as it was, or null when it was not waiting on a limit.
+   */
+  async function continueBudget(uid: string, id: string, grantExtra: boolean): Promise<RunDoc | null> {
+    const ref = run(uid, id);
+    const out = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return null;
+      const r = s.data() as RunDoc;
+      if (r.status !== "budget") return null;
+      tx.update(ref, { status: "queued", error: null, resumeAt: null, stopRequested: false, ...(grantExtra ? { costExtra: (r.costExtra ?? 0) + 1 } : {}), updatedAt: Date.now() });
+      return r;
+    });
+    if (out) await setQueue(uid, id, "run", Date.now() + 90_000);
+    return out;
+  }
   const getRun = async (uid: string, id: string): Promise<RunDoc | null> => { const s = await run(uid, id).get(); return s.exists ? (s.data() as RunDoc) : null; };
-  const patchRun = async (uid: string, id: string, patch: Partial<RunDoc> & Record<string, unknown>) => { await run(uid, id).update({ ...patch, updatedAt: Date.now() }); };
+  const patchRun = async (uid: string, id: string, patch: Partial<RunDoc> & Record<string, unknown>) => {
+    // The stored result/error are read back by the browser and shown in the chat: a secret
+    // the model or a tool echoed must not be stored in plain text. (pending.args stays
+    // intact — the approved action still has to run with its real arguments.)
+    const safe = { ...patch };
+    if (typeof safe.result === "string") safe.result = redactSecretsInText(safe.result);
+    const err = safe.error as { code?: unknown; message?: unknown } | null | undefined;
+    if (err && typeof err.message === "string") safe.error = { code: String(err.code ?? "error"), message: redactSecretsInText(err.message) };
+    await run(uid, id).update({ ...safe, updatedAt: Date.now() });
+  };
 
   /** The run state, in pieces, under a new version; the pointer moves last, the old pieces are removed after. */
   async function saveState(uid: string, id: string, s: RunState): Promise<void> {
@@ -90,7 +209,7 @@ export function createStore(db: DbLike) {
 
   const addEvent = async (uid: string, id: string, e: AgentEvent, now = Date.now()) => {
     const key = `${String(now).padStart(13, "0")}_${Math.random().toString(36).slice(2, 6)}`;
-    await run(uid, id).collection("events").doc(key).set({ t: now, kind: e.kind, text: e.text.slice(0, 1500), ...(e.data ? { data: JSON.parse(JSON.stringify(e.data)) } : {}) });
+    await run(uid, id).collection("events").doc(key).set({ t: now, kind: e.kind, text: redactSecretsInText(e.text).slice(0, 1500), ...(e.data ? { data: JSON.parse(JSON.stringify(redactSecretArgs(e.data))) } : {}) });
   };
   /** The answer while it is being written. One small document, replaced about once a second; deleted when the model call ends. */
   const setLive = async (uid: string, id: string, text: string, round: number) => { await run(uid, id).collection("live").doc("now").set({ text, round, at: Date.now() }); };
@@ -134,6 +253,6 @@ export function createStore(db: DbLike) {
   const armLatch = async (uid: string, l: Latch) => { await latchDoc(uid).set(l); };
   const clearLatch = async (uid: string) => { await latchDoc(uid).delete().catch(() => {}); };
 
-  return { createRun, getRun, patchRun, saveState, loadState, addEvent, addStep, setLive, clearLive, setQueue, clearQueue, dueQueue, claimLease, release, listRuns, readLatch, armLatch, clearLatch };
+  return { createRun, createRunIfAbsent, getRun, patchRun, appendSteer, consumeSteer, stopRun, claimReply, continueBudget, saveState, loadState, addEvent, addStep, setLive, clearLive, setQueue, clearQueue, dueQueue, claimLease, release, listRuns, readLatch, armLatch, clearLatch };
 }
 export type Store = ReturnType<typeof createStore>;

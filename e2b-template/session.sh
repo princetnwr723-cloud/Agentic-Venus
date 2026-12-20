@@ -15,6 +15,12 @@ mkdir -p /home/user/.chrome-agent
 xsetroot -solid black 2>/dev/null
 # The themed new-tab page (agent buddy, bubble, clock) is a tiny local site; Chrome is pointed to it by policy.
 mkdir -p /home/user/venus-newtab; [ -f /home/user/venus-newtab/config.js ] || echo 'window.VENUS={};' > /home/user/venus-newtab/config.js
+# One watchdog only: the server also starts one (ensureBrowserOnly) with this same lock.
+# Two watchdogs racing to relaunch Chrome opened extra windows/tabs. Blocking flock: if
+# the server's watchdog is active this script waits (staying alive for the SDK) and takes
+# over if that watchdog ever dies. NOTE: needs a template rebuild to take effect.
+exec 9>/tmp/browser-watch2.lock
+command -v flock >/dev/null 2>&1 && flock 9
 # Watchdog: if Chrome is closed (by the person or a crash) it is back within a second, so nothing else is ever on screen.
 # Make every Chrome window fill the whole screen.
 fit() {

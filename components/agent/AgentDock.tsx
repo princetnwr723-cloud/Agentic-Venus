@@ -19,6 +19,9 @@ import { dock } from "@/lib/dock";
 import { visibleEvents } from "@/lib/agent/friendly";
 import { fmtDur } from "@/lib/steps";
 import { agentApi, isActiveRun, watchChatRuns, watchEvents, watchLive, type RunEvent, type RunView } from "@/lib/agent/client";
+import { RequestCard } from "@/components/dashboard/PcPanel";
+import { normalizeLoginFields } from "@/lib/login-card-core";
+import { redactArgsJson, redactSecretsInText } from "@/lib/form-field-core";
 
 const NUDGE_AFTER_MS = 60_000; // a queued / running task that has not moved for this long is woken up
 const NUDGE_EVERY_MS = 45_000; // and not more often than this
@@ -65,6 +68,20 @@ function PendingCard({ run, busy, act }: { run: RunView; busy: boolean; act: Act
     );
   }
 
+  if (p.kind === "request_login") {
+    return (
+      <div className="-mx-3.5 -mb-3 mt-1">
+        <RequestCard
+          request={{ kind: "login", site: p.loginSite ?? "", fields: normalizeLoginFields(p.loginFields), reason: p.summary, error: p.loginError, askedAt: p.createdAt }}
+          onReply={(r) => {
+            if (r.type === "login") void reply({ reply: "login", values: r.values, remember: r.remember });
+            else void reply({ reply: "deny" });
+          }}
+        />
+      </div>
+    );
+  }
+
   if (p.kind === "request_secret") {
     return (
       <div className="mt-2.5 space-y-2.5">
@@ -98,10 +115,10 @@ function PendingCard({ run, busy, act }: { run: RunView; busy: boolean; act: Act
   }
 
   // approve_tool / request_approval
-  const args = p.args && Object.keys(p.args).length ? JSON.stringify(p.args) : "";
+  const args = p.args && Object.keys(p.args).length ? redactArgsJson(p.args) : ""; // never show a secret from the args on the card
   return (
     <div className="mt-2.5 space-y-2.5">
-      <p className="text-sm text-ink">{p.summary}</p>
+      <p className="text-sm text-ink">{redactSecretsInText(p.summary)}</p>
       {args && <p className="max-h-24 overflow-y-auto break-all rounded-lg border border-line bg-bg px-2.5 py-1.5 font-mono text-[11px] text-muted">{args.slice(0, 500)}</p>}
       {p.tainted && <p className="flex items-center gap-1.5 text-[11px] text-amber-400"><AlertTriangle size={12} aria-hidden="true" />This action came after untrusted content (a web page, mail or file). Check it carefully.</p>}
       <div className="flex flex-wrap gap-2">
@@ -189,19 +206,31 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
     return beginActivity();
   }, [working]);
 
-  // the bar lives at the end of the chat: bring it into view when it appears or needs the owner
+  // the bar lives at the end of the chat: bring it into view when it appears or needs the owner,
+  // but never yank the reader away from older messages they scrolled up to read
+  const scrollIfNearBottom = useCallback(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    let scroller: HTMLElement | null = el.parentElement;
+    while (scroller && getComputedStyle(scroller).overflowY !== "auto" && getComputedStyle(scroller).overflowY !== "scroll") scroller = scroller.parentElement;
+    if (scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 320) return;
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, []);
   useEffect(() => {
-    if (fid) rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [fid, fpending]);
+    if (fid) scrollIfNearBottom();
+  }, [fid, fpending, scrollIfNearBottom]);
   useEffect(() => {
-    if (open) rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [open, events.length]);
+    if (open) scrollIfNearBottom();
+  }, [open, events.length, scrollIfNearBottom]);
 
+  const actBusyRef = useRef(false);
   const act: Act = useCallback(async (body) => {
+    if (actBusyRef.current) return; // a double-tap must not answer the same card twice
+    actBusyRef.current = true;
     setBusy(true); setErr("");
     try { await agentApi(uid, body); }
     catch (e) { setErr(e instanceof Error ? e.message : "That did not work. Please try again."); }
-    finally { setBusy(false); }
+    finally { actBusyRef.current = false; setBusy(false); }
   }, [uid]);
 
   // a task that stopped moving (a slice died, the scheduler is not set up, a limit has reset) is woken up from here

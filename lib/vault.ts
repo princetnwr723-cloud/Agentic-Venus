@@ -29,7 +29,10 @@ async function store(uid: string, name: string, value: string) {
 
 export async function vaultPut(uid: string, name: string, value: string, withHint = false): Promise<string> {
   if (!NAME_RE.test(name)) throw new Error("Bad secret name.");
-  if (!value) throw new Error("Empty secret.");
+  if (typeof value !== "string" || !value) throw new Error("Empty secret.");
+  // Ciphertext is base64 in one Firestore document (1 MiB cap): fail kindly here
+  // instead of with a raw document-size error after a long paste.
+  if (value.length > 700_000) throw new Error("That secret is too large to save.");
   await store(uid, name, value);
   const hint = withHint ? value.replace(/[^A-Za-z0-9]/g, "").slice(-4) : "";
   return `vault:${name}${hint ? "#" + hint : ""}`;
@@ -65,6 +68,7 @@ export async function vaultDelete(uid: string, name: string) {
  * online (also for routines and background tasks with the app closed), the cloud E2B computer otherwise (see lib/computer-pref.ts).
  */
 export async function resolveValue(uid: string, v: string): Promise<string> {
+  if (typeof v !== "string" || !v) throw new Error("A saved secret is missing. Please enter it again in Settings.");
   const m = PLACEHOLDER_RE.exec(v);
   if (!m) return v;
   if (m[1] === "e2b") {

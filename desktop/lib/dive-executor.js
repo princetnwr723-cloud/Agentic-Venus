@@ -51,7 +51,12 @@ function validateOpenTarget(name, platform) {
   const raw = String(name || "").trim();
   if (!raw || raw.length > 200) return { ok: false, error: "Nothing to open." };
   if (/^https:\/\//i.test(raw)) {
-    try { const u = new URL(raw); if (u.protocol === "https:") return { ok: true, kind: "url", url: u.toString() }; } catch { /* fall through */ }
+    try {
+      const u = new URL(raw);
+      const h = u.hostname.toLowerCase();
+      const local = h === "localhost" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(h) || h === "::1";
+      if (u.protocol === "https:" && !u.username && !u.password && !local) return { ok: true, kind: "url", url: u.toString() };
+    } catch { /* fall through */ }
     return { ok: false, error: "That web address is not valid." };
   }
   // App names: letters, digits, spaces, dots, + and - only. This kills paths, flags and shell syntax.
@@ -79,7 +84,9 @@ const MAC_SCRIPTS = {
   type: 'on run argv\n tell application "System Events" to keystroke (item 1 of argv)\nend run',
   keyCode: 'on run argv\n tell application "System Events" to key code ((item 1 of argv) as integer)\nend run',
   keyCombo: 'on run argv\n set k to item 1 of argv\n set m to item 2 of argv\n tell application "System Events"\n  if m is "cmd" then keystroke k using command down\n  if m is "ctrl" then keystroke k using control down\n  if m is "alt" then keystroke k using option down\n  if m is "shift" then keystroke k using shift down\n end tell\nend run',
-  scroll: 'on run argv\n set x to (item 1 of argv) as integer\n set y to (item 2 of argv) as integer\n set n to (item 3 of argv) as integer\n tell application "System Events"\n  click at {x, y}\n  repeat (abs of n) times\n   if n > 0 then key code 125\n   if n < 0 then key code 126\n  end repeat\n end tell\nend run',
+  // No click at the scroll point: clicking whatever is under it (a Send/Delete button)
+  // would bypass the safety gate. Arrow keys scroll the focused area only.
+  scroll: 'on run argv\n set n to (item 3 of argv) as integer\n tell application "System Events"\n  repeat (abs of n) times\n   if n > 0 then key code 125\n   if n < 0 then key code 126\n  end repeat\n end tell\nend run',
   openApp: 'on run argv\n tell application (item 1 of argv) to activate\nend run',
 };
 const MAC_KEY_CODES = { enter: 36, tab: 48, escape: 53, backspace: 51, delete: 117, space: 49, up: 126, down: 125, left: 123, right: 124, home: 115, end: 119, pageup: 116, pagedown: 121 };
@@ -128,6 +135,11 @@ function buildWinScript(action, point) {
     const once = `[V.M]::mouse_event(${down},0,0,0,[System.IntPtr]::Zero); Start-Sleep -Milliseconds 20; [V.M]::mouse_event(${up},0,0,0,[System.IntPtr]::Zero)`;
     return [WIN_MOUSE, `[V.M]::SetCursorPos(${int(point.x)},${int(point.y)}) | Out-Null; Start-Sleep -Milliseconds 25; ${once}${action.double ? "; Start-Sleep -Milliseconds 60; " + once : ""}`].join("\n");
   }
+  if (action.type === "drag") {
+    return [WIN_MOUSE,
+      `[V.M]::SetCursorPos(${int(point.x)},${int(point.y)}) | Out-Null; Start-Sleep -Milliseconds 25; [V.M]::mouse_event(0x0002,0,0,0,[System.IntPtr]::Zero); Start-Sleep -Milliseconds 60; [V.M]::SetCursorPos(${int(action.x2px)},${int(action.y2px)}) | Out-Null; Start-Sleep -Milliseconds 60; [V.M]::mouse_event(0x0004,0,0,0,[System.IntPtr]::Zero)`,
+    ].join("\n");
+  }
   if (action.type === "scroll") {
     const delta = Math.max(-20, Math.min(20, Math.round(action.dy || 0))) * -120; // wheel down = negative
     return [WIN_MOUSE, `[V.M]::SetCursorPos(${int(point.x)},${int(point.y)}) | Out-Null; [V.M]::mouse_event(0x0800,0,0,${int(delta)},[System.IntPtr]::Zero)`].join("\n");
@@ -150,11 +162,12 @@ function buildWinScript(action, point) {
   return null;
 }
 
-function runFixed(spawnImpl, file, args, stdinText) {
+function runFixed(spawnImpl, file, args, stdinText, onSpawn) {
   return new Promise((resolve) => {
     let child;
     try { child = spawnImpl(file, args, { shell: false, windowsHide: true }); }
     catch (err) { return resolve({ ok: false, error: err.message }); }
+    if (onSpawn) onSpawn(child);
     let errText = "";
     const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve({ ok: false, error: "That step took too long." }); }, 15000);
     if (child.stderr) child.stderr.on("data", (d) => { errText += d; });
@@ -169,18 +182,39 @@ function runFixed(spawnImpl, file, args, stdinText) {
 function createExecutor({ platform = process.platform, bounds = null, shell = null, spawnImpl = spawn } = {}) {
   let stopped = false;
   let interrupted = false; // voice redirect: halt this batch, but the dive itself continues
+  let activeChild = null;
+  const haltResult = () => stopped ? { ok: false, error: "Stopped.", stopped: true } : interrupted ? { ok: false, error: "Redirected.", interrupted: true } : null;
+  async function sleepUnlessHalted(ms) {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      const h = haltResult();
+      if (h) return h;
+      await sleep(Math.min(25, until - Date.now()));
+    }
+    return haltResult();
+  }
+  function halt() {
+    if (activeChild) { try { activeChild.kill(); } catch { /* already gone */ } }
+  }
   async function execute(action) {
     if (stopped) return { ok: false, error: "Stopped.", stopped: true };
+    if (interrupted) return { ok: false, error: "Redirected.", interrupted: true };
     if (!action || typeof action.type !== "string") return { ok: false, error: "Bad action." };
-    if (action.type === "wait") { await sleep(Math.min(5000, Math.max(0, action.ms || 0))); return { ok: true }; }
+    if (action.type === "wait") { return (await sleepUnlessHalted(Math.min(5000, Math.max(0, action.ms || 0)))) || { ok: true }; }
     if (action.type === "annotate" || action.type === "done") return { ok: true }; // overlay-only
     if (action.type === "key" && !isSafeKey(action.key)) return { ok: false, error: "Key not allowed: " + action.key };
     if (action.type === "type" && (typeof action.text !== "string" || !action.text || action.text.length > 2000)) return { ok: false, error: "Text to type is missing or too long." };
 
     let point = null;
-    if (["click", "scroll"].includes(action.type)) {
+    if (["click", "scroll", "drag"].includes(action.type)) {
       point = validatePoint(toScreenPoint(action, bounds || { x: 0, y: 0, width: 1920, height: 1080 }), bounds);
       if (!point) return { ok: false, error: "That point is outside the screen." };
+      if (action.type === "drag") {
+        const end = validatePoint(toScreenPoint({ x: action.x2, y: action.y2 }, bounds || { x: 0, y: 0, width: 1920, height: 1080 }), bounds);
+        if (!end) return { ok: false, error: "That point is outside the screen." };
+        action = { ...action, x2px: end.x, y2px: end.y };
+        if (platform === "darwin") return { ok: false, error: "Dragging is not supported on Mac yet. Venus Dive stopped before that step." };
+      }
     }
     if (action.type === "open_app") {
       const target = validateOpenTarget(action.name, platform);
@@ -188,7 +222,7 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
       if (target.kind === "url") {
         if (!shell || !shell.openExternal) return { ok: false, error: "Cannot open web addresses here." };
         await shell.openExternal(target.url);
-        return { ok: true };
+        return haltResult() || { ok: true };
       }
       action = { ...action, app: target.app };
     }
@@ -196,7 +230,9 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
     if (platform === "darwin") {
       const args = buildMacArgs(action, point);
       if (!args) return { ok: false, error: "Unsupported action on macOS." };
-      const r = await runFixed(spawnImpl, "osascript", args, null);
+      const r = await runFixed(spawnImpl, "osascript", args, null, (c) => { activeChild = c; });
+      activeChild = null;
+      if (!r.ok && haltResult()) return haltResult();
       if (!r.ok && /not allowed|assistive|1002|1743/i.test(r.error || "")) {
         return { ok: false, error: "macOS is blocking control. Allow AgenticVenus in System Settings > Privacy & Security > Accessibility, then try again.", permission: "accessibility" };
       }
@@ -205,7 +241,10 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
     if (platform === "win32") {
       const script = buildWinScript(action, point);
       if (!script) return { ok: false, error: "Unsupported action on Windows." };
-      return runFixed(spawnImpl, "powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], script);
+      const r = await runFixed(spawnImpl, "powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"], script, (c) => { activeChild = c; });
+      activeChild = null;
+      if (!r.ok && haltResult()) return haltResult();
+      return r;
     }
     return { ok: false, error: "Venus Dive works on Windows and Mac. This computer is not supported yet." };
   }
@@ -217,15 +256,15 @@ function createExecutor({ platform = process.platform, bounds = null, shell = nu
       if (onAction) onAction(action);
       const r = await execute(action);
       if (!r.ok) return r;
-      if (action.type !== "wait") await sleep(gapMs); // let the app react; still fast
+      if (action.type !== "wait") { const h = await sleepUnlessHalted(gapMs); if (h) return h; } // let the app react; still fast
     }
     return { ok: true };
   }
 
   return {
     execute, executeBatch,
-    stop: () => { stopped = true; },
-    interrupt: () => { interrupted = true; },
+    stop: () => { stopped = true; halt(); },
+    interrupt: () => { interrupted = true; halt(); },
     clearInterrupt: () => { interrupted = false; },
     get stopped() { return stopped; },
     get interrupted() { return interrupted; },

@@ -53,14 +53,18 @@ export function newtabSetupScript(cfg?: NewTabConfig): string {
         svg: cleanBuddySvg(cfg.svg),
       }).replace(/</g, "\\u003c")};`
     : "";
+  // Atomic temp+rename writes: the little web server serves these files while overlapping
+  // ensure calls rewrite them, and a truncated index.html/config.js broke the new-tab page.
+  const atomic = (content: string, dest: string) =>
+    `T=$(mktemp /tmp/venus-newtab.XXXXXX) && echo ${b64(content)} | base64 -d > "$T" && mv -f "$T" ${dest}`;
   return [
     "mkdir -p /home/user/venus-newtab",
-    `echo ${b64(newtabHtml())} | base64 -d > /home/user/venus-newtab/index.html`,
-    `echo ${b64(NEWTAB_AVATAR_CSS)} | base64 -d > /home/user/venus-newtab/avatar.css`,
+    atomic(newtabHtml(), "/home/user/venus-newtab/index.html"),
+    atomic(NEWTAB_AVATAR_CSS, "/home/user/venus-newtab/avatar.css"),
     conf
-      ? `echo ${b64(conf)} | base64 -d > /home/user/venus-newtab/config.js`
+      ? atomic(conf, "/home/user/venus-newtab/config.js")
       : "[ -f /home/user/venus-newtab/config.js ] || echo 'window.VENUS={};' > /home/user/venus-newtab/config.js",
-    `sudo mkdir -p /etc/opt/chrome/policies/managed && echo ${b64(JSON.stringify(CHROME_POLICY))} | base64 -d | sudo tee /etc/opt/chrome/policies/managed/venus.json >/dev/null`,
+    `sudo mkdir -p /etc/opt/chrome/policies/managed && T=$(mktemp /tmp/venus-policy.XXXXXX) && echo ${b64(JSON.stringify(CHROME_POLICY))} | base64 -d > "$T" && sudo mv -f "$T" /etc/opt/chrome/policies/managed/venus.json`,
   ].join("\n");
 }
 

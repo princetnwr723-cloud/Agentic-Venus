@@ -37,17 +37,24 @@ test('work survives switching pages: server-first + resume + floating run bar', 
   assert.match(keeper, /\/dashboard\?chat=/);
 });
 
-test('run status shows in ONE place only: under the buddy name in the header', () => {
+test('run bar is the original in-chat bar: status line, timer and steps (not under the buddy name)', () => {
+  // Prince directed the run bar back to the original design on 20 Dec 2026 ("runbar ka
+  // system pahale jaisa kr do"): status below the buddy name was reverted. The bar lives
+  // in the chat with its status line, live timer and expandable steps list.
   const runBar = read('components/dashboard/RunBar.tsx');
-  assert.match(runBar, /return null/);
-  assert.doesNotMatch(runBar, /rb-dot|fmtDur|role="status"/);
+  assert.match(runBar, /rb-dot/);
+  assert.match(runBar, /fmtDur/);
+  assert.match(runBar, /role="status"/);
+  assert.match(runBar, /steps/);
+  // ...and it hides while the background agent's own bar (AgentDock) is on screen, so the
+  // same run is never shown twice.
+  assert.match(runBar, /if \(agentShown && !teamRun\) return null/);
   const dock = read('components/agent/AgentDock.tsx');
-  assert.doesNotMatch(dock, /rb-dot|rb-text|Still working on this/);
-  assert.match(dock, /setRunStatus\(headLine\)/);
-  const team = read('components/dashboard/TeamEvents.tsx');
-  assert.doesNotMatch(team, /return <WorkingList/);
+  assert.match(dock, /rb-dot|rb-text/);
+  const page = read('app/dashboard/page.tsx');
+  assert.match(page, /<RunBar /);
   const header = read('components/dashboard/ChatHeader.tsx');
-  assert.match(header, /vw-status/);
+  assert.doesNotMatch(header, /vw-status/); // no status line under the buddy name pill
   const keeper = read('components/agent/RunKeeper.tsx');
   assert.doesNotMatch(keeper, /bottom-4/);
   assert.match(keeper, /top-3/);

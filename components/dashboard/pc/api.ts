@@ -76,12 +76,26 @@ export async function uploadFileInChunks(
   file: Blob,
   send: (chunk: { offset: number; total: number; data: string; final: boolean }) => Promise<unknown>,
   onProgress?: (percent: number) => void,
+  retryDelayMs = 400,
 ): Promise<void> {
   if (file.size > MAX_UPLOAD_BYTES) throw new Error("Files up to 25 MB can be uploaded here.");
   const plan = chunkPlan(file.size);
   for (const { offset, length } of plan) {
     const data = await blobToBase64(file.slice(offset, offset + length));
-    await send({ offset, total: file.size, data, final: offset + length >= file.size });
+    // A network drop used to kill the whole upload (and restarting meant re-sending
+    // everything). The server recognises a re-sent chunk, so retrying one chunk is safe.
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await send({ offset, total: file.size, data, final: offset + length >= file.size });
+        lastErr = undefined;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 2 && retryDelayMs > 0) await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
+      }
+    }
+    if (lastErr) throw lastErr;
     onProgress?.(progressPercent(offset + length, file.size));
   }
 }
@@ -89,13 +103,20 @@ export async function uploadFileInChunks(
 /** Downloads `size` bytes in CHUNK_BYTES slices; `fetchChunk` returns one slice as base64. */
 export async function downloadInChunks(
   size: number,
-  fetchChunk: (offset: number, length: number) => Promise<string>,
+  fetchChunk: (offset: number, length: number) => Promise<string | { data?: string; size?: number }>,
   onProgress?: (percent: number) => void,
 ): Promise<Blob> {
   if (size > MAX_DOWNLOAD_BYTES) throw new Error("This file is bigger than 50 MB. Ask the agent to upload it to a link instead.");
   const parts: BlobPart[] = [];
   for (const { offset, length } of chunkPlan(size)) {
-    const bytes = base64ToBytes(await fetchChunk(offset, Math.max(1, length)));
+    const got = await fetchChunk(offset, Math.max(1, length));
+    // The listed size can be stale: if the file is still being written (agent/download in
+    // progress) it grows between listing and downloading, and saving only the old size
+    // silently produced a truncated file. The server reports the current size per chunk.
+    if (typeof got === "object" && typeof got.size === "number" && got.size !== size) {
+      throw new Error("This file changed while downloading. Wait for it to finish, then try again.");
+    }
+    const bytes = base64ToBytes(typeof got === "string" ? got : String(got.data ?? ""));
     if (bytes.length !== length) throw new Error("The download got out of sync. Try again.");
     parts.push(bytes as BlobPart);
     onProgress?.(progressPercent(offset + length, size));

@@ -3,6 +3,7 @@ import { readBody, requestStatus } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import { gumroadCheckoutUrl, gumroadReady, gumroadSetupError } from "@/lib/gumroad-server";
 import { isPaid, type PlanId } from "@/lib/plans";
+import { checkoutBlockReason } from "@/lib/billing-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -22,6 +23,8 @@ export async function POST(req: Request) {
         { status: 503 }
       );
     }
+    const blocked = await checkoutBlockReason(uid, plan as PlanId);
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
     const url = gumroadCheckoutUrl(uid, plan as PlanId);
     return NextResponse.json({ url, provider: "gumroad" }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

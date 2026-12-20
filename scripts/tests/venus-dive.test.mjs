@@ -15,10 +15,13 @@ test("model note is the exact guidance copy and both best models lead the list",
   assert.ok(core.SPEED_PROFILES.fast.intervalMs < core.SPEED_PROFILES.balanced.intervalMs);
 });
 
-test("parser accepts objects, arrays and fenced JSON; clamps coords; stops at done", () => {
-  const a = core.parseActions({ say: "Opening…", actions: [{ type: "click", x: 1200, y: -5, label: "Chrome" }, { type: "type", text: "hello" }] });
-  assert.equal(a.actions[0].x, 1000);
-  assert.equal(a.actions[0].y, 0);
+test("parser accepts objects, arrays and fenced JSON; rejects out-of-range coords; stops at done", () => {
+  const a = core.parseActions({ say: "Opening…", actions: [{ type: "click", x: 900, y: 50, label: "Chrome" }, { type: "type", text: "hello" }] });
+  assert.equal(a.actions[0].x, 900);
+  assert.equal(a.actions[0].y, 50);
+  const bad = core.parseActions({ actions: [{ type: "click", x: 1200, y: -5, label: "Chrome" }] });
+  assert.equal(bad.actions.length, 0);
+  assert.ok(bad.errors.length);
   assert.equal(a.say, "Opening…");
   const b = core.parseActions("```json\n[{\"type\":\"key\",\"key\":\"Enter\"},{\"type\":\"done\",\"summary\":\"ok\"},{\"type\":\"click\",\"x\":1,\"y\":1}]\n```");
   assert.equal(b.actions.length, 2);

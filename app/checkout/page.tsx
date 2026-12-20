@@ -22,16 +22,22 @@ export default function CheckoutPage() {
   const [license, setLicense] = useState("");
   const [activating, setActivating] = useState(false);
   async function activate() {
+    if (activating) return;
     setActivating(true); setErr("");
     try {
       const r = await fetch("/api/billing/activate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ licenseKey: license }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.error || "Could not activate that key.");
-      if (!(await check())) setPhase("done");
+      // Only celebrate when the server says this plan is actually active on the account.
+      if (d.access === "paid" && d.plan === planId) { if (timer.current) clearInterval(timer.current); setPhase("done"); }
+      else if (!(await check())) setErr(d.activated && d.activated !== planId
+        ? `That key activated the ${String(d.activated)} plan, not this one. Check Settings → Plans.`
+        : "That key was accepted, but this plan is not active yet. Wait a minute and check again.");
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not activate that key."); }
     finally { setActivating(false); }
   }
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const payingRef = useRef(false);
 
   useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
   useEffect(() => {
@@ -40,6 +46,25 @@ export default function CheckoutPage() {
     else router.replace("/choose-plan");
   }, [router]);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  // Already on this plan (or a bigger one)? Show that instead of a second checkout.
+  const [already, setAlready] = useState("");
+  useEffect(() => {
+    if (!user || !planId) return;
+    let dead = false;
+    void (async () => {
+      try {
+        const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const d = await r.json().catch(() => ({}));
+        if (dead || d.access !== "paid" || d.cancelled) return;
+        const order = ["free", "pro", "plus", "max"];
+        if (order.indexOf(String(d.plan)) >= order.indexOf(planId)) {
+          setAlready(d.plan === planId ? "This plan is already active on your account." : `You already have the bigger ${String(d.plan)} plan, so there is nothing to buy here.`);
+          setPhase("done");
+        }
+      } catch { /* the server still blocks a duplicate checkout */ }
+    })();
+    return () => { dead = true; };
+  }, [user, planId]);
 
   if (!user || !planId) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
   const plan = planById(planId);
@@ -76,6 +101,7 @@ export default function CheckoutPage() {
   }
 
   async function checkNow() {
+    if (checking) return;
     setChecking(true);
     const done = await check(true);
     setChecking(false);
@@ -83,6 +109,8 @@ export default function CheckoutPage() {
   }
 
   async function pay() {
+    if (payingRef.current) return; // double click / Enter repeat must not open two checkouts
+    payingRef.current = true;
     setErr(""); setPhase("opening");
     try {
       const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: planId }) });
@@ -90,12 +118,21 @@ export default function CheckoutPage() {
       if (!res.ok || !d.url) throw new Error(d?.error || "Could not start the checkout.");
       // Gumroad checkout opens in a new tab; this page keeps watching and turns green by itself.
       track("checkout_started", { plan: planId });
-      window.open(String(d.url), "_blank", "noopener");
+      const tab = window.open(String(d.url), "_blank", "noopener");
+      if (!tab) {
+        // Popup blocked: say so and offer the link, instead of waiting forever for a payment
+        // in a tab that never opened.
+        setErr("Your browser blocked the Gumroad tab. Allow popups for this site, then tap Continue to payment again.");
+        setPhase("error");
+        payingRef.current = false;
+        return;
+      }
       setPhase("waiting");
       watch();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not start the checkout.");
       setPhase("error");
+      payingRef.current = false;
     }
   }
 
@@ -110,7 +147,7 @@ export default function CheckoutPage() {
         {phase === "done" ? (
           <div className="mx-auto max-w-md rounded-xl2 border border-avatar-teal/50 bg-panel p-8 text-center">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-avatar-teal/20 text-avatar-teal"><Check size={24} /></div>
-            <h1 className="text-xl font-semibold text-ink">{fullName(plan)} is active</h1>
+            <h1 className="text-xl font-semibold text-ink">{already || `${fullName(plan)} is active`}</h1>
             <p className="mt-2 text-sm text-muted">Your cloud computer is ready, no E2B key needed. Thank you!</p>
             <button onClick={() => router.push("/dashboard")} className="mt-6 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">Go to dashboard</button>
           </div>

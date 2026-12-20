@@ -158,7 +158,8 @@ export const machineLabel = (id: string): string => {
  * Paused time is always $0. Free runs on the person's own E2B account, so this is what
  * their own credits pay; paid plans draw it from the included cloud hours.
  */
-export const machineCostPerHourUsd = (id: string): number => {
-  const m = machineForPlan(id);
-  return (m.vCpu * 0.000014 + m.ramGiB * 0.0000045) * 3600;
-};
+export const machineCostPerHourUsd = (id: string): number => machineCostForSize(machineForPlan(id));
+
+/** Awake cost per hour for an explicit machine size (the server reports the real size per account). */
+export const machineCostForSize = (m: { vCpu: number; ramGiB: number }): number =>
+  (m.vCpu * 0.000014 + m.ramGiB * 0.0000045) * 3600;

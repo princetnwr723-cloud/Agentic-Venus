@@ -69,7 +69,10 @@ export async function waitJob(sb: Sb, jobId: string, waitMs: number): Promise<Jo
 
 export async function stopJob(sb: Sb, jobId: string): Promise<void> {
   if (!/^[a-z0-9]+$/.test(jobId)) throw new Error("Bad job id.");
-  await exec(sb, `pkill -TERM -f '/tmp/jobs/${jobId}' ; sleep 0.4; pkill -KILL -f '/tmp/jobs/${jobId}' ; [ -f /tmp/jobs/${jobId}.exit ] || echo 130 > /tmp/jobs/${jobId}.exit; true`, 12_000);
+  // Bracketed pattern: a plain pkill -f '/tmp/jobs/<id>' also matches this stopping
+  // shell's own command line and kills it before it can write the exit file.
+  const bracketed = `/tmp/jobs/[${jobId[0]}]${jobId.slice(1)}`;
+  await exec(sb, `pkill -TERM -f '${bracketed}' ; sleep 0.4; pkill -KILL -f '${bracketed}' ; [ -f /tmp/jobs/${jobId}.exit ] || echo 130 > /tmp/jobs/${jobId}.exit; true`, 12_000);
 }
 
 /** A shell command of the agent, run inside the project folder as a background job with a time limit. */

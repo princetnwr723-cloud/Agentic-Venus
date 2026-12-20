@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -21,7 +21,7 @@ import { isNativeApp, nativeProviderLogin } from "@/lib/native";
 type Desktop = { startLogin?: (provider: SocialProviderId) => Promise<void> };
 const desktop = () => (window as unknown as { venusDesktop?: Desktop }).venusDesktop;
 
-function friendly(code: string, provider = "Google") {
+function friendly(code: string, provider = "Email") {
   switch (code) {
     case "auth/email-already-in-use": return "That email already has an account. Sign in instead.";
     case "auth/invalid-email": return "That email doesn't look right.";
@@ -34,7 +34,9 @@ function friendly(code: string, provider = "Google") {
     case "auth/unauthorized-domain": return "Add this domain to Authorized domains in Firebase.";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request": return `${provider} sign-in was closed before finishing.`;
-    case "auth/operation-not-allowed": return `${provider} sign-in is not enabled yet. Enable it in Firebase Authentication.`;
+    case "auth/operation-not-allowed": return provider === "Email"
+      ? "Email sign-in is not enabled yet. Enable it in Firebase Authentication."
+      : `${provider} sign-in is not enabled yet. Enable it in Firebase Authentication.`;
     case "auth/account-exists-with-different-credential":
       return "That email already has an account with another sign-in method. Sign in with that method first.";
     default: return "Something went wrong. Try again.";
@@ -52,6 +54,8 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [busyProvider, setBusyProvider] = useState<SocialProviderId | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  // State alone cannot stop a double tap: both submits read busy=false in the same tick.
+  const inFlight = useRef(false);
 
   useEffect(() => { setSignup(new URLSearchParams(window.location.search).get("mode") === "signup"); }, []);
   useEffect(() => {
@@ -60,19 +64,26 @@ export default function LoginScreen() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
     setNote(null);
-    if (step === "email") { setStep("password"); return; }
+    const cleanEmail = email.trim();
+    if (step === "email") { setEmail(cleanEmail); setStep("password"); return; }
+    inFlight.current = true;
     setBusy(true);
     try {
-      if (signup) await createUserWithEmailAndPassword(auth, email, password);
-      else await signInWithEmailAndPassword(auth, email, password);
+      if (signup) await createUserWithEmailAndPassword(auth, cleanEmail, password);
+      else await signInWithEmailAndPassword(auth, cleanEmail, password);
+      setPassword("");
     } catch (err) {
       setNote({ text: friendly((err as AuthError)?.code ?? ""), bad: true });
+      inFlight.current = false;
       setBusy(false);
     }
   }
 
   async function social(provider: SocialProviderId) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     const label = SOCIAL_PROVIDER_LABELS[provider];
     setNote(null);
     try {
@@ -89,21 +100,41 @@ export default function LoginScreen() {
         setBusy(true);
         setBusyProvider(provider);
         await signInWithPopup(auth, createSocialAuthProvider(provider));
+        return; // signed in: the redirect effect takes it from here, stay busy
       }
+      // Native/desktop handed off to the real browser: allow a retry if they come back.
+      inFlight.current = false;
     } catch (err) {
       setNote({ text: friendly((err as AuthError)?.code ?? "", label), bad: true });
+      inFlight.current = false;
       setBusy(false);
       setBusyProvider(null);
     }
   }
 
   async function reset() {
+    if (inFlight.current) return;
+    const cleanEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setNote({ text: "That email doesn't look right.", bad: true });
+      return;
+    }
+    inFlight.current = true;
     setNote(null);
     try {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordResetEmail(auth, cleanEmail);
       setNote({ text: "If that email has an account, a reset link is on its way." });
     } catch (err) {
-      setNote({ text: friendly((err as AuthError)?.code ?? ""), bad: true });
+      // Never reveal whether the account exists: only surface errors that are about
+      // the request itself, everything else gets the same neutral message.
+      const code = (err as AuthError)?.code ?? "";
+      if (code === "auth/too-many-requests" || code === "auth/network-request-failed" || code === "auth/invalid-email") {
+        setNote({ text: friendly(code), bad: true });
+      } else {
+        setNote({ text: "If that email has an account, a reset link is on its way." });
+      }
+    } finally {
+      inFlight.current = false;
     }
   }
 
@@ -119,11 +150,11 @@ export default function LoginScreen() {
 
         <form onSubmit={submit}>
           <label className="au-label" htmlFor="au-email">Email</label>
-          <input id="au-email" className="au-input" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input id="au-email" className="au-input" type="email" required autoComplete="email" maxLength={254} placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           {step === "password" && (
             <>
               <label className="au-label" htmlFor="au-password">Password</label>
-              <input id="au-password" className="au-input" type="password" required minLength={6} autoFocus autoComplete={signup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <input id="au-password" className="au-input" type="password" required minLength={6} maxLength={1024} autoFocus autoComplete={signup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
             </>
           )}
           <button type="submit" disabled={busy} className="au-btn au-primary">
@@ -133,7 +164,7 @@ export default function LoginScreen() {
         </form>
 
         <div className="au-row">
-          <button type="button" className="au-link" onClick={() => { setSignup(!signup); setNote(null); }}>
+          <button type="button" className="au-link" onClick={() => { setSignup(!signup); setPassword(""); setNote(null); }}>
             {signup ? "Already have an account? Sign in" : "New here? Create an account"}
           </button>
           {step === "password" && !signup && <button type="button" className="au-link" onClick={reset}>Forgot password?</button>}

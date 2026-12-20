@@ -14,7 +14,7 @@ import type { AvatarColor } from "@/lib/bots";
 const av = (c: string) => c as AvatarColor;
 
 /* ---------- pricing (data comes from lib/plans.ts, read only) ---------- */
-export function Pricing({ current, onFree, onPaid }: { current: PlanId | null; onFree: () => void; onPaid: (id: PlanId) => void }) {
+export function Pricing({ current, cancelled, onFree, onPaid }: { current: PlanId | null; cancelled?: boolean; onFree: () => void; onPaid: (id: PlanId) => void }) {
   const open = paidPlansOpen();
   return (
     <section className="l2-sec" id="pricing">
@@ -26,8 +26,10 @@ export function Pricing({ current, onFree, onPaid }: { current: PlanId | null; o
           {PLANS.map((p) => {
             const free = p.price === 0;
             const hot = !!p.badge;
-            const here = current === p.id;
-            const locked = !free && !open;
+            const here = current === p.id && !cancelled;
+            const currentPrice = current ? PLANS.find((x) => x.id === current)?.price ?? 0 : 0;
+            const lower = current !== null && p.price < currentPrice;
+            const locked = (!free && !open) || lower;
             return (
               <article key={p.id} className={`l2-plan${hot ? " hot" : ""}`}>
                 <header><h3>{p.name}</h3>{p.badge && <span className="badge">{p.badge}</span>}</header>
@@ -40,7 +42,7 @@ export function Pricing({ current, onFree, onPaid }: { current: PlanId | null; o
                   title={locked ? COMING_SOON_TEXT : undefined}
                   onClick={() => { if (locked || here) return; free ? onFree() : onPaid(p.id); }}
                 >
-                  {here ? "Your plan" : locked ? "Paused" : free ? "Start free" : `Get ${p.name}`}
+                  {here ? "Your plan" : lower ? "Included in your plan" : locked ? "Paused" : free ? "Start free" : current === p.id && cancelled ? `Renew ${p.name}` : `Get ${p.name}`}
                 </button>
                 <div className="l2-big">{p.cloudHours === null ? "Own key" : `${p.cloudHours}h`}<small>{p.cloudHours === null ? "cloud computer on your own E2B key" : "cloud computer every month"}</small></div>
                 <ul className="l2-feat">

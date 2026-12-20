@@ -4,7 +4,7 @@ import { isPlaceholder, vaultDelete, vaultPut } from "@/lib/vault";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { appBaseUrl } from "@/lib/voice-server";
 import { touchPresence } from "@/lib/presence";
-import { kick, startRun, store } from "@/lib/agent/worker";
+import { kick, runIdForRequest, startRun, store } from "@/lib/agent/worker";
 import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
 import { assertTools } from "@/lib/coworker-gate-server";
@@ -12,6 +12,8 @@ import { summarizeRuns } from "@/lib/agent/budget";
 import { autoDecision } from "@/lib/agent/autopilot";
 import { beat, handBack, nextCheck, startTakeover, takeoverSeconds, decline } from "@/lib/agent/takeover";
 import { replyFor } from "@/lib/agent/actions";
+import { VAULT_SUFFIX, type LoginFieldKind } from "@/lib/login-card-core";
+import { getAdminDb } from "@/lib/firebase-admin";
 import type { Reply } from "@/lib/agent/types";
 import type { RunDoc } from "@/lib/agent/store";
 
@@ -43,9 +45,19 @@ export async function POST(req: Request) {
     // ---------- start ----------
     if (action === "start") {
       const raw = (await rawReq.json().catch(() => ({}))) as { apiKey?: unknown; fallbacks?: unknown };
-      const chatId = str(body.chatId, 200), task = str(body.task, 8000).trim(), model = str(body.model, 120);
+      const chatId = str(body.chatId, 200), task = str(body.task, 24000).trim(), model = str(body.model, 120);
       const provider = str(body.provider, 40);
+      const clientRequestId = /^[A-Za-z0-9_-]{8,80}$/.test(str(body.clientRequestId, 80)) ? str(body.clientRequestId, 80) : "";
       if (!chatId || !task) throw new RequestError("chatId and task are required.", 400);
+      // the same request again (double-click, second tab, retry after a dropped connection):
+      // hand back the run that already exists instead of starting the same work twice
+      if (clientRequestId) {
+        const existing = await S.getRun(uid, runIdForRequest(uid, clientRequestId));
+        if (existing) {
+          if (existing.status === "queued" || existing.status === "running") kick(uid, existing.id, existing.chatId, existing.origin || origin(req));
+          return NextResponse.json({ ok: true, runId: existing.id, duplicate: true });
+        }
+      }
       if (!PROVIDER_IDS.has(provider) || !model) throw new RequestError("Pick a provider and a model for this chat.", 400);
       await assertTools(uid, chatId); // a Marketplace coworker starts only after the apps it is trained on are connected
       await touchPresence(uid); // the owner just wrote in the chat: they are around
@@ -67,7 +79,7 @@ export async function POST(req: Request) {
       const fallbacks = (Array.isArray(raw.fallbacks) ? (raw.fallbacks as Array<Record<string, unknown>>) : [])
         .filter((f) => PROVIDER_IDS.has(String(f?.provider)) && isPlaceholder(f?.apiKey) && typeof f?.model === "string")
         .slice(0, 3).map((f) => ({ provider: String(f.provider), model: str(f.model, 120), keyRef: String(f.apiKey) }));
-      const runId = await startRun(uid, { chatId, task, provider: provider as ProviderId, model, keyRef, fallbacks, tempKey, origin: origin(req), maxRounds: Math.min(ownerUser ? 300 : 80, Math.max(5, Number(body.maxRounds) || 40)), autoApprove: body.autoApprove === true });
+      const runId = await startRun(uid, { chatId, task, provider: provider as ProviderId, model, keyRef, fallbacks, tempKey, origin: origin(req), maxRounds: Math.min(ownerUser ? 300 : 80, Math.max(5, Number(body.maxRounds) || 40)), autoApprove: body.autoApprove === true, ...(clientRequestId ? { clientRequestId } : {}) });
       return NextResponse.json({ ok: true, runId });
     }
 
@@ -89,9 +101,7 @@ export async function POST(req: Request) {
         await S.patchRun(uid, r.id, { autoApprove: on }); changed++;
         const p = r.pending;
         if (on && r.status === "paused" && p && (p.kind === "approve_tool" || p.kind === "request_approval") && !p.locked && autoDecision(p.name, p.summary, Boolean(p.tainted), p.args) === "approve") {
-          await S.patchRun(uid, r.id, { reply: { action: "approve" } });
-          await S.setQueue(uid, r.id, "run", Date.now() + 90_000);
-          kick(uid, r.id, r.chatId, r.origin || origin(req));
+          if (await S.claimReply(uid, r.id, p.id, { action: "approve" })) kick(uid, r.id, r.chatId, r.origin || origin(req));
         }
       }
       return NextResponse.json({ ok: true, changed });
@@ -103,8 +113,10 @@ export async function POST(req: Request) {
     if (!run) throw new RequestError("Run not found.", 404);
     const go = () => kick(uid, runId, run.chatId, run.origin || origin(req));
     const resume = async (reply: Reply, extra: Record<string, unknown> = {}) => {
-      await S.patchRun(uid, runId, { reply, ...extra });
-      await S.setQueue(uid, runId, "run", Date.now() + 90_000);
+      const pendingId = run.pending?.id ?? "";
+      if (!pendingId || !(await S.claimReply(uid, runId, pendingId, reply, extra))) {
+        throw new RequestError("This card was already answered or has expired.", 409);
+      }
       go();
     };
 
@@ -125,8 +137,7 @@ export async function POST(req: Request) {
         const capped = run.error?.code === "cost";
         if (capped && !(await isOwner(uid))) return NextResponse.json({ ok: true, nudged: false }); // a per-task cost stop waits for the owner's "Continue"
         if (await latchReason(uid)) return NextResponse.json({ ok: true, nudged: false }); // still held (the reset time has not come)
-        await S.patchRun(uid, runId, { status: "queued", error: null, resumeAt: null, stopRequested: false, ...(capped ? { costExtra: (run.costExtra ?? 0) + 1 } : {}) });
-        await S.setQueue(uid, runId, "run", now + 90_000);
+        if (!(await S.continueBudget(uid, runId, capped))) return NextResponse.json({ ok: true, nudged: false });
         go();
         return NextResponse.json({ ok: true, nudged: true });
       }
@@ -138,22 +149,23 @@ export async function POST(req: Request) {
     if (action === "steer") {
       const text = str(body.text, 1500).trim();
       if (!text) throw new RequestError("Write what the task should do instead.", 400);
-      if (run.status === "queued" || run.status === "running") { await S.patchRun(uid, runId, { steer: text }); return NextResponse.json({ ok: true, note: "The task will read this at its next step." }); }
+      if (run.status === "queued" || run.status === "running") {
+        if (!(await S.appendSteer(uid, runId, text))) throw new RequestError("This task is not running right now. Start a new one or answer its question first.", 409);
+        return NextResponse.json({ ok: true, note: "The task will read this at its next step." });
+      }
       const w = run.pending;
       if (run.status === "paused" && w && (w.kind === "approve_tool" || w.kind === "request_approval")) {
-        await resume({ action: "deny", note: "The owner redirected this task, see the new instruction." }, { steer: text });
+        await S.appendSteer(uid, runId, text);
+        await resume({ action: "deny", note: "The owner redirected this task, see the new instruction." });
         return NextResponse.json({ ok: true, note: "The waiting action was refused and the task got your new instruction." });
       }
       throw new RequestError("This task is not running right now. Start a new one or answer its question first.", 409);
     }
 
     if (action === "stop") {
-      if (run.status === "running") { await S.patchRun(uid, runId, { stopRequested: true }); return NextResponse.json({ ok: true, note: "Stopping after the current step." }); }
-      if (["queued", "paused", "budget"].includes(run.status)) {
-        await S.release(uid, runId, { status: "stopped", endedAt: Date.now(), pending: null, reply: null }, null);
-        if (run.tempKey) await vaultDelete(uid, run.tempKey).catch(() => {});
-      }
-      return NextResponse.json({ ok: true });
+      const stopped = await S.stopRun(uid, runId);
+      if (stopped?.ended && stopped.tempKey) await vaultDelete(uid, stopped.tempKey).catch(() => {});
+      return NextResponse.json({ ok: true, ...(stopped && !stopped.ended && stopped.status === "running" ? { note: "Stopping after the current step." } : {}) });
     }
 
     if (action === "continue") {
@@ -162,20 +174,57 @@ export async function POST(req: Request) {
       if (l) return NextResponse.json({ ok: false, latched: true, until: l.until, error: l.text }, { status: 429 });
       // a run stopped by its own cost cap would hit the same cap again at once: every "Continue" grants one more allowance
       const capped = run.error?.code === "cost";
-      await S.patchRun(uid, runId, { status: "queued", error: null, stopRequested: false, ...(capped ? { costExtra: (run.costExtra ?? 0) + 1 } : {}) });
-      await S.setQueue(uid, runId, "run", Date.now() + 90_000);
+      if (!(await S.continueBudget(uid, runId, capped))) throw new RequestError("Only a run that was paused by a limit can be continued.", 409);
       go();
       return NextResponse.json({ ok: true });
     }
 
     // ---------- answering a card ----------
     const p = run.pending;
-    const needCard = () => { if (run.status !== "paused" || !p || p.id !== str(body.pendingId, 60)) throw new RequestError("This card was already answered or has expired.", 409); return p; };
+    // Already-answered counts too: after a reply the run is still "paused" with the same
+    // pending card until a worker picks it up, so a second submit (double tap, or cancel
+    // then submit) used to overwrite the first answer. An expired card is refused too:
+    // a stale one-time code must not be accepted hours later.
+    const needCard = () => {
+      if (run.status !== "paused" || !p || p.id !== str(body.pendingId, 60) || run.reply || p.expiresAt <= Date.now())
+        throw new RequestError("This card was already answered or has expired.", 409);
+      return p;
+    };
 
     if (action === "reply") {
       const card = needCard();
       const ans = replyFor(card, body, run.chatId);
       if (ans.secret) await vaultPut(uid, ans.secret.name, ans.secret.value); // straight into the encrypted vault: never written to the run, the chat or the model
+      if (ans.login) {
+        // Secure login card: each value into its own encrypted vault slot; only placeholders
+        // are stored. Unticked "Save for next time" = one-time, deleted after the browser
+        // reads it. A one-time code is separate: it is read once, only while fresh, and it
+        // never turns a ticked save into a one-time login or wipes a permanent one.
+        const site = ans.login.site;
+        const userRef = getAdminDb().collection("users").doc(uid);
+        const savable = Object.entries(ans.login.values).filter(([f, v]) => f !== "otp" && v);
+        const otp = ans.login.values.otp;
+        if (savable.length) {
+          const saved: Record<string, string | boolean | number> = {};
+          for (const [field, value] of savable) {
+            saved[field] = await vaultPut(uid, `cred.${site}.${VAULT_SUFFIX[field as LoginFieldKind]}`, value);
+          }
+          saved.once = !ans.login.remember;
+          if (otp) { saved.otp = await vaultPut(uid, `cred.${site}.otp`, otp); saved.otpAt = Date.now(); }
+          // Replace, never deep-merge: a stale field from the previous login must not survive.
+          await userRef.set({ pcCredentials: { [site]: saved } }, { mergeFields: [`pcCredentials.${site}`] });
+          for (const f of ["email", "username", "phone", "password"] as const) {
+            if (!savable.some(([x]) => x === f)) await vaultDelete(uid, `cred.${site}.${VAULT_SUFFIX[f]}`).catch(() => {});
+          }
+        } else if (otp) {
+          // Code-only card: park the code beside any permanent login, do not replace it.
+          const ph = await vaultPut(uid, `cred.${site}.otp`, otp);
+          await userRef.set(
+            { pcCredentials: { [site]: { otp: ph, otpAt: Date.now() } } },
+            { mergeFields: [`pcCredentials.${site}.otp`, `pcCredentials.${site}.otpAt`] },
+          );
+        }
+      }
       await resume(ans.reply, ans.declineTakeover ? { takeover: decline(run.takeover ?? undefined, Date.now()) } : {});
       return NextResponse.json({ ok: true });
     }

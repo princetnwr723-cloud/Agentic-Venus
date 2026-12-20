@@ -30,7 +30,16 @@ export async function POST(req: Request) {
     const lang = typeof body.lang === "string" ? body.lang : undefined;
     const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? ""), svg: typeof (body.agent as { svg?: unknown }).svg === "string" ? String((body.agent as { svg?: string }).svg) : "" } : undefined;
     const planId = await planIdFor(String(body.uid || ""));
-    const { sandboxId, persistence, machine } = await createSandbox(apiKey, { timezone, lang, agent, planId });
+    // Validate BEFORE creating anything: this used to run after createSandbox, so a bad
+    // recovery path returned 400 with a fresh sandbox already created and orphaned
+    // (the client never learned its id, and a retry created a second one).
+    const recoveryPath = typeof body.recoveryPath === "string" ? body.recoveryPath : "";
+    const owner = typeof body.uid === "string" ? body.uid : "";
+    if (recoveryPath && (!owner || !recoveryPath.startsWith(owner.replace(/[^A-Za-z0-9_-]/g, "") + "/pc-recovery/"))) {
+      return NextResponse.json({ error: "Invalid recovery path." }, { status: 400 });
+    }
+    const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
+    const { sandboxId, persistence, machine, machineConfigured } = await createSandbox(apiKey, { timezone, lang, agent, planId, idempotencyKey });
     // Start the fast-core setup now (detached): by the time the first task is sent, Node + Chrome
     // are already there instead of installing while the user watches "Getting the browser ready".
     await connect(apiKey, sandboxId).then((sb) => startCodeSetup(sb)).catch(() => {});
@@ -41,14 +50,8 @@ export async function POST(req: Request) {
       if (gsb) await exec(gsb, `echo '{"latitude":${lat},"longitude":${lon}}' > /home/user/.venus-geo`, 8_000).catch(() => null);
     }
     let restored = false;
-    const recoveryPath = typeof body.recoveryPath === "string" ? body.recoveryPath : "";
     if (recoveryPath) {
-      const owner = typeof body.uid === "string" ? body.uid : "";
-      if (!owner || !recoveryPath.startsWith(owner.replace(/[^A-Za-z0-9_-]/g, "") + "/pc-recovery/")) {
-        return NextResponse.json({ error: "Invalid recovery path." }, { status: 400 });
-      }
       const signed = await recoveryDownloadUrl(recoveryPath, 600);
-      const { connect } = await import("@/lib/e2b-server");
       const sb = await connect(apiKey, sandboxId);
       restored = await restoreComputerState(sb, signed).catch(() => false);
       // saved logins, cookies and extensions of this chat's browser (encrypted backup)
@@ -56,7 +59,9 @@ export async function POST(req: Request) {
       const chat = chatOfRecoveryPath(recoveryPath);
       if (chat) await restoreBrowserProfile(sb, owner2, chat).catch(() => false);
     }
-    return NextResponse.json({ sandboxId, persistence, restored, planId, machine, machineNote: `Your cloud browser runs on a ${machineLabel(planId)} machine (${planId} plan). A paused browser keeps the size it was created with; a bigger plan applies to the next new browser.` });
+    return NextResponse.json({ sandboxId, persistence, restored, planId, machine, machineConfigured, machineNote: machineConfigured
+      ? `Your cloud browser runs on a ${machineLabel(planId)} machine (${planId} plan). A paused browser keeps the size it was created with; a bigger plan applies to the next new browser.`
+      : `Your ${planId} plan includes a ${machineLabel(planId)} machine, but that bigger browser template is not set up on the server yet, so this browser runs at the standard size for now.` });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not create a computer.";
     return NextResponse.json({ error: message }, { status: requestStatus(err) });

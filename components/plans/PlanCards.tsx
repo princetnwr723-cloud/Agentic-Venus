@@ -26,6 +26,10 @@ const AI_CHIPS = ["Claude", "GPT", "Gemini"];
 type Props = {
   /** the plan the person is on now (null = not known / signed out) */
   current?: PlanId | null;
+  /** current plan was cancelled: it can be renewed instead of showing a dead "Current plan" */
+  cancelled?: boolean;
+  /** plan state still loading: buy buttons wait, so a paid user cannot buy twice */
+  loading?: boolean;
   /** smaller cards, for the Settings window */
   compact?: boolean;
   onFree: () => void;
@@ -69,7 +73,11 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   const muted = dark ? "text-white/55" : "text-black/50";
 
   let cta: ReactNode;
-  if (isCurrent) {
+  if (props.loading && dark) {
+    cta = <div aria-disabled="true" className="w-full rounded-2xl border border-white/10 bg-white/[0.05] py-3.5 text-center text-[15px] font-medium text-white/55">Loading your plan…</div>;
+  } else if (isCurrent && props.cancelled && dark && open) {
+    cta = <button onClick={() => props.onPaid(p.id)} className="w-full rounded-2xl bg-gradient-to-b from-[#7a68ff] to-[#4630e6] py-3.5 text-[15px] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(91,69,240,0.9)] transition hover:brightness-110">Renew {p.name}</button>;
+  } else if (isCurrent) {
     cta = <div className={`w-full rounded-2xl border py-3.5 text-center text-[15px] font-medium ${dark ? "border-white/15 text-white/70" : "border-black/15 text-black/60"}`}>Current plan</div>;
   } else if (!dark) {
     cta = lower

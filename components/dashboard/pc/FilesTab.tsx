@@ -11,7 +11,7 @@ const join = (a: string, b: string) => (a ? a + "/" + b : b);
 const newUploadId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
 /** The files of THIS chat's computer (its home folder). Other chats have their own files. */
-export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandboxId: string }) {
+export default function FilesTab({ apiKey, sandboxId, onBusyChange }: { apiKey: string; sandboxId: string; onBusyChange?: (busy: boolean) => void }) {
   const [path, setPath] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(false);
@@ -24,16 +24,27 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
   const [searching, setSearching] = useState(false);
   const [transfer, setTransfer] = useState<{ label: string; percent: number } | null>(null);
   const pick = useRef<HTMLInputElement>(null);
+  // Tell the panel a transfer is running, so Pause is disabled until it finishes.
+  useEffect(() => { onBusyChange?.(Boolean(transfer)); }, [transfer, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
+  // Sequence guards: a slow earlier response must never overwrite a newer folder/search/preview.
+  const loadSeq = useRef(0);
+  const searchSeq = useRef(0);
+  const previewSeq = useRef(0);
+  const pathRef = useRef("");
+  pathRef.current = path;
 
   const call = useCallback((action: string, extra: Record<string, unknown> = {}) => pcPost<any>("/api/e2b/fs", { action, apiKey, sandboxId, ...extra }), [apiKey, sandboxId]);
 
   const load = useCallback(async (p: string) => {
+    const seq = ++loadSeq.current;
     setLoading(true); setMsg("");
     try {
       const d = await call("list", { path: p });
+      if (seq !== loadSeq.current) return;
       setItems(d.items ?? []); setPath(p); setPreview(null); setRenaming(null);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not open the folder."); }
-    finally { setLoading(false); }
+    } catch (e) { if (seq === loadSeq.current) setMsg(e instanceof Error ? e.message : "Could not open the folder."); }
+    finally { if (seq === loadSeq.current) setLoading(false); }
   }, [call]);
 
   useEffect(() => { void load(""); }, [load]);
@@ -41,13 +52,14 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
   // Live search across the whole home folder (debounced); clearing the box goes back to the folder.
   useEffect(() => {
     const q = query.trim();
+    const seq = ++searchSeq.current;
     if (q.length < 2) { setResults(null); setSearching(false); return; }
     setSearching(true);
     const t = setTimeout(() => {
       void call("search", { query: q })
-        .then((d) => setResults(d.items ?? []))
-        .catch((e) => setMsg(e instanceof Error ? e.message : "Search failed."))
-        .finally(() => setSearching(false));
+        .then((d) => { if (seq === searchSeq.current) setResults(d.items ?? []); })
+        .catch((e) => { if (seq === searchSeq.current) setMsg(e instanceof Error ? e.message : "Search failed."); })
+        .finally(() => { if (seq === searchSeq.current) setSearching(false); });
     }, 400);
     return () => clearTimeout(t);
   }, [query, call]);
@@ -56,7 +68,9 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
 
   const openPath = (p: string, name: string, size: number) =>
     guard(async () => {
+      const seq = ++previewSeq.current;
       const d = await call("read", { path: p });
+      if (seq !== previewSeq.current) return;
       setPreview({ name, path: p, kind: d.kind, text: d.text ?? "", size: d.size ?? size, data: d.data, mime: d.mime, previewTooBig: Boolean(d.previewTooBig) });
     });
   const open = (it: Item) => {
@@ -71,7 +85,7 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
     setTransfer({ label: `Downloading ${name}`, percent: 0 });
     const blob = await downloadInChunks(
       size,
-      async (offset, length) => String((await call("get-chunk", { path: p, offset, length })).data ?? ""),
+      async (offset, length) => call("get-chunk", { path: p, offset, length }),
       (percent) => setTransfer({ label: `Downloading ${name}`, percent }),
     );
     saveBlob(name, blob);
@@ -85,6 +99,8 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
     if (!renaming) return;
     const value = renaming.value.trim();
     if (!value || value === renaming.name) { setRenaming(null); return; }
+    if (/[\\/]/.test(value)) throw new Error("Use a name, not a path.");
+    if (value.startsWith(".")) throw new Error("Names starting with a dot are hidden here. Use another name.");
     try {
       await call("rename", { path: join(path, renaming.name), name: value });
     } catch (e) {
@@ -97,13 +113,14 @@ export default function FilesTab({ apiKey, sandboxId }: { apiKey: string; sandbo
   });
   const upload = (f: File) => guard(async () => {
     const uploadId = newUploadId();
+    const dest = path;
     setTransfer({ label: `Uploading ${f.name}`, percent: 0 });
     await uploadFileInChunks(
       f,
-      (chunk) => call("put-chunk", { path, name: f.name, uploadId, ...chunk }),
+      (chunk) => call("put-chunk", { path: dest, name: f.name, uploadId, ...chunk }),
       (percent) => setTransfer({ label: `Uploading ${f.name}`, percent }),
     );
-    await load(path);
+    if (pathRef.current === dest) await load(dest);
   });
   const makeFolder = () => guard(async () => {
     const n = (folder ?? "").trim();

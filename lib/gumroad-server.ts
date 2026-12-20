@@ -19,7 +19,7 @@
 //   GUMROAD_PRODUCT_PLUS   same for Plus
 //   GUMROAD_PRODUCT_MAX    same for Max
 //   GUMROAD_SELLER_ID      optional extra check on pings
-import { activatePlan, endPlan, logEvent, markCancelled, saveUnclaimed, signCheckout, uidByKey, verifyCheckout } from "@/lib/billing-server";
+import { activatePlan, billingSummary, endPlan, isCurrentPlanKey, logEvent, markCancelled, saveUnclaimed, signCheckout, uidByKey, verifyCheckout } from "@/lib/billing-server";
 import { isPaid, planById, type PlanId } from "@/lib/plans";
 import { RequestError } from "@/lib/request";
 
@@ -94,6 +94,13 @@ function planOfProduct(productId: string, permalink: string): PlanId | null {
 
 type Sale = Record<string, any>;
 
+/** The permalink/id tail of a configured product value (permalink, id or full URL all work). */
+export function gumroadProductKey(raw: string): string {
+  const v = String(raw ?? "").trim();
+  if (!/^https?:\/\//i.test(v)) return v;
+  try { return new URL(v).pathname.split("/").filter(Boolean).pop() ?? v; } catch { return v; }
+}
+
 /** A sale we may honour: paid, not refunded / chargebacked, right product, price covers the plan. */
 function saleOk(sale: Sale, plan: PlanId): boolean {
   if (!sale || sale.refunded || sale.chargebacked || sale.disputed) return false;
@@ -101,14 +108,14 @@ function saleOk(sale: Sale, plan: PlanId): boolean {
   // Gumroad price is in cents. Allow small currency/fee differences, never a free or token payment.
   if (!(cents >= Math.round(planById(plan).price * 100 * 0.8))) return false;
   const byProduct = planOfProduct(String(sale.product_id ?? ""), String(sale.product_permalink ?? ""));
-  return byProduct === null || byProduct === plan;
+  return byProduct === plan; // unknown product = not one of our plan products: never honour it
 }
 
 /** Activate from a verified Gumroad sale. Returns true when the plan is on. */
 async function activateFromSale(uid: string, plan: PlanId, sale: Sale): Promise<boolean> {
   const at = Date.parse(String(sale.created_at ?? "")) || Date.now();
   return activatePlan(uid, plan, {
-    subscriptionId: sale.subscription_id ? String(sale.subscription_id) : undefined,
+    subscriptionId: sale.subscription_id || sale.subscriptionId ? String(sale.subscription_id ?? sale.subscriptionId) : undefined,
     saleId: String(sale.id ?? sale.sale_id ?? "") || undefined,
     email: sale.email ? String(sale.email) : undefined,
     periodMs: PERIOD_MS,
@@ -122,7 +129,7 @@ async function activateFromSale(uid: string, plan: PlanId, sale: Sale): Promise<
  */
 export async function handleGumroadPing(form: Record<string, string>): Promise<{ ok: boolean; note: string }> {
   const seller = (process.env.GUMROAD_SELLER_ID || "").trim();
-  if (seller && form.seller_id && form.seller_id !== seller) return { ok: false, note: "wrong seller" };
+  if (seller && form.seller_id !== seller) return { ok: false, note: "wrong seller" };
 
   const resource = String(form.resource_name ?? "sale");
   const saleId = String(form.sale_id ?? "");
@@ -131,13 +138,31 @@ export async function handleGumroadPing(form: Record<string, string>): Promise<{
   // refund / chargeback: end the plan that this sale powers
   if (resource === "refund" || resource === "dispute" || form.refunded === "true" || form.chargebacked === "true") {
     const hit = (await uidByKey(subscriptionId)) ?? (await uidByKey(saleId));
-    if (hit) { await endPlan(hit.uid, `gumroad ${resource}`); await logEvent("gumroad_refund", { uid: hit.uid, saleId, resource }); }
+    if (!hit) return { ok: true, note: "refund for unknown sale" };
+    // An old subscription's refund must never end the bigger plan the person has now.
+    const key = subscriptionId || saleId;
+    if (!(await isCurrentPlanKey(hit.uid, key)) && !(saleId && (await isCurrentPlanKey(hit.uid, saleId)))) {
+      await logEvent("gumroad_refund_ignored_old", { uid: hit.uid, saleId, subscriptionId, resource });
+      return { ok: true, note: "old sale refund ignored" };
+    }
+    // The ping itself is unsigned: only end a paid plan when Gumroad's own API confirms the refund.
+    if (!saleId || !gumroadToken()) { await logEvent("gumroad_refund_unverified", { uid: hit.uid, saleId, resource }); return { ok: false, note: "refund not verified" }; }
+    let sale: Sale;
+    try { sale = (await gum(`/sales/${encodeURIComponent(saleId)}`)).sale ?? {}; }
+    catch (e) { await logEvent("gumroad_refund_check_failed", { saleId, message: e instanceof Error ? e.message.slice(0, 160) : "failed" }); return { ok: false, note: "refund check failed" }; }
+    if (!(sale.refunded || sale.chargebacked || sale.disputed)) {
+      await logEvent("gumroad_refund_not_confirmed", { uid: hit.uid, saleId, resource });
+      return { ok: false, note: "refund not confirmed by Gumroad" };
+    }
+    await endPlan(hit.uid, `gumroad ${resource}`);
+    await logEvent("gumroad_refund", { uid: hit.uid, saleId, resource });
     return { ok: true, note: "refund handled" };
   }
   // membership cancelled: paid period stays usable, then it simply runs out
   if (resource.includes("cancel")) {
     const hit = await uidByKey(subscriptionId);
-    if (hit) { await markCancelled(hit.uid); await logEvent("gumroad_cancelled", { uid: hit.uid, subscriptionId }); }
+    if (hit && (await isCurrentPlanKey(hit.uid, subscriptionId))) { await markCancelled(hit.uid); await logEvent("gumroad_cancelled", { uid: hit.uid, subscriptionId }); }
+    else if (hit) await logEvent("gumroad_cancel_ignored_old", { uid: hit.uid, subscriptionId });
     return { ok: true, note: "cancellation handled" };
   }
   if (resource !== "sale") return { ok: true, note: `ignored ${resource}` };
@@ -157,12 +182,16 @@ export async function handleGumroadPing(form: Record<string, string>): Promise<{
     return { ok: true, note: "unclaimed sale saved (license key can claim it)" };
   }
 
-  // truth check: re-read the sale from Gumroad with the seller token
-  let sale: Sale = form;
-  if (saleId && gumroadToken()) {
-    try { sale = (await gum(`/sales/${encodeURIComponent(saleId)}`)).sale ?? form; }
-    catch (e) { await logEvent("gumroad_sale_check_failed", { saleId, message: e instanceof Error ? e.message.slice(0, 160) : "failed" }); return { ok: false, note: "sale check failed" }; }
+  // Truth check: re-read the sale from Gumroad with the seller token. The ping form alone is never
+  // proof of payment (anyone can POST one with their own signed checkout link), so no sale id or
+  // no token means no activation.
+  if (!saleId || !gumroadToken()) {
+    await logEvent("gumroad_sale_unverified", { uid, plan, saleId });
+    return { ok: false, note: "sale not verified" };
   }
+  let sale: Sale;
+  try { sale = (await gum(`/sales/${encodeURIComponent(saleId)}`)).sale ?? {}; }
+  catch (e) { await logEvent("gumroad_sale_check_failed", { saleId, message: e instanceof Error ? e.message.slice(0, 160) : "failed" }); return { ok: false, note: "sale check failed" }; }
   if (!saleOk(sale, plan)) { await logEvent("gumroad_sale_rejected", { uid, plan, saleId }); return { ok: false, note: "sale not honourable" }; }
   const done = await activateFromSale(uid, plan, { ...sale, id: saleId || sale.id, subscription_id: subscriptionId || sale.subscription_id });
   await logEvent("gumroad_activated", { uid, plan, saleId, done });
@@ -180,13 +209,23 @@ export async function activateWithLicense(uid: string, licenseKey: string): Prom
     // so try both spellings and let Gumroad decide.
     for (const field of ["product_id", "product_permalink"] as const) {
       try {
-        const j = await gum("/licenses/verify", { method: "POST", form: { [field]: raw, license_key: key, increment_uses_count: "false" } });
+        const j = await gum("/licenses/verify", { method: "POST", form: { [field]: gumroadProductKey(raw), license_key: key, increment_uses_count: "false" } });
         const purchase: Sale = j.purchase ?? {};
         if (purchase.refunded || purchase.chargebacked) throw new RequestError("That purchase was refunded, so it cannot activate a plan.", 400);
-        if (!saleOk({ ...purchase, price: purchase.price ?? Math.round(planById(plan).price * 100) }, plan)) continue;
+        // The verify call was scoped to this plan's product, so a success already proves the product.
+        if (!saleOk({ ...purchase, product_permalink: purchase.product_permalink ?? gumroadProductKey(raw), price: purchase.price ?? Math.round(planById(plan).price * 100) }, plan)) continue;
+        // One purchase, one account: a shared license key must not switch plans on for other accounts.
+        for (const k of [purchase.subscription_id, purchase.id, purchase.sale_id]) {
+          if (!k) continue;
+          const owner = await uidByKey(String(k));
+          if (owner && owner.uid !== uid) throw new RequestError("That license key is already linked to another AgenticVenus account.", 409);
+        }
         const done = await activateFromSale(uid, plan, purchase);
         await logEvent("gumroad_license_activated", { uid, plan, done });
-        return { plan };
+        if (done) return { plan };
+        const now = await billingSummary(uid).catch(() => null);
+        if (now?.access === "paid" && now.plan === plan) return { plan }; // already active: nothing to do
+        throw new RequestError("That purchase is no longer active, or a bigger plan is already active on this account.", 409);
       } catch (e) {
         if (e instanceof RequestError) throw e;
         /* wrong product for this key: try the next one */

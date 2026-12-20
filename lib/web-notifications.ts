@@ -12,13 +12,22 @@ export async function enableWebPush(): Promise<boolean> {
     const pad = "=".repeat((4 - (key.length % 4)) % 4);
     const raw = atob((key + pad).replace(/-/g, "+").replace(/_/g, "/"));
     const appKey = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-    const sub = (await reg.pushManager.getSubscription())
-      ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey }));
-    await fetch("/api/web-push", {
+    let sub = await reg.pushManager.getSubscription();
+    // A subscription made with an older VAPID key can never receive pushes signed with the new
+    // one: replace it instead of silently keeping a dead subscription.
+    const existingKey = sub?.options?.applicationServerKey
+      ? Array.from(new Uint8Array(sub.options.applicationServerKey as ArrayBuffer))
+      : null;
+    if (sub && existingKey && (existingKey.length !== appKey.length || existingKey.some((b, i) => b !== appKey[i]))) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    sub = sub ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey }));
+    const res = await fetch("/api/web-push", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sub.toJSON()),
-    }).catch(() => {});
-    return true;
+    }).catch(() => null);
+    return Boolean(res?.ok);
   } catch {
     return false;
   }

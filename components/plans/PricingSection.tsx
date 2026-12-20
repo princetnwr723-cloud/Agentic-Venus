@@ -4,8 +4,10 @@ import PlanCards from "@/components/plans/PlanCards";
 import { paidPlansOpen, type PlanId } from "@/lib/plans";
 
 /** Heading + the four plan cards + the small print. Used on the landing page, /pricing and /choose-plan. */
-export default function PricingSection({ current, onFree, onPaid, freeLabel, title = "Simple pricing", id }: {
+export default function PricingSection({ current, cancelled, loading, onFree, onPaid, freeLabel, title = "Simple pricing", id }: {
   current?: PlanId | null;
+  cancelled?: boolean;
+  loading?: boolean;
   onFree: () => void;
   onPaid: (id: PlanId) => void;
   freeLabel?: string;
@@ -23,7 +25,7 @@ export default function PricingSection({ current, onFree, onPaid, freeLabel, tit
         </p>
       </div>
 
-      <div className="mx-auto max-w-5xl"><PlanCards current={current} onFree={onFree} onPaid={onPaid} freeLabel={freeLabel} /></div>
+      <div className="mx-auto max-w-5xl"><PlanCards current={current} cancelled={cancelled} loading={loading} onFree={onFree} onPaid={onPaid} freeLabel={freeLabel} /></div>
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-[12px] leading-relaxed text-faint">
         Every plan is bring your own AI: provider fees and limits apply on your own account.

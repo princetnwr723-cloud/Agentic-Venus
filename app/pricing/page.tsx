@@ -32,7 +32,9 @@ export default function PricingPage() {
         </div>
       </header>
       <PricingSection
-        current={user ? access?.plan ?? null : null}
+        current={user ? (access?.access === "paid" ? access.plan : access ? "free" : null) : null}
+        cancelled={Boolean(access?.cancelled)}
+        loading={Boolean(user) && !access}
         onFree={go}
         onPaid={(id) => (user ? router.push(`/checkout?plan=${id}`) : setAuthOpen(true))}
       />

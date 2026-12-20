@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect,
   type AuthError, type User,
@@ -25,6 +25,7 @@ export default function NativeLogin() {
   const [busyProvider, setBusyProvider] = useState<SocialProviderId | null>(null);
   const [msg, setMsg] = useState("");
   const [back, setBack] = useState("");
+  const finishing = useRef(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -37,8 +38,11 @@ export default function NativeLogin() {
   }, []);
 
   async function finish(u: User) {
+    // Continue-as and the popup return can race: one code is minted, once.
+    if (finishing.current) return;
+    finishing.current = true;
     const challenge = sessionStorage.getItem(KEY) || "";
-    if (!challenge) { setMsg("Open the app and tap a sign-in button again."); setBusy(false); setBusyProvider(null); return; }
+    if (!challenge) { setMsg("Open the app and tap a sign-in button again."); finishing.current = false; setBusy(false); setBusyProvider(null); return; }
     setBusy(true);
     try {
       const token = await u.getIdToken();
@@ -56,6 +60,7 @@ export default function NativeLogin() {
       window.location.href = url;
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Login failed.");
+      finishing.current = false;
     }
     setBusy(false);
     setBusyProvider(null);

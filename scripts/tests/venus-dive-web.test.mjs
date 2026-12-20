@@ -172,11 +172,15 @@ test("buildDivePrompt: strict JSON schema, coords, safety rules", () => {
   assert.match(user, /Opened mail/);
 });
 
-test("parseDiveReply: clamps coords, drops junk actions, survives bad JSON", () => {
-  const good = parseDiveReply('```json\n{"status":"working","annotation":"Clicking Inbox","actions":[{"type":"click","x":1400,"y":-5,"label":"Inbox"},{"type":"teleport","x":1,"y":1},{"type":"key","key":"ctrl+l; rm -rf"}]}\n```');
+test("parseDiveReply: rejects out-of-range coords and junk actions, survives bad JSON", () => {
+  const good = parseDiveReply('```json\n{"status":"working","annotation":"Clicking Inbox","actions":[{"type":"click","x":900,"y":50,"label":"Inbox"}]}\n```');
   assert.equal(good.status, "working");
   assert.equal(good.actions.length, 1);
-  assert.deepEqual([good.actions[0].x, good.actions[0].y], [1000, 0]);
+  assert.deepEqual([good.actions[0].x, good.actions[0].y], [900, 50]);
+  // (1400,-5) must not clamp to the window-close corner, and no partial batch may run.
+  const badBatch = parseDiveReply('{"status":"working","annotation":"Clicking","actions":[{"type":"click","x":1400,"y":-5,"label":"Inbox"},{"type":"teleport","x":1,"y":1}]}');
+  assert.equal(badBatch.status, "stuck");
+  assert.deepEqual(badBatch.actions, []);
 
   const bad = parseDiveReply("I cannot do that, sorry!");
   assert.equal(bad.status, "stuck");

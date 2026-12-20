@@ -58,7 +58,7 @@ export default function AutopilotPanel() {
 
   const call = useCallback(async (path: string, body: Record<string, unknown>) => {
     if (!user) throw new Error("Sign in first.");
-    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) }, body: JSON.stringify({ uid: user.uid, name: user.displayName || (user.email ?? "").split("@")[0], ...(path === "/api/meetings" ? { chatId: getActiveChat() ?? undefined } : {}), ...body }) });
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) }, body: JSON.stringify({ uid: user.uid, tzOffsetMin: -new Date().getTimezoneOffset(), name: user.displayName || (user.email ?? "").split("@")[0], ...(path === "/api/meetings" ? { chatId: getActiveChat() ?? undefined } : {}), ...body }) });
     const d = await res.json().catch(() => ({}));
     if (!res.ok || d.ok === false) throw new Error(d.error || `Request failed (${res.status}).`);
     return d;
@@ -89,6 +89,7 @@ export default function AutopilotPanel() {
   }, [open, tab, loadCalendar]);
 
   async function run(label: string, fn: () => Promise<unknown>) {
+    if (busy === label) return;
     setBusy(label); setMsg("");
     try { await fn(); await load(); } catch (e) { setMsg(e instanceof Error ? e.message : "Something failed."); } finally { setBusy(""); }
   }
@@ -142,8 +143,8 @@ export default function AutopilotPanel() {
                     <div className="text-zinc-400">{p.why}</div>
                     {p.status === "pending" ? (
                       <div className="mt-2 flex gap-2">
-                        <button onClick={() => run(p.id, async () => { const d = await call("/api/watchers", { action: "decide", id: p.id, approve: true }); setMsg(d.message); })} className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 hover:bg-emerald-500"><Check size={14} /> Prepare it</button>
-                        <button onClick={() => run(p.id, () => call("/api/watchers", { action: "decide", id: p.id, approve: false }))} className="rounded-lg bg-white/10 px-3 py-1 hover:bg-white/15">Skip</button>
+                        <button disabled={busy === p.id} onClick={() => run(p.id, async () => { const d = await call("/api/watchers", { action: "decide", id: p.id, approve: true }); setMsg(d.message); })} className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 hover:bg-emerald-500"><Check size={14} /> Prepare it</button>
+                        <button disabled={busy === p.id} onClick={() => run(p.id, () => call("/api/watchers", { action: "decide", id: p.id, approve: false }))} className="rounded-lg bg-white/10 px-3 py-1 hover:bg-white/15 disabled:opacity-50">Skip</button>
                       </div>
                     ) : <div className="mt-1 text-xs text-zinc-500">{p.status}</div>}
                   </div>

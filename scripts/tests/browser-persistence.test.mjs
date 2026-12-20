@@ -10,7 +10,7 @@ const diveHtml = readFileSync(new URL("../../desktop/renderer/dive.html", import
 
 test("idle auto-pause defaults to 5 minutes and pauses, never kills", () => {
   assert.match(core, /DEFAULT_IDLE_PAUSE_MINUTES = 5/);
-  assert.match(server, /Number\(process\.env\.E2B_IDLE_MINUTES\) \|\| 5/);
+  assert.match(server, /idlePauseMinutes\(process\.env\.E2B_IDLE_MINUTES\)/);
   assert.match(server, /onTimeout: "pause", autoResume: true/);
 });
 test("credit maths: 30 awake seconds is under a cent, paused is free", () => {
@@ -34,7 +34,7 @@ test("sandbox template is chosen per plan, upgrade never recreates the saved bro
   assert.match(server, /E2B_TEMPLATE_\$\{planId\.toUpperCase\(\)\}/);
   assert.match(server, /templateForPlan\(planId\)/);
   const pcStart = readFileSync(new URL("../../lib/pc-start-server.ts", import.meta.url), "utf8");
-  assert.match(pcStart, /createSandbox\(e2bKey, \{ planId \}\)/);
+  assert.match(pcStart, /createSandbox\(e2bKey, \{ planId, idempotencyKey \}\)/);
   assert.match(pcStart, /bigger machine applies to the next new browser/);
   const settings = readFileSync(new URL("../../components/dashboard/SettingsModal.tsx", import.meta.url), "utf8");
   assert.match(settings, /Upgrade for a bigger, faster machine/);

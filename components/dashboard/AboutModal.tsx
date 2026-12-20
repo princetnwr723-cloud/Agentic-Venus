@@ -7,7 +7,7 @@ import BotAvatar from "@/components/BotAvatar";
 import { useAuth } from "@/lib/auth-context";
 import { useProfile, shownName, type Profile } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
-import { DEFAULT_HEADER, HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
+import { DEFAULT_HEADER, HEADER_BUTTONS, MAX_HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
 
 const FIELDS: Array<[keyof Pick<Profile, "name" | "phone" | "company" | "role" | "location" | "website">, string, string, string]> = [
   ["name", "Name", "Your name", "text"], ["phone", "Mobile number", "+91 98765 43210", "tel"], ["company", "Company", "Where you work", "text"],
@@ -108,12 +108,12 @@ export default function AboutModal({ open, onClose }: { open: boolean; onClose: 
           {tab === "header" && (
             <div>
               <p className="mb-1 text-xs font-medium uppercase tracking-wider text-faint">Header buttons</p>
-              <p className="mb-3 text-[11px] text-muted">Pick what shows on the dashboard header. The rest stay in the “…” menu.</p>
+              <p className="mb-3 text-[11px] text-muted">Pick up to three buttons for the dashboard header, beside your buddy. The rest stay in Settings.</p>
               <div className="mb-2 grid grid-cols-2 gap-2">
                 {HEADER_BUTTONS.map((b) => {
                   const on = headerKeys.includes(b.key);
                   return (
-                    <button key={b.key} type="button" aria-pressed={on} onClick={() => setHeaderButtons(on ? headerKeys.filter((k) => k !== b.key) : [...headerKeys, b.key])} className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors ${on ? "border-gold bg-goldSoft text-ink" : "border-line text-muted hover:text-ink"}`}>
+                    <button key={b.key} type="button" aria-pressed={on} disabled={!on && headerKeys.length >= MAX_HEADER_BUTTONS} onClick={() => setHeaderButtons(on ? headerKeys.filter((k) => k !== b.key) : [...headerKeys, b.key])} className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left text-xs transition-colors disabled:opacity-40 ${on ? "border-gold bg-goldSoft text-ink" : "border-line text-muted hover:text-ink"}`}>
                       <span className="min-w-0 truncate">{b.label}</span>{on && <Check size={13} className="shrink-0" />}
                     </button>
                   );

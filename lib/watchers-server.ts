@@ -1,5 +1,6 @@
 // Proactive engine, server side: scans mail / calendar / GitHub / routines, saves proposals, tells the owner, and starts a mission
 // when (and only when) the owner approves. The decisions live in watchers-core.ts (tested); this file only does the I/O.
+import { FieldPath } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { loadAgent } from "@/lib/voice-calls";
 import { callTool } from "@/lib/tools/registry";
@@ -32,10 +33,17 @@ export async function saveSettings(uid: string, raw: unknown): Promise<Settings>
   return s;
 }
 
-/** The owner's proposals, newest first. */
+/** The owner's proposals, newest first. Pending ones are always included: a card must not be buried under newer answered ones. */
 export async function listProposals(uid: string, limit = 30): Promise<Proposal[]> {
-  const q = await proposals(uid).orderBy("createdAt", "desc").limit(Math.min(100, limit)).get();
-  return q.docs.map((d) => d.data() as Proposal);
+  const cap = Math.min(100, Math.max(1, limit));
+  const [recent, pending] = await Promise.all([
+    proposals(uid).orderBy("createdAt", "desc").limit(cap).get(),
+    proposals(uid).where("status", "==", "pending").limit(100).get().catch(() => null),
+  ]);
+  const byId = new Map<string, Proposal>();
+  for (const d of pending?.docs ?? []) byId.set(d.id, d.data() as Proposal);
+  for (const d of recent.docs) if (!byId.has(d.id) && byId.size < cap + (pending?.size ?? 0)) byId.set(d.id, d.data() as Proposal);
+  return [...byId.values()].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
 }
 
 // ---------------------------------------------------------------- collecting signals (every source is optional and failure-tolerant)
@@ -85,27 +93,48 @@ export async function collectSignals(uid: string, s: Settings, now: number, from
 export async function runWatchersForUser(uid: string, site: string, now = Date.now(), force = false): Promise<{ found: number; sent: number }> {
   const s = await getSettings(uid);
   if (!s.enabled && !force) return { found: 0, sent: 0 };
-  if (!force && s.lastRunAt && now - s.lastRunAt < RUN_EVERY_MS) return { found: 0, sent: 0 };
-  await settingsRef(uid).set({ lastRunAt: now }, { merge: true });
+  // Claim this scan in a transaction: two overlapping ticks (or a tick + "Scan now") must not both
+  // collect, save and notify the same proposals. The claim clears when the scan finishes.
+  const claimed = await db().runTransaction(async (tx) => {
+    const snap = await tx.get(settingsRef(uid));
+    const d = (snap.data() ?? {}) as { lastRunAt?: number; runClaimAt?: number };
+    if (!force && d.lastRunAt && now - d.lastRunAt < RUN_EVERY_MS) return false;
+    if (d.runClaimAt && now - d.runClaimAt < 90_000) return false;
+    tx.set(settingsRef(uid), { lastRunAt: now, runClaimAt: now }, { merge: true });
+    return true;
+  }).catch(() => false);
+  if (!claimed) return { found: 0, sent: 0 };
 
-  const { signals, chatId } = await collectSignals(uid, s, now);
-  if (!chatId) return { found: 0, sent: 0 };
-  const found = signalsToProposals(signals, now, s);
+  try {
+    const { signals, chatId } = await collectSignals(uid, s, now);
+    if (!chatId) return { found: 0, sent: 0 };
+    const found = signalsToProposals(signals, now, s);
 
-  const old = await proposals(uid).orderBy("createdAt", "desc").limit(500).get();
-  const existing = new Set(old.docs.map((d) => d.id));
-  const startOfDay = now - (((now + s.tzOffsetMin * MIN) % DAY) + DAY) % DAY;
-  const sentToday = old.docs.filter((d) => ((d.data() as Proposal).sentAt ?? 0) >= startOfDay).length;
+    // Exact dedupe by id, however old the answered proposal is: a "no" must stay final even after
+    // hundreds of newer proposals (a newest-500 window used to resurrect dismissed cards).
+    const existing = new Set<string>();
+    for (let i = 0; i < found.length; i += 30) {
+      const ids = found.slice(i, i + 30).map((p) => p.id);
+      const q = await proposals(uid).where(FieldPath.documentId(), "in", ids).get().catch(() => null);
+      for (const d of q?.docs ?? []) existing.add(d.id);
+    }
+    const startOfDay = now - (((now + s.tzOffsetMin * MIN) % DAY) + DAY) % DAY;
+    const sentSnap = await proposals(uid).where("sentAt", ">=", startOfDay).limit(100).get().catch(() => null);
+    const sentToday = sentSnap?.size ?? 0;
 
-  let sent = 0;
-  for (const p of selectToSend(found, existing, sentToday, now, s)) {
-    const doc: Proposal & { chatId: string } = { ...p, chatId, sentAt: now };
-    await proposals(uid).doc(p.id).set(clean(doc));
-    await notifyOwner(uid, chatId, proposalMessage(p, `${site}/dashboard`)).catch(() => {});
-    sent++;
+    let sent = 0;
+    for (const p of selectToSend(found, existing, sentToday, now, s)) {
+      // create-only: if another path saved this id first, never overwrite its status or notify again
+      const added = await addProposal(uid, chatId, p, site, false);
+      if (!added) continue;
+      await notifyOwner(uid, chatId, proposalMessage(p, `${site}/dashboard`)).catch(() => {});
+      sent++;
+    }
+    if (sent) await audit(uid, { kind: "watchers_proposed", chatId, text: `${sent} proposal(s)` }).catch(() => {});
+    return { found: found.length, sent };
+  } finally {
+    await settingsRef(uid).set({ runClaimAt: 0 }, { merge: true }).catch(() => {});
   }
-  if (sent) await audit(uid, { kind: "watchers_proposed", chatId, text: `${sent} proposal(s)` }).catch(() => {});
-  return { found: found.length, sent };
 }
 
 /** Called by the scheduler (agent/tick and /api/watchers/tick). */
@@ -123,15 +152,21 @@ export async function tickWatchers(site: string, now = Date.now(), maxUsers = 15
 /** Approve starts a mission with the proposal's goal (drafts only: writes still need approval); dismiss is final. */
 export async function decideProposal(uid: string, id: string, approve: boolean, by = "owner"): Promise<{ ok: boolean; message: string; missionId?: string }> {
   const ref = proposals(uid).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists) return { ok: false, message: "I could not find that proposal (it may be too old)." };
-  const p = snap.data() as Proposal & { chatId: string };
-  if (p.status !== "pending") return { ok: false, message: `That proposal is already ${p.status}.` };
   const now = Date.now();
-  if (!approve) {
-    await ref.set({ status: "dismissed", decidedAt: now, decidedBy: by }, { merge: true });
-    return { ok: true, message: "Okay, skipped. I will not suggest this again." };
-  }
+  // Claim the decision in a transaction BEFORE starting any work: a double Yes (two tabs, card + chat
+  // reply, Yes racing No) must start at most one mission, and the first answer is the final one.
+  const claim = await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { kind: "missing" as const };
+    const p = snap.data() as Proposal & { chatId: string };
+    if (p.status !== "pending") return { kind: "done" as const, status: p.status };
+    tx.set(ref, { status: approve ? "approved" : "dismissed", decidedAt: now, decidedBy: by }, { merge: true });
+    return { kind: "claimed" as const, p };
+  });
+  if (claim.kind === "missing") return { ok: false, message: "I could not find that proposal (it may be too old)." };
+  if (claim.kind === "done") return { ok: false, message: `That proposal is already ${claim.status}.` };
+  const p = claim.p;
+  if (!approve) return { ok: true, message: "Okay, skipped. I will not suggest this again." };
   try {
     const { startMission } = await import("@/lib/mission");
     const m = await startMission(uid, { chatId: p.chatId, goal: p.goal, allowWrites: false, maxSteps: 40, maxCalls: 0 });
@@ -147,8 +182,14 @@ export async function decideProposal(uid: string, id: string, approve: boolean, 
 /** Used by other modules (meetings) to add a proposal without a scan. Same dedupe rule: an id that exists is never added again. */
 export async function addProposal(uid: string, chatId: string, p: Proposal, site: string, notify = true): Promise<boolean> {
   const ref = proposals(uid).doc(p.id);
-  if ((await ref.get()).exists) return false;
-  await ref.set(clean({ ...p, chatId, sentAt: Date.now() }));
+  // Create-only, atomically: concurrent scans/connects cannot both add (and notify) the same card,
+  // and an answered card can never be overwritten back to pending.
+  const added = await db().runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return false;
+    tx.set(ref, clean({ ...p, chatId, sentAt: Date.now() }));
+    return true;
+  }).catch(() => false);
+  if (!added) return false;
   if (notify) await notifyOwner(uid, chatId, proposalMessage(p, `${site}/dashboard`)).catch(() => {});
   return true;
 }

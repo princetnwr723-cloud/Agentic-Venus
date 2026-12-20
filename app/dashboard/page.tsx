@@ -12,7 +12,7 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce } from "@/lib/billing-client";
-import { lastActivity, listChats, createChat, appendChatMessages, updateChatMessages, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
+import { lastActivity, listChats, createChat, appendChatMessages, deleteChatThread, reactToMessage, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
@@ -38,6 +38,7 @@ import { ensureNode, followPcJob, proofUrl, redirectPcJob, startPcJob, type Heal
 import { SUGGEST_PROMPT, splitSuggestions, withNext } from "@/lib/suggest";
 import { attachRunBlock, plainRich, type Call as RunCall } from "@/lib/rich-feed";
 import { looksLikeSkillInstall } from "@/lib/skills-core";
+import { extractDeclaredSecrets, redactSecretsInText } from "@/lib/form-field-core";
 import { repoFileIntent } from "@/lib/repo-intent";
 import { connectIntent, type ConnectIntent } from "@/lib/connect-intent";
 import type { ToolSpec } from "@/lib/tools/types";
@@ -72,11 +73,13 @@ import GateBanner from "@/components/coworker/GateBanner";
 import ConnectorsModal from "@/components/connectors/ConnectorsModal";
 import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import { DOCK_EVENT, type DockDetail } from "@/lib/artifact-dock";
-import PcPanel, { type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
+import PcPanel, { RequestCard, type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
+import { loginCardTtl, loginSiteMatches, normalizeLoginFields } from "@/lib/login-card-core";
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
 import { mentionNames, normName } from "@/lib/mentions";
 import { meetingJoinRequest } from "@/lib/meeting-link";
+import { MAX_CHAT_MESSAGE_CHARS, endWork, mergeServerMessages, pushWork, setWorkLabel, uniqueMessageTimes, type WorkEntry } from "@/lib/chat-run-core";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
@@ -89,7 +92,7 @@ function buddyForBrowser(chat: { id: string; agentName: string; agentColor: Avat
 
 
 const toRequest = (p: PcPending): AgentRequest =>
-  p.kind === "login" ? { kind: "login", site: p.site ?? "" }
+  p.kind === "login" ? { kind: "login", site: p.site ?? "", fields: normalizeLoginFields(p.fields), reason: p.reason || p.message, error: p.error, askedAt: p.at }
   : p.kind === "choice" ? { kind: "choice", question: p.question ?? "", options: p.options ?? [] }
   : p.kind === "handoff" ? { kind: "handoff", message: p.message ?? "" }
   : { kind: "text", question: p.question ?? "" };
@@ -115,7 +118,7 @@ const histText = (m: ChatMessage) => {
   return m.role === "user" && m.replyTo ? `[In reply to this earlier message: "${m.replyTo.preview}"]\n${body}` : body;
 };
 
-type Work = { label: string; startedAt: number; steps: string[]; owner: string };
+type Work = WorkEntry;
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
@@ -136,9 +139,33 @@ export default function DashboardPage() {
     return () => clearTimeout(id);
   }, [chatsLoaded, reloadTick]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [streaming, setStreaming] = useState(false);
+  // the message box belongs to the open chat: a draft typed for one coworker must not be
+  // carried into (and sent to) another when you switch chats mid-typing
+  const [draft, setDraftState] = useState("");
+  const draftsRef = useRef<Record<string, string>>({});
+  const draftChatRef = useRef<string | null>(null);
+  const setDraft = (v: string | ((d: string) => string)) => {
+    setDraftState((cur) => {
+      const next = typeof v === "function" ? (v as (d: string) => string)(cur) : v;
+      if (draftChatRef.current) draftsRef.current[draftChatRef.current] = next;
+      return next;
+    });
+  };
+  const draftRef = useRef("");
+  useEffect(() => { draftRef.current = draft; }, [draft]);
+  useEffect(() => {
+    if (draftChatRef.current === activeId) return;
+    const first = draftChatRef.current === null && draftRef.current; // a prompt carried over from the landing page
+    draftChatRef.current = activeId;
+    if (activeId && first && !draftsRef.current[activeId]) draftsRef.current[activeId] = draftRef.current;
+    setDraftState(activeId ? draftsRef.current[activeId] ?? "" : "");
+  }, [activeId]);
+  // sending/streaming are per chat: one coworker starting work must not block (or mark) another
+  const [sendingByChat, setSendingByChat] = useState<Record<string, boolean>>({});
+  const [streamingByChat, setStreamingByChat] = useState<Record<string, boolean>>({});
+  const submitLockRef = useRef<Set<string>>(new Set()); // taken synchronously, before any await
+  const setSendingFor = (chatId: string, v: boolean) => setSendingByChat((cur) => (Boolean(cur[chatId]) === v ? cur : { ...cur, [chatId]: v }));
+  const setStreamingFor = (chatId: string, v: boolean) => setStreamingByChat((cur) => (Boolean(cur[chatId]) === v ? cur : { ...cur, [chatId]: v }));
   const [attach, setAttach] = useState<Attachment[]>([]);
   useEffect(() => { setAttach((cur) => { cur.forEach(revokePreview); return []; }); }, [activeId]);
   // a prompt typed on the landing page is waiting: put it in the message box once (never sent by itself)
@@ -149,10 +176,12 @@ export default function DashboardPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connectorsOpen, setConnectorsOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
-  const [pcMessage, setPcMessage] = useState<string | null>(null);
+  const [pcNote, setPcNote] = useState<{ chatId: string | null; text: string } | null>(null);
+  const setPcMessage = (text: string | null, chatId?: string | null) =>
+    setPcNote(text ? { chatId: chatId === undefined ? activeIdRef.current : chatId, text } : null);
   const [focusMode, setFocusMode] = useState(false);
   const [computerMode, setComputerMode] = useState(false);
-  const [teamRun, setTeamRun] = useState<string | null>(null);
+  const [teamRunByChat, setTeamRunByChat] = useState<Record<string, string>>({});
   const [pcOpen, setPcOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(false);
   const [pcFullscreen, setPcFullscreen] = useState(false);
@@ -170,7 +199,9 @@ export default function DashboardPage() {
   const threadSelRef = useRef<Record<string, string>>({});
   const turnThread = useRef<Record<string, string>>({});
   const [, setBrainTick] = useState(0);
-  const [approval, setApproval] = useState<{ summary: string; warn: string; resolve: (ok: boolean) => void } | null>(null);
+  // a queue, not one slot: a second approval must never overwrite (and hang) the first
+  const [approvalQueue, setApprovalQueue] = useState<Array<{ id: number; chatName: string; summary: string; warn: string; resolve: (ok: boolean) => void }>>([]);
+  const approvalSeq = useRef(0);
   // the agent reply the owner clicked the reply icon on (the next message is about THAT reply)
   const [replyTo, setReplyTo] = useState<{ at: number; preview: string } | null>(null);
 
@@ -182,7 +213,7 @@ export default function DashboardPage() {
   const warmedRef = useRef<Set<string>>(new Set());
   const [pcSpeed, setPcSpeed] = useState<Record<string, PcSpeed & { step?: number }>>({});
   const stopRef = useRef<Record<string, boolean>>({});
-  const resolverRef = useRef<Record<string, ((r: RequestReply) => void) | null>>({});
+  const resolverRef = useRef<Record<string, { resolve: (r: RequestReply) => void; timer: ReturnType<typeof setTimeout> } | null>>({});
   const lastTouchRef = useRef<Record<string, number>>({});
   const runStartRef = useRef<Record<string, number>>({});
   const beatRef = useRef<Record<string, number>>({});
@@ -203,28 +234,43 @@ export default function DashboardPage() {
   const [routinePrefill, setRoutinePrefill] = useState<string | null>(null);
   const [runningRoutineId, setRunningRoutineId] = useState<string | null>(null);
 
-  // ---- "Working…" bar: what the agent is doing right now + timer (one owner per chat; only the owner can end it) ----
-  const workStart = (chatId: string, label: string, owner: string) =>
-    setWork((w) => ({ ...w, [chatId]: { label, startedAt: Date.now(), steps: [label], owner } }));
-  const workSet = (chatId: string, label: string, owner: string) =>
+  // ---- "Working…" bar: what the agent is doing right now + timer.
+  // Several owners can work in one chat at once (chat turn, computer, team): they stack, the bar
+  // shows the newest, and ending one never erases another that is still running.
+  const workStacksRef = useRef<Record<string, Work[]>>({});
+  const showWorkTop = (chatId: string) => {
+    const stack = workStacksRef.current[chatId] ?? [];
     setWork((w) => {
-      const c = w[chatId];
-      if (!c || c.owner !== owner) return w;
-      const last = c.steps[c.steps.length - 1];
-      return { ...w, [chatId]: { ...c, label, steps: last === label ? c.steps : [...c.steps.slice(-60), label] } };
+      const top = stack[stack.length - 1];
+      if (!top) { if (!w[chatId]) return w; const n = { ...w }; delete n[chatId]; return n; }
+      return w[chatId] === top ? w : { ...w, [chatId]: top };
     });
-  const workEnd = (chatId: string, owner: string) => {
-    delete turnThread.current[chatId];
+  };
+  const workStart = (chatId: string, label: string, owner: string) => {
+    workStacksRef.current[chatId] = pushWork(workStacksRef.current[chatId] ?? [], { label, startedAt: Date.now(), steps: [label], owner });
+    showWorkTop(chatId);
+  };
+  const workSet = (chatId: string, label: string, owner: string) => {
+    const next = setWorkLabel(workStacksRef.current[chatId] ?? [], owner, label);
+    if (next === workStacksRef.current[chatId]) return;
+    workStacksRef.current[chatId] = next;
+    showWorkTop(chatId);
+  };
+  const clearPendingTurn = (chatId: string) => {
     try {
       const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId?: string } | null;
       if (p?.chatId === chatId) sessionStorage.removeItem("venus.pendingTurn");
     } catch { /* ignore */ }
-    setWork((w) => {
-      if (!w[chatId] || w[chatId].owner !== owner) return w;
-      const n = { ...w };
-      delete n[chatId];
-      return n;
-    });
+  };
+  /** keepTurn: a pre-phase (reading mentions, connecting an app) ends, but the turn itself goes on. */
+  const workEnd = (chatId: string, owner: string, opts?: { keepTurn?: boolean }) => {
+    const { stack, empty } = endWork(workStacksRef.current[chatId] ?? [], owner);
+    workStacksRef.current[chatId] = stack;
+    showWorkTop(chatId);
+    if (empty && !opts?.keepTurn) {
+      delete turnThread.current[chatId];
+      clearPendingTurn(chatId);
+    }
   };
 
   useEffect(() => { chatsRef.current = chats; for (const c of chats) if (!(c.id in sandboxRef.current)) sandboxRef.current[c.id] = c.pcSandboxId ?? null; }, [chats]);
@@ -250,17 +296,18 @@ export default function DashboardPage() {
           delete toolCache.current[activeId];
         }
       }
-      // messages: add every server message this screen does not have yet (matched by time), wherever the agent is in its work
+      // messages: add every server message this screen does not have yet, wherever the agent is in
+      // its work. Matched by time + role + text, not time alone: two messages in the same
+      // millisecond are different messages, and a reaction from another device is taken over.
       if (Array.isArray(d.messages)) {
-        const have = new Set(cur.messages.map((m) => m.at));
-        const added = d.messages.filter((m) => m && typeof m.at === "number" && !have.has(m.at));
-        if (added.length) {
-          // a reply the SERVER wrote (it has no thread tag) belongs to the conversation the task was started in
-          const live = turnThread.current[activeId];
-          const fixed = live && live !== MAIN ? added.map((m) => (m.thread || m.role === "user" ? m : { ...m, thread: live })) : added;
-          const next = [...cur.messages, ...fixed].sort((a, b) => a.at - b.at);
-          chatsRef.current = chatsRef.current.map((c) => (c.id === activeId ? { ...c, messages: next } : c));
-          patchChat(activeId, { messages: next });
+        const live = turnThread.current[activeId];
+        const tagged = live && live !== MAIN
+          ? d.messages.map((m) => (m.thread || m.role === "user" ? m : { ...m, thread: live }))
+          : d.messages;
+        const merged = mergeServerMessages(cur.messages, tagged);
+        if (merged.changed) {
+          chatsRef.current = chatsRef.current.map((c) => (c.id === activeId ? { ...c, messages: merged.messages } : c));
+          patchChat(activeId, { messages: merged.messages });
         }
       }
     }, () => {});
@@ -279,17 +326,27 @@ export default function DashboardPage() {
   const roleOf = (id: string) => brainOf(id).memories.find((m) => m.kind === "role")?.text ?? "";
   useEffect(() => { if (activeId && user) void loadChatBrain(activeId); /* eslint-disable-next-line */ }, [activeId, user]);
 
+  const loadGenRef = useRef(0);
   useEffect(() => {
     if (!user) return;
+    const gen = ++loadGenRef.current;
+    const uid = user.uid;
     setChatsLoaded(false); setLoadError(null);
-    const timeout = new Promise<never>((_, rej) =>
-      setTimeout(() => rej(new Error("Firestore did not answer in 12s (database missing, rules, or wrong env vars).")), 12000)
-    );
-    Promise.race([Promise.all([listChats(user.uid), listCustomAgents(user.uid)]), timeout])
+    // a slow load shows the error after 12s, but if the data arrives after that it still wins;
+    // and a stale load (retry tapped, account switched) never overwrites a newer one
+    const slowTimer = setTimeout(() => {
+      if (loadGenRef.current !== gen) return;
+      setChatsLoaded(true);
+      setLoadError("Could not load your chats. Firestore did not answer in 12s (database missing, rules, or wrong env vars).");
+    }, 12000);
+    Promise.all([listChats(uid), listCustomAgents(uid)])
       .then(([loadedChats, loadedAgents]) => {
-        setChats(loadedChats); setCustomAgents(loadedAgents); setChatsLoaded(true);
+        if (loadGenRef.current !== gen) return;
+        clearTimeout(slowTimer);
+        chatsRef.current = loadedChats;
+        setChats(loadedChats); setCustomAgents(loadedAgents); setChatsLoaded(true); setLoadError(null);
         const open = loadedChats.filter((c) => !c.archived);
-        if (open.length > 0) {
+        if (open.length > 0 && !loadedChats.some((c) => c.id === activeIdRef.current)) {
           let want = "";
           try { want = new URLSearchParams(window.location.search).get("chat") || ""; } catch { /* ignore */ }
           setActiveId((loadedChats.find((c) => c.id === want) ?? open.find((c) => isMainChat(c)) ?? open[0]).id);
@@ -297,9 +354,12 @@ export default function DashboardPage() {
         for (const c of loadedChats) if (c.pcSandboxId && c.pcPaused) patchSession(c.id, { status: "paused" });
       })
       .catch((err) => {
+        if (loadGenRef.current !== gen) return;
+        clearTimeout(slowTimer);
         setChatsLoaded(true);
         setLoadError(`Could not load your chats. ${err?.code ?? ""} ${err?.message ?? err}`.trim());
       });
+    return () => clearTimeout(slowTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, reloadTick]);
 
@@ -312,14 +372,16 @@ export default function DashboardPage() {
     if (!user || !chatsLoaded || resumedRef.current) return;
     resumedRef.current = true;
     try {
-      const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId: string; text: string; at: number } | null;
+      const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId: string; text: string; at: number; requestId?: string } | null;
       if (!p || Date.now() - p.at > 30 * 60_000) { sessionStorage.removeItem("venus.pendingTurn"); return; }
       const chat = chatsRef.current.find((c) => c.id === p.chatId);
       if (!chat) return;
       const last = chat.messages[chat.messages.length - 1];
       if (!last || last.role !== "user" || last.at < p.at - 10_000) { sessionStorage.removeItem("venus.pendingTurn"); return; }
       sessionStorage.removeItem("venus.pendingTurn");
-      void handOverToServer(chat, p.text, chat.messages).then((ok) => {
+      // the same request id as the interrupted attempt: if it did start before the page went
+      // away, the server hands back that run instead of starting the work a second time
+      void handOverToServer(chat, p.text, p.requestId).then((ok) => {
         if (ok) toast("Resumed your last task on the server — it kept working while you were away.");
       });
     } catch { /* ignore */ }
@@ -391,14 +453,25 @@ export default function DashboardPage() {
   }, [user, activeChat?.id, e2bKey]);
 
   const hasAnyKey = Object.values(apiKeys).some(Boolean);
-  const patchChat = (id: string, patch: Partial<Chat> & { cooperation?: boolean }) => setChats((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const patchChat = (id: string, patch: Partial<Chat> & { cooperation?: boolean }) => {
+    chatsRef.current = chatsRef.current.map((c) => (c.id === id ? { ...c, ...patch } : c));
+    setChats((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
 
-  function appendMessages(chatId: string, msgs: ChatMessage[]) {
+  function appendMessages(chatId: string, rawMsgs: ChatMessage[]) {
     if (!user) return;
+    // A password/OTP/key written in chat is hidden everywhere (••••) before it is stored or shown,
+    // and a value the user declared is scrubbed from the agent's reply too. The private login
+    // card (need_login / vault) is the only way a secret should travel.
+    const known = rawMsgs.flatMap((m) => extractDeclaredSecrets(m.content));
+    const msgs = rawMsgs.map((m) => ({ ...m, content: redactSecretsInText(m.content, known) }));
     const base = chatsRef.current.find((c) => c.id === chatId)?.messages ?? [];
     // a running task writes into the conversation it was started in, even if you switched to another one meanwhile
     const tid = turnThread.current[chatId] ?? threadSelRef.current[chatId];
-    const tagged = tid && tid !== MAIN ? msgs.map((m) => (m.thread ? m : { ...m, thread: tid })) : msgs;
+    const inThread = tid && tid !== MAIN ? msgs.map((m) => (m.thread ? m : { ...m, thread: tid })) : msgs;
+    // every message gets its own time: `at` is its identity for reactions, reply quotes and the
+    // server merge, and Firestore arrayUnion would drop an exact duplicate of a same-ms message
+    const tagged = uniqueMessageTimes(base, inThread);
     const next = [...base, ...tagged];
     chatsRef.current = chatsRef.current.map((c) => (c.id === chatId ? { ...c, messages: next } : c));
     patchChat(chatId, { messages: next });
@@ -501,7 +574,7 @@ export default function DashboardPage() {
     if (!user) return;
     const c = chatsRef.current.find((x) => x.id === chatId);
     if (!c || c.archived) return;
-    if (work[chatId]) { toast(`${c.agentName} is working. Archive it when it has finished.`); return; }
+    if ((workStacksRef.current[chatId]?.length ?? 0) > 0 || submitLockRef.current.has(chatId) || runningRef.current[chatId]) { toast(`${c.agentName} is working. Archive it when it has finished.`); return; }
     chatsRef.current = chatsRef.current.map((x) => (x.id === chatId ? { ...x, archived: true } : x));
     patchChat(chatId, { archived: true });
     if (activeIdRef.current === chatId) setActiveId(chatsRef.current.find((x) => !x.archived)?.id ?? null);
@@ -528,6 +601,10 @@ export default function DashboardPage() {
     if (!user) return;
     const c = chatsRef.current.find((x) => x.id === chatId);
     if (!c) return;
+    if ((workStacksRef.current[chatId]?.length ?? 0) > 0 || submitLockRef.current.has(chatId) || runningRef.current[chatId]) {
+      toast(`${c.agentName} is working. Stop the task and wait for it to finish, then delete it.`);
+      return;
+    }
     try { await deleteChat(user.uid, chatId); } catch { toast(`Could not delete ${c.agentName}. Try again.`); return; }
     chatsRef.current = chatsRef.current.filter((x) => x.id !== chatId);
     setChats((prev) => prev.filter((x) => x.id !== chatId));
@@ -562,14 +639,21 @@ export default function DashboardPage() {
   }
   async function deleteThread(id: string) {
     if (!user || !activeChat || id === MAIN) return;
-    if (work[activeChat.id]) { toast("Wait until the coworker has finished its task, then delete the conversation."); return; }
-    const messages = activeChat.messages.filter((m) => m.thread !== id);
-    const threads = (activeChat.threads ?? []).filter((t) => t.id !== id);
-    chatsRef.current = chatsRef.current.map((c) => (c.id === activeChat.id ? { ...c, messages, threads } : c));
-    patchChat(activeChat.id, { messages, threads });
+    if (work[activeChat.id] || submitLockRef.current.has(activeChat.id)) { toast("Wait until the coworker has finished its task, then delete the conversation."); return; }
+    const chatId = activeChat.id;
+    const before = chatsRef.current.find((c) => c.id === chatId);
+    const messages = (before?.messages ?? []).filter((m) => m.thread !== id);
+    const threads = (before?.threads ?? []).filter((t) => t.id !== id);
+    patchChat(chatId, { messages, threads });
     if (activeThread === id) selectThread(MAIN);
-    try { await Promise.all([updateChatMessages(user.uid, activeChat.id, messages), updateChatThreads(user.uid, activeChat.id, threads)]); }
-    catch { toast("Could not delete it everywhere. Check your connection and try again."); }
+    try {
+      // over the freshest chat, so a message that arrived meanwhile is not erased with the thread
+      const done = await deleteChatThread(user.uid, chatId, id);
+      if (done) patchChat(chatId, done);
+    } catch {
+      if (before) patchChat(chatId, { messages: before.messages, threads: before.threads });
+      toast("Could not delete it. Check your connection and try again.");
+    }
   }
   async function handleCreateAgent(name: string, color: AvatarColor) {
     if (!user) return;
@@ -759,7 +843,7 @@ export default function DashboardPage() {
   async function pausePc(chatId: string): Promise<{ ok: boolean; error?: string }> {
     const id = sandboxRef.current[chatId] ?? null;
     if (!user || !e2bKey || !id) return { ok: false, error: "This chat has no computer yet." };
-    if (runningRef.current[chatId]) { const error = "Stop the running task first, then turn the computer off."; setPcMessage(error); return { ok: false, error }; }
+    if (runningRef.current[chatId]) { const error = "Stop the running task first, then turn the computer off."; setPcMessage(error, chatId); return { ok: false, error }; }
     const prev = sessionsRef.current[chatId]?.status ?? "idle";
     patchSession(chatId, { status: "loading", error: null });
     try {
@@ -774,7 +858,7 @@ export default function DashboardPage() {
       const msg = err instanceof Error ? err.message : "Could not turn the computer off.";
       if (msg.includes("SANDBOX_GONE")) { setSandboxId(chatId, null); patchSession(chatId, { status: "idle", screenUrl: null, error: null }); return { ok: true }; }
       patchSession(chatId, { status: prev === "loading" ? "ready" : prev, error: msg });
-      setPcMessage(`⚠️ Could not turn the computer off: ${msg}`);
+      setPcMessage(`⚠️ Could not turn the computer off: ${msg}`, chatId);
       return { ok: false, error: msg };
     }
   }
@@ -844,7 +928,7 @@ export default function DashboardPage() {
         const last = lastTouchRef.current[chatId] ?? 0;
         const started = runStartRef.current[chatId] ?? 0;
         if ((last > 0 && Date.now() - last > IDLE_PAUSE_MS) || (started > 0 && Date.now() - started > RUN_CYCLE_MS)) {
-          void pausePc(chatId).then((r) => { if (r.ok) setPcMessage("💾 A computer was safe-paused. Your data is saved — press Turn on to continue."); });
+          void pausePc(chatId).then((r) => { if (r.ok) setPcMessage("💾 A computer was safe-paused. Your data is saved — press Turn on to continue.", chatId); });
         }
       }
     }, 60_000);
@@ -853,19 +937,37 @@ export default function DashboardPage() {
   }, [user, e2bKey]);
 
   function askUser(chatId: string, req: AgentRequest): Promise<RequestReply> {
-    return new Promise((resolve) => { resolverRef.current[chatId] = resolve; patchSession(chatId, { request: req }); });
+    return new Promise((resolve) => {
+      const previous = resolverRef.current[chatId];
+      // A card nobody answers must not hang the task for ever: a login card lives as long
+      // as its countdown says (30 min, 5 for a code), any other card 30 min — the same
+      // deadline the runner itself waits to. On timeout the waiter is cancelled and the
+      // card cleared, exactly as if the owner had pressed cancel.
+      const ttl = req.kind === "login" ? loginCardTtl(normalizeLoginFields(req.fields)) : 30 * 60_000;
+      const timer = setTimeout(() => {
+        if (resolverRef.current[chatId]?.resolve !== resolve) return; // already answered or replaced
+        resolverRef.current[chatId] = null;
+        patchSession(chatId, { request: null });
+        resolve({ type: "cancel" });
+      }, ttl);
+      resolverRef.current[chatId] = { resolve, timer };
+      patchSession(chatId, { request: req });
+      if (previous) { clearTimeout(previous.timer); previous.resolve({ type: "cancel" }); } // a new card replaces the old one; its waiter must not hang
+    });
   }
   function handleReply(chatId: string, r: RequestReply) {
-    const resolve = resolverRef.current[chatId];
+    const pending = resolverRef.current[chatId];
     resolverRef.current[chatId] = null;
+    if (pending) clearTimeout(pending.timer);
     patchSession(chatId, { request: null });
-    resolve?.(r);
+    pending?.resolve(r);
   }
   function handleStop(chatId: string) { stopRef.current[chatId] = true; handleReply(chatId, { type: "answer", text: "" }); }
   function findCredential(site: string): SavedLogin | null {
-    const n = normSite(site);
-    if (n.length < 2) return null;
-    for (const [k, v] of Object.entries(pcCredentials)) if (k === n || (k.length >= 3 && n.includes(k)) || (n.length >= 3 && k.includes(n))) return v;
+    // Exact site only, however it was named ("X" = "x.com") — the old substring match
+    // offered a saved login to any look-alike name containing the saved name, and could
+    // also miss the real one when the saved key carried the domain ("xcom" vs "X").
+    for (const [k, v] of Object.entries(pcCredentials)) if (loginSiteMatches(k, site)) return v;
     return null;
   }
 
@@ -889,24 +991,44 @@ export default function DashboardPage() {
   }
 
   /** Starts a server run for this request. true = the server has it (or told the owner why not); false = start the old browser loop. */
-  async function handOverToServer(chat: Chat, task: string, base: ChatMessage[]): Promise<boolean> {
+  async function handOverToServer(chat: Chat, task: string, requestId?: string, placeholderAt?: number): Promise<boolean> {
     if (!user) return false;
     const key = apiKeys[chat.provider];
     if (!key) return false;
+    const fallbacks = (Object.keys(apiKeys) as ProviderId[])
+      .filter((p) => p !== chat.provider && apiKeys[p])
+      .slice(0, 2)
+      .map((p) => ({ provider: p, model: PROVIDERS.find((x) => x.id === p)?.models[0] ?? "", apiKey: String(apiKeys[p]) }))
+      .filter((f) => f.model);
+    const start = () => startServerRun(user.uid, { chatId: chat.id, task, provider: chat.provider, model: powerModel(power, chat.provider, chat.model), apiKey: key, fallbacks, autoApprove: autoMode, ...(requestId ? { clientRequestId: requestId } : {}) });
     try {
-      const fallbacks = (Object.keys(apiKeys) as ProviderId[])
-        .filter((p) => p !== chat.provider && apiKeys[p])
-        .slice(0, 2)
-        .map((p) => ({ provider: p, model: PROVIDERS.find((x) => x.id === p)?.models[0] ?? "", apiKey: String(apiKeys[p]) }))
-        .filter((f) => f.model);
-      await startServerRun(user.uid, { chatId: chat.id, task, provider: chat.provider, model: powerModel(power, chat.provider, chat.model), apiKey: key, fallbacks, autoApprove: autoMode });
-      patchChat(chat.id, { messages: base }); // the streamed first draft goes away: the live answer now comes from the server run (shown above the message box)
+      try {
+        await start();
+      } catch (first) {
+        const e = first as { status?: number };
+        // a dropped connection (or a server error) may mean the run DID start and only the answer
+        // was lost: ask once more with the same request id, which returns that same run
+        if (e.status && e.status < 500) throw first;
+        await start();
+      }
+      if (placeholderAt !== undefined) {
+        // the streamed first draft goes away; anything that arrived meanwhile stays
+        const cur = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
+        patchChat(chat.id, { messages: cur.filter((m) => m.at !== placeholderAt) });
+      }
       return true;
     } catch (err) {
       const e = err as { latched?: boolean; status?: number; message?: string };
-      // a limit, a budget stop or "too many tasks" is an answer, not a reason to run the same work in the browser around it
-      if (e.latched || e.status === 429 || e.status === 402) { say(chat.id, `⚠️ ${e.message ?? "The background agent could not start."}`); return true; }
-      return false;
+      // a limit, a budget stop, "too many tasks" or a refused start (apps not connected, no key)
+      // is an answer, not a reason to run the same work in the browser around it
+      if (e.latched || (e.status && e.status >= 400 && e.status < 500)) { say(chat.id, `⚠️ ${e.message ?? "The background agent could not start."}`); return true; }
+      if (!e.status) {
+        // no answer at all, twice: the run may already be working. Starting it again in this tab
+        // could do the same work twice, so say so instead.
+        say(chat.id, "⚠️ The connection dropped while starting this task. It may already be running on the server — check the working bar above the message box before sending it again.");
+        return true;
+      }
+      return false; // the server itself failed before starting: the browser loop below takes over
     }
   }
 
@@ -1010,7 +1132,8 @@ export default function DashboardPage() {
     if (r.needsApproval) {
       const why = force ? "\n\n⚠️ Something the agent just read tried to give it instructions, so even auto-approved actions need your OK." : "";
       const summary = String(r.needsApproval.summary);
-      const okay = await new Promise<boolean>((resolve) => setApproval({ summary, warn: why.trim(), resolve }));
+      const okay = await new Promise<boolean>((resolve) =>
+        setApprovalQueue((q) => [...q, { id: ++approvalSeq.current, chatName: chat.agentName, summary, warn: why.trim(), resolve }]));
       if (!okay) return { text: "The user declined this action. Do not retry it.", flagged: false };
       r = await post(true);
     }
@@ -1087,7 +1210,7 @@ export default function DashboardPage() {
   ): Promise<string> {
     const chatId = chat.id;
     if (!user || !e2bKey) return "";
-    if (runningRef.current[chatId]) { const m = "This chat's computer is already running a task — one at a time."; setPcMessage(m); return m; }
+    if (runningRef.current[chatId]) { const m = "This chat's computer is already running a task — one at a time."; setPcMessage(m, chatId); return m; }
     const key = apiKeys[chat.provider];
     if (!key) { openSettings("keys"); return "No API key for this chat's model."; }
 
@@ -1127,13 +1250,25 @@ export default function DashboardPage() {
         },
         cancelled: () => Boolean(stopRef.current[chatId]),
         onAsk: async (p) => {
-          if (p.kind === "login" && findCredential(p.site ?? "")) return { type: "login_saved", site: p.site ?? "" };
+          if (p.kind === "login") {
+            const saved = findCredential(p.site ?? "");
+            const want = normalizeLoginFields(p.fields);
+            // already saved and covers every box the site asks for (never a one-time code): log in directly, no card
+            if (saved && want.every((f) => f !== "otp" && saved[f])) return { type: "login_saved", site: p.site ?? "" };
+          }
           const reply = await askUser(chatId, toRequest(p));
           if (stopRef.current[chatId]) return { type: "answer", text: "" };
           if (reply.type === "login") {
-            await savePcCredential(normSite(p.site ?? ""), { email: reply.email, password: reply.password }); // encrypted on the server
-            return { type: "login_saved", site: p.site ?? "" };
+            const { otp, ...savable } = reply.values;
+            if (Object.keys(savable).length) {
+              // encrypted on the server; unticked "Save for next time" = one-time, deleted after first use
+              await savePcCredential(normSite(p.site ?? ""), savable, !reply.remember);
+            }
+            // A one-time code is never saved: it rides only this answer to the runner, which types it
+            // into the code box itself. It never enters the chat, the steps or the model.
+            return { type: "login_saved", site: p.site ?? "", ...(otp ? { otp } : {}) };
           }
+          if (reply.type === "cancel") return { type: "answer", text: "" };
           if (reply.type === "self") return { type: "self" };
           if (reply.type === "answer") return { type: "answer", text: reply.text };
           return { type: "handoff_done" };
@@ -1148,7 +1283,7 @@ export default function DashboardPage() {
       runningRef.current[chatId] = false;
       delete pcJobRef.current[chatId];
       setPcSpeed((prev) => { if (!(chatId in prev)) return prev; const n = { ...prev }; delete n[chatId]; return n; });
-      resolverRef.current[chatId] = null;
+      { const pending = resolverRef.current[chatId]; resolverRef.current[chatId] = null; if (pending) { clearTimeout(pending.timer); pending.resolve({ type: "cancel" }); } }
       busyChats.current.delete(chatId);
       patchSession(chatId, { running: false, request: null });
       if (showWork) workEnd(chatId, "pc");
@@ -1169,7 +1304,18 @@ export default function DashboardPage() {
 
   // ---- Recipes: replay with no AI, heal only the broken part ----
 
+  const recipeBusyRef = useRef<Set<string>>(new Set());
   async function runRecipeCmd(chat: Chat, arg: string) {
+    if (!user) return;
+    if (arg.trim() && (recipeBusyRef.current.has(chat.id) || runningRef.current[chat.id])) {
+      return say(chat.id, "A task is already running in this chat. Wait for it to finish, then run the recipe.");
+    }
+    if (arg.trim()) recipeBusyRef.current.add(chat.id);
+    try {
+      return await runRecipeInner(chat, arg);
+    } finally { recipeBusyRef.current.delete(chat.id); }
+  }
+  async function runRecipeInner(chat: Chat, arg: string) {
     if (!user) return;
     const list = await listRecipes(user.uid);
     if (!arg.trim()) {
@@ -1205,7 +1351,7 @@ export default function DashboardPage() {
         `A saved recipe "${hit.name}" (original goal: ${hit.task}) broke at step ${k + 1} of ${hit.steps.length} because the site changed.\n` +
         `The browser is open${r.url ? ` on ${r.url}` : ""}. Do what the broken step intended, then finish the rest of the goal. Steps still to do, for reference:\n` +
         hit.steps.slice(k).map((s, i) => `${k + i + 1}. ${describeStep(s)}`).join("\n");
-      workEnd(chat.id, "recipe");
+      workEnd(chat.id, "recipe", { keepTurn: true });
       await runPcTask(chat, healTask, true, { heal: { recipe: hit, keep: hit.steps.slice(0, k), session: r.session, snapshot: r.snapshot, url: r.url } });
     } catch (e) {
       say(chat.id, `⚠️ Recipe failed: ${e instanceof Error ? e.message : "unknown error"}`);
@@ -1241,7 +1387,7 @@ export default function DashboardPage() {
       return { handled: true, hint: "" };
     } catch (err) {
       return { handled: false, hint: `\n\nThe owner just asked to ${verb} "${cmd.name}" but the call failed: ${err instanceof Error ? err.message : "unknown error"}. Try composio.connect yourself and tell the owner what happened.` };
-    } finally { workEnd(chat.id, "connect"); }
+    } finally { workEnd(chat.id, "connect", { keepTurn: true }); }
   }
 
   /**
@@ -1288,7 +1434,7 @@ export default function DashboardPage() {
     if (!user) return;
     if (teamBusyRef.current.has(chat.id)) return say(chat.id, "The team is already working on a goal in this chat. Wait for the report, then ask again.");
     teamBusyRef.current.add(chat.id);
-    setTeamRun(goal.slice(0, 60));
+    setTeamRunByChat((cur) => ({ ...cur, [chat.id]: goal.slice(0, 60) }));
     workStart(chat.id, "Explaining the goal to the team and splitting the work…", "team");
     if (activeIdRef.current === chat.id) { setTeamOpen(true); setPcOpen(false); }
     say(chat.id, "👥 Chief is assembling a team for this. Open the **Team** panel (people icon) to watch who does what — I'll post one final report here.");
@@ -1310,7 +1456,11 @@ export default function DashboardPage() {
       await sayNext(chat, report);
     } catch (err) {
       say(chat.id, `⚠️ The team could not finish: ${err instanceof Error ? err.message : "unknown error"}`);
-    } finally { teamBusyRef.current.delete(chat.id); setTeamRun(null); workEnd(chat.id, "team"); void autoOff(chat.id); }
+    } finally {
+      teamBusyRef.current.delete(chat.id);
+      setTeamRunByChat((cur) => { const n = { ...cur }; delete n[chat.id]; return n; });
+      workEnd(chat.id, "team"); void autoOff(chat.id);
+    }
   }
 
   /** "Assemble a team" only prepares the roster. Nothing is started. */
@@ -1392,14 +1542,13 @@ export default function DashboardPage() {
   /** Sends the meeting bot. The server posts the steps in this chat (on its way, lobby, in the call, failed + reason) and the status bar shows them. */
   async function joinMeetingFromChat(chat: Chat, url: string) {
     if (!user) return;
-    setSending(true);
     workStart(chat.id, "Sending the meeting bot…", "chat");
     try {
       const res = await fetch("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) }, body: JSON.stringify({ uid: user.uid, chatId: chat.id, action: "join", url }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d.ok === false) say(chat.id, `⚠️ The meeting bot could not be sent: ${d.error || `request failed (${res.status})`}`);
     } catch (err) { say(chat.id, `⚠️ The meeting bot could not be sent: ${err instanceof Error ? err.message : "no connection"}`); }
-    finally { workEnd(chat.id, "chat"); setSending(false); }
+    finally { workEnd(chat.id, "chat"); }
   }
 
   /** Acts on what the "understand first" step decided. Work only starts when the user really asked for it. */
@@ -1427,7 +1576,7 @@ export default function DashboardPage() {
     if (!activeChat) return;
     const chatId = activeChat.id;
     const picked = files.slice(0, Math.max(0, MAX_ATTACH_FILES - attach.length));
-    if (files.length > picked.length) setPcMessage(`You can attach up to ${MAX_ATTACH_FILES} files in one message.`);
+    if (files.length > picked.length) setPcMessage(`You can attach up to ${MAX_ATTACH_FILES} files in one message.`, chatId);
     for (const f of picked) {
       const a = await localAttachment(f);
       setAttach((cur) => [...cur, a]);
@@ -1443,7 +1592,7 @@ export default function DashboardPage() {
 
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    void submitText(draft.trim() || (attach.some((a) => a.status === "ready") ? "Please look at the attached file(s): tell me what they are and what is in them." : ""));
+    void submitText(draft.trim() || (attach.some((a) => a.status === "ready") ? "Please look at the attached file(s): tell me what they are and what is in them." : ""), true);
   }
 
   /** Used by the composer AND by the two suggestion buttons under every reply. */
@@ -1456,10 +1605,36 @@ export default function DashboardPage() {
     return () => window.removeEventListener("venus:send-chat", on);
   }, []);
 
-  async function submitText(text: string) {
-    if (!text || !user || !activeChat || sending) return;
+  async function submitText(text: string, fromComposer = false) {
+    if (!text.trim() || !user || !activeChat) return;
+    if (text.length > MAX_CHAT_MESSAGE_CHARS) {
+      // never silently cut a long instruction (the end often carries the important part),
+      // and never lose it either: the draft stays in the box
+      toast(`That message is too long (${text.length.toLocaleString()} characters). The limit is ${MAX_CHAT_MESSAGE_CHARS.toLocaleString()} — split it into two messages or attach it as a file.`);
+      return;
+    }
+    const chatId = activeChat.id;
+    // one submit per chat at a time, taken synchronously: a double-click, Enter + click, or a
+    // suggestion tapped twice cannot start the same command twice, and another chat stays usable
+    if (submitLockRef.current.has(chatId)) return;
+    submitLockRef.current.add(chatId);
+    setSendingFor(chatId, true);
+    try {
+      await submitTextInner(text, fromComposer);
+    } finally {
+      submitLockRef.current.delete(chatId);
+      setSendingFor(chatId, false);
+      setStreamingFor(chatId, false);
+    }
+  }
+
+  async function submitTextInner(text: string, fromComposer: boolean) {
+    if (!user || !activeChat) return;
     const chat = activeChat;
-    const reply = replyTo; // the agent reply this message is about (null when the owner did not use the reply icon)
+    const requestId = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    // only a message typed in the box carries the reply target, the attachments and the draft:
+    // a suggestion / retry tap must not swallow what the owner is in the middle of typing
+    const reply = fromComposer ? replyTo : null;
     const team = /^\/team\s+([\s\S]+)/i.exec(text);
     const recipe = /^\/recipe(?:\s+([\s\S]*))?$/i.exec(text);
     const forget = /^\/forget\s+([\s\S]+)/i.exec(text);
@@ -1470,17 +1645,17 @@ export default function DashboardPage() {
     const key = apiKeys[chat.provider];
     if (!analysis.pureCommand && !forget && !remember && !recipe && !cIntent && !key) { openSettings("keys"); return; }
 
-    const files = slash ? [] : attach.filter((a) => a.status === "ready");
+    const files = slash || !fromComposer ? [] : attach.filter((a) => a.status === "ready");
     const payload = text + attachmentBlock(files);
     const vision = files.find((a) => a.vision)?.vision;
     files.forEach((a) => rememberPreview(a.id, a.preview)); // the thumbnail stays visible in the sent message
-    attach.filter((a) => a.status !== "ready" || slash).forEach(revokePreview);
+    if (fromComposer) attach.filter((a) => a.status !== "ready" || slash).forEach(revokePreview);
     turnThread.current[chat.id] = threadSelRef.current[chat.id] ?? MAIN;
     // remember this turn until it finishes: if the owner switches page/chat mid-work and
     // comes back, an unfinished turn is resumed on the server instead of being lost.
-    try { sessionStorage.setItem("venus.pendingTurn", JSON.stringify({ chatId: chat.id, text, at: Date.now() })); } catch { /* private mode */ }
+    try { sessionStorage.setItem("venus.pendingTurn", JSON.stringify({ chatId: chat.id, text, at: Date.now(), requestId })); } catch { /* private mode */ }
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
-    setDraft(""); setAttach([]); setReplyTo(null);
+    if (fromComposer) { setDraft(""); setAttach([]); setReplyTo(null); }
 
     // the reply the owner pointed at travels with the task into chat, computer and the team
     const replyCtx = reply
@@ -1494,12 +1669,11 @@ export default function DashboardPage() {
     let collab = "";
     let coopText = "";
     if (targets.length || coop) {
-      setSending(true);
       workStart(chat.id, targets.length ? `${targets.map((t) => "@" + t.agentName).join(", ")} — reading their work…` : "Looking at the other agents…", "collab");
       try {
         if (targets.length) collab = await collabBlock(chat, targets, text);
         if (coop) coopText = await coopPrompt(chat);
-      } finally { workEnd(chat.id, "collab"); setSending(false); }
+      } finally { workEnd(chat.id, "collab", { keepTurn: true }); }
     }
     const extra = collab + coopText + (main ? mainChatContext(chatsRef.current, chat.id) : "") + replyCtx;
     // private download links for the attached files travel with a task for the computer (never stored in the chat)
@@ -1511,24 +1685,25 @@ export default function DashboardPage() {
     }
     const taskExtra = extra + fileLinks;
 
-    // explicit commands: the user chose them, no guessing
-    if (recipe) { void runRecipeCmd(chat, recipe[1] ?? ""); return; }
-    if (team) { void runTeam(chat, team[1].trim() + extra); return; }
-    if (forget) { await applyMemoryCommand(chat, `forget|${forget[1].trim()}`); return; }
-    if (remember) { await applyMemoryCommand(chat, `add|${remember[1].trim()}`); return; }
+    // explicit commands: the user chose them, no guessing. They are not resumed as a server
+    // task after a refresh — a recipe/team already started, and "/forget …" is not a task.
+    if (recipe) { clearPendingTurn(chat.id); void runRecipeCmd(chat, recipe[1] ?? ""); return; }
+    if (team) { clearPendingTurn(chat.id); void runTeam(chat, team[1].trim() + extra); return; }
+    if (forget) { clearPendingTurn(chat.id); await applyMemoryCommand(chat, `forget|${forget[1].trim()}`); return; }
+    if (remember) { clearPendingTurn(chat.id); await applyMemoryCommand(chat, `add|${remember[1].trim()}`); return; }
     let connectHint = "";
     if (cIntent) {
       const done = await runConnectCommand(chat, cIntent);
-      if (done.handled) return;
+      if (done.handled) { clearPendingTurn(chat.id); delete turnThread.current[chat.id]; return; }
       connectHint = done.hint; // it could not finish alone: the agent takes over with the reason
     }
 
     // a meeting link with an order to join is ALWAYS the meeting bot (MeetingBaaS): never the cloud browser, never a guess of the "understand" step
     const joinLink = meetingJoinRequest(text);
-    if (joinLink) { await joinMeetingFromChat(chat, joinLink.url); return; }
+    if (joinLink) { clearPendingTurn(chat.id); await joinMeetingFromChat(chat, joinLink.url); return; }
 
     if (analysis.pureCommand) {
-      setSending(true);
+      clearPendingTurn(chat.id);
       let replyText: string;
       try {
         if (analysis.pureCommand === "start") {
@@ -1539,19 +1714,16 @@ export default function DashboardPage() {
           replyText = r.ok ? (sandboxRef.current[chat.id] ? "✅ Computer turned off. Files, apps and logins are saved — turn it on again and it continues where it stopped." : "✅ This chat's computer is already off or expired.") : `⚠️ ${r.error ?? "Could not turn the computer off."}`;
         }
       } catch (err) { replyText = `⚠️ ${err instanceof Error ? err.message : "Something went wrong."}`; }
-      finally { setSending(false); }
       say(chat.id, replyText);
       return;
     }
 
     let extraSystem = "";
     if (looksLikeSkillInstall(text)) {
-      setSending(true);
       const r = await installSkillFrom(chat, text);
-      setSending(false);
       say(chat.id, r.message);
       if (r.names.length) extraSystem = `\n\nThe user just installed the skill(s): ${r.names.join(", ")}. Acknowledge briefly and carry out any remaining part of the request using the skill.`;
-      if (text.replace(/https?:\/\/\S+/g, "").length < 90) return;
+      if (text.replace(/https?:\/\/\S+/g, "").length < 90) { clearPendingTurn(chat.id); return; }
     }
     extraSystem += extra + connectHint;
     {
@@ -1569,8 +1741,8 @@ export default function DashboardPage() {
       return;
     }
 
-    setSending(true);
     let cmds: Cmd[] = [];
+    let placeholderAt: number | undefined;
     workStart(chat.id, "Checking tools and memory…", "chat");
     try {
       if (!brains.current[chat.id]) await loadChatBrain(chat.id);
@@ -1614,9 +1786,8 @@ export default function DashboardPage() {
       // Only a photo question stays in the browser (the server run cannot see the picture).
       // If the server cannot take it, the browser loop below runs exactly as before.
       if (!vision && serverAgentOn()) {
-        const base0 = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
         const task = text + extra + strategyNote + brainPrompt(brainOf(chat.id), text);
-        if (await handOverToServer(chat, task, base0)) return;
+        if (await handOverToServer(chat, task, requestId)) return;
       }
 
       // 3) Browser fallback: streaming answer with the connected tools available
@@ -1625,12 +1796,20 @@ export default function DashboardPage() {
         `You are ${chat.agentName}, an AI teammate working inside AgenticVenus. Be direct and useful, and focus on getting real work done for the person you're talking to.` +
         brainPrompt(brainOf(chat.id), text) + planNote + MEMORY_PROMPT + toolPrompt(fr.narrow(specs)) + extraSystem + extraRepo + strategyNote + SUGGEST_PROMPT + ARTIFACT_PROMPT + powerPrompt(power);
       const base = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
-      const at = Date.now();
+      const at = uniqueMessageTimes(base, [{ at: Date.now() }])[0].at;
+      placeholderAt = at;
       const userPrompt = (history.pop()?.content ?? text) + fr.block; // FOUNT note rides on the user turn so the cached system prompt stays identical
 
       workSet(chat.id, "Writing the answer…", "chat");
-      setStreaming(true);
-      const showText = (t: string) => patchChat(chat.id, { messages: [...base, { role: "assistant", content: t.replace(/\[\[[\s\S]*$/, "").trim() || "…", at, ...tagOf(chat.id) }] });
+      setStreamingFor(chat.id, true);
+      // the streaming draft is one placeholder message, updated in place: a message that arrives
+      // meanwhile (server card, another tab) is never erased by the next streamed chunk
+      const showPlaceholder = (content: string) => {
+        const cur = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
+        const draftMsg: ChatMessage = { role: "assistant", content, at, ...tagOf(chat.id) };
+        patchChat(chat.id, { messages: cur.some((m) => m.at === at) ? cur.map((m) => (m.at === at ? draftMsg : m)) : [...cur, draftMsg] });
+      };
+      const showText = (t: string) => showPlaceholder(t.replace(/\[\[[\s\S]*$/, "").trim() || "…");
       let replyOut: string;
       try { replyOut = await streamLLM(chat, system, userPrompt, history, showText, vision); }
       catch (e) {
@@ -1641,7 +1820,7 @@ export default function DashboardPage() {
 
       // The first answer asks for tools: that is real work. It continues on the server (it survives a closed tab, can ask for approval,
       // secrets and screen control, and shows its answer as it is written). Switched off or unreachable: the loop below runs in the browser as before.
-      if (serverAgentOn() && extractToolCalls(replyOut).calls.length > 0 && (await handOverToServer(chat, text + extra + strategyNote, base))) return;
+      if (serverAgentOn() && extractToolCalls(replyOut).calls.length > 0 && (await handOverToServer(chat, text + extra + strategyNote, requestId, at))) return;
 
       let convo: Array<{ role: "user" | "assistant"; content: string }> = [...history, { role: "user", content: userPrompt }];
       let tainted = false;
@@ -1673,7 +1852,7 @@ export default function DashboardPage() {
         const results: string[] = [];
         for (const c of tc.calls.slice(0, 8)) {
           if (c.name.startsWith("plan.")) planActive = true;
-          patchChat(chat.id, { messages: [...base, { role: "assistant", content: `🔧 Using ${c.name}…`, at, ...tagOf(chat.id) }] });
+          showPlaceholder(`🔧 Using ${c.name}…`);
           workSet(chat.id, `🔧 Running ${c.name}…`, "chat");
           const t = await execTool(chat, c.name, c.args, tainted);
           fr.tool(c.name, !/^(ERROR:|The user declined)/.test(t.text), t.text);
@@ -1702,7 +1881,14 @@ export default function DashboardPage() {
       void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: chat.id, user: text, reply: plainRich(body).slice(0, 1500) }) }).then(() => loadChatBrain(chat.id)).catch(() => {});
     } catch (err) {
       say(chat.id, `⚠️ ${err instanceof Error ? err.message : "Something went wrong."}`);
-    } finally { setSending(false); setStreaming(false); workEnd(chat.id, "chat"); }
+    } finally {
+      // the streamed draft was only a placeholder: the real answer (or the error) replaces it
+      if (placeholderAt !== undefined) {
+        const cur = chatsRef.current.find((c) => c.id === chat.id)?.messages ?? [];
+        if (cur.some((m) => m.at === placeholderAt)) patchChat(chat.id, { messages: cur.filter((m) => m.at !== placeholderAt) });
+      }
+      workEnd(chat.id, "chat");
+    }
     if (cmds.length > 0) void runCommands(cmds, chat);
   }
 
@@ -1715,13 +1901,13 @@ export default function DashboardPage() {
     if (!chat || !t || !user || !e2bKey) return;
     const job = pcJobRef.current[chat.id];
     if (!runningRef.current[chat.id]) { void runPcTask(chat, t, true); return; } // job just ended: treat it as the next task
-    if (!job) { setPcMessage("The agent is still starting — try that redirect again in a moment."); return; }
+    if (!job) { setPcMessage("The agent is still starting — try that redirect again in a moment.", chat.id); return; }
     try {
       await redirectPcJob({ uid: user.uid, token: () => user.getIdToken(), e2bKey }, job.sandboxId, job.jobId, t);
       pushStep(chat.id, `↪ Redirect sent: ${t.slice(0, 300)}`);
     } catch (e) {
       const m = `⚠️ Could not redirect the agent: ${e instanceof Error ? e.message : "unknown error"}`;
-      setPcMessage(m); pushStep(chat.id, m);
+      setPcMessage(m, chat.id); pushStep(chat.id, m);
     }
   }
 
@@ -1770,6 +1956,11 @@ export default function DashboardPage() {
   const connectedNames = Object.keys(activeChat?.connectors ?? {}).filter((k) => !k.startsWith("auto:")).map((k) => (k.includes(":") ? k.replace(":", " · ") : k));
   const pcStatus = !activeSandboxId ? "no computer yet" : session.status === "paused" ? "off (saved)" : session.running ? "working" : session.status === "ready" ? "on" : session.status;
   const activeWork = activeChat ? work[activeChat.id] : undefined;
+  const sending = activeChat ? Boolean(sendingByChat[activeChat.id]) : false;
+  const streaming = activeChat ? Boolean(streamingByChat[activeChat.id]) : false;
+  const teamRun = activeChat ? teamRunByChat[activeChat.id] ?? null : null;
+  const pcMessage = pcNote && (!pcNote.chatId || pcNote.chatId === activeChat?.id) ? pcNote.text : null;
+  const approval = approvalQueue[0] ?? null;
   const coopOn = (activeChat as ChatX | null)?.cooperation === true;
 
   return (
@@ -1842,6 +2033,7 @@ export default function DashboardPage() {
                     <div className="mx-auto w-full max-w-[820px]">
                       <GateBanner uid={user!.uid} chatId={activeChat.id} name={activeChat.agentName} refreshKey={connectorsOpen} onConnect={() => setConnectorsOpen(true)} />
                       <ChatThread
+                        key={`${activeChat.id}:${activeThread}`}
                         chatId={activeChat.id}
                         messages={viewMessages}
                         pending={sending && !streaming && !activeWork}
@@ -1849,18 +2041,34 @@ export default function DashboardPage() {
                         onSaveAsRoutine={(t) => { setRoutinePrefill(t); setRoutinesOpen(true); }}
                         onSuggest={(t) => void submitText(t)}
                         onReply={(preview, at) => setReplyTo({ at, preview })}
-                        onReact={(at, reaction) => {
-                          const msgs = activeChat.messages.map((mm) => {
-                            if (mm.at !== at) return mm;
+                        onReact={async (at, reaction) => {
+                          const chatId = activeChat.id;
+                          const before = chatsRef.current.find((c) => c.id === chatId)?.messages ?? [];
+                          let touched = false;
+                          const msgs = before.map((mm) => {
+                            if (touched || mm.at !== at) return mm;
+                            touched = true;
                             const copy = { ...mm };
                             if (reaction) copy.reaction = reaction; else delete copy.reaction;
                             return copy;
                           });
-                          patchChat(activeChat.id, { messages: msgs });
-                          updateChatMessages(user.uid, activeChat.id, msgs).catch(() => {});
+                          patchChat(chatId, { messages: msgs });
+                          try {
+                            // a transaction over the freshest chat: writing this screen's whole
+                            // array back could erase a message that arrived meanwhile
+                            if (!(await reactToMessage(user.uid, chatId, at, reaction))) throw new Error("not found");
+                            return true;
+                          } catch {
+                            patchChat(chatId, { messages: before });
+                            toast("That reaction could not be saved. Check your connection and try again.");
+                            return false;
+                          }
                         }}
                         onRetry={(t) => void submitText(t)}
-                        onEdit={(t) => setDraft(t)}
+                        onEdit={(t) => {
+                          if (draft.trim() && draft !== t) { toast("You already have a message typed. Send or clear it first, then edit this one."); return; }
+                          setDraft(t);
+                        }}
                         replyingAt={replyTo?.at ?? null}
                         agentColor={activeChat.agentColor}
                       />
@@ -1868,6 +2076,10 @@ export default function DashboardPage() {
                       {(activeWork || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={null} codeRun={null} teamRun={teamRun} />}
                       {/* background agent cards (approve / question / secret / take over) live in the chat; status itself is header-only */}
                       <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
+                      {/* secure login card in the chat itself (the PC panel shows the same card when it is open) */}
+                      {!pcOpen && session.request && (
+                        <div className="pt-3"><RequestCard key={JSON.stringify(session.request)} request={session.request} onReply={(r) => handleReply(activeChat.id, r)} /></div>
+                      )}
                     </div>
                   </div>
                   <ChatComposer
@@ -1908,12 +2120,12 @@ export default function DashboardPage() {
       {approval && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 px-4">
           <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-xl2 border border-line bg-panel p-5">
-            <h2 className="text-sm font-medium text-ink">Approve this action?</h2>
+            <h2 className="text-sm font-medium text-ink">Approve this action?{approval.chatName ? ` (${approval.chatName})` : ""}{approvalQueue.length > 1 ? ` — ${approvalQueue.length} waiting` : ""}</h2>
             <pre className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-bg p-3 text-xs text-ink">{approval.summary}</pre>
             {approval.warn && <p className="mt-2 text-[11px] text-gold">{approval.warn}</p>}
             <div className="mt-4 flex gap-2">
-              <button onClick={() => { approval.resolve(false); setApproval(null); }} className="flex-1 rounded-lg border border-line py-2.5 text-sm text-ink hover:bg-panel2">Decline</button>
-              <button onClick={() => { approval.resolve(true); setApproval(null); }} className="flex-1 rounded-lg bg-white py-2.5 text-sm font-medium text-bg hover:opacity-90">Approve</button>
+              <button onClick={() => { approval.resolve(false); setApprovalQueue((q) => q.filter((x) => x.id !== approval.id)); }} className="flex-1 rounded-lg border border-line py-2.5 text-sm text-ink hover:bg-panel2">Decline</button>
+              <button onClick={() => { approval.resolve(true); setApprovalQueue((q) => q.filter((x) => x.id !== approval.id)); }} className="flex-1 rounded-lg bg-white py-2.5 text-sm font-medium text-bg hover:opacity-90">Approve</button>
             </div>
           </div>
         </div>

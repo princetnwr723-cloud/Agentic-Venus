@@ -16,7 +16,7 @@ import KeysSection from "@/components/settings/KeysSection";
 import { AccountSection, AppearanceSection, DownloadsSection, GeneralSection, PlansSection, ToolsSection, UsageSection } from "@/components/settings/sections";
 import { ArchivedSection, NotificationsSection, ShortcutsSection, WalletSection, WorkspacesSection } from "@/components/settings/sections2";
 import { useAccess } from "@/lib/billing-client";
-import { machineCostPerHourUsd, machineLabel, planById } from "@/lib/plans";
+import { machineCostForSize, machineCostPerHourUsd, machineLabel, planById } from "@/lib/plans";
 import type { Chat } from "@/lib/chats";
 
 export type SettingsSection = "general" | "notifications" | "account" | "appearance" | "usage" | "plans" | "wallet" | "keys" | "workspaces" | "tools" | "shortcuts" | "downloads" | "archived";
@@ -92,15 +92,17 @@ function PlanCard({ onUpgrade }: { onUpgrade: () => void }) {
   return (
     <section aria-label="Your plan" className="rounded-[26px] bg-panel2 px-6 py-6">
       <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-[19px] font-medium text-ink">{paid ? `${plan.name} plan` : "Free plan"}</h2>
+        <h2 className="text-[19px] font-medium text-ink">{!access ? "Your plan" : paid ? `${plan.name} plan` : "Free plan"}</h2>
         <span className="shrink-0 text-[15px] text-muted">
           {!access ? "Loading…" : pc?.limitSeconds ? `${pct}% used` : "Your own E2B key"}
         </span>
       </div>
       <p className="mt-1 text-[15px] text-muted">
-        {paid
-          ? reset ? `${access?.cancelled ? "Ends" : "Renews"} on ${reset}` : "Cloud computer included"
-          : "Cloud computer runs on your own E2B account"}
+        {!access
+          ? "Loading your plan…"
+          : paid
+            ? reset ? `${access?.cancelled ? "Ends" : "Renews"} on ${reset}` : "Cloud computer included"
+            : "Cloud computer runs on your own E2B account"}
       </p>
       <div className="mt-4 h-[9px] overflow-hidden rounded-full bg-line/60" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Cloud computer time used">
         <div className="h-full rounded-full bg-[#0a84ff] transition-all" style={{ width: `${pct}%` }} />
@@ -118,8 +120,10 @@ function PlanCard({ onUpgrade }: { onUpgrade: () => void }) {
         {plan.cloudHours ? `${plan.cloudHours} hours every month, included` : "Bring your own AI plan or key — never metered by AgenticVenus"}
       </p>
       <p className="mt-1 text-[15px] text-muted">
-        Machine: {machineLabel(plan.id)} · about ${machineCostPerHourUsd(plan.id).toFixed(2)}/hour while awake, $0 while paused.
-        {plan.id === "free" ? " Upgrade for a bigger, faster machine (Pro: 4 vCPU · 4 GB RAM)." : " A saved browser keeps its size; a bigger plan applies to the next new browser."}
+        {access?.machineConfigured === false && plan.id !== "free"
+          ? <>Machine: standard size for now — your plan includes {machineLabel(plan.id)}, but that bigger browser template is not set up on the server yet.</>
+          : <>Machine: {access?.machine ? `${access.machine.vCpu} vCPU · ${access.machine.ramGiB} GB RAM` : machineLabel(plan.id)} · about ${(access?.machine ? machineCostForSize(access.machine) : machineCostPerHourUsd(plan.id)).toFixed(2)}/hour while awake, $0 while paused.
+        {plan.id === "free" ? " Upgrade for a bigger, faster machine (Pro: 4 vCPU · 4 GB RAM)." : " A saved browser keeps its size; a bigger plan applies to the next new browser."}</>}
       </p>
       <div className="mt-4 h-[9px] overflow-hidden rounded-full bg-line/60" aria-hidden="true">
         <div className="h-full rounded-full bg-[#0a84ff]/70 transition-all" style={{ width: `${pct}%` }} />
@@ -170,7 +174,11 @@ export default function SettingsModal({
 
   const needle = q.trim().toLowerCase();
   const groups = useMemo(
-    () => GROUPS.map((g) => g.filter((r) => !needle || r.label.toLowerCase().includes(needle) || r.words.includes(needle))).filter((g) => g.length),
+    () => GROUPS.map((g) => g.filter((r) => {
+      if (!needle) return true;
+      const hay = `${r.label.toLowerCase()} ${r.words}`;
+      return needle.split(/\s+/).every((w) => hay.includes(w));
+    })).filter((g) => g.length),
     [needle],
   );
   if (!open) return null;

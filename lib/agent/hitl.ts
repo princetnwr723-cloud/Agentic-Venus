@@ -2,13 +2,17 @@
 // A card pauses the run (nothing runs, nothing is billed) until the owner answers. Secrets never pass through the model:
 // the owner types them into the card, they go straight to the encrypted vault and the model only gets a "vault:NAME" reference.
 import type { Pending, PendingKind, Reply, ToolDef } from "./types.ts";
+import { loginCardTtl, modelSafeLoginNote, normalizeLoginFields } from "../login-card-core.ts";
+import { redactSecretsInText } from "../form-field-core.ts";
 
-export const HITL_NAMES = ["ask_user", "request_approval", "request_secret", "request_takeover"] as const;
+export const HITL_NAMES = ["ask_user", "request_approval", "request_secret", "request_login", "request_takeover"] as const;
 export type HitlName = (typeof HITL_NAMES)[number];
 export const isHitlName = (n: string): n is HitlName => (HITL_NAMES as readonly string[]).includes(n);
 
 export const PENDING_TTL_MS = 24 * 3600_000;
-const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+// Card text is model-written and is stored, shown and notified: a secret the model wrote
+// into a reason/summary/question must not ride along in plain text.
+const clip = (v: unknown, n: number) => redactSecretsInText(String(v ?? "").replace(/\s+/g, " ").trim()).slice(0, n);
 
 export const HITL_TOOLS: ToolDef[] = [
   {
@@ -27,6 +31,11 @@ export const HITL_TOOLS: ToolDef[] = [
     schema: { type: "object", properties: { name: { type: "string", description: "short id, letters digits . _ - only, e.g. stripe_key" }, reason: { type: "string", description: "what it is for" } }, required: ["name", "reason"] },
   },
   {
+    name: "request_login", risk: "read",
+    description: "A site needs the owner's login (or a one-time code). The owner gets a private card in the chat with exactly the boxes you name - email, username, phone, password, otp, each separate - and types them there. You only learn that they were entered (hidden); fill each input with the browser secret op and the matching field name. Name ONLY the fields the page asks for: a username box means fields [\"username\",\"password\"], never ask for an email to type into it. If the site refused a login, call again with error set to the site's own message. NEVER ask for a password or code in chat text.",
+    schema: { type: "object", properties: { site: { type: "string", description: "site name, e.g. X or Gmail" }, fields: { type: "array", items: { type: "string" }, description: "the boxes the page asks for: any of email, username, phone, password, otp" }, reason: { type: "string", description: "one plain sentence shown on the card" }, error: { type: "string", description: "on a retry, the site's own refusal message" } }, required: ["site", "fields"] },
+  },
+  {
     name: "request_takeover", risk: "read",
     description: "The Cloud PC screen needs a human (captcha, 2-step login, payment page, anything you cannot do). The owner takes over the screen, then hands it back. Say what they must do.",
     schema: { type: "object", properties: { reason: { type: "string", description: "what the owner has to do on the screen" } }, required: ["reason"] },
@@ -35,7 +44,7 @@ export const HITL_TOOLS: ToolDef[] = [
 
 export const safeSecretName = (v: unknown): string => String(v ?? "").toLowerCase().replace(/[^a-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 
-const KIND: Record<HitlName, PendingKind> = { ask_user: "ask_user", request_approval: "request_approval", request_secret: "request_secret", request_takeover: "request_takeover" };
+const KIND: Record<HitlName, PendingKind> = { ask_user: "ask_user", request_approval: "request_approval", request_secret: "request_secret", request_login: "request_login", request_takeover: "request_takeover" };
 
 export function pendingFromHitl(call: { id: string; name: HitlName; input: Record<string, unknown> }, now: number, tainted = false): Pending {
   const i = call.input;
@@ -47,6 +56,12 @@ export function pendingFromHitl(call: { id: string; name: HitlName; input: Recor
     }
     case "request_approval": return { ...base, summary: clip(i.summary, 600) };
     case "request_secret": return { ...base, summary: clip(i.reason, 300), secretName: safeSecretName(i.name) || "secret" };
+    case "request_login": {
+      const fields = normalizeLoginFields(i.fields);
+      // The card really expires when its countdown says so (30 min, 5 for a code) — the
+      // server used to accept a login/OTP answer for 24 hours after it was asked.
+      return { ...base, expiresAt: now + loginCardTtl(fields), summary: clip(i.reason, 300) || `Log in to ${clip(i.site, 60)}`, loginSite: clip(i.site, 60), loginFields: fields, ...(clip(i.error, 200) ? { loginError: clip(i.error, 200) } : {}) };
+    }
     default: return { ...base, summary: clip(i.reason, 400) };
   }
 }
@@ -60,10 +75,11 @@ export function pendingFromApproval(call: { id: string; name: string; input: Rec
 
 /** The tool result the model sees for a card the owner answered. */
 export function resultFromReply(p: Pending, r: Reply): { content: string; isError: boolean } {
-  if (r.action === "timeout") return { content: "The owner did not answer within 24 hours. Do not retry this. Finish what you can without it and say what is waiting for them.", isError: true };
+  if (r.action === "timeout") return { content: "The owner did not answer in time and the card expired. Do not retry this. Finish what you can without it and say what is waiting for them.", isError: true };
   if (p.kind === "approve_tool") return r.action === "deny" ? { content: `The owner refused this action${r.note ? `: ${clip(r.note, 300)}` : ""}. Do not do it. Offer another way or stop.`, isError: true } : { content: "approved", isError: false };
   if (p.kind === "ask_user") return r.action === "answer" ? { content: `The owner answered: ${clip(r.text, 2000)}`, isError: false } : { content: "The owner did not want to answer. Continue with your best judgement and say what you assumed.", isError: false };
   if (p.kind === "request_approval") return r.action === "approve" ? { content: "The owner APPROVED. Go ahead with exactly what you described.", isError: false } : { content: `The owner REFUSED${r.action === "deny" && r.note ? `: ${clip(r.note, 300)}` : ""}. Do not do it.`, isError: true };
+  if (p.kind === "request_login") return r.action === "login" ? { content: modelSafeLoginNote(r.site, normalizeLoginFields(r.fields)), isError: false } : { content: "The owner did not enter the login. Continue another way or say what is blocked. Do not ask for it in chat.", isError: true };
   if (p.kind === "request_secret") return r.action === "secret" ? { content: `Saved. Use it in tool arguments as vault:${r.name} (the value is never shown to you).`, isError: false } : { content: "The owner did not provide the secret. Continue without it or say what is blocked.", isError: true };
   if (r.action === "takeover_done") return { content: `The owner controlled the screen for ${Math.max(1, Math.round(r.seconds / 60))} min and handed it back${r.reason ? ` (${r.reason})` : ""}${r.note ? `: "${clip(r.note, 300)}"` : "."} Take a fresh look at the screen before you continue.`, isError: false };
   return { content: "The owner declined to take over. Continue another way or say what is blocked.", isError: true };

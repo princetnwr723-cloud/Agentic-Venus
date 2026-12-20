@@ -70,7 +70,7 @@ test("the scripts for the cloud computer are valid bash and report their phases"
   const c = runScript(cli, "pvxyz", `${PREVIEW_ROOT}/demo`);
   assert.ok(bashOk(c)); assert.match(c, /phase done /);
   assert.ok(bashOk(renderScript("pvvid", `${PREVIEW_ROOT}/video`)));
-  assert.match(renderScript("pvvid", "/x"), /serve\.py 8765/);
+  assert.match(renderScript("pvvid", "/x"), /\[s\]erve\.py 8765/); // bracketed: pkill must not match its own shell
 });
 
 test("unsafe or oversized projects are cut down before they reach the computer", () => {

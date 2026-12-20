@@ -28,7 +28,7 @@ if [ ! -d node_modules/playwright-core ]; then
   npm i playwright-core@1.49.1 --no-audit --no-fund --silent
 fi
 echo '${daemon}' | base64 -d > daemon.js
-pkill -f "node daemon.js" >/dev/null 2>&1
+pkill -f "[n]ode daemon.js" >/dev/null 2>&1
 nohup node daemon.js > /tmp/scout.log 2>&1 &
 for i in $(seq 1 30); do curl -s -m 2 http://127.0.0.1:${SCOUT_PORT}/health | grep -q ok && break; sleep 1; done
 if curl -s -m 2 http://127.0.0.1:${SCOUT_PORT}/health | grep -q ok; then echo ready > /tmp/scout.state; else echo failed > /tmp/scout.state; fi

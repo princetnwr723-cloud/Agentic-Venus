@@ -1,25 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { useKeys } from "@/lib/keys-context";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
+import { providerKeyError } from "@/lib/onboarding-core";
 
 export default function FirstKeyGate() {
   const { saveProviderKey } = useKeys();
   const [provider, setProvider] = useState<ProviderId>(PROVIDERS[0].id);
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const savingRef = useRef(false);
   const meta = PROVIDERS.find((p) => p.id === provider)!;
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!key.trim()) return;
-    setSaving(true);
-    await saveProviderKey(provider, key.trim());
-    // No further action needed — the dashboard re-renders once apiKeys
-    // has one entry, and this gate unmounts on its own.
+    if (savingRef.current) return;
+    const bad = providerKeyError(provider, key);
+    if (bad) { setErr(bad); return; }
+    savingRef.current = true;
+    setSaving(true); setErr("");
+    try {
+      await saveProviderKey(provider, key.trim());
+      setKey("");
+      // No further action needed — the dashboard re-renders once apiKeys
+      // has one entry, and this gate unmounts on its own.
+    } catch (x) {
+      // A rejected key must not leave the gate stuck on "Connecting…" for ever.
+      setErr(x instanceof Error ? x.message : "Could not save that key.");
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   return (
@@ -39,6 +53,7 @@ export default function FirstKeyGate() {
             onChange={(e) => {
               setProvider(e.target.value as ProviderId);
               setKey("");
+              setErr("");
             }}
             className="w-full rounded-lg border border-line bg-bg px-3.5 py-2.5 text-sm text-ink focus:border-gold"
           >
@@ -54,8 +69,10 @@ export default function FirstKeyGate() {
             value={key}
             onChange={(e) => setKey(e.target.value)}
             placeholder={meta.placeholder}
+            autoComplete="off" spellCheck={false} maxLength={512}
             className="w-full rounded-lg border border-line bg-bg px-3.5 py-2.5 text-sm text-ink placeholder:text-faint focus:border-gold"
           />
+          {err && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">{err}</p>}
 
           <a
             href={meta.keysUrl}

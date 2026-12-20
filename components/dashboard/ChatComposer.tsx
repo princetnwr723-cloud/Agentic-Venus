@@ -175,6 +175,7 @@ export default function ChatComposer({
 
   // ---- dictation: the mic button types what you say into the box (only where the browser can do it)
   const recRef = useRef<{ stop: () => void } | null>(null);
+  const recGenRef = useRef(0); // results from a stopped dictation must not resurrect sent text
   const baseRef = useRef("");
   const [canDictate, setCanDictate] = useState(false);
   const [listening, setListening] = useState(false);
@@ -184,7 +185,7 @@ export default function ChatComposer({
     return () => { try { recRef.current?.stop(); } catch { /* already stopped */ } };
   }, []);
 
-  function stopDictation() { try { recRef.current?.stop(); } catch { /* already stopped */ } }
+  function stopDictation() { recGenRef.current++; try { recRef.current?.stop(); } catch { /* already stopped */ } }
   function toggleDictation() {
     if (listening) { stopDictation(); return; }
     type Rec = {
@@ -201,13 +202,15 @@ export default function ChatComposer({
     r.interimResults = true;
     r.continuous = true;
     baseRef.current = draft ? draft.replace(/\s+$/, "") + " " : "";
+    const gen = ++recGenRef.current;
     r.onresult = (e) => {
+      if (gen !== recGenRef.current) return;
       let s = "";
       for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
       setDraft(baseRef.current + s);
     };
-    r.onend = () => { setListening(false); recRef.current = null; };
-    r.onerror = () => { setListening(false); recRef.current = null; };
+    r.onend = () => { if (gen === recGenRef.current) { setListening(false); recRef.current = null; } };
+    r.onerror = () => { if (gen === recGenRef.current) { setListening(false); recRef.current = null; } };
     recRef.current = r;
     try { r.start(); setListening(true); inputRef.current?.focus(); } catch { setListening(false); }
   }

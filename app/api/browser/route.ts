@@ -1,29 +1,61 @@
 import { NextResponse } from "next/server";
+import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { readBody, requestStatus } from "@/lib/request";
-import { resolveValue, vaultGet, vaultPut } from "@/lib/vault";
+import { resolveValue, vaultDelete, vaultGet, vaultPut } from "@/lib/vault";
 import { runBrowser } from "@/lib/browser-server";
+import { loginSiteMatches, OTP_CARD_TTL_MS } from "@/lib/login-card-core";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const profileName = (uid: string, chatId: string, url?: string) => {
   let host = "default";
   try { host = new URL(String(url || "https://default.local")).hostname.toLowerCase().replace(/[^a-z0-9.-]/g, "-").slice(0, 70) || "default"; } catch { /* default */ }
   return `browser-profile:${uid.slice(0, 28)}:${chatId.slice(0, 28)}:${host}`.slice(0, 90);
 };
 
-/** The saved login for a site, decrypted on the server only. The password never reaches the browser or the model. */
-async function credsFor(uid: string, site: string): Promise<{ email: string; password: string } | undefined> {
-  const n = norm(site);
-  if (n.length < 2) return undefined;
-  const snap = await getAdminDb().collection("users").doc(uid).get();
-  const all = ((snap.data() as { pcCredentials?: Record<string, { email: string; password: string }> } | undefined)?.pcCredentials ?? {});
-  for (const [k, v] of Object.entries(all)) {
-    if (k === n || (k.length >= 3 && n.includes(k)) || (n.length >= 3 && k.includes(n))) {
-      return { email: await resolveValue(uid, v.email), password: await resolveValue(uid, v.password) };
+/** The saved login for a site, decrypted on the server only. The password never reaches the browser or the model.
+ *  Same rules as /api/creds: exact site only (loginSiteMatches — a look-alike name that merely
+ *  contains the saved name never gets the password), a one-time login is deleted after this
+ *  first read, and a one-time code is handed over once, only while fresh, then deleted. */
+const CRED_FIELDS = [["email", "e"], ["username", "u"], ["phone", "ph"], ["password", "p"]] as const;
+type Creds = Partial<Record<"email" | "username" | "phone" | "password" | "otp", string>>;
+async function credsFor(uid: string, site: string): Promise<Creds | undefined> {
+  if (!site.trim()) return undefined;
+  const userRef = getAdminDb().collection("users").doc(uid);
+  const snap = await userRef.get();
+  const all = ((snap.data() as { pcCredentials?: Record<string, Record<string, unknown>> } | undefined)?.pcCredentials ?? {});
+  const entries = Object.entries(all)
+    .filter(([k]) => loginSiteMatches(k, site))
+    .sort(([a], [b]) => Number(b === site) - Number(a === site));
+  for (const [k, v] of entries) {
+    const out: Creds = {};
+    for (const [field] of CRED_FIELDS) {
+      const ph = v?.[field];
+      if (typeof ph === "string" && ph) out[field] = await resolveValue(uid, ph);
     }
+    const otpPh = typeof v?.otp === "string" ? v.otp : "";
+    const otpFresh = otpPh && typeof v?.otpAt === "number" && Date.now() - v.otpAt <= OTP_CARD_TTL_MS;
+    if (otpFresh) out.otp = await resolveValue(uid, otpPh);
+    if (!Object.keys(out).length) {
+      if (otpPh) {
+        await userRef.update(new FieldPath("pcCredentials", k, "otp"), FieldValue.delete()).catch(() => {});
+        await userRef.update(new FieldPath("pcCredentials", k, "otpAt"), FieldValue.delete()).catch(() => {});
+        await vaultDelete(uid, `cred.${k}.otp`).catch(() => {});
+      }
+      continue;
+    }
+    if (v?.once === true && CRED_FIELDS.some(([f]) => out[f])) {
+      await userRef.update(new FieldPath("pcCredentials", k), FieldValue.delete()).catch(() => {});
+      for (const [, suffix] of CRED_FIELDS) await vaultDelete(uid, `cred.${k}.${suffix}`).catch(() => {});
+      await vaultDelete(uid, `cred.${k}.otp`).catch(() => {});
+    } else if (otpPh) {
+      await userRef.update(new FieldPath("pcCredentials", k, "otp"), FieldValue.delete()).catch(() => {});
+      await userRef.update(new FieldPath("pcCredentials", k, "otpAt"), FieldValue.delete()).catch(() => {});
+      await vaultDelete(uid, `cred.${k}.otp`).catch(() => {});
+    }
+    return out;
   }
   return undefined;
 }

@@ -334,7 +334,7 @@ python3 -u render.py spec.json out/video.mp4 /tmp/jobs/${job}.progress
 code=$?
 [ $code -eq 0 ] || { phase failed "The renderer stopped (exit $code)"; exit $code; }
 phase serve "Publishing the file"
-pkill -f "serve.py ${RENDER_PORT}" >/dev/null 2>&1
+pkill -f "[s]erve.py ${RENDER_PORT}" >/dev/null 2>&1
 cat > serve.py <<'PYEOF'
 import http.server, socketserver, sys
 class H(http.server.SimpleHTTPRequestHandler):

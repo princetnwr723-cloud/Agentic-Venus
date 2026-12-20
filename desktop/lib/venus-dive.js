@@ -31,7 +31,7 @@ const SPEED_PROFILES = {
 };
 const speedProfile = (id) => SPEED_PROFILES[id] || SPEED_PROFILES.fast;
 
-const ACTION_TYPES = ["click", "type", "scroll", "key", "open_app", "wait", "annotate", "done"];
+const ACTION_TYPES = ["click", "type", "scroll", "key", "open_app", "wait", "annotate", "done", "move", "double_click", "right_click", "drag"];
 const MAX_ACTIONS = 12;
 const MAX_TEXT = 2000;
 
@@ -52,6 +52,12 @@ const clampCoord = (v) => {
   if (!Number.isFinite(n)) return null;
   return Math.min(1000, Math.max(0, Math.round(n)));
 };
+// Model coordinates must already be inside 0..1000. Clamping an out-of-range point
+// (1400,-5) to the corner (1000,0) would click the window close button.
+const coordOrNull = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= 1000 ? Math.round(n) : null;
+};
 // 0..1000 model space -> real screen pixels inside a display's bounds.
 function toScreenPoint(action, bounds) {
   const x = clampCoord(action && action.x), y = clampCoord(action && action.y);
@@ -70,13 +76,22 @@ function cleanAction(raw, errors) {
   const type = String(raw.type || "").trim().toLowerCase();
   if (!ACTION_TYPES.includes(type)) { errors.push("unknown action type: " + type); return null; }
   const label = str(raw.label || raw.target || "", 120);
-  if (type === "click" || type === "scroll" || type === "annotate") {
-    const x = clampCoord(raw.x), y = clampCoord(raw.y);
+  if (type === "click" || type === "scroll" || type === "annotate" || type === "move" || type === "double_click" || type === "right_click" || type === "drag") {
+    const x = coordOrNull(raw.x), y = coordOrNull(raw.y);
     if (x == null || y == null) { errors.push(type + " needs numeric x/y in 0..1000"); return null; }
     if (type === "click") return { type, x, y, button: raw.button === "right" ? "right" : "left", double: Boolean(raw.double), label };
+    if (type === "double_click") return { type: "click", x, y, button: "left", double: true, label };
+    if (type === "right_click") return { type: "click", x, y, button: "right", double: false, label };
+    if (type === "move") return { type: "annotate", x, y, w: 80, h: 40, label };
+    if (type === "drag") {
+      const x2 = coordOrNull(raw.x2), y2 = coordOrNull(raw.y2);
+      if (x2 == null || y2 == null) { errors.push("drag needs numeric x2/y2 in 0..1000"); return null; }
+      return { type, x, y, x2, y2, label };
+    }
     if (type === "scroll") {
-      const dy = Math.max(-20, Math.min(20, Math.round(Number(raw.dy) || 0)));
-      const dx = Math.max(-20, Math.min(20, Math.round(Number(raw.dx) || 0)));
+      // Server model speaks pixels (dy -600 = up); executor speaks wheel ticks.
+      const ticks = (v) => { const n = Number(v) || 0; const t = Math.abs(n) > 20 ? Math.round(n / 120) : Math.round(n); return Math.max(-20, Math.min(20, t || (n ? Math.sign(n) : 0))); };
+      const dy = ticks(raw.dy), dx = ticks(raw.dx);
       if (!dx && !dy) { errors.push("scroll needs dx or dy"); return null; }
       return { type, x, y, dx, dy, label };
     }
@@ -108,10 +123,18 @@ function parseActions(input) {
   let data = input;
   if (typeof input === "string") {
     const text = input.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    try { data = JSON.parse(text); } catch { return { actions: [], errors: ["reply was not JSON"], done: false, summary: "", say: "" }; }
+    try { data = JSON.parse(text); } catch { return { actions: [], errors: ["reply was not JSON"], done: false, summary: "", say: "", status: "stuck" }; }
   }
-  const list = Array.isArray(data) ? data : Array.isArray(data && data.actions) ? data.actions : data && data.type ? [data] : [];
+  const status = data && typeof data.status === "string" ? data.status.toLowerCase() : "";
+  const annotation = str(data && (data.annotation || data.say), 300);
+  // Server step replies: terminal statuses execute nothing, and needs_approval carries
+  // its batch in approval.proposed (actions is empty on purpose until the person approves).
+  if (status === "done") return { actions: [], errors, done: true, summary: annotation || str(data.summary, 500) || "Done.", say: annotation, status };
+  if (status === "blocked" || status === "stuck") return { actions: [], errors, done: false, summary: annotation, say: annotation, status };
+  const proposed = status === "needs_approval" && data.approval && Array.isArray(data.approval.proposed) ? data.approval.proposed : null;
+  const list = proposed || (Array.isArray(data) ? data : Array.isArray(data && data.actions) ? data.actions : data && data.type ? [data] : []);
   if (!list.length && !(data && data.done)) errors.push("no actions in reply");
+  if (list.length > MAX_ACTIONS) errors.push("too many actions in reply");
   const actions = [];
   for (const raw of list.slice(0, MAX_ACTIONS)) {
     const a = cleanAction(raw, errors);
@@ -124,7 +147,10 @@ function parseActions(input) {
     errors,
     done: Boolean(doneAction || (data && data.done)),
     summary: (doneAction && doneAction.summary) || str(data && data.summary, 500),
-    say: str(data && (data.say || data.status), 300),
+    say: annotation || str(data && data.say, 300),
+    status: status || (doneAction ? "done" : "working"),
+    needsApproval: status === "needs_approval",
+    approvalReason: annotation,
   };
 }
 
@@ -135,32 +161,35 @@ function parseActions(input) {
 const RISKY_WORDS = [
   "send", "delete", "remove", "pay", "payment", "buy", "purchase", "checkout", "submit",
   "password", "confirm order", "place order", "transfer", "withdraw", "unsubscribe",
-  "discard", "erase", "destroy", "post", "publish", "reply all",
+  "discard", "erase", "destroy", "post", "publish", "reply all", "confirm", "approve",
 ];
 const riskyWordIn = (text) => {
-  const t = " " + String(text || "").toLowerCase() + " ";
-  return RISKY_WORDS.find((w) => t.includes(w)) || null;
+  const t = String(text || "").toLowerCase();
+  return RISKY_WORDS.find((w) => new RegExp("(?<![a-z0-9])" + w.replace(/ /g, "\\s+") + "(?![a-z0-9])").test(t)) || null;
 };
 
 function safetyGate(actions, contextText = "") {
   const risky = [];
   for (const action of actions || []) {
     let reason = null;
-    if (action.type === "click") {
+    if (action.type === "click" || action.type === "drag") {
       const w = riskyWordIn(action.label);
-      if (w) reason = `Clicking "${action.label}" looks like ${w}.`;
+      if (w) reason = `${action.type === "drag" ? "Dragging" : "Clicking"} "${action.label}" looks like ${w}.`;
     } else if (action.type === "type") {
       const w = riskyWordIn(action.label);
-      if (w === "password") reason = "Typing into a password field.";
+      if (w === "password" || /password|passcode|otp|verification code/i.test(action.label || "")) reason = "Typing into a password field.";
+      else if (/[\r\n]/.test(action.text || "")) reason = "Typing a new line here would press Enter and may send it.";
       else if (w) reason = `Typing into "${action.label}" looks like ${w}.`;
     } else if (action.type === "key" && (action.key === "delete" || action.key === "backspace")) {
       reason = `Pressing ${action.key} deletes something.`;
     } else if (action.type === "key" && action.key === "enter") {
       const w = riskyWordIn(contextText) || riskyWordIn(action.label);
+      const typedInMessage = (actions || []).some((a) => a.type === "type" && /message|chat|reply|comment|post/i.test(a.label || ""));
       if (w) reason = `Pressing Enter here looks like ${w}.`;
+      else if (typedInMessage) reason = "Pressing Enter in a message box would send it.";
     } else if (action.type === "open_app") {
-      const w = riskyWordIn(action.name);
-      if (w === "pay" || w === "payment") reason = `Opening "${action.name}" looks like a payment step.`;
+      const w = riskyWordIn(action.name) || riskyWordIn(action.label);
+      if (w) reason = `Opening "${action.name}" looks like ${w}.`;
     }
     if (reason) risky.push({ action, reason });
   }
@@ -326,7 +355,7 @@ function isInterruptCommand(text) {
 function voiceIntent(text, running) {
   const clean = String(text || "").trim();
   if (!clean) return { kind: "ignore" };
-  if (running && /^(stop|band karo|band kar|ruk jao|ruko|रुको|बंद करो)[.! ]*$/i.test(clean)) return { kind: "stop" };
+  if (running && isStopCommand(clean)) return { kind: "stop" };
   if (running) return { kind: "redirect", text: clean, interrupt: isInterruptCommand(clean) };
   return { kind: "command", text: clean };
 }
@@ -443,6 +472,9 @@ function streamingPrep(text, doneKeys) {
   if (!raw || isStopCommand(raw)) return null;
   // Secrets are never prepped on, and a negated/question command is not a command to start.
   if (/\b(password|passwd|otp|cvv|pin code|card number|secret key|one time code)\b/.test(raw)) return null;
+  // Never send a secret-looking interim phrase to a search engine or open it as a URL.
+  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(raw)) return null;
+  if (/(?:\d[ -]?){12,}\d/.test(raw)) return null;
   if (/\b(don't|dont|do not|never)\s+(open|launch|start|search|go)\b/.test(raw)) return null;
   if (/\bmat\s+(kholo|kholna|chalao|search)\b/.test(raw) || /\b(kholo|open)\s+mat\b/.test(raw)) return null;
   if (/^(how|kaise|kya|why|kyun)\b/.test(raw)) return null;
@@ -487,7 +519,11 @@ function streamingPrep(text, doneKeys) {
         const u = new URL(explicitUrl && urlMatch[1].startsWith("https://") ? urlMatch[1].replace(/[.,!?)]+$/, "") : "https://" + urlMatch[1].replace(/[.,!?)]+$/, ""));
         const host = u.hostname.toLowerCase();
         const local = host === "localhost" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
-        if (u.protocol === "https:" && host.includes(".") && !u.username && !local) {
+        // A prep GET must never trigger an action: no delete/unsubscribe/confirm/pay
+        // paths and no token-bearing query strings while the sentence is unfinished.
+        const riskyUrl = /\b(delete|remove|unsubscribe|confirm|approve|pay|payment|checkout|transfer|deactivate|close-account)\b/i.test(u.pathname + u.search)
+          || /[?&](token|key|secret|auth|code|password)=/i.test(u.search);
+        if (u.protocol === "https:" && host.includes(".") && !u.username && !u.password && !local && !riskyUrl) {
           candidates.push({
             key: `url:${host}${u.pathname === "/" ? "" : u.pathname}`, kind: "url",
             index: urlMatch.index, confidence: 0.95, label: host,

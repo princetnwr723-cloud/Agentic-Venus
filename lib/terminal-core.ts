@@ -12,12 +12,23 @@ if [ -f $f.exit ]; then echo "EXIT $(cat $f.exit)"; else echo RUNNING; fi
 if [ ! -f $f.log ]; then echo "(no such job on this computer)"; elif [ $(wc -c < $f.log) -gt 9000 ]; then head -c 3000 $f.log; printf '\\n... (middle cut) ...\\n'; tail -c 6000 $f.log; else cat $f.log; fi`;
 
 export function startScript(id: string, command: string, root: string, o: { timeoutS?: unknown; waitS?: number; dir?: string } = {}): string {
+  if (!/^[a-z0-9]+$/.test(id)) throw new Error("Bad job id.");
   const dir = o.dir ?? DIR, f = `${dir}/${id}`;
   const b64 = Buffer.from(command, "utf8").toString("base64");
   // inside the cloned repository when there is one, otherwise the home folder; every command has an end
-  const inner = `cd ${q(root)} 2>/dev/null || cd "$HOME"; export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH" CI=1 DEBIAN_FRONTEND=noninteractive; timeout -k 5 ${num(o.timeoutS, 600, 1, 1800)} bash ${f}.sh > ${f}.log 2>&1 < /dev/null; echo $? > ${f}.exit`;
-  return `mkdir -p ${dir} && echo ${b64} | base64 -d > ${f}.sh
+  const inner = `cd ${q(root)} 2>/dev/null || cd "$HOME"; export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH" CI=1 DEBIAN_FRONTEND=noninteractive; timeout -k 5 ${num(o.timeoutS, 600, 1, 1800)} bash ${f}.sh > ${f}.log 2>&1 < /dev/null 9>&-; echo $? > ${f}.exit`;
+  // One copy per job id: a repeated start (retry / double submit) reports the running job
+  // instead of overwriting its script and log. The stale .exit is removed before launch,
+  // so a reused id can never report the previous run's exit code.
+  return `mkdir -p ${dir}
+exec 9>${f}.lock
+if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
+${report(id, o.waitS ?? 25, dir)}
+exit 0
+fi
+echo ${b64} | base64 -d > ${f}.sh
 : > ${f}.log
+rm -f ${f}.exit
 setsid bash -c ${q(inner)} > /dev/null 2>&1 < /dev/null &
 echo $! > ${f}.pid
 ${report(id, o.waitS ?? 25, dir)}`;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch, Loader2, RefreshCw, Undo2, X } from "lucide-react";
 import { ago, kb, pcPost } from "./api";
 
@@ -21,21 +21,25 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
 
   const call = useCallback((action: string, extra: Record<string, unknown> = {}) => pcPost<any>("/api/e2b/fs", { action, apiKey, sandboxId, ...extra }), [apiKey, sandboxId]);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     setLoading(true); setMsg("");
     try {
       const d = await call("changes");
+      if (mine !== seq.current) return;
       setRepos(d.repos ?? []); setRecent(d.files ?? []);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not read the changes."); }
-    finally { setLoading(false); }
+    } catch (e) { if (mine === seq.current) setMsg(e instanceof Error ? e.message : "Could not read the changes."); }
+    finally { if (mine === seq.current) setLoading(false); }
   }, [call]);
 
   useEffect(() => { void load(); }, [load]);
 
   const show = async (path: string) => {
+    const mine = ++seq.current;
     setMsg("");
-    try { const d = await call("diff", { path }); setView({ path, kind: d.kind, text: d.text ?? "" }); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not open it."); }
+    try { const d = await call("diff", { path }); if (mine === seq.current) setView({ path, kind: d.kind, text: d.text ?? "" }); }
+    catch (e) { if (mine === seq.current) setMsg(e instanceof Error ? e.message : "Could not open it."); }
   };
 
   // Repo items only (recent files are not necessarily in git). A new file has nothing to revert

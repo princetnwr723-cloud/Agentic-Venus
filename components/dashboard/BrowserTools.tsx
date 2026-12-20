@@ -49,7 +49,7 @@ export default function BrowserTools({ apiKey, sandboxId }: { apiKey: string; sa
       setTransfer({ label: `Downloading ${f.name}`, percent: 0 });
       const blob = await downloadInChunks(
         f.size,
-        async (offset, length) => String((await call(apiKey, sandboxId, { action: "get-chunk", dir: f.dir, name: f.name, offset, length })).data ?? ""),
+        async (offset, length) => call(apiKey, sandboxId, { action: "get-chunk", dir: f.dir, name: f.name, offset, length }),
         (percent) => setTransfer({ label: `Downloading ${f.name}`, percent }),
       );
       saveBlob(f.name, blob);

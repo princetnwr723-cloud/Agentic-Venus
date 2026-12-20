@@ -7,6 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ChatMessage } from "@/lib/chats";
 import Markdown from "@/components/Markdown";
 import { splitSuggestions } from "@/lib/suggest";
+import { redactSecretsInText } from "@/lib/form-field-core";
 import { extractToolCalls } from "@/lib/tools/prompt";
 import { splitAttachmentBlock, type AttachKind } from "@/lib/attachments";
 import { previewFor } from "@/lib/attach-client";
@@ -34,7 +35,7 @@ import type { AvatarColor } from "@/lib/bots";
 // runs before the screen is painted (so a chat never flashes at its top), and falls back to useEffect where there is no screen
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-type MenuState = { index: number; rect: AnchorRect } | null;
+type MenuState = { index: number; at: number; rect: AnchorRect } | null;
 
 /**
  * One message, Muse style: no button row under it.
@@ -64,6 +65,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
   };
 
   const clearTimer = () => { if (drag.current) window.clearTimeout(drag.current.timer); };
+  useEffect(() => () => { if (drag.current) window.clearTimeout(drag.current.timer); }, []);
   const interactive = (e: React.PointerEvent) => Boolean((e.target as HTMLElement).closest("a,button,input,textarea,select,[data-no-gesture]"));
 
   return (
@@ -80,6 +82,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
         className="vw-msg-shell relative outline-none focus-visible:ring-1 focus-visible:ring-gold/60 rounded-[22px]"
         style={{ transform: `${dx ? `translateX(${dx}px) ` : ""}${pressing && !dx ? "scale(0.98)" : ""}`.trim() || undefined, transition: drag.current?.horizontal ? "none" : "transform 180ms ease" }}
         onPointerDown={(e) => {
+          if (drag.current) return; // a second finger must not hijack the first one's gesture
           if (interactive(e) || (e.pointerType === "mouse" && e.button !== 0)) return;
           if (window.getSelection()?.toString()) return; // selecting text: leave it alone
           setPressing(true);
@@ -108,6 +111,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
         }}
         onPointerUp={(e) => {
           const d = drag.current;
+          if (!d || e.pointerId !== d.id) return;
           clearTimer();
           if (d?.horizontal && swipeTriggersReply(e.clientX - d.x)) {
             haptic("swipe");
@@ -117,7 +121,11 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
           setDx(0);
           setPressing(false);
         }}
-        onPointerCancel={() => { clearTimer(); drag.current = null; setDx(0); setPressing(false); }}
+        onPointerCancel={(e) => { if (drag.current && e.pointerId !== drag.current.id) return; clearTimer(); drag.current = null; setDx(0); setPressing(false); }}
+        onPointerLeave={(e) => {
+          // mouse released outside the bubble: the press is over, do not let the hold timer fire later
+          if (e.pointerType === "mouse" && drag.current && !drag.current.horizontal) { clearTimer(); drag.current = null; setPressing(false); }
+        }}
         onContextMenu={(e) => { if (!interactive(e as unknown as React.PointerEvent)) { e.preventDefault(); openMenu(); } }}
         onClickCapture={(e) => { if (suppressClick.current) { suppressClick.current = false; e.preventDefault(); e.stopPropagation(); } }}
         onKeyDown={(e) => {
@@ -144,12 +152,29 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
 }
 
 /** What to show for one message: the text without any tool-call markers, the next-step chips, and whether it is just noise. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through to the old way */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch { return false; }
+}
+
 function viewOf(m: ChatMessage) {
-  if (m.role !== "assistant") return { body: m.content, next: [] as string[], empty: false, toolName: "" };
+  if (m.role !== "assistant") return { body: redactSecretsInText(m.content), next: [] as string[], empty: false, toolName: "" };
   const split = splitSuggestions(m.content);
   // Legacy internal noise never renders: "🧠 Learned: …" notes, and the old alarming "⚠️ Verifier (fail): …" banner.
   const cleaned = split.body.replace(/^\s*⚠️\s*\*\*Verifier \((?:fail|partial)\):\*\*[^\n]*\n+/, "");
-  const body = extractToolCalls(cleaned).clean; // old messages that still hold a raw [[TOOL:...]] show clean
+  const body = redactSecretsInText(extractToolCalls(cleaned).clean); // old messages: raw [[TOOL:...]] and any plain-text secret show clean/hidden
   const tool = /^🔧\s*Using\s+(.+?)…?$/.exec(body.trim());
   return { body, next: split.next, empty: /^[.\u2026\s]*$/.test(body), toolName: tool ? tool[1] : "" };
 }
@@ -196,7 +221,7 @@ export default function ChatThread({
   onEdit?: (text: string) => void;
   replyingAt?: number | null;
   /** save (or clear, with undefined) the emoji reaction on the message sent at `at` */
-  onReact?: (at: number, reaction: string | undefined) => void;
+  onReact?: (at: number, reaction: string | undefined) => Promise<boolean> | boolean | void;
   agentName?: string;
   /** the agent's avatar, shown beside its replies */
   agentColor?: AvatarColor;
@@ -217,6 +242,16 @@ export default function ChatThread({
   }, [menu]);
   const [localReactions, setLocalReactions] = useState<Record<number, string | undefined>>({});
   const reactionOf = (m: ChatMessage) => (m.at in localReactions ? localReactions[m.at] : m.reaction);
+  useEffect(() => {
+    setLocalReactions((cur) => {
+      const keys = Object.keys(cur);
+      if (!keys.length) return cur;
+      const next = { ...cur };
+      let changed = false;
+      for (const m of messages) if (m.at in next && next[m.at] === m.reaction) { delete next[m.at]; changed = true; }
+      return changed ? next : cur;
+    });
+  }, [messages]);
   const fount = useSyncExternalStore(subscribeFount, getFountStatus, getFountStatus);
   useEffect(() => {
     if (!menu) return;
@@ -348,7 +383,7 @@ export default function ChatThread({
         const actions = menuActions({
           role: m.role === "user" ? "user" : "assistant",
           canReply: Boolean(onReply) && !card,
-          canRetry: Boolean(onRetry),
+          canRetry: Boolean(onRetry) && !busy,
           canEdit: Boolean(onEdit),
           canRoutine: Boolean(onSaveAsRoutine),
           canFeedback: Boolean(isLast && chatId && !empty && fount.episodeByChat[chatId] && !fount.feedbackByChat[chatId]),
@@ -356,7 +391,7 @@ export default function ChatThread({
         const runAction = (a: MenuActionId) => {
           setMenu(null);
           if (a === "reply") onReply?.(replyPreview(plainText), m.at);
-          else if (a === "copy") { navigator.clipboard?.writeText(plainText); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); }
+          else if (a === "copy") { void copyText(plainText).then((ok) => { if (ok) { setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); } }); }
           else if (a === "select") {
             // bubbles suppress native selection so hold shows only our menu; Select turns it back on for this message
             setSelectable(i);
@@ -368,7 +403,7 @@ export default function ChatThread({
           }
           else if (a === "share") {
             if (navigator.share) void navigator.share({ text: plainText }).catch(() => { /* sheet dismissed */ });
-            else { navigator.clipboard?.writeText(plainText); setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); }
+            else void copyText(plainText).then((ok) => { if (ok) { setCopied(i); setTimeout(() => setCopied((v) => (v === i ? null : v)), 1400); } });
           }
           else if (a === "edit") onEdit?.(plainText);
           else if (a === "routine") onSaveAsRoutine?.(m.content);
@@ -387,7 +422,7 @@ export default function ChatThread({
             <MessageShell
               label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
               onReplySwipe={onReply && !card ? () => onReply(replyPreview(plainText), m.at) : undefined}
-              onOpenMenu={(rect) => setMenu({ index: i, rect })}
+              onOpenMenu={(rect) => setMenu({ index: i, at: m.at, rect })}
               reaction={reactionOf(m)}
               mine={m.role === "user"}
             >
@@ -479,7 +514,7 @@ export default function ChatThread({
               </div>
             )}
             </MessageShell>
-            {menu?.index === i && (() => {
+            {menu?.index === i && menu.at === m.at && (() => {
               const meta: Record<MenuActionId, { label: string; Icon: LucideIcon }> = {
                 reply: { label: "Reply", Icon: Reply },
                 copy: { label: "Copy", Icon: Copy },
@@ -494,9 +529,12 @@ export default function ChatThread({
               const primary = actions.filter((a) => ["reply", "copy", "select", "share"].includes(a));
               const extra = actions.filter((a) => !primary.includes(a));
               const pick = (emoji: string) => {
-                const next = toggleReaction(reactionOf(m), emoji);
+                const before = reactionOf(m);
+                const next = toggleReaction(before, emoji);
                 setLocalReactions((cur) => ({ ...cur, [m.at]: next }));
-                onReact?.(m.at, next);
+                void Promise.resolve(onReact?.(m.at, next)).then((ok) => {
+                  if (ok === false) setLocalReactions((cur) => ({ ...cur, [m.at]: before }));
+                }).catch(() => setLocalReactions((cur) => ({ ...cur, [m.at]: before })));
                 haptic("reaction");
                 setMenu(null);
               };

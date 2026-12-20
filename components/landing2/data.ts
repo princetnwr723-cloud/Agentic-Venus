@@ -65,9 +65,9 @@ export const DOWNLOADS = [
   { id: "mac", name: "macOS", note: "macOS 11 or later · Intel + Apple silicon", glow: "#7c4dff", links: [
     { t: "Apple silicon", href: DOWNLOAD_LINKS.macArm, ext: true },
     { t: "Intel", href: DOWNLOAD_LINKS.macIntel, ext: true } ] },
-  { id: "win", name: "Windows", note: "Windows 10/11 · x64 + ARM64", glow: "#2f6df6", links: [
+  { id: "win", name: "Windows", note: "Windows 10/11 · Intel/AMD (x64)", glow: "#2f6df6", links: [
     { t: "Windows x64", href: DOWNLOAD_LINKS.windows, ext: true } ] },
-  { id: "linux", name: "Linux", note: "AppImage · x64 + ARM64", glow: "#e6338f", links: [
+  { id: "linux", name: "Linux", note: "AppImage · x64", glow: "#e6338f", links: [
     { t: "AppImage x64", href: DOWNLOAD_LINKS.linux, ext: true } ] },
 ];
 

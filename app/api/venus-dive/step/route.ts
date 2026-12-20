@@ -3,6 +3,7 @@ import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { readBody, requestStatus } from "@/lib/request";
 import { addTokens, assertTokens, estTokens } from "@/lib/billing-server";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
+import { loadAgent } from "@/lib/voice-calls";
 import {
   applyDiveSafetyGate,
   buildDivePrompt,
@@ -55,8 +56,30 @@ export async function POST(req: Request) {
     if (!checked.ok) {
       return NextResponse.json({ error: checked.error, code: checked.code }, { status: checked.status });
     }
-    const { command, frame, mediaType, model, provider, apiKey, history, screen, step, redirect, platform, provisional } = checked.value;
+    const { command, frame, mediaType, history, screen, step, redirect, platform, provisional } = checked.value;
+    let { model, provider, apiKey } = checked.value;
 
+    // The desktop overlay never holds an API key: it sends only the model it picked.
+    // Resolve the signed-in user's connected provider key on the server.
+    if (!apiKey) {
+      try {
+        const agent = await loadAgent(String(body.uid));
+        if (provider && agent.provider !== provider) {
+          return NextResponse.json(
+            { error: `“${model}” needs a ${provider} key, but your connected provider is ${agent.provider}. Connect ${provider} in Settings or pick a ${agent.provider} model in Venus Dive.`, code: "NO_PROVIDER_KEY" },
+            { status: 400 },
+          );
+        }
+        provider = agent.provider;
+        apiKey = agent.apiKey;
+        if (!checked.value.provider) model = agent.model;
+      } catch {
+        return NextResponse.json(
+          { error: "No AI provider is connected for Venus Dive yet. Connect one in Settings (API key or Sign in with ChatGPT), choose the best model, then try again.", code: "NO_PROVIDER_KEY" },
+          { status: 400 },
+        );
+      }
+    }
     if (!provider || !PROVIDERS.some((p) => p.id === provider)) {
       return NextResponse.json(
         { error: `Venus Dive could not tell which AI provider runs “${model}”. Send \`provider\` with the model, or pick a connected model in Settings.`, code: "NO_PROVIDER" },
@@ -66,12 +89,6 @@ export async function POST(req: Request) {
     if (PLAN_PROVIDERS.has(provider)) {
       return NextResponse.json(
         { error: "Venus Dive needs a vision model it can call directly. Pick your API-key provider (or Sign in with ChatGPT) for Venus Dive in Settings — plan coworkers cannot drive the overlay.", code: "PLAN_PROVIDER" },
-        { status: 400 },
-      );
-    }
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "No AI provider is connected for Venus Dive yet. Connect one in Settings (API key or Sign in with ChatGPT), choose the best model, then try again.", code: "NO_PROVIDER_KEY" },
         { status: 400 },
       );
     }

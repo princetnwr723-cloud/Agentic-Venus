@@ -15,6 +15,13 @@ export async function POST(req: Request) {
     const body = await readBody(req);
     const uid = String(body.uid);
     const action = String(body.action || "get");
+    // Quiet hours are in the owner's local time: the dashboard reports its timezone offset, and we
+    // keep it current (travel included) instead of assuming one fixed offset for everyone.
+    const tz = Number(body.tzOffsetMin);
+    if (Number.isFinite(tz) && tz >= -720 && tz <= 840 && action !== "set_settings") {
+      const cur = await getSettings(uid);
+      if (cur.tzOffsetMin !== Math.round(tz)) await saveSettings(uid, { tzOffsetMin: Math.round(tz) });
+    }
     if (action === "get") return NextResponse.json({ ok: true, settings: await getSettings(uid), proposals: await listProposals(uid, 30) });
     if (action === "set_settings") return NextResponse.json({ ok: true, settings: await saveSettings(uid, body.settings) });
     if (action === "decide") {

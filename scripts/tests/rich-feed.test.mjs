@@ -19,7 +19,7 @@ test("brands: built-in tools get an icon, unknown tools a neutral one; logos onl
   assert.equal(brandOrBuiltin("web.read").icon, "globe");
   assert.equal(brandOrBuiltin("file.pdf").icon, "file");
   assert.equal(brandOrBuiltin("zzz.thing").icon, "wrench");
-  for (const u of logoUrls(brandByName("slack"))) assert.match(u, /^https:\/\/(logos\.composio\.dev\/api\/[a-z0-9_-]+|www\.google\.com\/s2\/favicons\?domain=[a-z0-9.-]+&sz=128)$/);
+  for (const u of logoUrls(brandByName("slack"))) assert.match(u, /^(\/logos\/[a-z0-9_-]+\.svg|https:\/\/(logos\.composio\.dev\/api\/[a-z0-9_-]+|www\.google\.com\/s2\/favicons\?domain=[a-z0-9.-]+&sz=128))$/); // bundled real logos first, fixed hosts only
   assert.deepEqual(logoUrls({ label: "x", color: "#000000", slug: "../evil?x=1", domain: "a b" }), []);
 });
 

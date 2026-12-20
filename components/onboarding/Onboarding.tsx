@@ -4,7 +4,7 @@
 // Step 1 connect AI (ChatGPT plan / Claude / own key) -> Step 2 connect tools -> Step 3 give it a computer.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, ExternalLink, KeyRound, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, KeyRound, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys } from "@/lib/keys-context";
 import { useAccess } from "@/lib/billing-client";
@@ -12,7 +12,7 @@ import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 import PlanConnect from "@/components/dashboard/PlanConnect";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
-import { E2B_SIGNUP_URL, ONBOARD_STEPS, ONBOARD_TOOLS, looksLikeE2bKey, nextStep, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
+import { E2B_SIGNUP_URL, ONBOARD_STEPS, ONBOARD_TOOLS, looksLikeE2bKey, nextStep, parseOnboardStep, prevStep, providerKeyError, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
 import { track } from "@/lib/analytics";
 import BrandLogo from "@/components/rich/BrandLogo";
 import { brandByName } from "@/lib/brand-logos";
@@ -30,7 +30,7 @@ const input = "h-12 w-full rounded-2xl border border-line bg-bg px-4 text-[14px]
 
 export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = {}) {
   const { user } = useAuth();
-  const { apiKeys, loading: keysLoading, saveProviderKey, saveE2bKey, e2bKey } = useKeys();
+  const { apiKeys, loading: keysLoading, keysError, saveProviderKey, saveE2bKey, e2bKey } = useKeys();
   const access = useAccess();
   const [step, setStep] = useState<OnboardStep>(forceStep ?? "ai");
   const [open, setOpen] = useState(Boolean(forceStep));
@@ -43,41 +43,85 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const started = useRef(Boolean(forceStep));
+  // Refs, not state, guard the async actions: two taps in the same tick both read
+  // busy=false / the same step, and used to save twice and skip a whole step.
+  const busyRef = useRef(false);
+  const stepRef = useRef<OnboardStep>(forceStep ?? "ai");
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flag = user ? `av:onboarded:${user.uid}` : "";
+  const stepFlag = user ? `av:onboard-step:${user.uid}` : "";
+  const goTo = (next: OnboardStep) => {
+    stepRef.current = next;
+    setStep(next); setErr(""); setNote("");
+    try { if (!forceStep && stepFlag) localStorage.setItem(stepFlag, next); } catch { /* private mode */ }
+  };
+  const advance = () => goTo(nextStep(stepRef.current));
+  const back = () => { if (!busyRef.current) goTo(prevStep(stepRef.current)); };
+
   useEffect(() => {
     if (forceStep || started.current || !user) return;
     const dismissed = (() => { try { return Boolean(localStorage.getItem(flag)); } catch { return false; } })();
-    if (shouldShowOnboarding({ signedIn: true, keysLoading, apiKeys, dismissed })) { started.current = true; setOpen(true); }
-  }, [user, keysLoading, apiKeys, flag, forceStep]);
+    // A refresh or a trip to /connectors mid-setup resumes where it left off, even
+    // though the AI key now exists (that used to make steps 2-3 vanish for good).
+    const resumed = (() => { try { return parseOnboardStep(localStorage.getItem(stepFlag)); } catch { return null; } })();
+    if (shouldShowOnboarding({ signedIn: true, keysLoading, keysError, apiKeys, dismissed, resumedStep: resumed })) {
+      started.current = true;
+      if (resumed && resumed !== "ai") { stepRef.current = resumed; setStep(resumed); }
+      setOpen(true);
+    }
+  }, [user, keysLoading, keysError, apiKeys, flag, stepFlag, forceStep]);
 
-  // ChatGPT plan connected (the existing sign-in sets the provider ref): move on by itself.
+  // ChatGPT sign-in connected (it sets the provider ref): move on by itself. Only on
+  // that route, so going Back to change AI does not bounce straight forward again.
   useEffect(() => {
-    if (open && step === "ai" && apiKeys.chatgpt) { track("ai_connected", { route: "chatgpt-plan" }); setStep("tools"); }
-  }, [open, step, apiKeys.chatgpt]);
+    if (open && step === "ai" && route === "chatgpt" && apiKeys.chatgpt) {
+      track("ai_connected", { route: "chatgpt-plan" });
+      goTo("tools");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, step, route, apiKeys.chatgpt]);
+
+  useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
 
   if (!open) return null;
-  const finish = () => { try { if (flag) localStorage.setItem(flag, "1"); } catch { /* private mode */ } setOpen(false); };
-  const advance = () => setStep((s) => nextStep(s));
+  const finish = () => {
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    try {
+      if (flag) localStorage.setItem(flag, "1");
+      if (stepFlag) localStorage.removeItem(stepFlag);
+    } catch { /* private mode */ }
+    setClaudeKey(""); setOwnKey(""); setE2b("");
+    setOpen(false);
+  };
 
   async function saveKey(p: ProviderId, value: string, routeName: string) {
-    if (!value.trim() || busy) return;
-    setBusy(true); setErr("");
-    try { await saveProviderKey(p, value.trim()); track("ai_connected", { route: routeName }); advance(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not save that key."); }
-    finally { setBusy(false); }
+    if (busyRef.current) return;
+    const bad = providerKeyError(p, value);
+    if (bad) { setErr(bad); return; }
+    busyRef.current = true; setBusy(true); setErr("");
+    try {
+      await saveProviderKey(p, value.trim());
+      track("ai_connected", { route: routeName });
+      setClaudeKey(""); setOwnKey(""); // the pasted key does not stay on screen
+      advance();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not save that key."); }
+    finally { busyRef.current = false; setBusy(false); }
   }
 
   async function setupPc() {
-    if (busy) return;
-    setBusy(true); setErr(""); setNote("");
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setErr(""); setNote("");
     try {
       if (!looksLikeE2bKey(e2b)) throw new Error("That does not look like an E2B key. It starts with e2b_ — copy it from your E2B dashboard.");
       await saveE2bKey(e2b.trim());
+      setE2b("");
       setNote("Key saved securely. Your PC is ready — I will set it up myself the first time I use it.");
-      setTimeout(advance, 900);
+      // Stay busy until the advance fires, or a second tap re-saves / skips past it.
+      advanceTimer.current = setTimeout(() => { busyRef.current = false; setBusy(false); advance(); }, 900);
+      return;
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not save the E2B key."); }
-    finally { setBusy(false); }
+    busyRef.current = false; setBusy(false);
   }
 
   const paid = access?.access === "paid";
@@ -119,7 +163,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                   ["claude", "claude", "Claude API key", "Anthropic key — pay per use"],
                   ["key", "openrouter", "Own API key", "OpenAI, Gemini, Grok, OpenRouter and more"],
                 ] as const).map(([id, brand, label, sub]) => (
-                  <button key={id} role="tab" aria-selected={route === id} onClick={() => setRoute(id)}
+                  <button key={id} role="tab" aria-selected={route === id} onClick={() => { setRoute(id); setErr(""); }}
                     className={`press flex items-center gap-3.5 rounded-3xl border p-3.5 text-left transition ${route === id ? "border-[#6d5cff] bg-[#6d5cff]/[0.06] ring-1 ring-[#6d5cff]/40" : "border-line hover:border-[#6d5cff]/50"}`}>
                     <Logo name={brand} size={44} />
                     <span className="min-w-0">
@@ -132,10 +176,10 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               </div>
 
               {route === "claudeplan" && (
-                <div className="mt-4"><PlanConnect engine="claude-plan" onConnected={() => { track("ai_connected", { route: "claude-plan" }); advance(); }} /></div>
+                <div className="mt-4"><PlanConnect engine="claude-plan" onConnected={() => { if (stepRef.current === "ai") { track("ai_connected", { route: "claude-plan" }); advance(); } }} /></div>
               )}
               {route === "chatgptplan" && (
-                <div className="mt-4"><PlanConnect engine="chatgpt-plan" onConnected={() => { track("ai_connected", { route: "chatgpt-plan-coworkers" }); advance(); }} /></div>
+                <div className="mt-4"><PlanConnect engine="chatgpt-plan" onConnected={() => { if (stepRef.current === "ai") { track("ai_connected", { route: "chatgpt-plan-coworkers" }); advance(); } }} /></div>
               )}
 
               {route === "chatgpt" && (
@@ -148,7 +192,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               {route === "claude" && (
                 <div className="mt-4 space-y-3">
                   <p className="text-[13.5px] leading-relaxed text-muted"><b className="text-ink">Claude (API key)</b> powers my chat and Claude Code-style coding here. Paste an Anthropic key and I start right away.</p>
-                  <input value={claudeKey} onChange={(e) => setClaudeKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" className={input} />
+                  <input type="password" value={claudeKey} onChange={(e) => setClaudeKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" spellCheck={false} maxLength={512} className={input} />
                   <button className={btn} disabled={busy || !claudeKey.trim()} onClick={() => saveKey("anthropic", claudeKey, "claude-api-key")}>
                     {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Connect Claude and continue <ArrowRight size={15} />
                   </button>
@@ -164,11 +208,11 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                   <p className="flex items-start gap-2 text-[13.5px] leading-relaxed text-muted"><KeyRound size={16} className="mt-0.5 shrink-0 text-[#6d5cff]" /> Bring any provider key. It is encrypted in your vault and only used for your work.</p>
                   <div className="flex items-center gap-3">
                     <Logo name={provider} size={44} />
-                    <select value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)} className={input} aria-label="Provider">
+                    <select value={provider} onChange={(e) => { setProvider(e.target.value as ProviderId); setOwnKey(""); setErr(""); }} className={input} aria-label="Provider">
                       {PROVIDERS.filter((p) => p.id !== "chatgpt").map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                     </select>
                   </div>
-                  <input value={ownKey} onChange={(e) => setOwnKey(e.target.value)} placeholder={meta.placeholder || "Paste your API key"} autoComplete="off" className={input} />
+                  <input type="password" value={ownKey} onChange={(e) => setOwnKey(e.target.value)} placeholder={meta.placeholder || "Paste your API key"} autoComplete="off" spellCheck={false} maxLength={512} className={input} />
                   <button className={btn} disabled={busy || !ownKey.trim()} onClick={() => saveKey(provider, ownKey, `api-key-${provider}`)}>
                     {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Connect and continue <ArrowRight size={15} />
                   </button>
@@ -188,7 +232,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Connect a tool and I look at it myself, prepare the first useful jobs, and ask you with a simple Yes / No card. Nothing runs without your yes.</p>
               <div className="mt-4 grid gap-2">
                 {ONBOARD_TOOLS.map((t) => (
-                  <Link key={t.id} href="/connectors" className="press flex items-center gap-3.5 rounded-3xl border border-line p-3.5 transition hover:border-[#6d5cff]/50">
+                  <Link key={t.id} href="/connectors" target="_blank" rel="noreferrer" className="press flex items-center gap-3.5 rounded-3xl border border-line p-3.5 transition hover:border-[#6d5cff]/50">
                     <Logo name={TOOL_BRAND[t.id] ?? t.id} size={44} />
                     <span className="min-w-0"><span className="block text-[14.5px] font-semibold">{t.label}</span><span className="block text-[12.5px] leading-snug text-muted">{t.why}</span></span>
                     <ArrowRight size={16} className="ml-auto shrink-0 text-muted" />
@@ -196,6 +240,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                 ))}
               </div>
               <div className="mt-4 flex gap-2">
+                <button className={ghost} onClick={back}><ArrowLeft size={15} /> Back</button>
                 <button className={`${btn} flex-1`} onClick={advance}>Continue <ArrowRight size={15} /></button>
                 <button className={ghost} onClick={finish}>Skip for now</button>
               </div>
@@ -214,22 +259,31 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               {paid ? (
                 <>
                   <p className="mt-2 rounded-2xl bg-panel2 p-4 text-[13.5px] leading-relaxed">Your plan includes the cloud computer — nothing to do. I set it up myself when a job needs it.</p>
-                  <button className={`${btn} mt-4`} onClick={advance}>Finish <ArrowRight size={15} /></button>
+                  <div className="mt-4 flex gap-2">
+                    <button className={ghost} onClick={back}><ArrowLeft size={15} /> Back</button>
+                    <button className={`${btn} flex-1`} onClick={advance}>Finish <ArrowRight size={15} /></button>
+                  </div>
                 </>
               ) : e2bKey ? (
                 <>
                   <p className="mt-2 rounded-2xl bg-panel2 p-4 text-[13.5px] leading-relaxed">Your computer is already connected. I will set it up myself the first time I use it.</p>
-                  <button className={`${btn} mt-4`} onClick={advance}>Finish <ArrowRight size={15} /></button>
+                  <div className="mt-4 flex gap-2">
+                    <button className={ghost} onClick={back}><ArrowLeft size={15} /> Back</button>
+                    <button className={`${btn} flex-1`} onClick={advance}>Finish <ArrowRight size={15} /></button>
+                  </div>
                 </>
               ) : (
                 <>
                   <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Sign up free at E2B, paste your key here, and I will set up your PC myself. The key stays encrypted in your vault and the computer is billed to your own free E2B account.</p>
                   <a href={E2B_SIGNUP_URL} target="_blank" rel="noreferrer" className={`${btn} mt-4`}>Sign up free at E2B <ExternalLink size={15} /></a>
-                  <input value={e2b} onChange={(e) => setE2b(e.target.value)} placeholder="e2b_…" autoComplete="off" className={`${input} mt-3`} />
+                  <input type="password" value={e2b} onChange={(e) => setE2b(e.target.value)} placeholder="e2b_…" autoComplete="off" spellCheck={false} maxLength={128} className={`${input} mt-3`} />
                   <button className={`${btn} mt-3`} disabled={busy || !e2b.trim()} onClick={setupPc}>
                     {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Set up my PC
                   </button>
-                  <button className={`${ghost} mt-3 w-full`} onClick={advance}>Skip — I will add it later</button>
+                  <div className="mt-3 flex gap-2">
+                    <button className={ghost} onClick={back}><ArrowLeft size={15} /> Back</button>
+                    <button className={`${ghost} flex-1`} onClick={advance}>Skip — I will add it later</button>
+                  </div>
                 </>
               )}
             </section>

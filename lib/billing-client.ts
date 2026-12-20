@@ -15,6 +15,9 @@ export type AccessInfo = {
   windowEndsAt?: number | null;
   cloudHours?: number | null;
   managed?: boolean;
+  machine?: { vCpu: number; ramGiB: number };
+  /** false = the plan's bigger browser template is not set up yet; browsers run at the standard size for now */
+  machineConfigured?: boolean;
 };
 
 let cache: { at: number; uid: string; v: AccessInfo } | null = null;
@@ -29,7 +32,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
     const v: AccessInfo = {
       access: d.access === "paid" ? "paid" : "free",
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
-      pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed),
+      pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed), machine: d.machine, machineConfigured: d.machineConfigured,
     };
     cache = { at: Date.now(), uid, v };
     return v;

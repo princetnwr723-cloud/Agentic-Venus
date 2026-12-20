@@ -19,6 +19,7 @@ import { cut } from "./net";
 import { unpack } from "./catalog";
 import { META_SPECS, composioSpecs, runComposio } from "./composio-tools";
 import { wrapUntrusted } from "@/lib/shield";
+import { redactArgsJson, redactSecretsInText } from "@/lib/form-field-core";
 import { healedTool } from "@/lib/autorepair/server";
 import type { Risk, ToolCtx, ToolResult, ToolSpec } from "./types";
 
@@ -99,12 +100,12 @@ function summarize(name: string, args: Record<string, unknown>): string {
   }
   if (typeof args.to === "string") return `${name}\nTo: ${args.to}\nSubject: ${String(args.subject ?? "")}\n${String(args.body ?? args.text ?? "").slice(0, 200)}`;
   if (typeof args.path === "string" && typeof args.content === "string") return `${name}\nFile: ${args.path}${args.delete === true ? " (delete)" : ""}\n${String(args.content).slice(0, 200)}`;
-  return `${name}\n${JSON.stringify(args).slice(0, 400)}`;
+  return `${name}\n${redactArgsJson(args).slice(0, 400)}`;
 }
 
 const ask = (name: string, args: Record<string, unknown>, risk: Risk): ToolResult => ({
   ok: false, text: "Waiting for the user's approval.",
-  needsApproval: { summary: summarize(name, args), risk },
+  needsApproval: { summary: redactSecretsInText(summarize(name, args)), risk },
 });
 
 /**

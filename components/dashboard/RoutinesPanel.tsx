@@ -139,7 +139,7 @@ export default function RoutinesPanel({
   const [openRuns, setOpenRuns] = useState<string | null>(null);
   const [runs, setRuns] = useState<Record<string, Run[]>>({});
   const [openRun, setOpenRun] = useState<string | null>(null);
-  const [running, setRunning] = useState<string | null>(null);
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [hooks, setHooks] = useState<Record<string, string>>({});
   const [note, setNote] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -202,7 +202,7 @@ export default function RoutinesPanel({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || saving) return;
     if (!f.name.trim() || f.instructions.trim().length < 5) { setNote({ kind: "error", text: "Give it a name and say what to do on every run." }); return; }
     if (!built.schedule) { setNote({ kind: "error", text: built.error || "Check the schedule." }); return; }
     const common = {
@@ -227,13 +227,14 @@ export default function RoutinesPanel({
   }
 
   async function runNow(r: Routine) {
-    setRunning(r.id); setNote(null);
+    if (running.has(r.id)) return;
+    setRunning((x) => new Set(x).add(r.id)); setNote(null);
     try {
       const d = await api({ action: "run_now", id: r.id });
       setNote({ kind: d.status === "error" ? "error" : "ok", text: d.status === "started" ? "Started. Follow it in History." : d.status === "retrying" || d.status === "error" ? `Failed: ${d.output ?? ""}` : "Done. The result is in History and in the chat." });
       setOpenRuns(r.id); await loadRuns(r.id); await refreshDocs();
     } catch (err) { setNote({ kind: "error", text: err instanceof Error ? err.message : "Could not run it." }); }
-    finally { setRunning(null); }
+    finally { setRunning((x) => { const n = new Set(x); n.delete(r.id); return n; }); }
   }
 
   async function stop(r: Routine) {
@@ -291,8 +292,8 @@ export default function RoutinesPanel({
                       {r.lastResult && <p className="mt-1 line-clamp-2 text-[11px] text-faint">↳ {r.lastResult}</p>}
 
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px]">
-                        <button onClick={() => runNow(r)} disabled={running === r.id || busyId === r.id || active} className="flex items-center gap-1 text-ink hover:underline disabled:opacity-50">
-                          {running === r.id ? <LoaderCircle size={12} className="animate-spin" /> : <Play size={12} />} Run now
+                        <button onClick={() => runNow(r)} disabled={running.has(r.id) || busyId === r.id || active} className="flex items-center gap-1 text-ink hover:underline disabled:opacity-50">
+                          {running.has(r.id) ? <LoaderCircle size={12} className="animate-spin" /> : <Play size={12} />} Run now
                         </button>
                         {active && <button onClick={() => stop(r)} className="flex items-center gap-1 text-orange-400 hover:underline"><Square size={12} /> Stop</button>}
                         <button onClick={() => setOpenRuns(openRuns === r.id ? null : r.id)} className="flex items-center gap-1 text-ink hover:underline"><History size={12} /> History {openRuns === r.id ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>

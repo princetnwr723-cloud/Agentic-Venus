@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Bot } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
@@ -27,19 +27,27 @@ export default function AgentPage() {
   useEffect(() => { if (ready.length && !ready.some((p) => p.id === provider)) setProvider(ready[0].id); }, [ready, provider]);
   useEffect(() => { setModel(PROVIDERS.find((p) => p.id === provider)?.models[0] ?? ""); }, [provider]);
 
+  const startRef = useRef<{ sig: string; chatId: string; requestId: string } | null>(null);
+  const startingRef = useRef(false);
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
   const meta = PROVIDERS.find((p) => p.id === provider);
-
   async function start() {
-    if (!user || !task.trim()) return;
+    if (!user || !task.trim() || startingRef.current) return;
+    startingRef.current = true;
     setBusy(true); setErr("");
     try {
-      const chat = await createChat(user.uid, { agentName: "Agent", agentColor: "teal", provider, model });
+      // a retry of the same task reuses its chat and request id: no orphan chats, no second run
+      const sig = `${provider}|${model}|${task.trim()}`;
+      if (!startRef.current || startRef.current.sig !== sig) {
+        const chat = await createChat(user.uid, { agentName: "Agent", agentColor: "teal", provider, model });
+        startRef.current = { sig, chatId: chat.id, requestId: `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}` };
+      }
       const fallbacks = ready.filter((p) => p.id !== provider).slice(0, 2).map((p) => ({ provider: p.id, model: p.models[0], apiKey: apiKeys[p.id] }));
-      const d = await agentApi<{ runId: string }>(user.uid, { action: "start", chatId: chat.id, task, provider, model, apiKey: apiKeys[provider] ?? "", fallbacks });
+      const d = await agentApi<{ runId: string }>(user.uid, { action: "start", chatId: startRef.current.chatId, task, provider, model, apiKey: apiKeys[provider] ?? "", fallbacks, clientRequestId: startRef.current.requestId });
+      startRef.current = null;
       setTask(""); setOpen(d.runId);
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not start."); }
-    finally { setBusy(false); }
+    finally { startingRef.current = false; setBusy(false); }
   }
 
   return (

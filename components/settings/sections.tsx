@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Activity, Brain, Check, ChevronRight, Download, ExternalLink, Flame, Globe, LogIn, LogOut, Maximize2, Moon, Palette, ShieldCheck, Smartphone, Store, Sun, Trash2, User, Zap } from "lucide-react";
 import { DOWNLOAD_LINKS } from "@/lib/download-links";
+import { planById } from "@/lib/plans";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import PlansPanel from "@/components/dashboard/PlansPanel";
 import PlansFullscreen from "@/components/plans/PlansFullscreen";
@@ -16,7 +17,7 @@ import { useTheme } from "@/lib/theme";
 import { useAccess } from "@/lib/billing-client";
 import { ACCENTS, UI_SIZES, setAccent, setPreset, setUiSize, useAccent, usePreset, useUiSize } from "@/lib/ui-prefs";
 import { PRESETS, css } from "@/lib/theme-presets";
-import { DEFAULT_HEADER, HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
+import { DEFAULT_HEADER, HEADER_BUTTONS, MAX_HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
 import { usageStats } from "@/lib/usage-stats";
 import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
 import type { Chat } from "@/lib/chats";
@@ -29,7 +30,7 @@ export function GeneralSection() {
       <SectionTitle icon={<Globe size={18} />}>Language</SectionTitle>
       <Card><LanguageSwitcher variant="row" /></Card>
 
-      <SectionTitle icon={<Zap size={18} />} hint="Pick what shows on the dashboard header. The rest stay in the “…” menu.">Header buttons</SectionTitle>
+      <SectionTitle icon={<Zap size={18} />} hint="Pick up to three buttons for the dashboard header, beside your buddy. The rest stay in Settings.">Header buttons</SectionTitle>
       <Card>
         <div className="grid gap-2 sm:grid-cols-2">
           {HEADER_BUTTONS.map((b) => {
@@ -39,8 +40,9 @@ export function GeneralSection() {
                 key={b.key}
                 type="button"
                 aria-pressed={on}
+                disabled={!on && headerKeys.length >= MAX_HEADER_BUTTONS}
                 onClick={() => setHeaderButtons(on ? headerKeys.filter((k) => k !== b.key) : [...headerKeys, b.key])}
-                className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors ${on ? "border-gold/60 bg-goldSoft" : "border-line hover:border-gold/40"}`}
+                className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors disabled:opacity-40 ${on ? "border-gold/60 bg-goldSoft" : "border-line hover:border-gold/40"}`}
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm text-ink">{b.label}</span>
@@ -188,7 +190,7 @@ export function AppearanceSection() {
 }
 
 // ---------------------------------------------------------------- Usage
-const PLAN_NAMES: Record<string, string> = { free: "Free plan" };
+
 export function UsageSection({ chats }: { chats: Chat[] }) {
   const access = useAccess();
   const stats = useMemo(() => usageStats(chats), [chats]);
@@ -206,7 +208,7 @@ export function UsageSection({ chats }: { chats: Chat[] }) {
     <div>
       <SectionTitle icon={<Zap size={18} />}>Plan</SectionTitle>
       <Card>
-        <Row label={access?.access === "paid" ? (PLAN_NAMES[access.plan] ?? `${String(access.plan).replace(/^\w/, (c) => c.toUpperCase())} plan`) : "Free plan"} hint={access?.access === "paid" ? (access.renewsAt ? `${access.cancelled ? "Ends" : "Renews"} on ${new Date(access.renewsAt).toLocaleDateString()}` : undefined) : "You use your own AI keys. Paid plans add a managed cloud computer."} />
+        <Row label={access?.access === "paid" ? `${planById(access.plan).name} plan` : "Free plan"} hint={access?.access === "paid" ? (access.renewsAt ? `${access.cancelled ? "Ends" : "Renews"} on ${new Date(access.renewsAt).toLocaleDateString()}` : undefined) : "You use your own AI keys. Paid plans add a managed cloud computer."} />
       </Card>
 
       <SectionTitle icon={<Activity size={18} />}>Activity</SectionTitle>
@@ -315,7 +317,7 @@ export function DownloadsSection({ onClose }: { onClose: () => void }) {
           <span className="flex items-center gap-3"><Download size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Mac app</span><span className="block text-[13px] text-muted">Download for Apple silicon. Intel build is on the Venus Dive page.</span></span></span>
           <ChevronRight size={16} className="shrink-0 text-muted" />
         </a>
-        <Link href="/m" onClick={onClose} className="press flex items-center justify-between gap-3 border-b border-line/70 pb-3.5">
+        <Link href="/m" onClick={onClose} className="press flex items-center justify-between gap-3 border-b border-line/70 py-3.5">
           <span className="flex items-center gap-3"><Smartphone size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Phone app</span><span className="block text-[13px] text-muted">Ask from anywhere. Open it on your phone and add it to the home screen.</span></span></span>
           <ChevronRight size={16} className="shrink-0 text-muted" />
         </Link>

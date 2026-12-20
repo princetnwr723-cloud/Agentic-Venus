@@ -36,9 +36,9 @@ export const DESKTOP_RELEASE_TAG = "desktop-v0.1.0";
  * files — they never break.
  */
 export const SUPPORTED_SYSTEMS = {
-  windows: "Windows 10 or 11 · Intel/AMD (x64) and ARM64",
+  windows: "Windows 10 or 11 · Intel/AMD (x64)",
   mac: "macOS 11 or later · Intel and Apple silicon",
-  linux: "Linux AppImage · x64 and ARM64",
+  linux: "Linux AppImage · x64",
   notSupported:
     "Windows 7/8 and macOS 10.15 or older are not supported — modern Electron/Chromium no longer runs on them.",
 } as const;
@@ -70,8 +70,10 @@ export type DesktopOs = "windows" | "mac" | "linux" | "other";
 
 export function detectDesktopOs(userAgent = "", platform = ""): DesktopOs {
   const s = `${platform} ${userAgent}`.toLowerCase();
+  // Phones/tablets get the download section (web app), never a desktop installer they cannot run.
+  if (/iphone|ipad|ipod|android/.test(s)) return "other";
   if (/win/.test(s)) return "windows";
-  if (/mac|iphone|ipad/.test(s)) return "mac";
+  if (/mac/.test(s)) return "mac";
   if (/linux|x11/.test(s)) return "linux";
   return "other";
 }

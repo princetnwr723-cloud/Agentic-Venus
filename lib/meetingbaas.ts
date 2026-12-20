@@ -162,8 +162,10 @@ export async function fetchTranscriptResult(url: unknown, startMs: number): Prom
   try { r = await fetch(safe, { signal: AbortSignal.timeout(25_000), redirect: "error" }); }
   catch (e) { return { rows: [], error: e instanceof Error ? e.message : "download failed" }; }
   if (!r.ok) return { rows: [], error: `transcript download answered ${r.status}` };
+  const declared = Number(r.headers.get("content-length") || 0);
+  if (declared > 32_000_000) return { rows: [], error: "transcript file too large" };
   const text = await r.text();
-  if (text.length > 8_000_000) return { rows: [], error: "transcript file too large" };
+  if (text.length > 32_000_000) return { rows: [], error: "transcript file too large" }; // a 4-hour word-level transcript can pass 8 MB
   let json: unknown;
   try { json = JSON.parse(text); } catch { return { rows: [], error: "transcript file was not readable" }; }
   return { rows: normalizeTranscript(json).map((s) => ({ speaker: s.speaker, text: s.text, at: Math.round(startMs + s.t * 1000) })) };

@@ -12,6 +12,16 @@ const label = (tool: string) => tool.replace(/[-_]/g, " ").replace(/\b\w/g, (c) 
 
 export async function onToolConnected(uid: string, rawTool: string, site: string): Promise<{ ok: boolean; cards: number; message: string }> {
   const tool = String(rawTool ?? "").slice(0, 60);
+  // A connect flow can fire twice (double click, retry, two tabs): the same tool inside a minute is
+  // one event, so cards and the chat message are produced once. A later reconnect still works.
+  const claimRef = getAdminDb().collection("users").doc(uid).collection("watchers").doc("connectClaim");
+  const first = await getAdminDb().runTransaction(async (tx) => {
+    const d = (await tx.get(claimRef)).data() as { tool?: string; at?: number } | undefined;
+    if (d?.tool === tool && Date.now() - (d.at ?? 0) < 60_000) return false;
+    tx.set(claimRef, { tool, at: Date.now() }, { merge: true });
+    return true;
+  }).catch(() => true);
+  if (!first) return { ok: true, cards: 0, message: connectedMessage(label(tool), 0) };
   // 1. Watching is on from now on: connecting a tool is the owner saying "work with this".
   const settings = await getSettings(uid);
   if (!settings.enabled) await saveSettings(uid, { enabled: true });

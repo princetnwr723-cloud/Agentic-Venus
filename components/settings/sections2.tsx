@@ -83,7 +83,7 @@ export function NotificationsSection() {
               onClick={async () => {
                 try {
                   // the server needs the token to remove it; the list never contains tokens, so ask it by id
-                  const res = await fetch("/api/devices", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: p.id }) });
+                  const res = await fetch("/api/devices", { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user!.getIdToken()) }, body: JSON.stringify({ id: p.id }) });
                   if (!res.ok) throw new Error();
                   setPhones((l) => (l ?? []).filter((x) => x.id !== p.id));
                   toast(`Removed ${p.name}. It will not get alerts until you sign in on it again.`);

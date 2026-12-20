@@ -30,3 +30,14 @@ test("longest secret first, ordinary text untouched, nothing to do is a no-op", 
   assert.equal(scrubText("nothing here", [{ name: "x", value: "zzzzzzzz" }]), "nothing here");
   assert.equal(scrubText("text", []), "text");
 });
+
+test("short codes and passwords are collected and scrubbed in encoded forms", () => {
+  assert.deepEqual(collectSecrets({ value: "vault:otp" }, { value: "1234" }).map((x) => x.name), ["otp"]);
+  assert.equal(collectSecrets({ password: "vault:p" }, { password: "Ab1!x" }).length, 1);
+  assert.match(scrubText("code 1234 ok", [{ name: "otp", value: "1234" }]), /\[hidden: otp\]/);
+  const v = "p@ss/w0rd";
+  const echoed = "a " + encodeURIComponent(v).toLowerCase() + " b " + Buffer.from(v).toString("base64url") + " c " + Buffer.from(v).toString("hex");
+  const out = scrubText(echoed, [{ name: "p", value: v }]);
+  assert.ok(!out.includes("p%40ss"), out);
+  assert.ok(!out.includes(Buffer.from(v).toString("hex")), out);
+});

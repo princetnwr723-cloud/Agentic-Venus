@@ -6,6 +6,9 @@ import {
   ChevronDown,
   ExternalLink,
   Eye,
+  EyeOff,
+  Lock,
+  ShieldCheck,
   Folder,
   GitBranch,
   Globe,
@@ -23,6 +26,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { redactSecretsInText } from "@/lib/form-field-core";
+import { FIELD_META, cleanedLoginValues, loginCardTtl, normalizeLoginFields, validateLoginCard, type LoginFieldKind, type LoginValues } from "@/lib/login-card-core";
+import { brandByName } from "@/lib/brand-logos";
+import BrandLogo from "@/components/rich/BrandLogo";
 import BrowserBar from "@/components/dashboard/pc/BrowserBar";
 import ChangesTab from "@/components/dashboard/pc/ChangesTab";
 import FilesTab from "@/components/dashboard/pc/FilesTab";
@@ -55,85 +62,158 @@ export type PcSpeed = { captureMs?: number; modelMs?: number; stepMs?: number; u
 const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`);
 
 export type AgentRequest =
-  | { kind: "login"; site: string }
+  | { kind: "login"; site: string; fields?: LoginFieldKind[]; reason?: string; error?: string; askedAt?: number }
   | { kind: "choice"; question: string; options: string[] }
   | { kind: "text"; question: string }
   | { kind: "handoff"; message: string };
 
 export type RequestReply =
-  | { type: "login"; email: string; password: string; remember: boolean }
+  | { type: "login"; values: LoginValues; remember: boolean }
+  | { type: "cancel" }
   | { type: "self" }
   | { type: "answer"; text: string }
   | { type: "handoff_done" };
 
-function RequestCard({
+export function RequestCard({
   request,
   onReply,
 }: {
   request: AgentRequest;
   onReply: (r: RequestReply) => void;
 }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [values, setValues] = useState<LoginValues>({});
+  const [showPw, setShowPw] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [touched, setTouched] = useState(false);
   const [text, setText] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const [answered, setAnswered] = useState(false);
+  const answeredRef = useRef(false);
+  // A new card in the same spot (a retry after a wrong password) starts clean: the old
+  // typed password, the show-password eye and the save tick must not carry over.
+  const requestKey = JSON.stringify(request);
+  const seenKey = useRef(requestKey);
+  useEffect(() => {
+    if (seenKey.current === requestKey) return;
+    seenKey.current = requestKey;
+    answeredRef.current = false;
+    setAnswered(false); setValues({}); setShowPw(false); setRemember(true); setTouched(false); setText("");
+  }, [requestKey]);
+  // Exactly one reply leaves this card: double tap, Enter twice, and cancel-then-submit
+  // all used to send a second answer that overwrote the first.
+  const replyOnce = (r: RequestReply) => {
+    if (answeredRef.current) return;
+    answeredRef.current = true;
+    setAnswered(true);
+    setValues({}); setShowPw(false); setText("");
+    onReply(r);
+  };
 
-  const box = "mx-3 mb-2 rounded-lg border border-gold/60 bg-goldSoft/40 p-3";
+  const fields = request.kind === "login" ? normalizeLoginFields(request.fields) : [];
+  const askedAt = request.kind === "login" ? request.askedAt : undefined;
+  const expiresAt = askedAt ? askedAt + loginCardTtl(fields) : 0;
+  const leftMs = expiresAt ? expiresAt - now : 0;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [expiresAt]);
+
+  const box = "mx-3 mb-2 rounded-2xl border border-gold/50 bg-panel p-4 shadow-[0_8px_30px_rgba(0,0,0,0.25)]";
   const input =
-    "w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none";
+    "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none";
 
   if (request.kind === "login") {
+    const site = request.site || "this site";
+    const brand = brandByName(site);
+    const errors = validateLoginCard(fields, values);
+    const ready = Object.keys(errors).length === 0;
+    const otpOnly = fields.length === 1 && fields[0] === "otp";
+    const mins = Math.max(0, Math.floor(leftMs / 60000));
+    const secs = Math.max(0, Math.floor((leftMs % 60000) / 1000));
+    const expired = Boolean(expiresAt) && leftMs <= 0;
+    const submit = () => {
+      setTouched(true);
+      if (!ready || expired || answeredRef.current) return;
+      replyOnce({ type: "login", values: cleanedLoginValues(fields, values), remember: otpOnly ? false : remember });
+    };
     return (
-      <div className={box}>
-        <p className="mb-2 text-sm text-ink">
-          Login needed{request.site ? ` · ${request.site}` : ""}
-        </p>
-        <div className="space-y-2">
-          <input
-            autoFocus
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email or username"
-            autoComplete="off"
-            className={input}
-          />
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password"
-            autoComplete="off"
-            className={input}
-          />
-          <label className="flex items-center gap-2 text-[11px] text-muted">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-            />
-            Remember for next time
-          </label>
-          <div className="flex gap-2">
-            <button
-              onClick={() => onReply({ type: "self" })}
-              className="flex-1 rounded-md border border-line py-2 text-xs text-ink hover:bg-panel2"
-            >
+      <div className={box} role="group" aria-label={`Log in to ${site}`}>
+        <div className="mb-1 flex items-center gap-3">
+          <BrandLogo brand={brand} name={brand?.label || site} color={brand?.color || "#6B7280"} size={40} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-semibold text-ink">{otpOnly ? `Code for ${brand?.label || site}` : `Log in to ${brand?.label || site}`}</p>
+            <p className="text-xs text-muted">{request.reason || (otpOnly ? "The site sent you a one-time code. Type it here." : "The agent needs this login to continue.")}</p>
+          </div>
+          <button onClick={() => replyOnce({ type: "cancel" })} disabled={answered} aria-label="Cancel" className="shrink-0 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"><X size={16} /></button>
+        </div>
+        {request.error && (
+          <p className="mb-2 rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-2 text-xs text-red-300">
+            The site said: {request.error} Check the details and try again.
+          </p>
+        )}
+        <form
+          className="mt-3 space-y-3"
+          onSubmit={(e) => { e.preventDefault(); submit(); }}
+        >
+          {fields.map((f, i) => {
+            const meta = FIELD_META[f];
+            const err = touched ? errors[f] : undefined;
+            return (
+              <div key={f}>
+                <label htmlFor={`login-${f}`} className="mb-1 block text-xs font-medium text-muted">{meta.label}</label>
+                <div className="relative">
+                  <input
+                    id={`login-${f}`}
+                    autoFocus={i === 0}
+                    type={f === "password" && showPw ? "text" : meta.inputType}
+                    inputMode={meta.inputMode as React.HTMLAttributes<HTMLInputElement>["inputMode"]}
+                    autoComplete={meta.autoComplete}
+                    value={values[f] ?? ""}
+                    disabled={answered}
+                    maxLength={f === "password" ? 512 : f === "email" ? 254 : f === "otp" ? 12 : 64}
+                    onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))}
+                    placeholder={meta.placeholder}
+                    aria-invalid={Boolean(err)}
+                    className={`${input} ${f === "password" ? "pr-11" : ""} ${f === "otp" ? "text-center text-lg tracking-[0.35em]" : ""} ${err ? "border-red-400/60" : ""}`}
+                  />
+                  {f === "password" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((v) => !v)}
+                      aria-label={showPw ? "Hide password" : "Show password"}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"
+                    >
+                      {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  )}
+                </div>
+                {err && <p className="mt-1 text-[11px] text-red-300">{err}</p>}
+              </div>
+            );
+          })}
+          {!otpOnly && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+              <input type="checkbox" checked={remember} disabled={answered} onChange={(e) => setRemember(e.target.checked)} className="h-4 w-4 accent-current" />
+              Save for next time (encrypted, only you)
+            </label>
+          )}
+          <div className="flex gap-2 pt-0.5">
+            <button type="button" disabled={answered} onClick={() => replyOnce({ type: "self" })} className="flex-1 rounded-xl border border-line py-2.5 text-xs font-medium text-ink hover:bg-panel2">
               Do it myself
             </button>
-            <button
-              disabled={!email.trim() || !password}
-              onClick={() =>
-                onReply({ type: "login", email: email.trim(), password, remember })
-              }
-              className="flex-1 rounded-md bg-white py-2 text-xs font-medium text-bg hover:opacity-90 disabled:opacity-40"
-            >
-              Send
+            <button type="submit" disabled={!ready || answered || expired} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-semibold text-bg hover:opacity-90 disabled:opacity-40">
+              <Lock size={13} aria-hidden="true" />{otpOnly ? "Send code" : "Log in"}
             </button>
           </div>
-          <p className="text-[10px] leading-relaxed text-faint">
-            The password is typed in the browser for you — the AI model never sees it.
+          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-faint">
+            <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              Typed straight into the browser for you. The AI never sees it, and it is never written in the chat.
+              {expiresAt ? (leftMs > 0 ? ` The agent waits ${mins}:${String(secs).padStart(2, "0")} more.` : " This card has expired — ask the agent again.") : ""}
+            </span>
           </p>
-        </div>
+        </form>
       </div>
     );
   }
@@ -146,7 +226,7 @@ function RequestCard({
           {request.options.map((o) => (
             <button
               key={o}
-              onClick={() => onReply({ type: "answer", text: o })}
+              onClick={() => replyOnce({ type: "answer", text: o })}
               className="rounded-full border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2"
             >
               {o}
@@ -164,7 +244,7 @@ function RequestCard({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) onReply({ type: "answer", text: text.trim() });
+            if (text.trim()) replyOnce({ type: "answer", text: text.trim() });
           }}
           className="flex gap-2"
         >
@@ -172,8 +252,8 @@ function RequestCard({
             autoFocus
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Type your answer (e.g. the OTP)"
-            autoComplete="one-time-code"
+            placeholder="Type your answer"
+            autoComplete="off"
             className={input}
           />
           <button
@@ -192,7 +272,7 @@ function RequestCard({
     <div className={box}>
       <p className="mb-2 text-sm text-ink">{request.message}</p>
       <button
-        onClick={() => onReply({ type: "handoff_done" })}
+        onClick={() => replyOnce({ type: "handoff_done" })}
         className="w-full rounded-md bg-white py-2 text-xs font-medium text-bg hover:opacity-90"
       >
         I&rsquo;m done, continue
@@ -244,7 +324,7 @@ function TaskConsole({
         {steps.length === 0 && !running && (
           <p className="py-6 text-center text-xs text-muted">Give the agent a task in the browser. Everything it does shows up here, step by step.</p>
         )}
-        {steps.map((s, i) => (<p key={i}>{s}</p>))}
+        {steps.map((s, i) => (<p key={i}>{redactSecretsInText(s)}</p>))}
         <div ref={logEnd} />
       </div>
       {request && (
@@ -332,6 +412,12 @@ export default function PcPanel({
   const clock = useClock();
   const access = useAccess();
   const machinePlan = access?.plan ?? "free";
+  // Honest machine label: a paid plan whose bigger template is not set up on the server
+  // yet really runs at the standard size — never claim the plan size in that case.
+  const machineNotSetUp = machinePlan !== "free" && access?.machineConfigured === false;
+  const [terminalBusy, setTerminalBusy] = useState(false);
+  const [filesBusy, setFilesBusy] = useState(false);
+  const pauseBlocked = running || terminalBusy || filesBusy;
 
   // ---- the workspace tabs (Cloud browser, Changes, Side chat, Terminal, Files) ----
   const boxKey = sandboxId ?? "none";
@@ -442,7 +528,7 @@ export default function PcPanel({
           />
           {status === "paused" && <span className="shrink-0 text-[11px] text-muted" title="Logins, tabs and files are saved. A paused browser uses no credits.">Paused · saved · no credits used</span>}
           {status === "ready" && <span className="shrink-0 text-[11px] text-muted" title="Credits are used only while the browser is awake. It pauses itself when idle.">Awake · credits in use</span>}
-          <span className="hidden shrink-0 text-[11px] text-faint md:inline" title={machinePlan === "free" ? "Free plan machine. Upgrade to Pro for a bigger, faster machine (4 vCPU · 4 GB RAM)." : "Your plan's cloud machine size. A saved browser keeps the size it was created with."}>{machineLabel(machinePlan)}{machinePlan === "free" ? " · Upgrade for bigger" : ""}</span>
+          <span className="hidden shrink-0 text-[11px] text-faint md:inline" title={machinePlan === "free" ? "Free plan machine. Upgrade to Pro for a bigger, faster machine (4 vCPU · 4 GB RAM)." : machineNotSetUp ? `Your plan includes a ${machineLabel(machinePlan)} machine, but that bigger browser template is not set up on the server yet, so this browser runs at the standard size for now.` : "Your plan's cloud machine size. A saved browser keeps the size it was created with."}>{machineNotSetUp ? "Standard size for now" : machineLabel(machinePlan)}{machinePlan === "free" ? " · Upgrade for bigger" : ""}</span>
           {clock && (
             <span className="ml-1 hidden shrink-0 text-[11px] tabular-nums text-faint sm:inline" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
               {clock.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
@@ -470,8 +556,8 @@ export default function PcPanel({
               )}
               <button
                 onClick={onPause}
-                disabled={running}
-                title="Put the computer to sleep (logins, tabs and files are saved)"
+                disabled={pauseBlocked}
+                title={terminalBusy ? "A terminal command is running — stop it or wait for it before putting the computer to sleep" : filesBusy ? "A file transfer is running — wait for it before putting the computer to sleep" : "Put the computer to sleep (logins, tabs and files are saved)"}
                 className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink disabled:opacity-40"
               >
                 <Power size={14} />
@@ -691,14 +777,14 @@ export default function PcPanel({
         {/* ---------- Terminal: the person and the agent can run commands; not connected to the browser ---------- */}
         {visited.has("terminal") && (
           <div className={show("terminal") ? "min-h-0 flex-1" : "hidden"}>
-            <TerminalSwitch key={chatId} chatId={chatId} apiKey={ready ? apiKey : undefined} sandboxId={ready ? sandboxId : undefined} />
+            <TerminalSwitch key={chatId} chatId={chatId} apiKey={ready ? apiKey : undefined} sandboxId={ready ? sandboxId : undefined} onBusyChange={setTerminalBusy} />
           </div>
         )}
 
         {/* ---------- Files ---------- */}
         {visited.has("files") && (
           <div className={show("files") ? "min-h-0 flex-1" : "hidden"}>
-            {ready ? <FilesTab key={sandboxId} apiKey={apiKey as string} sandboxId={sandboxId as string} /> : <NotReady busy={busy} onStart={onStart} what="Files" />}
+            {ready ? <FilesTab key={sandboxId} apiKey={apiKey as string} sandboxId={sandboxId as string} onBusyChange={setFilesBusy} /> : <NotReady busy={busy} onStart={onStart} what="Files" />}
           </div>
         )}
 

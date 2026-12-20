@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Globe, Loader2, Lock, LogIn, Plus, RotateCw, User, X } from "lucide-react";
 import { useKeys } from "@/lib/keys-context";
 import { pcPost } from "./api";
+import { tabAfterClose } from "@/lib/cloud-browser-core";
 
 type Tab = { id: string; title: string; url: string };
 const NEWTAB = "127.0.0.1:8765";
@@ -37,6 +38,9 @@ export default function BrowserBar({
   const [pMsg, setPMsg] = useState("");
   const known = useRef<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
+  const refreshSeq = useRef(0);
+  const busyRef = useRef(false);
+  const [paused, setPaused] = useState(false);
 
   const call = useCallback(
     (action: string, extra: Record<string, unknown> = {}) => pcPost<any>("/api/e2b/tabs", { action, apiKey, sandboxId, ...extra }),
@@ -44,8 +48,12 @@ export default function BrowserBar({
   );
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeq.current;
     try {
       const d = await call("list");
+      if (seq !== refreshSeq.current) return; // a newer refresh already answered
+      if (d.paused) { setPaused(true); return; }
+      setPaused(false);
       const list: Tab[] = Array.isArray(d.tabs) ? d.tabs : [];
       const first = known.current.size === 0;
       const fresh = list.filter((t) => !known.current.has(t.id));
@@ -55,7 +63,7 @@ export default function BrowserBar({
       setActiveId((prev) => (!first && fresh.length ? fresh[fresh.length - 1].id : prev && list.some((t) => t.id === prev) ? prev : list[0]?.id ?? ""));
       setErr("");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not read the tabs.");
+      if (seq === refreshSeq.current) setErr(e instanceof Error ? e.message : "Could not read the tabs.");
     }
   }, [call]);
 
@@ -75,9 +83,11 @@ export default function BrowserBar({
   useEffect(() => { if (!editing) setAddr(shown(active?.url ?? "")); }, [active?.url, editing]);
 
   const act = async (fn: () => Promise<unknown>, after = 900) => {
+    if (busyRef.current) return; // double-clicks must not open/close two tabs at once
+    busyRef.current = true;
     setBusy(true);
     try { await fn(); setErr(""); } catch (e) { setErr(e instanceof Error ? e.message : "Failed."); }
-    finally { setBusy(false); setTimeout(() => void refresh(), after); }
+    finally { busyRef.current = false; setBusy(false); setTimeout(() => void refresh(), after); }
   };
 
   const openTab = (url?: string) => act(async () => {
@@ -88,7 +98,11 @@ export default function BrowserBar({
   });
   const pick = (id: string) => { setActiveId(id); void call("activate", { id }).catch(() => {}); };
   const close = (id: string) => {
+    // Show (and activate) the neighbour Chrome moves to, not always the first tab:
+    // otherwise the address bar described a different tab than the screen showed.
+    const next = tabAfterClose(tabs, id);
     setTabs((t) => t.filter((x) => x.id !== id));
+    if (id === activeId && next) { setActiveId(next); void call("activate", { id: next }).catch(() => {}); }
     void act(() => call("close", { id }), 500);
   };
   const submit = (e: React.FormEvent) => {
@@ -156,13 +170,13 @@ export default function BrowserBar({
                 <Globe size={13} className="shrink-0" />
               )}
               <span className="min-w-0 flex-1 truncate">{label}</span>
-              <button onClick={(e) => { e.stopPropagation(); close(t.id); }} title="Close tab" className="shrink-0 rounded p-0.5 opacity-70 hover:bg-bg hover:opacity-100">
+              <button onClick={(e) => { e.stopPropagation(); close(t.id); }} disabled={busy} title="Close tab" className="shrink-0 rounded p-0.5 opacity-70 hover:bg-bg hover:opacity-100 disabled:opacity-30">
                 <X size={12} />
               </button>
             </div>
           );
         })}
-        <button onClick={() => void openTab()} title="New tab" className={btn + " mb-0.5"}>
+        <button onClick={() => void openTab()} disabled={busy} title="New tab" className={btn + " mb-0.5"}>
           <Plus size={16} />
         </button>
       </div>
@@ -190,6 +204,7 @@ export default function BrowserBar({
           {initial}
         </button>
       </div>
+      {paused && <p className="px-2 pt-1 text-[10px] text-muted">Browser paused · saved · no credits used. Open a tab or reload the view to wake it.</p>}
       {err && <p className="px-2 pt-1 text-[10px] text-red-300">{err}</p>}
 
       {profile && (

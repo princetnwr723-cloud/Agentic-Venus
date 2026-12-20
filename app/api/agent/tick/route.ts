@@ -20,7 +20,7 @@ export const maxDuration = 60;
 //   - a slice that died (lease expired)            -> the run continues from its last save
 //   - a run held by a budget latch                 -> continues when the limit has reset
 //   - a takeover with no heartbeat / past 15 min   -> the screen is handed back to the agent
-//   - a card nobody answered for 24 hours          -> the agent is told, and wraps up
+//   - a card nobody answered before it expired (24 hours; login 30 min, code 5 min) -> the agent is told, and wraps up
 //   - a group chat turn that is waiting for a teammate    -> finished work runs are posted in the chat, the next teammate speaks
 //   - a Business Hub team job                       -> the next steps start, finished ones are collected
 //   - a calendar meeting about to start             -> the notetaker joins it (when the owner turned auto-join on); open meetings move forward
@@ -41,8 +41,9 @@ export async function POST(req: Request) {
       if (!run || ["done", "error", "stopped"].includes(run.status)) { await S.clearQueue(q.id); out.cleared++; continue; }
       const go = () => kick(q.uid, q.id, run.chatId, run.origin || site);
       const answer = async (reply: Reply, extra: Record<string, unknown> = {}) => {
-        await S.patchRun(q.uid, q.id, { reply, ...extra });
-        await S.setQueue(q.uid, q.id, "run", now + 90_000);
+        // exactly once: if the owner answered at the same moment, their answer wins
+        const claimed = run.pending ? await S.claimReply(q.uid, q.id, run.pending.id, reply, extra) : false;
+        if (!claimed) await S.setQueue(q.uid, q.id, "run", now + 90_000);
         go();
       };
 
@@ -51,10 +52,11 @@ export async function POST(req: Request) {
         case "clear": await S.clearQueue(q.id); out.cleared++; break;
         case "resume": await S.setQueue(q.uid, q.id, "run", now + 90_000); go(); out.resumed++; break;
         case "wait": await S.setQueue(q.uid, q.id, plan.kind, plan.at); out.waiting++; break;
-        case "requeue":
-          await S.patchRun(q.uid, q.id, { status: "queued", error: null, resumeAt: null });
-          await S.setQueue(q.uid, q.id, "run", now + 90_000);
-          go(); out.resumed++; break;
+        case "requeue": {
+          const moved = await S.continueBudget(q.uid, q.id, false);
+          if (moved) { go(); out.resumed++; } else { await S.clearQueue(q.id); out.cleared++; }
+          break;
+        }
         case "answer":
           await answer(plan.reply, plan.takeover ? { takeover: plan.takeover } : {});
           out[plan.counted]++; break;

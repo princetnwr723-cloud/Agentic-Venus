@@ -41,14 +41,14 @@ test('caller ID is not trusted for inbound calls unless the owner switched it on
   assert.match(read('lib/voice-calls.ts'), /trustCallerId/);
 });
 
-test('the composer has a call button beside the message box, and attach lives inside the box', () => {
+test('the composer bottom row has the call button in place of send, attach in the + menu', () => {
   const c = read('components/dashboard/ChatComposer.tsx');
   const call = c.indexOf('<CallButton');
   const box = c.indexOf('rounded-[26px]'); // the message box itself
   const attach = c.indexOf('<Paperclip size');
   assert.ok(call > -1 && box > -1 && attach > -1);
-  assert.ok(call < box, 'call button sits beside the box, not inside it');
-  assert.ok(box < attach, 'attach button is inside the message box');
+  assert.ok(box < call, 'call button sits in the box bottom row, where send would be');
+  assert.match(c, /showCall \? \(\s*<CallButton/);
 });
 
 test('phone-call reasoning uses the chat agent (its model, memory and tools)', () => {

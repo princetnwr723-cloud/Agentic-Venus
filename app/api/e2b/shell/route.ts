@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { connect, exec, shellCheck, shellStart } from "@/lib/e2b-server";
+import { shellCheck, shellStart, shellStop } from "@/lib/e2b-server";
 import { readBody, requestStatus } from "@/lib/request";
 
 export const runtime = "nodejs";
@@ -18,11 +18,9 @@ export async function POST(req: Request) {
     if (action === "check" || action === "stop") {
       const jobId = String(body.jobId || "");
       if (!/^j[a-z0-9]+$/.test(jobId)) return NextResponse.json({ error: "Invalid job id." }, { status: 400 });
-      if (action === "stop") {
-        const sb = await connect(String(e2bKey), String(sandboxId));
-        await exec(sb, `pkill -TERM -f '/tmp/jobs/${jobId}' ; sleep 0.3; pkill -KILL -f '/tmp/jobs/${jobId}' ; [ -f /tmp/jobs/${jobId}.exit ] || echo 130 > /tmp/jobs/${jobId}.exit; true`, 10_000);
-      }
-      const r = await shellCheck(String(e2bKey), String(sandboxId), jobId, action === "stop" ? 1_000 : waitMs);
+      const r = action === "stop"
+        ? await shellStop(String(e2bKey), String(sandboxId), jobId)
+        : await shellCheck(String(e2bKey), String(sandboxId), jobId, waitMs);
       return NextResponse.json({ jobId: r.jobId, done: r.done, exitCode: r.exitCode, output: r.output });
     }
 

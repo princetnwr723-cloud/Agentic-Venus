@@ -185,7 +185,7 @@ export function describeSchedule(s: Schedule, tz = "UTC"): string {
 
 /** Quiet hours: "22:00"-"07:00" (may cross midnight) in the routine's timezone. */
 export function inQuietHours(ms: number, tz: string, start?: string, end?: string): boolean {
-  const toMin = (t?: string) => { const m = String(t ?? "").match(/^(\d{1,2}):(\d{2})$/); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
+  const toMin = (t?: string) => { const m = String(t ?? "").match(/^(\d{1,2}):(\d{2})$/); if (!m) return -1; const h = Number(m[1]), mi = Number(m[2]); return h <= 23 && mi <= 59 ? h * 60 + mi : -1; };
   const a = toMin(start), b = toMin(end);
   if (a < 0 || b < 0 || a === b) return false;
   const p = localParts(ms, safeTz(tz));
@@ -201,6 +201,7 @@ function parseTime(s: string): { h: number; m: number } | null {
   const isMer = (x?: string) => x === "am" || x === "pm";
   const mer = isMer(r[3]) ? r[3] : isMer(r[2]) ? r[2] : undefined;
   const m = r[2] && !isMer(r[2]) ? Number(r[2]) : 0;
+  if (mer && (h < 1 || h > 12)) return null; // "13pm" / "0am" are not times
   if (mer === "pm" && h < 12) h += 12;
   if (mer === "am" && h === 12) h = 0;
   return h > 23 || m > 59 ? null : { h, m };
@@ -222,13 +223,22 @@ export function parseHuman(input: string, tz = "UTC", now = Date.now()): { sched
   const rel = t.match(/^in (\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?)$/);
   if (rel) return done({ kind: "at", at: Math.round(now + Number(rel[1]) * UNIT(rel[2]) * MIN) });
   const abs = t.match(/^at (\d{4})-(\d{2})-(\d{2})[ t](\d{1,2}):(\d{2})$/);
-  if (abs) return done({ kind: "at", at: zonedToUtc(+abs[1], +abs[2], +abs[3], +abs[4], +abs[5], z) });
+  if (abs) {
+    const [y, mo, d, h, mi] = [+abs[1], +abs[2], +abs[3], +abs[4], +abs[5]];
+    const real = mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate() && h <= 23 && mi <= 59;
+    if (!real) return { error: `"${raw}" is not a real date and time.` };
+    return done({ kind: "at", at: zonedToUtc(y, mo, d, h, mi, z) });
+  }
 
   const ev = t.match(/^every (\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?)$/);
   if (ev) return done({ kind: "every", minutes: Number(ev[1]) * UNIT(ev[2]), anchor: now });
   if (/^(hourly|every hour)$/.test(t)) return done({ kind: "every", minutes: 60, anchor: now });
 
-  const tm = parseTime(t) ?? { h: 9, m: 0 };
+  const tmParsed = parseTime(t);
+  if (!tmParsed && /(?:\bat\s+|@\s*)\d|\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b/.test(t)) {
+    return { error: `I could not read the time in "${raw}". Use e.g. "09:00" or "6pm".` };
+  }
+  const tm = tmParsed ?? { h: 9, m: 0 };
   const hm = `${tm.m} ${tm.h}`;
   const days = [...new Set([...t.matchAll(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/g)].map((x) => DOWS.indexOf(x[1])))].sort();
   if (/\b(weekdays?|mon-fri|monday to friday)\b/.test(t)) return done({ kind: "cron", expr: `${hm} * * 1-5`, tz: z });

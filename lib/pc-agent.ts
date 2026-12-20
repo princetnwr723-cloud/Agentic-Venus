@@ -12,7 +12,9 @@ export type PcOutcome = {
    *  Without this the verifier only had step-log lines and failed correct browser work. */
   evidence: string[];
 };
-export type PcPending = { id: string; kind: string; site?: string; question?: string; options?: string[]; message?: string; title?: string; instructions?: string; subkind?: string };
+export type PcPending = { id: string; kind: string; site?: string; question?: string; options?: string[]; message?: string; title?: string; instructions?: string; subkind?: string;
+  /** secure login card: exactly the boxes the site asks for, why, the site's refusal on a retry, and when it was asked */
+  fields?: string[]; reason?: string; error?: string; at?: number };
 /** Long-task checkpoint written by the runner into its state (notes, completed steps, current URL). */
 export type PcCheckpoint = { v?: number; at?: number; actions?: number; url?: string; notes?: string[]; completed?: string[]; lastObservation?: string };
 /** Per-step timings from the runner's state (see RunnerState.speed in lib/runner-server.ts). */

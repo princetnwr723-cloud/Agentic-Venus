@@ -2,16 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, Globe, Plug } from "lucide-react";
+import { Activity, Bell, Clock, Globe, KeyRound, Layers, Map, Plug, Sparkles, Users } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
 import { BUDDY_SIZES, openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
+import { useHeaderButtons } from "@/lib/header-prefs";
 
 /** Every tool that used to live behind the three dots. The Profile page lists them and sends "venus:tool" with the key. */
-type Def = { key: string; onClick: () => void };
+type Def = { key: string; label: string; icon: React.ReactNode; dot?: string; pressed?: boolean; onClick: () => void };
 
 export default function ChatHeader({
   name,
@@ -54,6 +55,7 @@ export default function ChatHeader({
   const isMobile = useIsMobile();
   const sidebarHidden = useSidebarHidden();
   const buddyPx = BUDDY_SIZES[useBuddySize()];
+  const headerKeys = useHeaderButtons();
   useAvatarStore();
   useDashFlag();
   const router = useRouter();
@@ -70,16 +72,16 @@ export default function ChatHeader({
   const pcLabel = !hasComputer ? "Browser (not opened yet)" : pcPaused ? "Browser (asleep · saved)" : "Browser";
 
   const defs: Def[] = [
-    { key: "pc", onClick: onPc },
-    { key: "team", onClick: onTeam },
-    { key: "routines", onClick: onRoutines },
-    { key: "autopilot", onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")) },
-    { key: "runs", onClick: onRuns },
-    { key: "vmaps", onClick: () => router.push("/vmaps") },
-    { key: "artifacts", onClick: () => setArtifactsOpen(true) },
-    { key: "skills", onClick: onSkills },
-    { key: "connectors", onClick: onConnectors },
-    { key: "vpassword", onClick: onVpassword },
+    { key: "pc", label: pcLabel, icon: <Globe size={22} />, dot: hasComputer && !pcPaused ? "bg-emerald-400" : undefined, pressed: pcOpen, onClick: onPc },
+    { key: "routines", label: "Routines", icon: <Clock size={22} />, dot: hasRoutines ? "bg-gold" : undefined, onClick: onRoutines },
+    { key: "connectors", label: "Connectors", icon: <Plug size={22} />, dot: hasConnectors ? "bg-emerald-400" : undefined, onClick: onConnectors },
+    { key: "team", label: "Team", icon: <Users size={22} />, dot: teamRunning ? "bg-emerald-400" : undefined, pressed: teamOpen, onClick: onTeam },
+    { key: "autopilot", label: "Proposals and meetings", icon: <Bell size={22} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")) },
+    { key: "artifacts", label: "Artifacts", icon: <Layers size={22} />, onClick: () => setArtifactsOpen(true) },
+    { key: "skills", label: "Memory and skills", icon: <Sparkles size={22} />, onClick: onSkills },
+    { key: "runs", label: "Runs", icon: <Activity size={22} />, onClick: onRuns },
+    { key: "vmaps", label: "Vmaps", icon: <Map size={22} />, onClick: () => router.push("/vmaps") },
+    { key: "vpassword", label: "vPassword", icon: <KeyRound size={22} />, onClick: onVpassword },
   ];
 
   // the Profile page asks for a tool by key
@@ -103,21 +105,15 @@ export default function ChatHeader({
           </button>
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
             <BotAvatar color={shown} size={buddyPx} working={working} />
-            <span className="vw-name">{name}</span>
+            <span className="vw-name" title={name}>{name}</span>
           </button>
           <div className="vw-actions">
-            <button type="button" onClick={onPc} aria-label={pcLabel} title={pcLabel} aria-pressed={pcOpen} className={`vw-orb press ${pcOpen ? "vw-orb-on" : ""}`}>
-              <Globe size={22} />
-              {hasComputer && !pcPaused && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-emerald-400" />}
-            </button>
-            <button type="button" onClick={onRoutines} aria-label="Routines" title="Routines" className="vw-orb press">
-              <Clock size={22} />
-              {hasRoutines && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-gold" />}
-            </button>
-            <button type="button" onClick={onConnectors} aria-label="Connectors" title="Connectors" className="vw-orb press">
-              <Plug size={22} />
-              {hasConnectors && <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-emerald-400" />}
-            </button>
+            {headerKeys.map((k) => defs.find((d) => d.key === k)).filter((d): d is Def => Boolean(d)).map((d) => (
+              <button key={d.key} type="button" onClick={d.onClick} aria-label={d.label} title={d.label} aria-pressed={d.pressed} className={`vw-orb press ${d.pressed ? "vw-orb-on" : ""}`}>
+                {d.icon}
+                {d.dot && <span className={`absolute right-2 top-2 h-1.5 w-1.5 rounded-full ${d.dot}`} />}
+              </button>
+            ))}
           </div>
         </header>
       <ArtifactsPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} chatId={getActiveChat()} />

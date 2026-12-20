@@ -6,6 +6,7 @@ import { connect, exec } from "@/lib/e2b-server";
 import { writeBinary } from "@/lib/sandbox-core";
 import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server";
 import { loadKeys, seal, unseal, writeKey } from "@/lib/vault-crypto";
+import { cleanFileName } from "@/lib/cloud-browser-core";
 
 type Sb = Awaited<ReturnType<typeof connect>>;
 const clean = (s: string) => String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
@@ -20,9 +21,12 @@ export function chatOfRecoveryPath(path: string): string {
 }
 
 // Only what keeps a person signed in and their extensions: cookies, saved logins, form data, settings, extensions. No cache, no history.
+// Include the SQLite -wal/-shm sidecars: Chrome is usually RUNNING during backup, and
+// recent cookies/logins live in the WAL until checkpoint. Backing up only the main db
+// file silently restored stale (or missing) logins.
 const PROFILE_TAR =
-  "cd /home/user/.chrome-agent 2>/dev/null && tar -czf /tmp/chrome-profile.tgz --ignore-failed-read 'Local State' Default/Cookies Default/Cookies-journal " +
-  "'Default/Login Data' 'Default/Login Data For Account' 'Default/Web Data' Default/Preferences 'Default/Secure Preferences' " +
+  "cd /home/user/.chrome-agent 2>/dev/null && tar -czf /tmp/chrome-profile.tgz --ignore-failed-read 'Local State' Default/Cookies Default/Cookies-journal Default/Cookies-wal Default/Cookies-shm " +
+  "'Default/Login Data' 'Default/Login Data-journal' 'Default/Login Data-wal' 'Default/Login Data-shm' 'Default/Login Data For Account' 'Default/Login Data For Account-journal' 'Default/Login Data For Account-wal' 'Default/Login Data For Account-shm' 'Default/Web Data' 'Default/Web Data-journal' 'Default/Web Data-wal' 'Default/Web Data-shm' Default/Preferences 'Default/Secure Preferences' " +
   "Default/Extensions 'Default/Local Extension Settings' 'Default/Extension State' 'Default/Sync Data' 2>/dev/null";
 
 export async function backupBrowserProfile(apiKey: string, sandboxId: string, uid: string, chatId: string): Promise<boolean> {
@@ -46,7 +50,9 @@ export async function restoreBrowserProfile(sb: Sb, uid: string, chatId: string)
   // The watchdog waits while the lock exists, so Chrome is not relaunched on top of the half-restored profile.
   const x = await exec(
     sb,
-    "touch /tmp/chrome-restart.lock; pkill -f 'remote-debugging-port=9222'; sleep 1; mkdir -p /home/user/.chrome-agent && tar -xzf /tmp/chrome-profile.tgz -C /home/user/.chrome-agent; rm -f /tmp/chrome-profile.tgz /tmp/chrome-restart.lock; echo restored",
+    // Bracketed pattern: plain pkill -f 'remote-debugging-port=9222' also matches this
+    // shell's own command line and killed the restore before it extracted anything.
+    "touch /tmp/chrome-restart.lock; pkill -f '[r]emote-debugging-port=9222'; sleep 1; mkdir -p /home/user/.chrome-agent && tar -tzf /tmp/chrome-profile.tgz >/dev/null && tar -xzf /tmp/chrome-profile.tgz -C /home/user/.chrome-agent; C=$?; rm -f /tmp/chrome-profile.tgz /tmp/chrome-restart.lock; [ $C -eq 0 ] && echo restored",
     30_000
   );
   return x.stdout.includes("restored");
@@ -58,18 +64,16 @@ const DIRS = ["Downloads", "Documents"] as const;
 const MAX_GET = 8 * 1024 * 1024;
 const MAX_PUT = 3 * 1024 * 1024;
 
-function safeName(name: string): string {
-  const n = String(name ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ()\[\]]/g, "_").replace(/^\.+/, "").slice(0, 120);
-  if (!n) throw new Error("Bad file name.");
-  return n;
-}
+const safeName = (name: string): string => cleanFileName(name);
 function safeDir(dir: string): "Downloads" | "Documents" {
   if (!(DIRS as readonly string[]).includes(dir)) throw new Error("Bad folder.");
   return dir as "Downloads" | "Documents";
 }
 
 export async function listBrowserFiles(sb: Sb): Promise<BoxFile[]> {
-  const r = await exec(sb, `cd /home/user && for d in Downloads Documents; do [ -d $d ] && find $d -maxdepth 2 -type f ! -name '*.crdownload' ! -name '.*' -printf "$d\\t%f\\t%s\\t%T@\\n"; done | sort -t$'\\t' -k4 -nr | head -200`, 15_000);
+  // %P keeps the subfolder (Downloads/sub/file.txt): with only the basename (%f) the
+  // download looked for Downloads/file.txt and fetched a different file, or none.
+  const r = await exec(sb, `cd /home/user && for d in Downloads Documents; do [ -d $d ] && find $d -maxdepth 2 -type f ! -name '*.crdownload' ! -name '.*' -printf "$d\\t%P\\t%s\\t%T@\\n"; done | sort -t$'\\t' -k4 -nr | head -200`, 15_000);
   return r.stdout.split("\n").filter(Boolean).map((l) => {
     const [dir, name, size, at] = l.split("\t");
     return { dir: dir as BoxFile["dir"], name, size: Number(size) || 0, at: Math.round((Number(at) || 0) * 1000) };
@@ -98,6 +102,8 @@ export async function putBrowserFile(sb: Sb, name: string, bytes: Buffer): Promi
 /** Real keyboard typing into whatever has focus in the browser (a phone keyboard cannot reach the remote view reliably). */
 export async function typeIntoBrowser(sb: Sb, text: string, enter: boolean): Promise<void> {
   const t = String(text ?? "").slice(0, 2000);
-  if (t) await exec(sb, `DISPLAY=:0 xdotool type --delay 20 --clearmodifiers -- ${q(t)}`, 20_000);
+  // 20ms/char x 2000 chars = 40s: the old fixed 20s timeout killed long pastes halfway
+  // (and a retry typed the first half again). Faster delay + a timeout that fits.
+  if (t) await exec(sb, `DISPLAY=:0 xdotool type --delay 6 --clearmodifiers -- ${q(t)}`, Math.min(55_000, 10_000 + t.length * 20));
   if (enter) await exec(sb, "DISPLAY=:0 xdotool key Return", 8_000);
 }

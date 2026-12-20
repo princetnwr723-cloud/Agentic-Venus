@@ -17,7 +17,11 @@ export async function POST(req: Request) {
     // { "sync": true } = "I paid, please look at Paddle now". It rescues payments whose ping was missed.
     const body = (await req.json().catch(() => ({}))) as { sync?: unknown };
     let syncNote = "";
-    if (body && body.sync === true) {
+    if (body && body.sync === true && !process.env.PADDLE_API_KEY) {
+      // Gumroad is the payment provider: purchases switch on by themselves when Gumroad confirms
+      // them. There is no email lookup to run; the license key on the checkout page is the backup.
+      syncNote = "Gumroad purchases switch on automatically once Gumroad confirms them, usually within a minute. If yours has not, paste the license key from your Gumroad receipt on the checkout page.";
+    } else if (body && body.sync === true) {
       try {
         syncNote = (await syncFromPaddle(uid)).note;
       } catch (e) {

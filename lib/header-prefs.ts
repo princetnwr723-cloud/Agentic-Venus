@@ -1,24 +1,24 @@
 "use client";
-// Which buttons the dashboard header shows. Everything else lives in the header's "More" menu.
+// Which buttons the dashboard header shows (at most three, beside the buddy). The rest stay in Settings and the profile tools.
 // Saved on this device (localStorage); changed from About → "Header buttons".
 import { useSyncExternalStore } from "react";
 
 export const HEADER_BUTTONS: Array<{ key: string; label: string; hint: string }> = [
-  { key: "pc", label: "Computer", hint: "Your agent's PC" },
+  { key: "pc", label: "Browser", hint: "Your cloud browser" },
+  { key: "routines", label: "Routines", hint: "Scheduled tasks" },
+  { key: "connectors", label: "Connectors", hint: "Link your tools" },
   { key: "team", label: "Team", hint: "Teammates working together" },
-  { key: "focus", label: "Focus mode", hint: "Hide the sidebar" },
+  { key: "autopilot", label: "Proposals & meetings", hint: "Yes / No cards and the notetaker" },
   { key: "artifacts", label: "Artifacts", hint: "Pages, apps, slides, videos" },
-  { key: "vmaps", label: "Vmaps", hint: "Maps & leads" },
   { key: "skills", label: "Memory & Skills", hint: "What it knows" },
   { key: "runs", label: "Runs", hint: "Background tasks" },
+  { key: "vmaps", label: "Vmaps", hint: "Maps & leads" },
   { key: "vpassword", label: "vPassword", hint: "Logins vault" },
-  { key: "connectors", label: "Connectors", hint: "Link your tools" },
-  { key: "routines", label: "Routines", hint: "Scheduled tasks" },
-  { key: "profile", label: "Profile & email", hint: "Avatar, role, inbox" },
 ];
 
-/** Only the important ones are on the header by default. */
-export const DEFAULT_HEADER = ["pc", "team", "focus"];
+/** The header as it ships: browser, routines, connectors. At most three fit beside the buddy. */
+export const DEFAULT_HEADER = ["pc", "routines", "connectors"];
+export const MAX_HEADER_BUTTONS = 3;
 
 const KEY = "av:header-buttons";
 const subs = new Set<() => void>();
@@ -32,14 +32,15 @@ function read(): string[] {
     cacheRaw = raw;
     if (!raw) { cache = JSON.stringify(DEFAULT_HEADER); return DEFAULT_HEADER; }
     const arr = JSON.parse(raw);
-    const ok = Array.isArray(arr) ? arr.filter((k) => HEADER_BUTTONS.some((b) => b.key === k)) : DEFAULT_HEADER;
+    const ok = Array.isArray(arr) ? [...new Set(arr.filter((k) => HEADER_BUTTONS.some((b) => b.key === k)))].slice(0, MAX_HEADER_BUTTONS) : DEFAULT_HEADER;
     cache = JSON.stringify(ok);
     return ok;
   } catch { return DEFAULT_HEADER; }
 }
 
 export function setHeaderButtons(keys: string[]) {
-  try { localStorage.setItem(KEY, JSON.stringify(keys)); } catch { /* private mode: not remembered */ }
+  const clean = [...new Set(keys.filter((k) => HEADER_BUTTONS.some((b) => b.key === k)))].slice(0, MAX_HEADER_BUTTONS);
+  try { localStorage.setItem(KEY, JSON.stringify(clean)); } catch { /* private mode: not remembered */ }
   subs.forEach((f) => f());
 }
 

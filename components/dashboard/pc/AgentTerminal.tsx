@@ -29,24 +29,28 @@ export default function AgentTerminal({ chatId }: { chatId: string }) {
   }, [user, chatId]);
 
   const lines = all.filter((e) => e.at > cleared);
-  const running = [...all].reverse().find((e) => e.state === "running");
+  const runningIds = all.filter((e) => e.state === "running").map((e) => e.id);
   const typed = all.filter((e) => e.by === "you");
   const cwd = [...typed].reverse().find((e) => e.cwd)?.cwd;
   const history = [...typed].reverse().map((e) => e.command);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [lines.length, lines[lines.length - 1]?.output, sending]);
 
-  // a command that is still running is asked for its output every few seconds
-  const runningId = running?.id;
+  // Commands that are still running are asked for their output every few seconds.
+  // (Only the latest used to be followed, so an earlier agent+user pair left the older
+  // one stuck on "running" forever.)
+  const runningKey = runningIds.join(",");
   useEffect(() => {
-    if (!runningId) return;
+    if (!runningKey) return;
     let busy = false;
     const t = setInterval(() => {
       if (busy) return;
       busy = true;
-      pcPost("/api/terminal", { action: "check", chatId, job: runningId }).catch(() => {}).finally(() => { busy = false; });
+      void (async () => {
+        for (const id of runningKey.split(",")) await pcPost("/api/terminal", { action: "check", chatId, job: id }).catch(() => {});
+      })().finally(() => { busy = false; });
     }, 4000);
     return () => clearInterval(t);
-  }, [runningId, chatId]);
+  }, [runningKey, chatId]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();

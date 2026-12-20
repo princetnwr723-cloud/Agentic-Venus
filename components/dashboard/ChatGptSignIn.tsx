@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, LogOut } from "lucide-react";
 import { useKeys } from "@/lib/keys-context";
 
@@ -35,6 +35,7 @@ export default function ChatGptSignIn() {
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false); // paste auto-finish + a tap can race; the code works once
 
   const load = useCallback(async () => {
     try { setStatus(await api({ action: "status" })); } catch { setStatus({ enabled: false, connected: false, email: null }); }
@@ -42,6 +43,8 @@ export default function ChatGptSignIn() {
   useEffect(() => { load(); }, [load]);
 
   async function start() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setError(null);
     try {
       const { url } = await api({ action: "start" });
@@ -50,15 +53,17 @@ export default function ChatGptSignIn() {
         // PC app: the app catches the redirect, then the same server step as the paste flow finishes it
         setStep("waiting"); setBusy(false);
         const r = await desk.chatgptSignIn!(url);
-        if (r.ok && r.callback) { await finish(r.callback); return; }
-        if (r.fallback) { window.open(url, "_blank", "noopener,noreferrer"); setError(r.error || null); setStep("paste"); return; }
+        if (r.ok && r.callback) { busyRef.current = false; await finish(r.callback); return; }
+        if (r.fallback) { window.open(url, "_blank", "noopener,noreferrer"); setError(r.error || null); setStep("paste"); busyRef.current = false; return; }
         setStep("idle");
         if (r.error && !/cancel|replaced|closed/i.test(r.error)) setError(r.error);
+        busyRef.current = false;
         return;
       }
       window.open(url, "_blank", "noopener,noreferrer");
       setStep("paste");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not start the sign-in."); setStep("idle"); }
+    busyRef.current = false;
     setBusy(false);
   }
 
@@ -69,7 +74,8 @@ export default function ChatGptSignIn() {
 
   async function finish(value?: string) {
     const text = (value ?? pasted).trim();
-    if (!text || busy) return;
+    if (!text || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setError(null);
     try {
       await api({ action: "complete", callback: text });
@@ -82,13 +88,17 @@ export default function ChatGptSignIn() {
       setPasted(""); setStep("idle");
     }
     await load(); // the sign-in may have gone through even if the answer was an error
+    busyRef.current = false;
     setBusy(false);
   }
 
   async function disconnect() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setError(null);
     try { await api({ action: "disconnect" }); setProviderRef("chatgpt", null); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not disconnect."); }
+    busyRef.current = false;
     setBusy(false);
   }
 
@@ -133,7 +143,7 @@ export default function ChatGptSignIn() {
             <li>Copy the full address from that tab&apos;s address bar and paste it here <b>right away</b>. The code is short-lived, and pasting finishes the sign-in by itself.</li>
           </ol>
           <input
-            value={pasted} onChange={(e) => setPasted(e.target.value)}
+            value={pasted} onChange={(e) => setPasted(e.target.value)} autoComplete="off" spellCheck={false} maxLength={2048}
             onPaste={(e) => { const t = e.clipboardData.getData("text"); if (/[?&]code=/.test(t)) { e.preventDefault(); setPasted(t); finish(t); } }} placeholder="http://127.0.0.1:1455/auth/callback?code=…"
             className="w-full rounded-md border border-line bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-faint focus:border-gold"
           />

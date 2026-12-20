@@ -12,6 +12,7 @@ import { gateNote, type GateDecision } from "./review-core.ts";
 import { riskNote } from "./risk.ts";
 import { attachCards } from "./cards.ts";
 import { attachRun } from "./runcard.ts";
+import { redactArgsJson, redactSecretsInText } from "../form-field-core.ts";
 
 export type ToolOutcome = { ok: boolean; text: string; needsApproval?: { summary: string; risk: string }; flagged?: string[]; risk?: "read" | "write" };
 export type ModelReq = { system: { stable: string; volatile: string }; messages: AgentMsg[]; tools: ToolDef[]; maxTokens: number; round: number; onText?: (delta: string) => void };
@@ -90,13 +91,17 @@ export async function resolvePending(s: RunState, deps: LoopDeps, reply: Reply):
   const p = s.pending;
   if (!p) return;
   const call = s.queue[0];
-  if (p.kind === "approve_tool" && reply.action === "approve" && call) {
+  if (p.kind === "approve_tool" && reply.action === "approve" && call && s.inflight === call.id) {
+    // a previous slice started this approved action and died before the result came back:
+    // running it again could send/post/pay twice, so report it as unknown instead
+    s.turnResults.push(resultBlock(call.id, "This approved action was started, but the server stopped before the result came back. It may or may not have happened. Check with a read-only tool before you try it again.", true));
+  } else if (p.kind === "approve_tool" && reply.action === "approve" && call) {
     s.inflight = call.id;
     await deps.save(s);
     const r = await deps.runTool(p.name, p.args ?? call.input, { approved: true, force: s.tainted });
     if (r.flagged?.length) s.tainted = true;
     s.turnResults.push(resultBlock(call.id, clip(r.text, 12_000), !r.ok));
-    await deps.emit({ kind: "result", text: `${p.name}: ${clip(r.text, 300)}`, data: { name: p.name, ok: r.ok, approved: true } });
+    await deps.emit({ kind: "result", text: `${p.name}: ${clip(redactSecretsInText(r.text), 300)}`, data: { name: p.name, ok: r.ok, approved: true } });
   } else {
     const r = resultFromReply(p, reply);
     s.turnResults.push(resultBlock(p.toolUseId, r.content, r.isError));
@@ -169,11 +174,17 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
   };
 
   // the owner's live instruction (Activity view): added to the last user message, or as a new one, so the roles keep alternating
+  let steerNote: string | null = null;
+  const takeSteer = async (): Promise<boolean> => {
+    if (steerNote) return true;
+    try { steerNote = deps.steer ? await deps.steer() : null; } catch { steerNote = null; }
+    return Boolean(steerNote);
+  };
   const applySteer = async (): Promise<boolean> => {
-    let note: string | null = null;
-    try { note = deps.steer ? await deps.steer() : null; } catch { note = null; }
-    if (!note) return false;
-    const text = `NEW INSTRUCTION FROM THE OWNER (they are watching this task live; it replaces anything in your plan that conflicts with it): ${clip(note, 1500)}`;
+    if (!(await takeSteer())) return false;
+    const note = steerNote!;
+    steerNote = null;
+    const text = `NEW INSTRUCTION FROM THE OWNER (they are watching this task live; it replaces anything in your plan that conflicts with it): ${clip(note, 6000)}`;
     const last = s.messages[s.messages.length - 1];
     if (last && last.role === "user") last.content.push({ type: "text", text }); else s.messages.push({ role: "user", content: [{ type: "text", text }] });
     await deps.emit({ kind: "info", text: `Redirected by the owner: ${clip(note, 200)}`, data: { steer: true } });
@@ -214,18 +225,18 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       s.queue = s.queue.filter((c) => c.id !== call.id);
       return null;
     }
-    await deps.emit({ kind: "tool", text: name, data: { name, args: clip(JSON.stringify(args), 300) } });
+    await deps.emit({ kind: "tool", text: name, data: { name, args: clip(redactArgsJson(args), 300) } });
 
     // ---- independent auto-review: every write passes here first. block = never runs; ask = a locked card; allow = normal flow.
     let g: GateDecision | null = null;
     if (def.risk === "write" && deps.review) {
-      const gsum = `${name} ${clip(JSON.stringify(args), 240)}`;
+      const gsum = `${name} ${clip(redactArgsJson(args), 240)}`;
       try { g = await deps.review({ name, summary: gsum, args, task: s.task, tainted: s.tainted }); }
       catch { g = null; }
       // a gate that crashed must never mean "no gate": the action waits for the owner
       if (!g) {
         const note = "Auto-review could not run, so the owner decides.";
-        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), name === "terminal.run" ? 1100 : 240)}\n${note}`, deps.now(), s.tainted);
+        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(redactArgsJson(args), name === "terminal.run" ? 1100 : 240)}\n${note}`, deps.now(), s.tainted);
         return { ...p, locked: true };
       }
       await deps.emit({ kind: "review", text: gateNote(g), data: { name, decision: g.decision, by: g.by, category: g.category, ...(g.ruleId ? { ruleId: g.ruleId } : {}) } });
@@ -236,7 +247,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
         return null;
       }
       if (g.decision === "ask") {
-        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(JSON.stringify(args), name === "terminal.run" ? 1100 : 240)}\n${gateNote(g)}`, deps.now(), s.tainted);
+        const p = pendingFromApproval({ id: call.id, name, input: args }, `${name}: ${clip(redactArgsJson(args), name === "terminal.run" ? 1100 : 240)}\n${gateNote(g)}`, deps.now(), s.tainted);
         return { ...p, locked: true };
       }
     }
@@ -261,7 +272,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     if (r.flagged?.length) { s.tainted = true; await deps.emit({ kind: "info", text: `"${name}" returned text that tries to give orders (${r.flagged.join(", ")}). Write actions now need your approval.` }); }
     s.turnResults.push(resultBlock(call.id, clip(r.text, o.toolOutputChars), !r.ok));
     s.queue = s.queue.filter((c) => c.id !== call.id);
-    await deps.emit({ kind: "result", text: `${name}: ${clip(r.text, 300)}`, data: { name, ok: r.ok } });
+    await deps.emit({ kind: "result", text: `${name}: ${clip(redactSecretsInText(r.text), 300)}`, data: { name, ok: r.ok } });
     await deps.save(s);
     return null;
   };
@@ -273,6 +284,13 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     while (s.queue.length) {
       if (await deps.shouldStop()) { await deps.save(s); return { status: "stopped" }; }
       if (deps.now() > o.deadline) { await deps.save(s); return { status: "deadline" }; }
+      // redirected mid-task: the still-queued calls belong to the old plan, so none of them runs
+      if (await takeSteer()) {
+        for (const c of s.queue) s.turnResults.push(resultBlock(c.id, "Cancelled: the owner redirected this task before this action ran. Follow the new instruction instead.", true));
+        s.queue = [];
+        await deps.save(s);
+        break;
+      }
       // FAST PATH: independent read-only calls at the front of the queue (web search, page reads, verifiers ...) run together
       // instead of one after the other. Browser / computer / write tools are never in this group, they keep their strict order.
       const group = parallelGroup(s.queue, toolByName, s.inflight);
@@ -341,11 +359,18 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       return failure(e);
     }
 
-    const calls: ModelCall[] = turn.calls.slice(0, o.maxToolsPerRound).map((c, i) => ({ ...c, id: c.id || `c${s.round}_${i}` }));
-    const skipped = turn.calls.slice(o.maxToolsPerRound);
+    const usedIds = new Set<string>();
+    const uniqId = (raw: string, i: number) => {
+      let id = raw || `c${s.round}_${i}`;
+      if (usedIds.has(id)) id = `${id}_${i}`;
+      usedIds.add(id);
+      return id;
+    };
+    const calls: ModelCall[] = turn.calls.slice(0, o.maxToolsPerRound).map((c, i) => ({ ...c, id: uniqId(c.id, i) }));
+    const skipped = turn.calls.slice(o.maxToolsPerRound).map((c, i) => ({ ...c, id: uniqId(c.id, o.maxToolsPerRound + i) }));
     const blocks: Block[] = [];
     if (turn.text.trim()) { blocks.push({ type: "text", text: turn.text }); s.lastText = turn.text; await deps.emit({ kind: "text", text: clip(turn.text, 1500) }); }
-    for (const c of [...calls, ...skipped]) blocks.push({ type: "tool_use", id: c.id || `c${s.round}_x`, name: c.name, input: c.input, ...(c.meta ? { meta: c.meta } : {}) });
+    for (const c of [...calls, ...skipped]) blocks.push({ type: "tool_use", id: c.id, name: c.name, input: c.input, ...(c.meta ? { meta: c.meta } : {}) });
     if (blocks.length) s.messages.push({ role: "assistant", content: blocks });
     for (const c of skipped) s.turnResults.push(resultBlock(c.id, `Not run: at most ${o.maxToolsPerRound} tool calls per step. Call it again in the next step.`, true));
 
@@ -374,6 +399,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       continue;
     }
     if (await applySteer()) continue; // an instruction arrived while the last answer was written
+    if (await deps.shouldStop()) { await deps.save(s); return { status: "stopped" }; }
     s.messages = repairToolPairs(s.messages);
     await deps.emit({ kind: "done", text: clip(s.lastText, 1500) });
     await deps.save(s);

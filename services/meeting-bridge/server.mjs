@@ -55,7 +55,7 @@ export function createBridge({ appUrl, secret, pollMs = 1500, lingerMs = 60_000,
   function session(botId, token) {
     let s = sessions.get(botId);
     if (s) return s;
-    s = { botId, token, out: null, inn: null, lines: [], extra: [], startMs: 0, pcm: Buffer.alloc(0), decodeChain: Promise.resolve(), sentStream: "", goneAt: 0, ended: false, stopping: false, busy: false, poll: null, play: null };
+    s = { botId, token, out: null, inn: null, lines: [], extra: [], startMs: 0, pcm: Buffer.alloc(0), queue: [], seenLines: new Set(), decodeChain: Promise.resolve(), sentStream: "", goneAt: 0, ended: false, stopping: false, busy: false, poll: null, play: null };
     s.poll = setInterval(() => tick(s).catch(() => {}), pollMs);
     s.play = setInterval(() => pump(s), CHUNK_MS);
     sessions.set(botId, s);
@@ -70,28 +70,41 @@ export function createBridge({ appUrl, secret, pollMs = 1500, lingerMs = 60_000,
     sessions.delete(s.botId);
     log("end", s.botId, why);
   }
-  /** one 100 ms piece of the queued voice, in real time */
+  /** one 100 ms piece of the queued voice, in real time. "spoke ok" is reported only
+   *  after the last piece was actually sent into the call, never at decode time. */
   function pump(s) {
-    if (!s.pcm.length || !s.inn || s.inn.readyState !== 1) return;
-    const n = Math.min(CHUNK_BYTES, s.pcm.length);
-    const piece = s.pcm.subarray(0, n);
-    s.pcm = s.pcm.subarray(n);
-    try { s.inn.send(piece); } catch { /* the bot reconnects; what is lost is only a piece of a sentence */ }
-    if (s.stopping && !s.pcm.length) setTimeout(() => end(s, "meeting over"), 500); // the last sentence is played to the end before the streams close
+    if (!s.queue.length || !s.inn || s.inn.readyState !== 1) return;
+    const seg = s.queue[0];
+    const n = Math.min(CHUNK_BYTES, seg.pcm.length);
+    const piece = seg.pcm.subarray(0, n);
+    try { s.inn.send(piece); } catch { return; /* keep the segment; the bot may reconnect */ }
+    seg.pcm = seg.pcm.subarray(n);
+    s.pcm = s.pcm.subarray(Math.min(n, s.pcm.length));
+    if (!seg.pcm.length) {
+      s.queue.shift();
+      s.extra.push({ type: "spoke", id: seg.id, ok: true });
+    }
+    if (s.stopping && !s.queue.length) setTimeout(() => end(s, "meeting over"), 500); // the last sentence is played to the end before the streams close
   }
   function speak(s, cmd) {
     const audio = cmd?.audio;
     if (!audio || typeof audio.b64 !== "string") return;
+    const id = String(cmd.id ?? "");
     s.decodeChain = s.decodeChain.then(async () => {
       try {
+        if (s.ended) throw new Error("the meeting stream is closed");
+        if (!s.inn || s.inn.readyState !== 1) throw new Error("the voice stream into the call is not connected");
         const pcm = await toPcm(Buffer.from(audio.b64, "base64"), ffmpeg);
-        if (s.pcm.length + pcm.length <= MAX_QUEUE_BYTES) s.pcm = Buffer.concat([s.pcm, pcm]);
-        s.extra.push({ type: "spoke", id: String(cmd.id ?? ""), ok: true });
-      } catch (e) { s.extra.push({ type: "spoke", id: String(cmd.id ?? ""), ok: false, error: String(e?.message ?? e).slice(0, 180) }); }
+        if (s.pcm.length + pcm.length > MAX_QUEUE_BYTES) throw new Error("too much speech is already queued");
+        s.pcm = Buffer.concat([s.pcm, pcm]);
+        s.queue.push({ id, pcm });
+        // ok is pushed by pump() once the audio has really been sent
+      } catch (e) { s.extra.push({ type: "spoke", id, ok: false, error: String(e?.message ?? e).slice(0, 180) }); }
     });
   }
   async function tick(s) {
-    if (s.ended || s.busy || s.stopping) return;
+    if (s.ended || s.busy) return;
+    if (s.stopping && !s.lines.length && !s.extra.length) return; // still flush late lines / spoke reports
     if (!s.out && !s.inn) { if (!s.goneAt) s.goneAt = Date.now(); if (Date.now() - s.goneAt > lingerMs && !s.lines.length) return end(s, "streams closed"); } else s.goneAt = 0;
     s.busy = true;
     const lines = s.lines.splice(0, 40), extra = s.extra.splice(0);
@@ -110,7 +123,7 @@ export function createBridge({ appUrl, secret, pollMs = 1500, lingerMs = 60_000,
       s.sentStream = st;
       const j = await r.json().catch(() => ({}));
       for (const c of Array.isArray(j.commands) ? j.commands : []) if (c?.type === "speak") speak(s, c);
-      if (j.stop) { await s.decodeChain.catch(() => {}); s.stopping = true; if (!s.pcm.length || !s.inn) end(s, "meeting over"); }
+      if (j.stop) { await s.decodeChain.catch(() => {}); s.stopping = true; if (!s.lines.length && !s.extra.length && (!s.queue.length || !s.inn)) end(s, "meeting over"); }
     } catch (e) {
       // the app was not reachable: keep what was said and try again with the next tick
       s.lines.unshift(...lines); s.extra.unshift(...extra);
@@ -131,7 +144,13 @@ export function createBridge({ appUrl, secret, pollMs = 1500, lingerMs = 60_000,
         const u = Number(j.data.utteranceStart);
         let at = Date.now();
         if (s.startMs && Number.isFinite(u) && u >= 0) { const guess = s.startMs + (u < 1e6 ? u * 1000 : u); if (guess > at - 10 * 60_000 && guess <= at + 5000) at = Math.round(guess); }
-        s.lines.push({ speaker: String(j.data.speaker?.name ?? "Speaker").slice(0, 80) || "Speaker", text: text.slice(0, 2000), at });
+        const row = { speaker: String(j.data.speaker?.name ?? "Speaker").slice(0, 80) || "Speaker", text: text.slice(0, 2000), at };
+        const key = JSON.stringify([row.speaker, row.text, row.at]);
+        if (!s.seenLines.has(key)) { // a reconnect can resend the same final segment
+          s.seenLines.add(key);
+          if (s.seenLines.size > 2000) s.seenLines.delete(s.seenLines.values().next().value);
+          s.lines.push(row);
+        }
       }
     });
     ws.on("close", () => { if (s.out === ws) s.out = null; });

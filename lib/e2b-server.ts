@@ -7,11 +7,13 @@ import { assertDeviceOnline, localSandbox } from "@/lib/local-relay";
 import { deviceFromKey, isLocalKey, isLocalSandboxId, sandboxIdOf } from "@/lib/local-relay-core";
 import { E2B_NOT_CONFIGURED, resolveE2bKey } from "@/lib/e2b-key";
 import { machineForPlan, type PlanId } from "@/lib/plans";
+import { idlePauseMinutes } from "@/lib/browser-persistence-core";
+import { isSandboxCreateFallbackError, isTemplateShapeError } from "@/lib/cloud-browser-core";
 
 // Idle auto-pause: how long the browser may sit unused before E2B pauses it (memory + files + logins kept, paused = free).
 // Default 5 minutes so credits are only spent while work happens; every connect() during a task pushes it forward again.
 // E2B_IDLE_MINUTES overrides (2..240). A paused browser resumes in about a second with tabs and logins intact.
-export const SANDBOX_IDLE_MINUTES = Math.min(240, Math.max(2, Number(process.env.E2B_IDLE_MINUTES) || 5));
+export const SANDBOX_IDLE_MINUTES = idlePauseMinutes(process.env.E2B_IDLE_MINUTES);
 const SANDBOX_TIMEOUT_MS = SANDBOX_IDLE_MINUTES * 60 * 1000;
 
 type DesktopSandbox = InstanceType<typeof SandboxClass>;
@@ -65,8 +67,14 @@ function cleanKey(apiKey: string): string {
 export const GONE_PREFIX = "SANDBOX_GONE";
 export const LOCAL_VIEW_PREFIX = "venus-view://";
 
-/** connect() also RESUMES a paused sandbox and pushes the expiry 1h forward. */
-export async function connect(apiKey: string, sandboxId: string): Promise<DesktopSandbox> {
+/**
+ * connect() also RESUMES a paused sandbox and pushes the idle expiry forward.
+ * keepTimeout is for read-only polling (the tab strip): it must not keep resetting the
+ * idle clock, or a browser left open in a visible tab would never auto-pause and would
+ * burn credits forever. Callers that poll should also check sandboxPaused() first, so a
+ * paused browser is not woken just to be looked at.
+ */
+export async function connect(apiKey: string, sandboxId: string, opts?: { keepTimeout?: boolean }): Promise<DesktopSandbox> {
   // A computer on the user's own PC (through the desktop app): no E2B key is needed.
   // The user switched this account to a CLOUD (E2B) computer: this chat's old phone/PC computer is "gone", so a cloud one is made.
   if (isLocalSandboxId(sandboxId) && cleanKey(apiKey) && !isLocalKey(cleanKey(apiKey))) throw new Error(`${GONE_PREFIX}: the computer was switched from your phone/PC to the cloud computer.`);
@@ -77,13 +85,31 @@ export async function connect(apiKey: string, sandboxId: string): Promise<Deskto
   if (!cleanKey(apiKey)) throw new Error(E2B_NOT_CONFIGURED);
   const { Sandbox } = await loadSdk();
   try {
-    return (await Sandbox.connect(sandboxId, { apiKey: cleanKey(apiKey), timeoutMs: SANDBOX_TIMEOUT_MS } as never)) as unknown as DesktopSandbox;
+    return (await Sandbox.connect(sandboxId, { apiKey: cleanKey(apiKey), ...(opts?.keepTimeout ? {} : { timeoutMs: SANDBOX_TIMEOUT_MS }) } as never)) as unknown as DesktopSandbox;
   } catch (err) {
     const msg = describeError(err, "Could not reach the computer.");
     if (/not found|404|does not exist|expired|doesn't exist/i.test(msg)) {
       throw new Error(`${GONE_PREFIX}: this computer has expired or was deleted.`);
     }
     throw new Error(msg);
+  }
+}
+
+/** Is this saved browser paused right now? Asks the control plane only: never wakes it. null = could not tell. */
+export async function sandboxPaused(apiKey: string, sandboxId: string): Promise<boolean | null> {
+  if (isLocalSandboxId(sandboxId)) return false;
+  if (isLocalKey(cleanKey(apiKey))) return null;
+  if (!cleanKey(apiKey)) throw new Error(E2B_NOT_CONFIGURED);
+  const { Sandbox } = await loadSdk();
+  const S = Sandbox as unknown as { getInfo?: (id: string, o?: Record<string, unknown>) => Promise<{ state?: string }> };
+  if (typeof S.getInfo !== "function") return null;
+  try {
+    const info = await S.getInfo(sandboxId, { apiKey: cleanKey(apiKey) });
+    return info?.state === "paused";
+  } catch (err) {
+    const msg = describeError(err, "Could not reach the computer.");
+    if (/not found|404|does not exist|expired|doesn't exist/i.test(msg)) throw new Error(`${GONE_PREFIX}: this computer has expired or was deleted.`);
+    return null;
   }
 }
 
@@ -167,6 +193,8 @@ rm -f /tmp/venus-pc-recovery.tgz
 # Keep a small machine manifest for reinstall/recovery diagnostics.
 { echo '--- Venus PC recovery manifest ---'; date -u; echo '--- packages ---'; dpkg-query -W -f='\${Package}\t\${Version}\n' 2>/dev/null | tail -n 3000; } > /tmp/venus-pc-manifest.txt || true
 tar -czf /tmp/venus-pc-recovery.tgz --ignore-failed-read -C /home/user work venus-assets Documents Desktop Downloads .code-version .code-ready .npm-global -C /tmp venus-pc-manifest.txt 2>/dev/null || true
+# Never overwrite the last good recovery with an empty/corrupt archive.
+[ -s /tmp/venus-pc-recovery.tgz ] && tar -tzf /tmp/venus-pc-recovery.tgz >/dev/null 2>&1 || { echo "backup archive is empty or corrupt" >&2; exit 4; }
 code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 55 -X PUT ${shellQuote(upload)} -H 'Content-Type: application/gzip' -H 'x-upsert: true' --data-binary @/tmp/venus-pc-recovery.tgz)
 echo $code
 `.trim();
@@ -178,7 +206,7 @@ echo $code
 /** Restores only user/workspace state from a durable PC backup. Secrets are never restored from this archive. */
 export async function restoreComputerState(sandbox: DesktopSandbox, signedUrl: string): Promise<boolean> {
   if (!/^https?:\/\//i.test(signedUrl)) return false;
-  const r = await exec(sandbox, `rm -f /tmp/venus-pc-recovery.tgz && curl -fsSL --max-time 55 -o /tmp/venus-pc-recovery.tgz ${shellQuote(signedUrl)} && tar -xzf /tmp/venus-pc-recovery.tgz -C /home/user && echo restored`, 58_000);
+  const r = await exec(sandbox, `rm -f /tmp/venus-pc-recovery.tgz && curl -fsSL --max-time 55 -o /tmp/venus-pc-recovery.tgz ${shellQuote(signedUrl)} && tar -tzf /tmp/venus-pc-recovery.tgz >/dev/null && tar -xzf /tmp/venus-pc-recovery.tgz -C /home/user && echo restored`, 58_000);
   return r.exitCode === 0 && r.stdout.includes("restored");
 }
 
@@ -200,16 +228,22 @@ export function templateForPlan(planId: PlanId): string {
   return per || String(process.env.E2B_TEMPLATE ?? "").trim();
 }
 
+/** True when this plan really gets its own machine size (its template is configured, or it is the shared Free size). */
+export function machineConfiguredForPlan(planId: PlanId): boolean {
+  if (planId === "free") return true;
+  return Boolean(String(process.env[`E2B_TEMPLATE_${planId.toUpperCase()}`] ?? "").trim());
+}
+
 export async function createSandbox(
   apiKeyInput: string,
-  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string }; planId?: PlanId }
-): Promise<{ sandboxId: string; persistence: PersistenceMode; planId: PlanId; machine: { vCpu: number; ramGiB: number } }> {
+  opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string }; planId?: PlanId; idempotencyKey?: string }
+): Promise<{ sandboxId: string; persistence: PersistenceMode; planId: PlanId; machine: { vCpu: number; ramGiB: number }; machineConfigured: boolean }> {
   const apiKey = cleanKey(apiKeyInput);
   if (isLocalKey(apiKey)) {
     const deviceId = deviceFromKey(apiKey);
     await assertDeviceOnline(deviceId);
     const planId = opts?.planId ?? "free";
-    return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle", planId, machine: machineForPlan(planId) };
+    return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle", planId, machine: machineForPlan(planId), machineConfigured: false };
   }
   if (!apiKey) throw new Error(E2B_NOT_CONFIGURED);
 
@@ -225,22 +259,32 @@ export async function createSandbox(
   const envs: Record<string, string> = { ...(tz ? { TZ: tz } : {}), ...(lang ? { VENUS_LANG: lang } : {}) };
   // resolution: a big, sharp 1920x1080 screen (the stock image is about 1024x768).
   const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true }, resolution: [1920, 1080] as [number, number], ...(template ? { template } : {}), ...(Object.keys(envs).length ? { envs } : {}) };
+  // An idempotency key (when the caller can supply a stable one for this creation) makes a
+  // retried create return the same sandbox instead of a second, orphaned one. Fallback
+  // attempts change the request body, so they get a suffixed key.
+  const idem = /^[a-z0-9-]{1,200}$/.test(opts?.idempotencyKey ?? "") ? (opts?.idempotencyKey as string) : "";
   const attempts: Array<{ mode: PersistenceMode; opts: Record<string, unknown> }> = [
-    { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true } } },
-    { mode: "autoPause", opts: { ...base, autoPause: true } },
-    { mode: "none", opts: base },
+    { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true }, ...(idem ? { idempotencyKey: idem } : {}) } },
+    { mode: "autoPause", opts: { ...base, autoPause: true, ...(idem ? { idempotencyKey: idem + "-b" } : {}) } },
+    { mode: "none", opts: { ...base, ...(idem ? { idempotencyKey: idem + "-c" } : {}) } },
   ];
 
   let sandbox: DesktopSandbox | undefined;
   let persistence: PersistenceMode = "none";
   let lastErr: unknown;
-  for (const a of attempts) {
+  for (let i = 0; i < attempts.length; i++) {
+    const a = attempts[i];
     try {
       if (template) {
         const rest: Record<string, unknown> = { ...(a.opts as Record<string, unknown>) };
         delete rest.template;
         try { sandbox = (await (Sandbox as unknown as { create: (t: string, o: unknown) => Promise<unknown> }).create(template, rest)) as unknown as DesktopSandbox; }
-        catch { sandbox = (await Sandbox.create({ ...rest, template } as never)) as unknown as DesktopSandbox; }
+        catch (err) {
+          // Only an argument-shape refusal may retry the other call shape; a network drop
+          // may mean the sandbox was already created, and retrying would orphan a second one.
+          if (!isTemplateShapeError(describeError(err, ""))) throw err;
+          sandbox = (await Sandbox.create({ ...rest, template } as never)) as unknown as DesktopSandbox;
+        }
       } else {
         sandbox = (await Sandbox.create(a.opts as never)) as unknown as DesktopSandbox;
       }
@@ -248,6 +292,9 @@ export async function createSandbox(
       break;
     } catch (err) {
       lastErr = err;
+      // Weaker persistence options only help when those options were refused. Anything
+      // ambiguous (network, timeout, 5xx) surfaces instead of creating a duplicate.
+      if (i === attempts.length - 1 || !isSandboxCreateFallbackError(describeError(err, ""))) break;
     }
   }
   if (!sandbox) throw new Error(describeError(lastErr, "Could not create a computer."));
@@ -256,7 +303,7 @@ export async function createSandbox(
   const probe = await exec(sandbox, "command -v google-chrome >/dev/null 2>&1 && echo chrome; echo probed", 10_000).catch(() => null);
   if (!probe?.stdout.includes("chrome") && opts?.provision !== false) await startProvisioningInBackground(sandbox);
   await ensureBrowserOnly(sandbox, { timezone: tz, lang, agent: opts?.agent });
-  return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence, planId, machine: machineForPlan(planId) };
+  return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence, planId, machine: machineForPlan(planId), machineConfigured: machineConfiguredForPlan(planId) };
 }
 
 /**
@@ -270,7 +317,7 @@ export async function ensureBrowserOnly(sandbox: DesktopSandbox, opts?: { timezo
   const script = `
 export DISPLAY=:0
 ${tz ? `export TZ=${shellQuote(tz)}` : ""}
-exec 9>/tmp/browser-watch2.lock; flock -n 9 || exit 0
+exec 9>/tmp/browser-watch2.lock; if command -v flock >/dev/null 2>&1; then flock -n 9 || exit 0; fi
 xsetroot -solid black 2>/dev/null
 mkdir -p /home/user/.chrome-agent
 # Make every Chrome window fill the whole screen (the window must never be a small box in a corner).
@@ -301,9 +348,12 @@ done
   const b64 = Buffer.from(script, "utf8").toString("base64");
   // Setup page + watchdog start in parallel (they were sequential round-trips on every resume).
   const setup = Buffer.from(newtabSetupScript(opts?.agent ? { ...opts.agent, tz, lang } : undefined), "utf8").toString("base64");
+  // Write via a unique temp file + rename: two overlapping ensure calls (double open,
+  // refresh mid-task) used to truncate the watchdog/setup script while the other copy
+  // was launching it, leaving a half-written script and no watchdog.
   await Promise.allSettled([
-    exec(sandbox, `echo ${setup} | base64 -d > /tmp/newtab-setup.sh && bash /tmp/newtab-setup.sh`, 20_000),
-    exec(sandbox, `pkill -f "[b]rowser-watch.sh"; echo ${b64} | base64 -d > /tmp/browser-watch-v2.sh && (setsid nohup bash /tmp/browser-watch-v2.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000),
+    exec(sandbox, `T=$(mktemp /tmp/newtab-setup.XXXXXX.sh) && echo ${setup} | base64 -d > "$T" && bash "$T"; C=$?; rm -f "$T"; exit $C`, 20_000),
+    exec(sandbox, `pkill -f "[b]rowser-watch.sh"; T=$(mktemp /tmp/browser-watch.XXXXXX) && echo ${b64} | base64 -d > "$T" && mv -f "$T" /tmp/browser-watch-v2.sh && (setsid nohup bash /tmp/browser-watch-v2.sh >/dev/null 2>&1 < /dev/null &); echo ok`, 15_000),
   ]);
 }
 
@@ -340,6 +390,20 @@ export async function pauseSandbox(apiKeyInput: string, sandboxId: string): Prom
 
 export async function deleteSandbox(apiKey: string, sandboxId: string): Promise<void> {
   if (isLocalSandboxId(sandboxId)) return; // never wipes the user's own disk; "Reset computer" lives in the desktop app
+  // Kill by id through the control plane: connect() would first WAKE a paused browser
+  // (and fail the delete entirely if the wake hiccuped) just to delete it.
+  if (!isLocalKey(cleanKey(apiKey)) && cleanKey(apiKey)) {
+    const { Sandbox } = await loadSdk();
+    const S = Sandbox as unknown as { kill?: (id: string, o?: Record<string, unknown>) => Promise<unknown> };
+    if (typeof S.kill === "function") {
+      try { await S.kill(sandboxId, { apiKey: cleanKey(apiKey) }); return; }
+      catch (err) {
+        const msg = describeError(err, "Could not delete the computer.");
+        if (/not found|404|does not exist|expired/i.test(msg)) return;
+        throw new Error(msg);
+      }
+    }
+  }
   try {
     const sandbox = await connect(apiKey, sandboxId);
     await (sandbox as unknown as { kill: () => Promise<void> }).kill();
@@ -398,7 +462,9 @@ async function xdo(sandbox: DesktopSandbox, args: string, timeoutMs = 20_000): P
 }
 
 async function screenshotViaShell(sandbox: DesktopSandbox): Promise<Buffer> {
-  const cmd = `${DISPLAY_PREFIX}F=/tmp/venus-shot.png; rm -f $F; (scrot -o $F || import -window root $F) >/dev/null 2>&1; if [ -s $F ]; then echo VENUS_SHOT_BEGIN; base64 -w0 $F; echo; echo VENUS_SHOT_END; else echo VENUS_SHOT_FAILED; fi`;
+  // Unique file per shot: the live view, the agent and a second tab can all ask at once,
+  // and one shared /tmp file meant they deleted/overwrote each other's picture.
+  const cmd = `${DISPLAY_PREFIX}F=$(mktemp /tmp/venus-shot.XXXXXX.png); (scrot -o $F || import -window root $F) >/dev/null 2>&1; if [ -s $F ]; then echo VENUS_SHOT_BEGIN; base64 -w0 $F; echo; echo VENUS_SHOT_END; else echo VENUS_SHOT_FAILED; fi; rm -f $F`;
   const r = await exec(sandbox, cmd, 30_000);
   const m = /VENUS_SHOT_BEGIN\s*([A-Za-z0-9+/=]+)\s*VENUS_SHOT_END/.exec(r.stdout);
   if (!m) throw new Error(`The desktop gave no picture${r.stderr ? ": " + r.stderr.slice(-160) : " (is the desktop running?)"}`);
@@ -459,7 +525,8 @@ function cleanOutput(s: string): string {
 }
 
 async function pollJob(sandbox: DesktopSandbox, jobId: string, maxMs: number): Promise<ShellResult> {
-  const deadline = Date.now() + maxMs;
+  const wait = Number.isFinite(maxMs) ? Math.min(30_000, Math.max(0, maxMs)) : 0;
+  const deadline = Date.now() + wait;
   for (;;) {
     const r = await exec(sandbox, `cat /tmp/jobs/${jobId}.exit 2>/dev/null; echo ---; tail -c 3500 /tmp/jobs/${jobId}.log 2>/dev/null`, 10_000);
     const idx = r.stdout.indexOf("---\n");
@@ -476,7 +543,9 @@ export async function shellStart(apiKey: string, sandboxId: string, command: str
   const blocked = browserControlViolation(command);
   if (blocked) return { jobId: "blocked", done: true, exitCode: 126, output: blocked };
   const sandbox = await connect(apiKey, sandboxId);
-  const jobId = "j" + Date.now().toString(36);
+  // Random suffix: two commands started in the same millisecond used to share one job id
+  // and overwrite each other's script, log and exit file.
+  const jobId = "j" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const b64 = Buffer.from(command, "utf8").toString("base64");
 
   // The command runs in the background of the sandbox (no window is opened: the browser stays the only thing on screen).
@@ -487,14 +556,32 @@ bash /tmp/jobs/${jobId}.sh > /tmp/jobs/${jobId}.log 2>&1
 echo $? > /tmp/jobs/${jobId}.exit
 `;
   const rb64 = Buffer.from(runner, "utf8").toString("base64");
-  await exec(sandbox, `mkdir -p /tmp/jobs && echo ${b64} | base64 -d > /tmp/jobs/${jobId}.sh && echo ${rb64} | base64 -d > /tmp/jobs/${jobId}.run.sh && (setsid nohup bash /tmp/jobs/${jobId}.run.sh >/dev/null 2>&1 < /dev/null &) ; echo ok`, 15_000);
-  return pollJob(sandbox, jobId, Math.min(28_000, Math.max(500, waitMs)));
+  await exec(sandbox, `mkdir -p /tmp/jobs && rm -f /tmp/jobs/${jobId}.exit && echo ${b64} | base64 -d > /tmp/jobs/${jobId}.sh && echo ${rb64} | base64 -d > /tmp/jobs/${jobId}.run.sh && (setsid nohup bash /tmp/jobs/${jobId}.run.sh >/dev/null 2>&1 < /dev/null & echo $! > /tmp/jobs/${jobId}.pid) ; echo ok`, 15_000);
+  return pollJob(sandbox, jobId, Math.min(28_000, Math.max(500, Number.isFinite(waitMs) ? waitMs : 28_000)));
 }
 
 export async function shellCheck(apiKey: string, sandboxId: string, jobId: string, waitMs = 30_000): Promise<ShellResult> {
   if (!/^j[a-z0-9]+$/.test(jobId)) throw new Error("Invalid job id.");
   const sandbox = await connect(apiKey, sandboxId);
-  return pollJob(sandbox, jobId, Math.min(30_000, Math.max(500, waitMs)));
+  return pollJob(sandbox, jobId, Math.min(30_000, Math.max(500, Number.isFinite(waitMs) ? waitMs : 30_000)));
+}
+
+/**
+ * Stop a shell job and everything it started. The old pkill -f '/tmp/jobs/<id>' matched
+ * the stopping shell's OWN command line and killed itself before it could write the exit
+ * file or kill the job's children (a plain `sleep` survived as an orphan). Kill the
+ * process group recorded at start; the bracketed pkill is only a fallback.
+ */
+export async function shellStop(apiKey: string, sandboxId: string, jobId: string): Promise<ShellResult> {
+  if (!/^j[a-z0-9]+$/.test(jobId)) throw new Error("Invalid job id.");
+  const sandbox = await connect(apiKey, sandboxId);
+  const bracketed = `/tmp/jobs/[${jobId[0]}]${jobId.slice(1)}`;
+  await exec(
+    sandbox,
+    `P=$(cat /tmp/jobs/${jobId}.pid 2>/dev/null); if [ -n "$P" ]; then kill -TERM -- -$P 2>/dev/null; sleep 0.3; kill -KILL -- -$P 2>/dev/null; fi; pkill -KILL -f '${bracketed}' 2>/dev/null; [ -f /tmp/jobs/${jobId}.exit ] || echo 130 > /tmp/jobs/${jobId}.exit; true`,
+    10_000,
+  ).catch(() => null);
+  return pollJob(sandbox, jobId, 1_000);
 }
 
 // ---- Screen actions ----
@@ -514,11 +601,15 @@ const KEY_ALIASES: Record<string, string> = {
 const normalizeKey = (k: string) => KEY_ALIASES[k.trim().toLowerCase()] ?? k.trim();
 
 function normalizeUrl(input: string): string {
-  const raw = input.trim();
+  const raw = String(input ?? "").trim();
   if (!raw) throw new Error("open_url needs a url.");
+  if (raw.length > 4000) throw new Error("That address is too long.");
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
   if (!/^https?:\/\//i.test(withScheme)) throw new Error("Only http(s) links can be opened.");
-  return withScheme;
+  let u: URL;
+  try { u = new URL(withScheme); } catch { throw new Error("That address does not look right."); }
+  if (!u.hostname) throw new Error("That address does not look right.");
+  return u.toString();
 }
 
 const CHROME_CMD = "google-chrome --no-sandbox --test-type --no-first-run --no-default-browser-check --remote-debugging-port=9222 --user-data-dir=/home/user/.chrome-agent --start-maximized";
@@ -551,8 +642,9 @@ export async function performAction(apiKey: string, sandboxId: string, action: P
     press: (key: string | string[]) => Promise<void>;
     scroll: (direction: "up" | "down", amount: number) => Promise<void>;
   };
-  const x = Math.round(action.x ?? 0);
-  const y = Math.round(action.y ?? 0);
+  const coord = (v: unknown) => (Number.isFinite(Number(v)) ? Math.min(10_000, Math.max(0, Math.round(Number(v)))) : 0);
+  const x = coord(action.x);
+  const y = coord(action.y);
 
   switch (action.type) {
     case "click": {
@@ -568,12 +660,12 @@ export async function performAction(apiKey: string, sandboxId: string, action: P
       return `right-click (${x}, ${y})`;
     }
     case "type": {
-      const text = action.text ?? "";
+      const text = String(action.text ?? "").slice(0, 20_000);
       if (local) {
         await d.write(text);
       } else if (text) {
         const b64 = Buffer.from(text, "utf8").toString("base64");
-        const r = await exec(sandbox, `${DISPLAY_PREFIX}echo ${b64} | base64 -d > /tmp/venus-type.txt && xdotool type --delay 6 --file /tmp/venus-type.txt; code=$?; rm -f /tmp/venus-type.txt; exit $code`, Math.min(120_000, 20_000 + text.length * 40));
+        const r = await exec(sandbox, `${DISPLAY_PREFIX}F=$(mktemp /tmp/venus-type.XXXXXX.txt) && echo ${b64} | base64 -d > "$F" && xdotool type --delay 6 --file "$F"; code=$?; rm -f "$F"; exit $code`, Math.min(120_000, 20_000 + text.length * 40));
         if (r.exitCode !== 0) throw new Error(`Typing failed: ${(r.stderr || r.stdout || "xdotool error").trim().slice(-200)}`);
       }
       return `type "${text.slice(0, 60)}"`;
@@ -587,12 +679,12 @@ export async function performAction(apiKey: string, sandboxId: string, action: P
     }
     case "scroll": {
       const direction = action.direction === "up" ? "up" : "down";
-      const amount = Math.min(30, Math.max(1, Math.round(action.amount ?? 3)));
+      const amount = Math.min(30, Math.max(1, Math.round(Number.isFinite(Number(action.amount)) ? Number(action.amount) : 3)));
       if (local) await d.scroll(direction, amount); else await xdo(sandbox, `click --repeat ${amount} --delay 40 ${direction === "up" ? 4 : 5}`);
       return `scroll ${direction}`;
     }
     case "wait": {
-      const seconds = Math.min(Math.max(action.seconds ?? 2, 1), 5);
+      const seconds = Math.min(Math.max(Number.isFinite(Number(action.seconds)) ? Number(action.seconds) : 2, 1), 5);
       await sleep(seconds * 1000);
       return `wait ${seconds}s`;
     }

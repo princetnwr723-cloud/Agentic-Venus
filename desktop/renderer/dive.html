@@ -200,7 +200,7 @@ function onInterim(text) {
 function voiceIntent(text) {
   const clean = text.trim();
   if (!clean) return { kind: "ignore" };
-  if (running && /^(stop|band karo|band kar|ruk jao|ruko|रुको|बंद करो)[.! ]*$/i.test(clean)) return { kind: "stop" };
+  if (running && isStopPhrase(clean)) return { kind: "stop" };
   return running ? { kind: "redirect", text: clean } : { kind: "command", text: clean };
 }
 async function onFinalUtterance(text) {
@@ -303,6 +303,7 @@ D.onEvent((ev) => {
     else setStatus(ev.text || "Could not start that yet.", "err", "listening");
   }
   else if (ev.type === "status") {
+    if (ev.state === "listening") $("confirm").style.display = "none"; // redirect cancelled any pending approval
     setRunning(true);
     const st = ev.state || "working";
     setStatus(ev.text || "Working…", st === "listening" ? "listen" : st === "approval" ? "approve" : "work", st);

@@ -10,7 +10,9 @@ export type Secret = { name: string; value: string };
 
 /** A fixed list of field names whose resolved value is public by nature (the account's e-mail is not a secret; hiding it would only confuse the agent). */
 const OPEN_KEYS = new Set(["email"]);
-const MIN_LEN = 6; // shorter values would blank out ordinary words
+// 4: a 4-digit one-time code and a 5-character password are real secrets and were
+// echoed back unscrubbed at 6. Shorter than 4 would blank out ordinary words.
+const MIN_LEN = 4;
 
 /** Compares the arguments the model wrote with the ones after the swap and returns every value that was swapped in. */
 export function collectSecrets(before: unknown, after: unknown, key = "", depth = 0): Secret[] {
@@ -28,10 +30,19 @@ export function collectSecrets(before: unknown, after: unknown, key = "", depth 
 
 const forms = (v: string): string[] => {
   const set = new Set<string>([v]);
-  try { set.add(encodeURIComponent(v)); } catch { /* lone surrogate */ }
+  try {
+    set.add(encodeURIComponent(v));
+    set.add(encodeURIComponent(v).replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase())); // %2f echo
+  } catch { /* lone surrogate */ }
   set.add(JSON.stringify(v).slice(1, -1));
-  set.add(Buffer.from(v, "utf8").toString("base64"));
+  const b64 = Buffer.from(v, "utf8").toString("base64");
+  set.add(b64);
+  set.add(b64.replace(/=+$/, "")); // padding dropped
+  set.add(b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")); // base64url
   set.add(Buffer.from(`:${v}`, "utf8").toString("base64").replace(/=+$/, "")); // basic-auth style tails
+  set.add(Buffer.from(v, "utf8").toString("hex"));
+  // HTML-escaped echo (a page that prints the form back)
+  set.add(v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"));
   return [...set].filter((x) => x.length >= MIN_LEN);
 };
 

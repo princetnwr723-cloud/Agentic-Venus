@@ -2,11 +2,12 @@
 // and check / start the one-time toolbelt installation. Used by the computer agent, the GitHub repo tools and the teach recorder.
 import { connect, exec } from "@/lib/e2b-server";
 import { PC_SETUP_VERSION, pcSetupScript } from "@/lib/pc-toolbelt";
+import { shellQuote, startJobScript } from "@/lib/cloud-browser-core";
 
 export type Sb = Awaited<ReturnType<typeof connect>>;
 export const ROOT = "/home/user/work";
 export const ASSETS = "/home/user/venus-assets";
-export const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
+export const q = shellQuote;
 
 export async function writeFiles(sb: Sb, files: Record<string, string>) {
   const batches: string[] = [];
@@ -15,7 +16,7 @@ export async function writeFiles(sb: Sb, files: Record<string, string>) {
     const b64 = Buffer.from(content, "utf8").toString("base64");
     // Linux refuses a single command above 128 KB, so a big file is sent in parts
     if (b64.length > 60_000) { await writeBinary(sb, path, Buffer.from(content, "utf8")); continue; }
-    const piece = `mkdir -p "$(dirname '${path}')" && echo ${b64} | base64 -d > '${path}'\n`;
+    const piece = `mkdir -p "$(dirname ${q(path)})" && echo ${b64} | base64 -d > ${q(path)}\n`;
     if (cur && cur.length + piece.length > 70_000) { batches.push(cur); cur = ""; }
     cur += piece;
   }
@@ -28,23 +29,28 @@ export async function writeFiles(sb: Sb, files: Record<string, string>) {
 
 export async function writeBinary(sb: Sb, path: string, bytes: Buffer) {
   const b64 = bytes.toString("base64");
-  await exec(sb, `mkdir -p "$(dirname '${path}')" && : > '${path}.b64'`, 10_000);
-  for (let i = 0; i < b64.length; i += 60_000) {
-    const part = await exec(sb, `echo ${b64.slice(i, i + 60_000)} >> '${path}.b64'`, 15_000);
-    if (part.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+  // A unique staging file per call: two uploads to the same path at once used to
+  // interleave into one shared .b64 file and corrupt each other. Paths are quoted
+  // properly, so a folder with an apostrophe (or worse) cannot break the shell.
+  const staging = `${path}.b64-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const prep = await exec(sb, `mkdir -p "$(dirname ${q(path)})" && : > ${q(staging)}`, 10_000);
+  if (prep.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+  try {
+    for (let i = 0; i < b64.length; i += 60_000) {
+      const part = await exec(sb, `echo ${b64.slice(i, i + 60_000)} >> ${q(staging)}`, 15_000);
+      if (part.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+    }
+    const r = await exec(sb, `base64 -d ${q(staging)} > ${q(path)}`, Math.min(55_000, 15_000 + Math.ceil(bytes.length / 1_000_000) * 5_000));
+    if (r.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+  } finally {
+    await exec(sb, `rm -f ${q(staging)}`, 8_000).catch(() => null);
   }
-  const r = await exec(sb, `base64 -d '${path}.b64' > '${path}' && rm -f '${path}.b64'`, 15_000);
-  if (r.exitCode !== 0) throw new Error("Could not save the file in the computer.");
 }
 
-export async function startJob(sb: Sb, jobId: string, script: string) {
-  if (!/^[a-z0-9]+$/.test(jobId)) throw new Error("Bad job id.");
-  const b64 = Buffer.from(script, "utf8").toString("base64");
-  await exec(
-    sb,
-    `mkdir -p /tmp/jobs && rm -f /tmp/jobs/${jobId}.exit /tmp/jobs/${jobId}.log && echo ${b64} | base64 -d > /tmp/jobs/${jobId}.sh && (nohup bash -lc 'bash /tmp/jobs/${jobId}.sh > /tmp/jobs/${jobId}.log 2>&1; echo $? > /tmp/jobs/${jobId}.exit' >/dev/null 2>&1 &); echo ok`,
-    15_000
-  );
+/** Starts a background job; a second start of the same job while it runs is a no-op (see cloud-browser-core). */
+export async function startJob(sb: Sb, jobId: string, script: string): Promise<boolean> {
+  const r = await exec(sb, startJobScript(jobId, script), 15_000);
+  return r.stdout.includes("started");
 }
 
 export function wsRoot(ws: string): string {

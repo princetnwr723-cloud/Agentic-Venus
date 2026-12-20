@@ -310,6 +310,10 @@ export async function billingSummary(uid: string) {
       managed: unlimited || c.access === "paid",
       cloudHours: unlimited ? null : c.plan.cloudHours,
       machine: machineForPlan(unlimited ? "max" : c.plan.id),
+      // false = this plan's bigger browser template is not set up on the server yet, so a
+      // new browser really runs at the standard size — the UI must say so, not claim the
+      // plan size. (Same rule as machineConfiguredForPlan in lib/e2b-server.ts.)
+      machineConfigured: (unlimited ? "max" : c.plan.id) === "free" || Boolean(String(process.env[`E2B_TEMPLATE_${(unlimited ? "max" : c.plan.id).toUpperCase()}`] ?? "").trim()),
       status: c.doc?.status ?? "none",
       cancelled: Boolean(c.doc?.cancelled),
       renewsAt: c.doc?.renewsAt ?? null,
@@ -510,28 +514,63 @@ export async function activatePlan(
   // always remember which subscription / sale belongs to this user, so later events find them
   for (const k of [o.subscriptionId, o.saleId]) if (k) await db().collection("billingIndex").doc(k).set({ uid, plan, at: Date.now() });
 
-  const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
-  const curId = effectivePlan(cur);
-  const sameSub = Boolean(o.subscriptionId) && cur?.subscriptionId === o.subscriptionId;
-  if (!sameSub && !cur?.cancelled && curId !== "free" && planById(plan).price < planById(curId).price) {
-    await logEvent("ignored_lower_plan", { uid, plan, current: curId, saleId: o.saleId, subscriptionId: o.subscriptionId });
+  const renewsAt = o.at + o.periodMs;
+  // An old receipt / replayed ping whose paid period is already over must never switch a plan on
+  // (or overwrite the plan the person has now with an expired one).
+  if (renewsAt + GRACE_MS <= Date.now()) {
+    await logEvent("ignored_expired_plan", { uid, plan, saleId: o.saleId, subscriptionId: o.subscriptionId, renewsAt });
     return false;
   }
 
-  const renewsAt = o.at + o.periodMs;
-  const doc: Record<string, unknown> = {
-    plan, status: "active", cancelled: false, renewsAt, accessUntil: renewsAt + GRACE_MS,
-    trial: FieldValue.delete(), trialEndsAt: FieldValue.delete(), trialUsedAt: FieldValue.delete(), // clean old trial records
-    subscriptionId: o.subscriptionId ?? FieldValue.delete(),
-    ...(o.saleId ? { saleId: o.saleId } : {}),
-    ...(o.email ? { email: o.email } : {}),
-    updatedAt: Date.now(),
-  };
-  await planRef(uid).set(doc, { merge: true });
+  // Decide and write in one transaction: two pings racing (upgrade + old renewal) cannot leave the
+  // lower plan on top, and a lower plan never replaces a bigger active one — cancelled or not,
+  // because the bigger plan is still paid for until its period ends.
+  const outcome = await db().runTransaction(async (t) => {
+    const cur = (await t.get(planRef(uid))).data() as PlanDoc | undefined;
+    const curId = effectivePlan(cur);
+    const sameSub = Boolean(o.subscriptionId) && cur?.subscriptionId === o.subscriptionId;
+    if (!sameSub && curId !== "free" && planById(plan).price < planById(curId).price) {
+      return { done: false, curId, trial: Boolean(cur?.trial) };
+    }
+    // A replay of an older sale of the same plan must not shorten the period already paid for.
+    if (curId === plan && Number(cur?.renewsAt || 0) >= renewsAt && cur?.status === "active") {
+      return { done: false, curId, trial: Boolean(cur?.trial) };
+    }
+    const doc: Record<string, unknown> = {
+      plan, status: "active", cancelled: false, renewsAt, accessUntil: renewsAt + GRACE_MS,
+      trial: FieldValue.delete(), trialEndsAt: FieldValue.delete(), trialUsedAt: FieldValue.delete(), // clean old trial records
+      subscriptionId: o.subscriptionId ?? FieldValue.delete(),
+      ...(o.saleId ? { saleId: o.saleId } : {}),
+      ...(o.email ? { email: o.email } : {}),
+      updatedAt: Date.now(),
+    };
+    t.set(planRef(uid), doc, { merge: true });
+    return { done: true, curId, trial: Boolean(cur?.trial) };
+  });
+  if (!outcome.done) {
+    await logEvent("ignored_lower_plan", { uid, plan, current: outcome.curId, saleId: o.saleId, subscriptionId: o.subscriptionId });
+    return false;
+  }
   await logEvent("activated", { uid, plan, saleId: o.saleId, subscriptionId: o.subscriptionId });
   // a new plan must work AT ONCE: lift the old limit hold and give a fresh window
-  await releaseAfterUpgrade(uid, curId !== plan || Boolean(cur?.trial));
+  await releaseAfterUpgrade(uid, outcome.curId !== plan || outcome.trial);
   return true;
+}
+
+/**
+ * Why this person must not start a checkout for `plan` right now, or null when they may.
+ * Buying the same (or a lower) plan again would charge them twice for one plan; renewing a
+ * cancelled plan and upgrading to a bigger one are fine.
+ */
+export async function checkoutBlockReason(uid: string, plan: PlanId): Promise<string | null> {
+  if (await unlimitedUser(uid)) return "This account already has full access. No payment is needed.";
+  const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
+  const curId = effectivePlan(cur);
+  if (curId === "free") return null;
+  const curPrice = planById(curId).price, wantPrice = planById(plan).price;
+  if (wantPrice < curPrice) return `You already have the bigger ${planById(curId).name} plan. A smaller plan would charge you twice, so checkout is blocked.`;
+  if (wantPrice === curPrice && !cur?.cancelled) return `Your ${planById(curId).name} plan is already active. Buying it again would charge you twice.`;
+  return null;
 }
 
 /** True when this subscription / sale is the one that currently powers the user's plan. Old ones must not end it. */
@@ -545,7 +584,9 @@ export async function isCurrentPlanKey(uid: string, key: string): Promise<boolea
 export async function markCancelled(uid: string) {
   const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
   // paid period stays usable; no renewal will arrive, so access simply runs out
-  await planRef(uid).set({ cancelled: true, accessUntil: cur?.renewsAt ?? Date.now(), updatedAt: Date.now() }, { merge: true });
+  // Keep whatever access was already paid for; never shorten it because a date was missing.
+  const until = Math.max(Number(cur?.accessUntil || 0), Number(cur?.renewsAt || 0));
+  await planRef(uid).set({ cancelled: true, ...(until ? { accessUntil: Math.min(until, Number(cur?.renewsAt || until)) } : {}), updatedAt: Date.now() }, { merge: true });
   await logEvent("cancelled", { uid });
 }
 

@@ -53,16 +53,16 @@ test('the /app command gives back what came after it', () => {
   assert.equal(I.appCommand('hello /app'), null);
 });
 
-test('understand(): "dashboard bana do" is chat (vapp tools), whatever the model says; websites still go to Venus Code', async () => {
+test('understand(): "dashboard bana do" and websites are chat artifacts, whatever the model says', async () => {
   const ask = (text, answer) => I.understand(async () => { if (answer === 'throw') throw new Error('down'); return JSON.stringify({ intent: answer }); }, { text, recent: [], role: '', tools: [], hasComputer: true });
   assert.equal((await ask('mera restaurant hai, dashboard bana do', 'code')).intent, 'chat');
   assert.equal((await ask('mera restaurant hai, dashboard bana do', 'team')).intent, 'chat');
   assert.equal((await ask('mera restaurant hai, dashboard bana do', 'throw')).intent, 'chat');
   assert.equal((await ask('/app kirana stock tracker', 'code')).intent, 'chat');
-  assert.equal((await ask('restaurant ke liye website banao', 'code')).intent, 'code');
-  assert.equal((await ask('make a website for my restaurant', 'throw')).intent, 'code');
+  assert.equal((await ask('restaurant ke liye website banao', 'code')).intent, 'chat'); // a website is written as an artifact in the chat, never Venus Code/computer work
+  assert.equal((await ask('make a website for my restaurant', 'throw')).intent, 'chat');
   const u = await ask('mera restaurant hai, dashboard bana do', 'code');
-  assert.match(u.why, /Venus App/);
+  assert.match(u.why, /artifact/);
   assert.equal(u.task, '');
 });
 

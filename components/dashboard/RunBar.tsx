@@ -40,7 +40,7 @@ type Entry = { kind: RunKind; line: string; at: number };
 export default function RunBar({
   work, venusRun, codeRun, teamRun,
 }: {
-  work?: { label: string; startedAt: number; owner: string } | null;
+  work?: { label: string; startedAt: number; owner: string; steps?: string[] } | null;
   venusRun: unknown | null;
   codeRun: unknown | null;
   teamRun: string | null;
@@ -58,7 +58,12 @@ export default function RunBar({
       : codeRun ? { kind: "command" as RunKind, line: NOW.command }
         : { kind: "work" as RunKind, line: venusRun ? NOW.work : NOW.work };
 
-  const [log, setLog] = useState<Entry[]>(() => [{ ...cur, at: Date.now() }]);
+  // seed with the steps that already happened (switching chats and back must not lose them)
+  const [log, setLog] = useState<Entry[]>(() => {
+    const prior = (work?.steps ?? []).slice(-39);
+    if (!prior.length) return [{ ...cur, at: Date.now() }];
+    return prior.map((label, i) => ({ ...describeStep(work!.owner, label), at: i === 0 ? start : mountedAt }));
+  });
   const lastKey = useRef(cur.line);
   useEffect(() => {
     if (lastKey.current === cur.line) return;
@@ -74,13 +79,20 @@ export default function RunBar({
   // while the bar is on screen the agent avatars show the "working" look
   useEffect(() => beginActivity(), []);
 
-  // it lives at the end of the chat: bring it into view when it appears
+  // it lives at the end of the chat: bring it into view when it appears, unless the reader
+  // has scrolled up into older messages
+  const scrollIfNearBottom = () => {
+    const el = rootRef.current;
+    if (!el) return;
+    let scroller: HTMLElement | null = el.parentElement;
+    while (scroller && getComputedStyle(scroller).overflowY !== "auto" && getComputedStyle(scroller).overflowY !== "scroll") scroller = scroller.parentElement;
+    if (scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 320) return;
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  useEffect(() => { scrollIfNearBottom(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, []);
-  useEffect(() => {
-    if (open) rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [open, log.length]);
+    if (open) scrollIfNearBottom();
+  }, [open, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (agentShown && !teamRun) return null;
 

@@ -32,7 +32,7 @@ export function normalizeTranscript(raw: unknown): Segment[] {
     : Array.isArray(r.bot_data?.transcripts) ? r.bot_data.transcripts
     : Array.isArray(r.bot_data?.transcript) ? r.bot_data.transcript
     : [];
-  const out: Segment[] = [];
+  const rawSegs: Segment[] = [];
   for (const item of list.slice(0, 20_000)) {
     const o = (item && typeof item === "object" ? item : {}) as Record<string, any>;
     const speaker = String(o.participant?.name ?? o.speaker ?? o.speaker_name ?? o.participant?.id ?? "Speaker").slice(0, 60) || "Speaker";
@@ -40,26 +40,46 @@ export function normalizeTranscript(raw: unknown): Segment[] {
     let text = typeof o.text === "string" ? o.text : "";
     if (!text.trim() && hasWords) text = o.words.map((w: any) => String(w?.text ?? w?.word ?? "")).join(" ").replace(/\s+([,.!?;:])/g, "$1");
     const w0 = hasWords ? o.words[0] : undefined;
-    const t = Number(o.start ?? o.start_time ?? o.t ?? w0?.start_timestamp?.relative ?? w0?.start_time ?? w0?.start ?? 0) || 0;
+    const tRaw = Number(o.start ?? o.start_time ?? o.t ?? w0?.start_timestamp?.relative ?? w0?.start_time ?? w0?.start ?? 0);
+    const t = Number.isFinite(tRaw) ? Math.max(0, tRaw) : 0;
     const wl = hasWords ? o.words[o.words.length - 1] : undefined;
-    const endRaw = Number(o.end ?? o.end_time ?? wl?.end_timestamp?.relative ?? wl?.end_time ?? wl?.end ?? 0) || 0;
+    const endRaw0 = Number(o.end ?? o.end_time ?? wl?.end_timestamp?.relative ?? wl?.end_time ?? wl?.end ?? 0);
+    const endRaw = Number.isFinite(endRaw0) ? Math.max(0, endRaw0) : 0;
     const end = endRaw > t ? endRaw : 0;
-    text = text.replace(/\s+/g, " ").trim();
+    text = text.replace(/\s+/g, " ").trim().slice(0, 10_000);
     if (!text) continue;
+    rawSegs.push(end ? { speaker, text, t, end } : { speaker, text, t });
+  }
+  // Providers can return segments out of order (late / merged files). Sorting first stops an
+  // early line being glued onto a much later turn of the same speaker.
+  rawSegs.sort((a, b) => a.t - b.t);
+  const out: Segment[] = [];
+  for (const seg of rawSegs) {
     const last = out[out.length - 1];
-    if (last && last.speaker === speaker && t - last.t < 120) { last.text += " " + text; if (end > (last.end ?? 0)) last.end = end; }
-    else out.push(end ? { speaker, text, t, end } : { speaker, text, t });
+    if (last && last.speaker === seg.speaker && seg.t - last.t >= 0 && seg.t - last.t < 120) {
+      last.text = (last.text + " " + seg.text).slice(0, 20_000);
+      if ((seg.end ?? 0) > (last.end ?? 0)) last.end = seg.end;
+    } else out.push({ ...seg });
   }
   return out;
 }
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 /** One line per turn. Over the limit the middle is cut, because meetings open with context and end with the decisions. */
 export function transcriptToText(segs: Segment[], maxChars = 60_000): string {
-  const lines = segs.map((s) => `[${mmss(s.t)}] ${s.speaker}: ${s.text}`);
+  if (!(maxChars > 0)) return "";
+  const lines = segs.map((s) => `[${mmss(Math.max(0, s.t))}] ${s.speaker}: ${s.text}`);
   const full = lines.join("\n");
   if (full.length <= maxChars) return full;
-  const head = full.slice(0, Math.floor(maxChars * 0.45)), tail = full.slice(full.length - Math.floor(maxChars * 0.5));
-  return `${head}\n[... middle of the meeting left out: ${full.length - head.length - tail.length} characters ...]\n${tail}`;
+  const marker = "\n[... middle of the meeting left out ...]\n";
+  if (maxChars <= marker.length + 2) return full.slice(0, maxChars);
+  const budget = maxChars - marker.length;
+  const headLen = Math.floor(budget * 0.47), tailLen = budget - headLen;
+  return `${full.slice(0, headLen)}${marker}${full.slice(full.length - tailLen)}`;
+}
+/** True when somebody other than the bot actually spoke. A greeting-only transcript is empty. */
+export function hasHumanSpeech(rows: Array<{ speaker: string; text: string }>, botName = ""): boolean {
+  const bot = fold(botName);
+  return rows.some((r) => r.text.trim() && fold(r.speaker) !== bot && fold(r.speaker) !== "you");
 }
 export const speakersOf = (segs: Segment[]) => [...new Set(segs.map((s) => s.speaker))].slice(0, 30);
 
@@ -103,7 +123,7 @@ export function parseMeetingNotes(reply: string): MeetingNotes | null {
     items.push({ task, owner: s(it?.owner, 60), due: s(it?.due, 60), priority: it?.priority === "high" ? "high" : it?.priority === "low" ? "low" : "normal" });
     if (items.length >= 12) break;
   }
-  const summary = s(j.summary, 1500);
+  const summary = s(j.summary, 1500) || (items.length ? "Action items were recorded, but no summary was returned." : "");
   if (!summary && !items.length) return null;
   const topics: TopicMark[] = (Array.isArray(j.topics) ? j.topics : []).map((x: any) => ({ at: s(x?.at, 10), title: s(x?.title, 80) })).filter((x: TopicMark) => x.title).slice(0, 10);
   const fu = j.follow_up ?? j.followUp;
@@ -125,11 +145,11 @@ export function talkStats(segs: Segment[]): { durationSec: number; speakers: Tal
   let first = Infinity, last = 0;
   for (const g of segs) {
     const words = g.text.split(/\s+/).filter(Boolean).length;
-    const secs = g.end && g.end > g.t ? g.end - g.t : words / 2.5;
+    const secs = Math.max(0, g.end && g.end > g.t ? g.end - g.t : words / 2.5);
     const row = by.get(g.speaker) ?? { speaker: g.speaker, seconds: 0, share: 0, words: 0, turns: 0 };
     row.seconds += secs; row.words += words; row.turns += 1;
     by.set(g.speaker, row);
-    first = Math.min(first, g.t); last = Math.max(last, g.end && g.end > g.t ? g.end : g.t + secs);
+    first = Math.min(first, Math.max(0, g.t)); last = Math.max(last, g.end && g.end > g.t ? g.end : Math.max(0, g.t) + secs);
   }
   const rows = [...by.values()].sort((x, y) => y.seconds - x.seconds);
   const total = rows.reduce((n, r) => n + r.seconds, 0) || 1;
@@ -146,11 +166,12 @@ const bar = (share: number) => "█".repeat(Math.max(0, Math.min(10, Math.round(
 
 /** Which items are the agent's to prepare: unowned ones, the owner's own, or ones given to "the agent / AI / assistant". Others stay in the notes. */
 export function itemsForAgent(items: ActionItem[], ownerNames: string[]): ActionItem[] {
-  const mine = ownerNames.map((n) => n.toLowerCase().trim()).filter(Boolean);
+  const mine = ownerNames.map((n) => fold(n)).filter(Boolean);
   return items.filter((i) => {
-    const o = i.owner.toLowerCase().trim();
+    const o = fold(i.owner);
     if (!o || /\b(me|i|myself|agent|ai|assistant|bot|claude|venus)\b/.test(o)) return true;
-    return mine.some((n) => o.includes(n) || n.includes(o));
+    // Whole-name / first-name match only: owner "Alice" must not match agent owner "Al".
+    return mine.some((n) => o === n || o.startsWith(n + " ") || (o.length >= 3 && n.startsWith(o + " ")));
   });
 }
 export function itemsToSignals(meetingId: string, items: ActionItem[], context: string): Signal[] {
@@ -364,6 +385,10 @@ export function greetingText(a: { agent: string; owner: string; mode: MeetingMod
     ? `Hi everyone, I am ${a.agent}, ${o}'s AI assistant. ${o} cannot join right now, so I am here on their behalf and taking notes. This meeting is being transcribed for notes. Please tell the host if you do not agree.`
     : `Hi everyone, I am ${a.agent}, an AI assistant taking notes for ${o}. This meeting is being transcribed for notes. Please tell the host if you do not agree.`;
 }
+/** The greeting as spoken aloud: the written entry message already carries the full recording notice. */
+export function spokenGreetingText(a: { agent: string; owner: string; mode: MeetingMode }): string {
+  return greetingText(a).replace(/ This meeting is being transcribed for notes\. Please tell the host if you do not agree\.$/, "");
+}
 export function meetingToolPrompt(specs: Array<{ name: string; params: string; risk: string; description: string }>): string {
   if (!specs.length) return "";
   const lines = specs.slice(0, 80).map((s) => `- ${s.name}(${s.params})${s.risk === "write" ? " (write)" : ""}: ${s.description.replace(/\s+/g, " ").slice(0, 110)}`);
@@ -396,8 +421,8 @@ export function parseBrainReply(raw: string): { silent: boolean; say: string; ch
   t = t.replace(/\[\[ESCALATE:([\s\S]*?)\]\]/gi, (_m, x: string) => { escalate.push(collapse(x).slice(0, 600)); return ""; });
   t = t.replace(/\[\[\s*LEAVE\s*\]\]/gi, () => { leave = true; return ""; });
   t = t.replace(/\[\[[\s\S]*?\]\]/g, "").replace(/[*_#`>]+/g, "").replace(/\s+/g, " ").trim();
-  const chat = t.slice(0, 900);
-  const say = t.replace(/https?:\/\/\S+/g, "the link in chat").slice(0, 420).trim();
+  const chat = silentMark ? "" : t.slice(0, 900);
+  const say = silentMark ? "" : t.replace(/https?:\/\/\S+/g, "the link in chat").slice(0, 420).trim();
   return { silent: silentMark || !say, say, chat, escalate, todos, leave };
 }
 /** The meeting chat of Google Meet takes about 500 characters per message. */
@@ -451,7 +476,8 @@ export function cleanRunnerBatch(raw: unknown): { events: RunnerEvent[] } {
         for (const r of (Array.isArray(x.rows) ? x.rows : []).slice(0, 80)) {
           const speaker = collapse(txt(r?.speaker, 80)), text = collapse(txt(r?.text, 2000));
           const at = Number(r?.at);
-          if (text && rows.length < 40) rows.push({ speaker: speaker || "Speaker", text, at: Number.isFinite(at) && at > 1e12 && at < now + 60_000 ? Math.round(at) : now });
+          const row = { speaker: speaker || "Speaker", text, at: Number.isFinite(at) && at > 1e12 && at < now + 60_000 ? Math.round(at) : now };
+          if (text && rows.length < 40 && !rows.some((r) => r.speaker === row.speaker && r.text === row.text && r.at === row.at)) rows.push(row);
         }
         if (rows.length) events.push({ type: "lines", rows });
         break;
@@ -715,7 +741,10 @@ export function staleEndedAnchor(m: { status?: string; endedAt?: number; txStart
   if (m.status !== "ended" && m.status !== "processing") return 0;
   return m.txStartedAt || m.endedAt || m.updatedAt || m.createdAt || 0;
 }
-export function isStaleEndedMeeting(m: { status?: string; endedAt?: number; txStartedAt?: number; updatedAt?: number; createdAt?: number }, now = Date.now()): boolean {
+export function isStaleEndedMeeting(m: { status?: string; endedAt?: number; txStartedAt?: number; updatedAt?: number; createdAt?: number; processingUntil?: number }, now = Date.now()): boolean {
+  // A live notes run holding its lease is not stale, however long the transcript took:
+  // forcing it would write (and post) the summary twice.
+  if (m.status === "processing" && (m.processingUntil ?? 0) > now) return false;
   const anchor = staleEndedAnchor(m);
   return anchor > 0 && now - anchor >= TX_DEADLINE_MS;
 }

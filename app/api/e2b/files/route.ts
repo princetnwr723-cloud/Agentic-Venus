@@ -3,6 +3,7 @@ import { connect, exec } from "@/lib/e2b-server";
 import { listBrowserFiles, typeIntoBrowser } from "@/lib/browser-profile";
 import { writeBinary } from "@/lib/sandbox-core";
 import { readBody, requestStatus } from "@/lib/request";
+import { cleanFileName, uploadChunkScript } from "@/lib/cloud-browser-core";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -17,10 +18,14 @@ const CHUNK = 2 * 1024 * 1024;
 const DIRS = ["Downloads", "Documents"] as const;
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
-function safeName(name: string): string {
-  const n = String(name ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ()\[\]]/g, "_").replace(/^\.+/, "").slice(0, 120);
-  if (!n) throw new Error("Bad file name.");
-  return n;
+const safeName = (name: string): string => cleanFileName(name);
+/** A file in Downloads/Documents or one subfolder of it (the list shows those too). */
+function safeRel(name: string): string {
+  const parts = String(name ?? "").replace(/\\/g, "/").split("/").filter(Boolean);
+  // Preserve the real name (unicode and all); only traversal/hidden parts are refused.
+  // The shell guard below still checks the resolved path stays in the folder.
+  if (!parts.length || parts.length > 2 || parts.some((x) => x === ".." || x === "." || x.startsWith(".") || x.includes("\0") || x.length > 255)) throw new Error("Bad file name.");
+  return parts.join("/");
 }
 function safeDir(dir: string): (typeof DIRS)[number] {
   if (!(DIRS as readonly string[]).includes(dir)) throw new Error("Bad folder.");
@@ -44,24 +49,17 @@ async function putChunk(sb: Sb, name: string, uploadId: string, offset: number, 
   if (offset + bytes.length > total) throw new Error("The upload got out of sync. Try again.");
   const dirAbs = `${HOME}/Downloads`;
   const tempName = `.${name}.venus-upload-${uploadId}`;
-  const prep = await exec(
-    sb,
-    `${insideDir("Downloads", dirAbs)} mkdir -p "$P" || exit 3; T="$P"/${q(tempName)}; if [ ${offset} -eq 0 ]; then : > "$T" || exit 3; else S=$(stat -c %s "$T" 2>/dev/null || echo -1); [ "$S" -eq ${offset} ] || exit 7; fi`,
-    10_000,
-  );
-  if (prep.exitCode === 7) throw new Error("The upload got out of sync. Try again.");
+  const prep = await exec(sb, `${insideDir("Downloads", dirAbs)} mkdir -p "$P" || exit 3`, 10_000);
   if (prep.exitCode !== 0) throw new Error("Could not use the Downloads folder.");
-  if (bytes.length) {
-    await writeBinary(sb, `${dirAbs}/${tempName}.part`, bytes);
-    const app = await exec(sb, `${insideDir("Downloads", dirAbs)} T="$P"/${q(tempName)}; cat "$T.part" >> "$T" && rm -f "$T.part" && [ "$(stat -c %s "$T")" -eq ${offset + bytes.length} ]`, 20_000);
-    if (app.exitCode !== 0) throw new Error("Could not save the file in the computer.");
-  }
-  const done = offset + bytes.length >= total;
-  if (done) {
-    const mv = await exec(sb, `${insideDir("Downloads", dirAbs)} mv -f -- "$P"/${q(tempName)} "$P"/${q(name)}`, 10_000);
-    if (mv.exitCode !== 0) throw new Error("Could not save the file in the computer.");
-  }
-  return { ok: true, name, received: offset + bytes.length, done };
+  await writeBinary(sb, `${dirAbs}/${tempName}.part`, bytes);
+  const app = await exec(
+    sb,
+    uploadChunkScript({ guard: insideDir("Downloads", dirAbs), name, tempName, offset, total, chunkLength: bytes.length }),
+    20_000,
+  );
+  if (app.exitCode === 7) throw new Error("The upload got out of sync. Try again.");
+  if (app.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+  return { ok: true, name, received: offset + bytes.length, done: offset + bytes.length >= total };
 }
 
 export async function POST(req: Request) {
@@ -77,7 +75,7 @@ export async function POST(req: Request) {
       case "get":
       case "get-chunk": {
         const dir = safeDir(String(body.dir || ""));
-        const name = safeName(String(body.name || ""));
+        const name = safeRel(String(body.name || ""));
         const p = `${HOME}/${dir}/${name}`;
         const s = await exec(sb, `${insideDir(dir, p)} [ -f "$P" ] && stat -c %s "$P" || echo -1`, 8_000);
         const size = parseInt(s.stdout.trim(), 10);
@@ -98,8 +96,8 @@ export async function POST(req: Request) {
         const name = safeName(String(body.name || ""));
         const bytes = Buffer.from(String(body.data || ""), "base64");
         if (bytes.length > MAX_PUT) throw new Error("Files up to 25 MB can be uploaded here.");
-        await writeBinary(sb, `${HOME}/Downloads/${name}`, bytes);
-        return NextResponse.json({ ok: true, name });
+        const uploadId = "put" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        return NextResponse.json(await putChunk(sb, name, uploadId, 0, bytes.length, bytes));
       }
       case "put-chunk": {
         const name = safeName(String(body.name || ""));

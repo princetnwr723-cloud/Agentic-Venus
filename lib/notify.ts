@@ -72,10 +72,18 @@ export function useReplyNotifications(chats: Chat[], activeId: string | null, on
       if (!getPref("notify.on")) continue;
       const looking = typeof document !== "undefined" && !document.hidden && c.id === activeId;
       if (getPref("notify.away") && looking) continue;
+      // One alert per reply across tabs: the first tab to claim it shows it (and plays the sound).
+      try {
+        const claimKey = `av:notify:${c.id}:${r.at}`;
+        if (localStorage.getItem(claimKey)) continue;
+        localStorage.setItem(claimKey, String(Date.now()));
+      } catch { /* private mode: this tab still notifies */ }
       if (getPref("notify.sound")) playPing();
       if (notifyPermission() === "granted") {
         try {
-          const n = new Notification(c.agentName, { body: r.text.length > 140 ? `${r.text.slice(0, 139)}…` : r.text, tag: `av-${c.id}` });
+          // Same tag as the service worker (public/sw.js), so a web push for the same chat
+          // replaces this instead of stacking a second notification.
+          const n = new Notification(c.agentName, { body: r.text.length > 140 ? `${r.text.slice(0, 139)}…` : r.text, tag: `venus-${c.id}` });
           n.onclick = () => { window.focus(); openRef.current(c.id); n.close(); };
         } catch { /* some mobile browsers only allow notifications through a service worker */ }
       }

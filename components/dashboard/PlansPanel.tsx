@@ -58,12 +58,14 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
   useEffect(() => { load(); }, []);
 
   async function syncNow() {
+    if (syncing) return;
     setSyncing(true);
     await load(true);
     setSyncing(false);
   }
 
   async function openPortal() {
+    if (portal) return;
     setPortal(true);
     try {
       const r = await fetch("/api/billing/portal", { method: "POST" });
@@ -107,6 +109,8 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
 
       <PlanCards
         compact={compact}
+        loading={!s}
+        cancelled={Boolean(s?.cancelled)}
         current={s ? current.id : null}
         onFree={() => onNavigate?.()}
         onPaid={(id) => { onNavigate?.(); router.push(`/checkout?plan=${id}`); }}
@@ -115,7 +119,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
 
       {paidPlansOpen() && (
         <div className="mt-4 rounded-lg border border-line bg-bg p-3">
-          <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? We look up your purchase by your sign-in email.</p>
+          <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? Gumroad purchases switch on automatically once Gumroad confirms them.</p>
           {note && <p className="mt-2 text-[11px] leading-relaxed text-gold">{note}</p>}
           <button onClick={syncNow} disabled={syncing} className="mt-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{syncing ? "Checking…" : "Sync my purchase"}</button>
         </div>
@@ -123,7 +127,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
       {isPaidNow && s?.status !== "none" && (
         <div className="mt-4">
           <button onClick={openPortal} disabled={portal} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{portal ? "Opening…" : "Manage subscription"}</button>
-          <p className="mt-2 text-[11px] leading-relaxed text-faint">Cancel, change your card or download receipts. If you move to a bigger plan, your older plan is cancelled for you so you are not billed twice.</p>
+          <p className="mt-2 text-[11px] leading-relaxed text-faint">Cancel, change your card or download receipts in your Gumroad library. If you move to a bigger plan, cancel the older one there too so you are not billed twice.</p>
         </div>
       )}
     </div>

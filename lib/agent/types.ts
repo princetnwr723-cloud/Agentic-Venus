@@ -16,7 +16,7 @@ export type ModelCall = { id: string; name: string; input: Record<string, unknow
 export type ModelTurn = { text: string; calls: ModelCall[]; stop: "end" | "tool_use" | "max_tokens" | "other"; usage: Usage;
   /** the model that really answered (routing may use a cheaper one than the run's own); the cost is priced by it */ model?: string };
 
-export type PendingKind = "approve_tool" | "ask_user" | "request_approval" | "request_secret" | "request_takeover";
+export type PendingKind = "approve_tool" | "ask_user" | "request_approval" | "request_secret" | "request_login" | "request_takeover";
 /** A card the owner has to answer. The run sleeps until then. */
 export type Pending = {
   id: string;
@@ -27,6 +27,10 @@ export type Pending = {
   question?: string;
   options?: string[];
   secretName?: string;
+  /** secure login card: site + exactly the boxes it asks for (values never ride on the pending card) */
+  loginSite?: string;
+  loginFields?: string[];
+  loginError?: string;
   /** set by the auto-review gate: Automatic mode may NOT approve this card, only the owner can */
   locked?: boolean;
   args?: Record<string, unknown>;
@@ -40,6 +44,7 @@ export type Reply =
   | { action: "approve" }
   | { action: "deny"; note?: string }
   | { action: "secret"; name: string }
+  | { action: "login"; site: string; fields: string[] }
   | { action: "takeover_done"; seconds: number; note?: string; reason?: string }
   | { action: "timeout" };
 

@@ -100,18 +100,20 @@ export default function MeetingIsland() {
     let stop = false;
     let timer: number | undefined;
     let burstUntil = 0;
-    const loop = async () => {
-      if (stop) return;
+    let generation = 0; // a restart invalidates any loop still awaiting its refresh, so pollers never multiply
+    const loop = async (gen: number) => {
+      if (stop || gen !== generation) return;
       let wait = 12_000;
       if (document.visibilityState === "visible") {
         const r = (await refresh()) ?? liveRef.current;
         wait = r.some((m) => ACTIVE.includes(m.status)) || Date.now() < burstUntil ? 3000 : 12_000;
       }
-      if (!stop) timer = window.setTimeout(loop, wait);
+      if (!stop && gen === generation) timer = window.setTimeout(() => void loop(gen), wait);
     };
-    void loop();
-    const onVis = () => { if (document.visibilityState === "visible") { window.clearTimeout(timer); void loop(); } };
-    const onMeeting = () => { burstUntil = Date.now() + 40_000; window.clearTimeout(timer); void loop(); };
+    const restart = () => { generation += 1; window.clearTimeout(timer); void loop(generation); };
+    restart();
+    const onVis = () => { if (document.visibilityState === "visible") restart(); };
+    const onMeeting = () => { burstUntil = Date.now() + 40_000; restart(); };
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("venus-meeting", onMeeting);
     return () => { stop = true; window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("venus-meeting", onMeeting); };
@@ -128,10 +130,10 @@ export default function MeetingIsland() {
 
   // finished panels close themselves; the summary is already in the chat
   useEffect(() => {
-    if (!m || (m.status !== "done" && m.status !== "failed")) return;
+    if (!m || (m.status !== "done" && m.status !== "failed") || open || m.txRetryable) return;
     const t = window.setTimeout(() => setHidden((h) => ({ ...h, [m.botId]: true })), 10_000);
     return () => window.clearTimeout(t);
-  }, [m?.botId, m?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m?.botId, m?.status, m?.txRetryable, open]); // eslint-disable-line react-hooks/exhaustive-deps
   // push chat content below the docked panel so it never covers the first message
   useEffect(() => {
     document.documentElement.classList.toggle("meeting-panel-open", Boolean(m) && !open);

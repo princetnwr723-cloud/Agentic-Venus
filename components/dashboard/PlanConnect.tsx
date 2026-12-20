@@ -2,7 +2,7 @@
 
 // Connect a Claude Pro/Max or ChatGPT Plus/Pro plan so coworkers run on it
 // (official CLI on the user's own cloud computer). See docs/PLAN_ENGINE.md.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ExternalLink, Loader2, ShieldCheck } from "lucide-react";
 import BrandLogo from "@/components/rich/BrandLogo";
 import { brandByName } from "@/lib/brand-logos";
@@ -31,6 +31,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
   const [codeInfo, setCodeInfo] = useState<{ jobId: string; url: string; code: string } | null>(null);
   const [connected, setConnected] = useState(false);
   const [checking, setChecking] = useState(true);
+  const busyRef = useRef(false);
   const isClaude = engine === "claude-plan";
 
   const load = useCallback(async () => {
@@ -38,32 +39,45 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       const s = await api({ action: "status" });
       const on = isClaude ? s.claudePlan : s.chatgptPlan;
       setConnected(Boolean(on));
-      if (on) setStep("connected");
+      if (on) {
+        setStep("connected");
+        setProviderRef(isClaude ? "claudeplan" : "chatgptplan", isClaude ? "vault:provider.claudeplan" : "plan:codex");
+      }
     } catch { /* status is best-effort */ } finally { setChecking(false); }
+    // setProviderRef is a functional state update; depending on its identity would re-run the status check on every keys render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isClaude]);
   useEffect(() => { load(); }, [load]);
 
   async function connectClaude() {
+    if (busyRef.current || !token.trim()) return;
+    busyRef.current = true;
     setStep((s) => connectNext(s === "error" ? "idle" : s, "start")); setErr("");
     try {
       setStep("awaiting-code");
-      await api({ action: "connect-claude", token });
+      await api({ action: "connect-claude", token: token.trim() });
       setStep("verifying");
+      setToken("");
       setProviderRef("claudeplan", "vault:provider.claudeplan");
       setConnected(true); setStep("connected"); onConnected?.();
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not connect."); setStep("error"); }
+    finally { busyRef.current = false; }
   }
 
   async function startCodex() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setStep("starting"); setErr("");
     try {
       const d = await api({ action: "codex-start" });
       setCodeInfo(d); setStep("awaiting-code");
       if (d.url) window.open(d.url, "_blank", "noopener,noreferrer");
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not start sign-in."); setStep("error"); }
+    finally { busyRef.current = false; }
   }
   async function finishCodex() {
-    if (!codeInfo) return;
+    if (!codeInfo || busyRef.current) return;
+    busyRef.current = true;
     setStep("verifying"); setErr("");
     try {
       const d = await api({ action: "codex-finish", jobId: codeInfo.jobId });
@@ -71,6 +85,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       else if (d.waiting) { setStep("awaiting-code"); setErr("Still waiting for approval. Approve in the browser, then tap I approved."); }
       else { setStep("error"); setErr(d.detail || "Sign-in did not finish. Start again — codes work only once."); }
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not verify."); setStep("error"); }
+    finally { busyRef.current = false; }
   }
 
   if (checking && !connected) {
@@ -78,12 +93,17 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
   }
   if (connected || step === "connected") {
     return (
-      <div className="flex items-center gap-3.5 rounded-3xl border border-emerald-500/40 bg-emerald-500/[0.06] p-4">
-        <Logo name={isClaude ? "claude" : "chatgpt"} />
-        <div>
-          <div className="flex items-center gap-1.5 text-[15px] font-semibold"><Check size={16} className="text-emerald-500" /> {isClaude ? "Claude plan connected" : "ChatGPT plan connected"}</div>
-          <p className="text-[12.5px] text-muted">Coworkers now run on your {isClaude ? "Claude Pro/Max" : "ChatGPT Plus/Pro"} plan, through the official tool on your cloud computer. Plan limits apply.</p>
+      <div className="space-y-3">
+        <div className="flex items-center gap-3.5 rounded-3xl border border-emerald-500/40 bg-emerald-500/[0.06] p-4">
+          <Logo name={isClaude ? "claude" : "chatgpt"} />
+          <div>
+            <div className="flex items-center gap-1.5 text-[15px] font-semibold"><Check size={16} className="text-emerald-500" /> {isClaude ? "Claude plan connected" : "ChatGPT plan connected"}</div>
+            <p className="text-[12.5px] text-muted">Coworkers now run on your {isClaude ? "Claude Pro/Max" : "ChatGPT Plus/Pro"} plan, through the official tool on your cloud computer. Plan limits apply.</p>
+          </div>
         </div>
+        {onConnected && (
+          <button className={btn} onClick={onConnected}>Continue <ArrowRight size={15} /></button>
+        )}
       </div>
     );
   }
@@ -105,7 +125,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
             <li><b className="text-ink">2.</b> Approve the sign-in with your Claude Pro/Max account.</li>
             <li><b className="text-ink">3.</b> Paste the token it prints here. It is encrypted in your vault and only used inside your cloud computer.</li>
           </ol>
-          <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste your Claude setup token" autoComplete="off" className={input} />
+          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste your Claude setup token" autoComplete="off" spellCheck={false} maxLength={512} className={input} />
           <button className={btn} disabled={!token.trim() || step === "verifying"} onClick={connectClaude}>
             {step === "verifying" ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Connect Claude plan <ArrowRight size={15} />
           </button>

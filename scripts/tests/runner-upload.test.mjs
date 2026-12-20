@@ -16,7 +16,8 @@ test("the runner script is valid and is uploaded in parts the computer accepts",
     .replace(/export /g, "").replace(/: (Sb|string|Buffer|Record<string, string>|string\[\])(?=[,)\s=])/g, "");
   let longest = 0;
   const exec = async (_sb, cmd) => { longest = Math.max(longest, cmd.length); execFileSync("bash", ["-c", cmd]); return { exitCode: 0, stdout: "", stderr: "" }; };
-  const writeFiles = new Function("exec", part + "\nreturn writeFiles;")(exec);
+  const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'"; // shellQuote, as lib/sandbox-core.ts imports it
+  const writeFiles = new Function("exec", "q", part + "\nreturn writeFiles;")(exec, q);
   await writeFiles({}, { [file]: runner });
   assert.equal(fs.readFileSync(file, "utf8"), runner);
   assert.ok(longest < 100_000, String(longest));

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connect, exec } from "@/lib/e2b-server";
 import { writeBinary } from "@/lib/sandbox-core";
 import { readBody, requestStatus } from "@/lib/request";
+import { cleanFileName, uploadChunkScript } from "@/lib/cloud-browser-core";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -30,16 +31,27 @@ const previewKindFor = (name: string): "image" | "pdf" | null => {
 function rel(input: unknown): string {
   const parts = String(input ?? "").replace(/\\/g, "/").split("/").filter(Boolean);
   if (parts.some((p) => p === ".." || p === "." || p.startsWith(".") || p.includes("\0"))) throw new Error("That path is not allowed.");
-  return parts.join("/").slice(0, 400);
+  // Never silently truncate: a cut path points at a DIFFERENT file, and delete/rename
+  // would then act on that other file.
+  const joined = parts.join("/");
+  if (joined.length > 400 || parts.some((p) => p.length > 255)) throw new Error("That path is too long.");
+  return joined;
 }
 const abs = (r: string) => (r ? `${HOME}/${r}` : HOME);
 /** Shell guard: the real path (symlinks resolved) must stay inside the home folder. */
 const inside = (p: string) => `P=$(realpath -m ${q(p)}); case "$P" in ${HOME}|${HOME}/*) ;; *) echo "outside" >&2; exit 9;; esac;`;
-const cleanName = (n: string) => {
-  const s = String(n ?? "").split(/[\\/]/).pop()!.replace(/[^\w.\- ()\[\]]/g, "_").replace(/^\.+/, "").slice(0, 120);
-  if (!s) throw new Error("Bad file name.");
-  return s;
+/**
+ * Like inside(), but only the PARENT folder is resolved: $P is the entry itself, so
+ * deleting/renaming a symlink acts on the link, not on the file/folder it points to
+ * (realpath on the full path used to delete the target's contents).
+ */
+const insideParent = (r: string) => {
+  const parts = r.split("/");
+  const base = parts.pop() ?? "";
+  const parent = parts.length ? `${HOME}/${parts.join("/")}` : HOME;
+  return `D=$(realpath -m ${q(parent)}); case "$D" in ${HOME}|${HOME}/*) ;; *) echo "outside" >&2; exit 9;; esac; P="$D"/${q(base)};`;
 };
+const cleanName = (n: string) => cleanFileName(n);
 const intIn = (v: unknown, min: number, max: number, what: string) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(what);
@@ -58,24 +70,19 @@ async function putChunk(sb: Sb, dirRel: string, name: string, uploadId: string, 
   if (bytes.length > CHUNK) throw new Error("Upload chunk is too big.");
   if (offset + bytes.length > total) throw new Error("The upload got out of sync. Try again.");
   const tempName = `.${name}.venus-upload-${uploadId}`;
-  const prep = await exec(
-    sb,
-    `${inside(abs(dirRel))} mkdir -p "$P" || exit 3; T="$P"/${q(tempName)}; if [ ${offset} -eq 0 ]; then : > "$T" || exit 3; else S=$(stat -c %s "$T" 2>/dev/null || echo -1); [ "$S" -eq ${offset} ] || exit 7; fi`,
-    10_000,
-  );
-  if (prep.exitCode === 7) throw new Error("The upload got out of sync. Try again.");
+  // Guard first (the folder must really be inside home), then stage the chunk, then the
+  // idempotent append: a chunk re-sent after a network drop is recognised, not doubled.
+  const prep = await exec(sb, `${inside(abs(dirRel))} mkdir -p "$P" || exit 3`, 10_000);
   if (prep.exitCode !== 0) throw new Error("Could not use that folder.");
-  if (bytes.length) {
-    await writeBinary(sb, `${abs(dirRel)}/${tempName}.part`, bytes);
-    const app = await exec(sb, `${inside(abs(dirRel))} T="$P"/${q(tempName)}; cat "$T.part" >> "$T" && rm -f "$T.part" && [ "$(stat -c %s "$T")" -eq ${offset + bytes.length} ]`, 20_000);
-    if (app.exitCode !== 0) throw new Error("Could not save the file in the computer.");
-  }
-  const done = offset + bytes.length >= total;
-  if (done) {
-    const mv = await exec(sb, `${inside(abs(dirRel))} mv -f -- "$P"/${q(tempName)} "$P"/${q(name)}`, 10_000);
-    if (mv.exitCode !== 0) throw new Error("Could not save the file in the computer.");
-  }
-  return { ok: true, name, received: offset + bytes.length, done };
+  await writeBinary(sb, `${abs(dirRel)}/${tempName}.part`, bytes);
+  const app = await exec(
+    sb,
+    uploadChunkScript({ guard: inside(abs(dirRel)), name, tempName, offset, total, chunkLength: bytes.length }),
+    20_000,
+  );
+  if (app.exitCode === 7) throw new Error("The upload got out of sync. Try again.");
+  if (app.exitCode !== 0) throw new Error("Could not save the file in the computer.");
+  return { ok: true, name, received: offset + bytes.length, done: offset + bytes.length >= total };
 }
 
 export async function POST(req: Request) {
@@ -90,7 +97,7 @@ export async function POST(req: Request) {
     if (action === "list") {
       const r = rel(b.path);
       const hide = r ? "" : " ! -name venus-newtab ! -name snap";
-      const out = await exec(sb, `${inside(abs(r))} [ -d "$P" ] || { echo "Folder not found." >&2; exit 3; }; cd "$P" && find . -mindepth 1 -maxdepth 1 ! -name '.*' ! -name node_modules${hide} -printf '%y\\t%f\\t%s\\t%T@\\n' | head -500`, 15_000);
+      const out = await exec(sb, `${inside(abs(r))} [ -d "$P" ] || { echo "Folder not found." >&2; exit 3; }; cd "$P" && find . -mindepth 1 -maxdepth 1 ! -name '.*' ! -name node_modules${hide} -printf '%Y\\t%f\\t%s\\t%T@\\n' | sort -t$'\\t' -k2,2f | head -500`, 15_000);
       if (out.exitCode !== 0) throw new Error(out.stderr.trim() || "Could not open the folder.");
       const items = out.stdout.split("\n").filter(Boolean).map((l) => {
         const [t, name, size, at] = l.split("\t");
@@ -107,7 +114,7 @@ export async function POST(req: Request) {
       const pattern = "*" + query.replace(/[\\*?[\]]/g, "\\$&") + "*";
       const out = await exec(
         sb,
-        `cd ${HOME} && find . -mindepth 1 \\( -name '.*' -o -name node_modules -o -name venus-newtab -o -name snap \\) -prune -o -iname ${q(pattern)} -printf '%y\\t%P\\t%s\\t%T@\\n' 2>/dev/null | head -100`,
+        `cd ${HOME} && find . -mindepth 1 \\( -name '.*' -o -name node_modules -o -name venus-newtab -o -name snap \\) -prune -o -iname ${q(pattern)} -printf '%Y\\t%P\\t%s\\t%T@\\n' 2>/dev/null | sort -t$'\\t' -k2,2f | head -100`,
         20_000,
       );
       const items = out.stdout.split("\n").filter(Boolean).map((l) => {
@@ -130,6 +137,8 @@ export async function POST(req: Request) {
         if (size > MAX_PREVIEW) return NextResponse.json({ kind: "binary", size, mime: mimeFor(name), previewTooBig: true, text: "" });
         const d = await exec(sb, `${inside(abs(r))} base64 -w0 "$P"`, 30_000);
         if (d.exitCode !== 0) throw new Error("File not found.");
+        // The file grew between the size check and the read: do not ship an oversized preview.
+        if (d.stdout.trim().length > Math.ceil(MAX_PREVIEW / 3) * 4) return NextResponse.json({ kind: "binary", size, mime: mimeFor(name), previewTooBig: true, text: "" });
         return NextResponse.json({ kind, size, mime: mimeFor(name), data: d.stdout.trim(), text: "" });
       }
       const out = await exec(sb, `${inside(abs(r))} [ -f "$P" ] || exit 3; if [ ${size} -eq 0 ] || grep -Iq . "$P"; then echo "text"; head -c ${MAX_TEXT} "$P"; else echo "binary"; fi`, 15_000);
@@ -164,10 +173,10 @@ export async function POST(req: Request) {
       const name = cleanName(String(b.name || ""));
       const bytes = Buffer.from(String(b.data || ""), "base64");
       if (bytes.length > MAX_PUT) throw new Error("Files up to 25 MB can be uploaded here.");
-      const m = await exec(sb, `${inside(abs(dir))} mkdir -p "$P"`, 8_000);
-      if (m.exitCode !== 0) throw new Error("Could not use that folder.");
-      await writeBinary(sb, `${abs(dir)}/${name}`, bytes);
-      return NextResponse.json({ ok: true, name });
+      // Same temp-file + rename as chunked upload: writing straight to the destination
+      // followed a symlink there and overwrote whatever it pointed at.
+      const uploadId = "put" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      return NextResponse.json(await putChunk(sb, dir, name, uploadId, 0, bytes.length, bytes));
     }
 
     if (action === "put-chunk") {
@@ -182,11 +191,16 @@ export async function POST(req: Request) {
     if (action === "rename") {
       const r = rel(b.path);
       if (!r) throw new Error("Pick a file or folder.");
+      if (/[\\/]/.test(String(b.name || ""))) throw new Error("Use a name, not a path.");
       const name = cleanName(String(b.name || ""));
       if (name === r.split("/").pop()) return NextResponse.json({ ok: true, name });
       const out = await exec(
         sb,
-        `${inside(abs(r))} SRC="$P"; [ -e "$SRC" ] || { echo "File not found." >&2; exit 3; }; DST="$(dirname "$SRC")"/${q(name)}; Q=$(realpath -m "$DST"); case "$Q" in ${HOME}|${HOME}/*) ;; *) exit 9;; esac; if [ -e "$DST" ] && [ ${b.overwrite ? 1 : 0} -ne 1 ]; then echo "A file with that name already exists." >&2; exit 4; fi; mv -- "$SRC" "$DST"`,
+        // insideParent: renaming a symlink renames the link. A broken symlink still counts
+        // as existing (both as source and as a destination that needs confirmation), and a
+        // confirmed replace really replaces: plain mv onto an existing folder used to move
+        // the file INSIDE that folder under its old name instead of renaming it.
+        `${insideParent(r)} SRC="$P"; { [ -e "$SRC" ] || [ -L "$SRC" ]; } || { echo "File not found." >&2; exit 3; }; DST="$D"/${q(name)}; if { [ -e "$DST" ] || [ -L "$DST" ]; } && [ ${b.overwrite ? 1 : 0} -ne 1 ]; then echo "A file with that name already exists." >&2; exit 4; fi; if [ ${b.overwrite ? 1 : 0} -eq 1 ]; then rm -rf -- "$DST"; fi; mv -- "$SRC" "$DST"`,
         15_000,
       );
       if (out.exitCode === 4) return NextResponse.json({ error: "A file with that name already exists.", exists: true }, { status: 409 });
@@ -197,15 +211,15 @@ export async function POST(req: Request) {
     if (action === "mkdir") {
       const r = rel(b.path);
       if (!r) throw new Error("Give the folder a name.");
-      const m = await exec(sb, `${inside(abs(r))} mkdir -p "$P"`, 8_000);
-      if (m.exitCode !== 0) throw new Error("Could not create the folder.");
+      const m = await exec(sb, `${inside(abs(r))} if [ -e "$P" ] && [ ! -d "$P" ]; then echo "A file with that name already exists." >&2; exit 4; fi; mkdir -p "$P"`, 8_000);
+      if (m.exitCode !== 0) throw new Error(m.stderr.trim() || "Could not create the folder.");
       return NextResponse.json({ ok: true });
     }
 
     if (action === "delete") {
       const r = rel(b.path);
       if (!r) throw new Error("Pick a file or folder.");
-      const m = await exec(sb, `${inside(abs(r))} rm -rf -- "$P"`, 15_000);
+      const m = await exec(sb, `${insideParent(r)} rm -rf -- "$P"`, 15_000);
       if (m.exitCode !== 0) throw new Error("Could not delete it.");
       return NextResponse.json({ ok: true });
     }
@@ -213,7 +227,7 @@ export async function POST(req: Request) {
     if (action === "changes") {
       const recent = await exec(
         sb,
-        `cd ${HOME} && find . -type f -mmin -1440 ! -path '*/.*' ! -path '*/node_modules/*' ! -path './venus-newtab/*' ! -path './snap/*' -printf '%P\\t%s\\t%T@\\n' 2>/dev/null | head -400`,
+        `cd ${HOME} && find . -type f -mmin -1440 ! -path '*/.*' ! -path '*/node_modules/*' ! -path './venus-newtab/*' ! -path './snap/*' -printf '%P\\t%s\\t%T@\\n' 2>/dev/null | sort -t$'\\t' -k3,3nr | head -400`,
         20_000,
       );
       const files = recent.stdout.split("\n").filter(Boolean).map((l) => {
@@ -238,7 +252,8 @@ export async function POST(req: Request) {
       if (!r) throw new Error("Pick a file.");
       const out = await exec(
         sb,
-        `${inside(abs(r))} [ -f "$P" ] || exit 3; D=$(dirname "$P"); T=$(git -C "$D" rev-parse --show-toplevel 2>/dev/null); if [ -n "$T" ]; then X=$(git -C "$T" diff HEAD -- "$P" 2>/dev/null | head -c ${MAX_TEXT}); if [ -n "$X" ]; then echo "diff"; echo "$X"; exit 0; fi; fi; if grep -Iq . "$P"; then echo "text"; head -c ${MAX_TEXT} "$P"; else echo "binary"; fi`,
+        // A deleted file has no [ -f ] but still has a git diff: show that instead of "not found".
+        `${inside(abs(r))} D=$(dirname "$P"); T=$(git -C "$D" rev-parse --show-toplevel 2>/dev/null); if [ -n "$T" ]; then X=$(git -C "$T" diff HEAD -- "$P" 2>/dev/null | head -c ${MAX_TEXT}); if [ -n "$X" ]; then echo "diff"; echo "$X"; exit 0; fi; fi; [ -f "$P" ] || exit 3; if grep -Iq . "$P"; then echo "text"; head -c ${MAX_TEXT} "$P"; else echo "binary"; fi`,
         20_000,
       );
       if (out.exitCode !== 0) throw new Error("File not found.");

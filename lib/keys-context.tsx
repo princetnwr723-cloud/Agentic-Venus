@@ -7,9 +7,11 @@ import { useAuth } from "@/lib/auth-context";
 import type { ProviderId } from "@/lib/providers";
 import { MANAGED_E2B_KEY, isOwnE2bKey } from "@/lib/e2b-key";
 import { useAccess } from "@/lib/billing-client";
+import { loginSiteKey } from "@/lib/login-card-core";
 
-// Both fields are vault placeholders ("vault:cred.site.e"), never the real login.
-export type SavedLogin = { email: string; password: string };
+// Every field is a vault placeholder ("vault:cred.site.e"), never the real login. Only the fields
+// the owner entered on the secure login card exist; once=true means delete after first use.
+export type SavedLogin = { email?: string; username?: string; phone?: string; password?: string; once?: boolean; otp?: string; otpAt?: number };
 
 type KeysState = {
   apiKeys: Partial<Record<ProviderId, string>>;
@@ -18,16 +20,18 @@ type KeysState = {
   pcSandboxId: string | null;
   pcCredentials: Record<string, SavedLogin>;
   loading: boolean;
+  /** The keys document could not be read: apiKeys may be incomplete, do not treat as "no AI". */
+  keysError: boolean;
   saveProviderKey: (provider: ProviderId, key: string) => Promise<void>;
   /** After Sign in with ChatGPT / Disconnect: set (or clear with null) the reference the browser keeps for a provider. */
   setProviderRef: (provider: ProviderId, ref: string | null) => void;
   saveE2bKey: (key: string) => Promise<void>;
   savePcSandboxId: (sandboxId: string | null) => Promise<void>;
-  savePcCredential: (siteKey: string, login: SavedLogin) => Promise<void>;
+  savePcCredential: (siteKey: string, login: Partial<Record<"email" | "username" | "phone" | "password", string>>, once?: boolean) => Promise<void>;
 };
 
 const KeysContext = createContext<KeysState>({
-  apiKeys: {}, e2bKey: null, savedE2bKey: null, pcSandboxId: null, pcCredentials: {}, loading: true,
+  apiKeys: {}, e2bKey: null, savedE2bKey: null, pcSandboxId: null, pcCredentials: {}, loading: true, keysError: false,
   saveProviderKey: async () => {}, setProviderRef: () => {}, saveE2bKey: async () => {}, savePcSandboxId: async () => {}, savePcCredential: async () => {},
 });
 
@@ -51,7 +55,7 @@ const needsMigration = (d?: UserDoc) =>
   Boolean(d && (
     Object.values(d.apiKeys ?? {}).some((v) => v && !isPh(v)) ||
     (d.e2bKey && !isPh(d.e2bKey)) ||
-    Object.values(d.pcCredentials ?? {}).some((c) => c && (!isPh(c.email) || !isPh(c.password)))
+    Object.values(d.pcCredentials ?? {}).some((c) => c && [c.email, c.username, c.phone, c.password].some((v) => v && !isPh(v)))
   ));
 
 async function vault(body: Record<string, unknown>) {
@@ -70,14 +74,15 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
   const [pcSandboxId, setPcSandboxId] = useState<string | null>(null);
   const [pcCredentials, setPcCredentials] = useState<Record<string, SavedLogin>>({});
   const [loading, setLoading] = useState(true);
+  const [keysError, setKeysError] = useState(false);
 
   useEffect(() => {
     if (!user) {
-      setApiKeys({}); setE2bKey(null); setPcSandboxId(null); setPcCredentials({}); setLoading(false);
+      setApiKeys({}); setE2bKey(null); setPcSandboxId(null); setPcCredentials({}); setLoading(false); setKeysError(false);
       return;
     }
     let alive = true;
-    setLoading(true);
+    setLoading(true); setKeysError(false);
     const read = async () => (await getDoc(doc(db, "users", user.uid))).data() as UserDoc | undefined;
     (async () => {
       let d = await read();
@@ -93,7 +98,7 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
       setPcSandboxId(d?.pcSandboxId ?? null);
       setPcCredentials(d?.pcCredentials ?? {});
       setLoading(false);
-    })().catch(() => alive && setLoading(false));
+    })().catch(() => { if (alive) { setKeysError(true); setLoading(false); } });
     return () => { alive = false; };
   }, [user]);
 
@@ -103,13 +108,16 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
   const e2bKey: string | null = desktopLocalKey() ? savedE2bKey : access?.access === "paid" ? MANAGED_E2B_KEY : ownKey;
 
   async function saveProviderKey(provider: ProviderId, key: string) {
-    if (!user) return;
+    if (!user) throw new Error("You are signed out. Sign in again, then save the key.");
+    if (!key.trim()) throw new Error("Paste your API key first.");
+    if (key.trim().length > 512) throw new Error("That is too long for an API key. Paste only the key itself.");
     const d = await vault({ action: "set", name: `provider.${provider}`, value: key });
     setApiKeys((prev) => ({ ...prev, [provider]: d.placeholder as string }));
   }
 
   function setProviderRef(provider: ProviderId, ref: string | null) {
     setApiKeys((prev) => {
+      if ((prev[provider] ?? null) === ref) return prev; // no change, no re-render loop
       const next = { ...prev };
       if (ref) next[provider] = ref; else delete next[provider];
       return next;
@@ -117,7 +125,8 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function saveE2bKey(key: string) {
-    if (!user) return;
+    if (!user) throw new Error("You are signed out. Sign in again, then save the key.");
+    if (!key.trim()) throw new Error("Paste your E2B key first.");
     const d = await vault({ action: "set", name: "e2b", value: key });
     if (!desktopLocalKey()) setE2bKey(d.placeholder as string);
   }
@@ -129,14 +138,19 @@ export function KeysProvider({ children }: { children: React.ReactNode }) {
     await setDoc(doc(db, "users", user.uid), { pcSandboxId: sandboxId }, { merge: true });
   }
 
-  async function savePcCredential(siteKey: string, login: SavedLogin) {
-    if (!user || !siteKey) return;
-    const d = await vault({ action: "saveCredential", site: siteKey, email: login.email, password: login.password });
-    setPcCredentials((prev) => ({ ...prev, [siteKey]: { email: d.email as string, password: d.password as string } }));
+  async function savePcCredential(siteKey: string, login: Partial<Record<"email" | "username" | "phone" | "password", string>>, once = false) {
+    if (!user) throw new Error("You are signed out. Sign in again, then save the login.");
+    // One canonical key however the site was named ("github.com" / "GitHub" -> "githubcom"),
+    // and the new login REPLACES the old one: merging kept a stale field from a previous
+    // (possibly one-time) login and quietly made it permanent.
+    const site = loginSiteKey(siteKey);
+    if (!site) throw new Error("Which site is this login for?");
+    const d = await vault({ action: "saveCredential", site, values: login, once });
+    setPcCredentials((prev) => ({ ...prev, [site]: d as SavedLogin }));
   }
 
   return (
-    <KeysContext.Provider value={{ apiKeys, e2bKey, savedE2bKey, pcSandboxId, pcCredentials, loading, saveProviderKey, setProviderRef, saveE2bKey, savePcSandboxId, savePcCredential }}>
+    <KeysContext.Provider value={{ apiKeys, e2bKey, savedE2bKey, pcSandboxId, pcCredentials, loading, keysError, saveProviderKey, setProviderRef, saveE2bKey, savePcSandboxId, savePcCredential }}>
       {children}
     </KeysContext.Provider>
   );

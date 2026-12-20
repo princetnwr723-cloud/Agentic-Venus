@@ -1,5 +1,6 @@
 // Shared by the agent's checklist (lib/tools/plan.ts), the team runner (lib/team.ts) and the Progress panel.
-// No imports on purpose: it runs in the browser, on the server and inside the tests.
+// Only the pure form-field core is imported (secret redaction): it runs in the browser, on the server and inside the tests.
+import { redactSecretsInText } from "./form-field-core.ts";
 
 export type StepStatus = "pending" | "active" | "done" | "failed" | "skipped";
 
@@ -76,7 +77,7 @@ export const STALE_MS = 20 * 60_000;
 export const KEEP_FINISHED_MS = 30 * 60_000;
 export const PLAN_TTL_MS = 3 * 86_400_000;
 
-const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const clip = (v: unknown, n: number) => redactSecretsInText(String(v ?? "")).replace(/\s+/g, " ").trim().slice(0, n);
 
 /** "failed: login blocked" -> failed, "skipped: not needed" -> skipped, anything else -> done. */
 export function noteStatus(note: string | undefined): "done" | "failed" | "skipped" {

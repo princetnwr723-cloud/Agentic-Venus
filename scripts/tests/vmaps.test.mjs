@@ -133,7 +133,7 @@ test('route: distance, time, readable steps, thinned geometry', async () => {
   assert.equal(r.mode, 'driving');
   assert.equal(r.km, 12.3);
   assert.equal(r.min, 25);
-  assert.ok(r.coords.length <= 100 && r.coords.length > 10);
+  assert.ok(r.coords.length <= 160 && r.coords.length > 10); // geometry thinned to at most 160 points
   assert.deepEqual(r.coords[0], [28.6, 77.2]);
   assert.match(r.steps[0], /^Start on Janpath/);
   assert.ok(r.steps.some((s) => /^Turn left onto Ring Road/.test(s)));
@@ -247,7 +247,7 @@ test('leads block: valid JSON, short enough, cannot break out of its fence', () 
     website: `https://clinic${i}.example.in/`, email: `care${i}@clinic${i}.example.in`, about: 'We do many things for many people in the city. '.repeat(6),
   });
   const f = core.vleadsFence('dentist leads near Jaipur', Array.from({ length: 12 }, (_, i) => long(i)));
-  assert.ok(f.length <= 3800, `fence is ${f.length} characters`);
+  assert.ok(f.length <= 7600, `fence is ${f.length} characters`); // budget in vleadsFence; loop keeps 12000 of a tool answer
   const m = /^```vleads\n([\s\S]*)\n```$/.exec(f);
   assert.ok(m);
   const j = JSON.parse(m[1]);

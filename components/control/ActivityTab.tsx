@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Eye, Send, Square } from "lucide-react";
 import { agentApi, isActiveRun, usd, watchEvents, watchRuns, type RunEvent, type RunView } from "@/lib/agent/client";
 import { ago, btnCls, inputCls } from "./api";
@@ -15,11 +15,19 @@ function RunCard({ uid, r }: { uid: string; r: RunView }) {
   const [msg, setMsg] = useState("");
   useEffect(() => (open ? watchEvents(uid, r.id, setEvents, 40) : undefined), [uid, r.id, open]);
 
-  const act = async (body: Record<string, unknown>, ok?: string) => {
+  const busyRef = useRef(false);
+  const act = async (body: Record<string, unknown>, ok?: string): Promise<boolean> => {
+    if (busyRef.current) return false; // a double-tap must not answer/stop/redirect twice
+    busyRef.current = true;
     setBusy(true); setMsg("");
-    try { const d = await agentApi(uid, { runId: r.id, ...body }); setMsg(ok || (d as { note?: string }).note || ""); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
-    setBusy(false);
+    try { const d = await agentApi(uid, { runId: r.id, ...body }); setMsg(ok || (d as { note?: string }).note || ""); return true; }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); return false; }
+    finally { busyRef.current = false; setBusy(false); }
+  };
+  const redirect = async () => {
+    const t = text.trim();
+    if (!t) return;
+    if (await act({ action: "steer", text: t })) setText(""); // keep the text when it could not be sent
   };
   const active = isActiveRun(r);
   const src = label[r.source ?? "owner"] ?? r.source;
@@ -48,8 +56,8 @@ function RunCard({ uid, r }: { uid: string; r: RunView }) {
           {active && (
             <div className="flex gap-2">
               <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Redirect: tell it what to do instead…" className={inputCls} maxLength={1500}
-                onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) { act({ action: "steer", text: text.trim() }); setText(""); } }} />
-              <button disabled={busy || !text.trim()} onClick={() => { act({ action: "steer", text: text.trim() }); setText(""); }} className={btnCls}><Send size={12} className="mr-1 inline" />Redirect</button>
+                onKeyDown={(e) => { if (e.key === "Enter") void redirect(); }} />
+              <button disabled={busy || !text.trim()} onClick={() => void redirect()} className={btnCls}><Send size={12} className="mr-1 inline" />Redirect</button>
               <button disabled={busy} onClick={() => act({ action: "stop" }, "Stopping…")} className={btnCls}><Square size={12} className="mr-1 inline" />Stop</button>
             </div>
           )}

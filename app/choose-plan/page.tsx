@@ -60,7 +60,9 @@ export default function ChoosePlan() {
 
         <PricingSection
           title="Choose your plan"
-          current={access?.plan ?? null}
+          current={access?.access === "paid" ? access.plan : access ? "free" : null}
+          cancelled={Boolean(access?.cancelled)}
+          loading={!access}
           onFree={home}
           onPaid={(id) => router.push(`/checkout?plan=${id}`)}
           freeLabel="Continue with Free"
@@ -73,7 +75,7 @@ export default function ChoosePlan() {
             </p>
             {paidPlansOpen() && (
               <>
-                <p className="mt-3 text-[12px] leading-relaxed text-muted">Already paid? We look up your purchase by your sign-in email.</p>
+                <p className="mt-3 text-[12px] leading-relaxed text-muted">Already paid? Gumroad purchases switch on automatically once Gumroad confirms them.</p>
                 {note && <p className="mt-2 text-[12px] leading-relaxed text-gold">{note}</p>}
                 <button onClick={checkPurchase} disabled={checking} className="mx-auto mt-2 flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">
                   {checking && <Loader2 size={12} className="animate-spin" />} I already paid, check again

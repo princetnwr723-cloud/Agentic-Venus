@@ -110,7 +110,10 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     }
     if (!sb) {
       await say("create", "🖥️ Creating a new browser…");
-      sandboxId = (await createSandbox(e2bKey, { planId })).sandboxId;
+      // Stable idempotency key for this queued task: if creation succeeds but the reply or
+      // the chat update is lost, the watcher retry returns the same browser, not a second one.
+      const idempotencyKey = ("pc-" + uid + "-" + q.chatId + "-" + q.createdAt).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 200);
+      sandboxId = (await createSandbox(e2bKey, { planId, idempotencyKey })).sandboxId;
       sb = await connect(e2bKey, sandboxId);
       await startCodeSetup(sb).catch(() => {}); // fast core installs while the task is prepared, not after it
       await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now(), pcMachinePlan: planId });

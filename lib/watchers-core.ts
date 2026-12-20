@@ -85,24 +85,41 @@ export function parseDeadline(text: string, now: number, tzOffsetMin = 330): num
   const lp = localParts(now, tzOffsetMin);
   const today = (add: number) => { const x = localParts(now + add * DAY, tzOffsetMin); return endOfLocalDay(x.y, x.m, x.d, tzOffsetMin); };
   let m: RegExpExecArray | null;
-  if ((m = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(t))) { const mo = Number(m[2]) - 1, d = Number(m[3]); if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) return endOfLocalDay(Number(m[1]), mo, d, tzOffsetMin); }
+  const realDay = (y: number, mo: number, d: number) => mo >= 0 && mo < 12 && d >= 1 && d <= new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  if ((m = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(t))) { const mo = Number(m[2]) - 1, d = Number(m[3]); if (realDay(Number(m[1]), mo, d)) return endOfLocalDay(Number(m[1]), mo, d, tzOffsetMin); return null; }
   if ((m = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\b/.exec(t)) || (m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:st|nd|rd|th)?\b/.exec(t))) {
     const dayFirst = /^\d/.test(m[1]);
     const d = Number(dayFirst ? m[1] : m[2]);
     const name = dayFirst ? m[2] : m[1];
     const mo = MONTHS[name] ?? MONTHS[name.slice(0, 3)];
-    if (mo !== undefined && d >= 1 && d <= 31) { let y = lp.y; let ts = endOfLocalDay(y, mo, d, tzOffsetMin); if (ts < now - DAY) ts = endOfLocalDay(++y, mo, d, tzOffsetMin); return ts; }
+    if (mo !== undefined) {
+      // "31 Feb" is not a deadline in March: an impossible day means we did not understand it.
+      // ("29 Feb" is real, just not every year: look ahead to the next leap year.)
+      for (let y = lp.y; y <= lp.y + 4; y++) {
+        if (!realDay(y, mo, d)) continue;
+        const ts = endOfLocalDay(y, mo, d, tzOffsetMin);
+        if (ts >= now - DAY) return ts;
+      }
+      return null;
+    }
   }
   if ((m = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(t))) {
-    const d = Number(m[1]), mo = Number(m[2]) - 1; // day/month (the owner's market writes it that way)
-    if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) { let y = m[3] ? (Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3])) : lp.y; let ts = endOfLocalDay(y, mo, d, tzOffsetMin); if (!m[3] && ts < now - DAY) ts = endOfLocalDay(++y, mo, d, tzOffsetMin); return ts; }
+    let d = Number(m[1]), mo = Number(m[2]) - 1; // day/month by default
+    if (mo >= 12 && d >= 1 && d <= 12) { const swap = d; d = Number(m[2]); mo = swap - 1; } // unambiguous month/day, e.g. 11/20
+    const y0 = m[3] ? (Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3])) : lp.y;
+    for (let y = y0; y <= y0 + (m[3] ? 0 : 4); y++) {
+      if (!realDay(y, mo, d)) continue;
+      const ts = endOfLocalDay(y, mo, d, tzOffsetMin);
+      if (m[3] || ts >= now - DAY) return ts;
+    }
+    return null;
   }
   if (/\b(today|tonight|aaj|eod|end of (the )?day|cob|asap|immediately|right away|abhi)\b/.test(t)) return today(0);
   if (/\b(tomorrow|kal|tmrw|tmr)\b/.test(t)) return today(1);
   if ((m = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)\b/.exec(t))) {
     const wd = WEEKDAYS[m[1]];
-    let add = (wd - lp.wd + 7) % 7; if (add === 0) add = 7;
-    return today(add);
+    // "by Friday" said on a Friday means today (end of day), not a week from now.
+    return today((wd - lp.wd + 7) % 7);
   }
   if (/\bnext week\b/.test(t)) return today(7);
   if (/\bthis week\b|\bend of (the )?week\b|\bis hafte\b/.test(t)) return today(((5 - lp.wd + 7) % 7) || 0);

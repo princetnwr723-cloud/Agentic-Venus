@@ -7,6 +7,7 @@ import { readyApps, allToolkits, composioConfigured, executeTool, isSlug, toolsO
 import { setChatApp } from "@/lib/composio-store";
 import { safeId } from "./catalog";
 import type { Risk, ToolCtx, ToolResult, ToolSpec } from "./types";
+import { redactArgsJson } from "@/lib/form-field-core";
 
 type Conn = Record<string, string>;
 
@@ -90,7 +91,7 @@ async function runOne(app: string, tool: string, args: Record<string, unknown>, 
   if (!info) return fail(`${app} has no tool "${tool}". Use composio.search {"query":"…","app":"${app}"} to find the right name.`);
   const auto = c[`auto:composio:${app}`] === "1";
   if (info.risk === "write" && !approved && (force || !auto)) {
-    return need(`${app} · ${info.name} (${tool})\n${JSON.stringify(args).slice(0, 500)}`, "write");
+    return need(`${app} · ${info.name} (${tool})\n${redactArgsJson(args).slice(0, 500)}`, "write");
   }
   const r = await executeTool(ctx.uid, app, tool, args);
   return { ok: r.ok, text: r.text, risk: info.risk };

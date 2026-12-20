@@ -6,6 +6,7 @@ import { chromium as pw, type Page, type Route } from "playwright-core";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isPrivateAddress, normalizePublicHttpUrl } from "@/lib/browser-url-safety.mjs";
+import { checkFill, classifyField, loginSignature, nextLoginGuard, validationErrorIn, type FieldInfo, type LoginGuardState } from "@/lib/form-field-core";
 
 export type BrowserStorageState = {
   cookies: any[];
@@ -18,20 +19,22 @@ export type BrowserSession = {
   /** Full Playwright storage state. Kept server-side when profile persistence is enabled. */
   storageState?: BrowserStorageState;
   savedAt?: number;
+  /** Login loop guard: same screen + same error failing again and again stops and asks the user. */
+  loginGuard?: LoginGuardState;
 };
 type Target = { label: string; tag?: string; nth?: number };
 export type BrowserOp =
   | { op: "click"; id: number }
   | { op: "type"; id: number; text: string }
-  | { op: "secret"; id: number; field: "email" | "password" }
+  | { op: "secret"; id: number; field: "email" | "username" | "phone" | "password" | "otp" }
   | ({ op: "click_label" } & Target)
   | ({ op: "type_label"; text: string } & Target)
-  | ({ op: "secret_label"; field: "email" | "password" } & Target)
+  | ({ op: "secret_label"; field: "email" | "username" | "phone" | "password" | "otp" } & Target)
   | { op: "press"; key: string }
   | { op: "scroll"; dir?: "up" | "down" }
   | { op: "wait"; ms?: number };
 
-type Item = { id: number; tag: string; type: string; label: string; href: string; value: string };
+type Item = { id: number; tag: string; type: string; label: string; href: string; value: string; field: FieldInfo };
 
 const UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -63,7 +66,7 @@ async function tagAll(page: Page): Promise<{ text: string; items: Item[] }> {
   const items: Item[] = await page.evaluate(() => {
     document.querySelectorAll("[data-av]").forEach((e) => e.removeAttribute("data-av"));
     const sel = 'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[onclick]';
-    const out: Array<{ id: number; tag: string; type: string; label: string; href: string; value: string }> = [];
+    const out: Array<{ id: number; tag: string; type: string; label: string; href: string; value: string; field: Record<string, string> }> = [];
     let n = 0;
     for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
       if (n >= 70) break;
@@ -78,22 +81,37 @@ async function tagAll(page: Page): Promise<{ text: string; items: Item[] }> {
         el.getAttribute("title") || el.getAttribute("name") || ""
       ).replace(/\s+/g, " ").trim().slice(0, 70);
       const value = type === "password" || !("value" in el) ? "" : String((el as HTMLInputElement).value).slice(0, 40);
-      out.push({ id: n, tag: tagName, type, label, href: tagName === "a" ? (el.getAttribute("href") || "").slice(0, 80) : "", value });
+      // every signal the page gives about what this field wants (label text, placeholder,
+      // autocomplete, name, id) — the fill guard reads these before anything is typed
+      const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => document.getElementById(i)?.innerText || "").join(" ");
+      const labelEl = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : el.closest("label");
+      const field = {
+        type, label: (labelEl?.textContent || labelledBy || "").replace(/\s+/g, " ").trim().slice(0, 70),
+        placeholder: (el as HTMLInputElement).placeholder || "", autocomplete: el.getAttribute("autocomplete") || "",
+        name: el.getAttribute("name") || "", id: el.id || "", ariaLabel: el.getAttribute("aria-label") || "",
+      };
+      out.push({ id: n, tag: tagName, type, label, href: tagName === "a" ? (el.getAttribute("href") || "").slice(0, 80) : "", value, field });
       n++;
     }
     return out;
   });
   const text = items
-    .map((i) => `[${i.id}] ${i.tag}${i.type ? `(${i.type})` : ""} "${i.label}"${i.value ? ` value="${i.value}"` : ""}${i.href ? ` -> ${i.href}` : ""}`)
+    .map((i) => {
+      const kind = i.tag === "input" || i.tag === "textarea" ? classifyField(i.field) : "other";
+      return `[${i.id}] ${i.tag}${i.type ? `(${i.type})` : ""}${kind !== "other" ? ` wants=${kind}` : ""} "${i.label}"${i.value ? ` value="${i.value}"` : ""}${i.href ? ` -> ${i.href}` : ""}`;
+    })
     .join("\n");
   return { text, items };
 }
 
-async function snapshot(page: Page, log: string[]): Promise<string> {
+async function snapshot(page: Page, log: string[], guardNote = ""): Promise<string> {
   const { text: elements } = await tagAll(page);
   const text = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
   const title = await page.title().catch(() => "");
+  const formError = validationErrorIn(text);
   return [
+    guardNote,
+    formError ? `FORM ERROR (the site refused — read this, do NOT repeat the same value): ${formError}` : "",
     log.length ? `ACTIONS:\n${log.join("\n")}\n` : "",
     `URL: ${page.url()}`,
     `TITLE: ${title}`,
@@ -120,7 +138,7 @@ export async function runBrowser(input: {
   session?: BrowserSession | null;
   url?: string;
   ops?: BrowserOp[];
-  creds?: { email?: string; password?: string };
+  creds?: Partial<Record<"email" | "username" | "phone" | "password" | "otp", string>>;
 }): Promise<{ snapshot: string; session: BrowserSession }> {
   const target = input.url ? normalizeUrl(input.url) : input.session?.url;
   if (!target) throw new Error("No page is open yet — give a url.");
@@ -164,12 +182,18 @@ export async function runBrowser(input: {
           if (page.url() !== before) { log.push("page changed — remaining actions skipped, look at the new page below"); break; }
         } else if (op.op === "type" || op.op === "type_label") {
           const id = op.op === "type" ? op.id : resolveLabel(items, op);
+          const item = items.find((i) => i.id === id);
+          const chk = item ? checkFill(item.field, String(op.text ?? ""), "text") : { ok: true as const };
+          if (!chk.ok) { log.push(`BLOCKED type: ${chk.reason} ${chk.ask}`); break; }
           await el(page, id).fill(String(op.text ?? ""), { timeout: 6000 });
           log.push(op.op === "type" ? `typed into [${id}]` : `typed into "${op.label}"`);
         } else if (op.op === "secret" || op.op === "secret_label") {
-          const v = op.field === "password" ? input.creds?.password : input.creds?.email;
+          const v = input.creds?.[op.field];
           if (!v) throw new Error(`no saved ${op.field} — use need_login first`);
           const id = op.op === "secret" ? op.id : resolveLabel(items, op);
+          const item = items.find((i) => i.id === id);
+          const chk = item ? checkFill(item.field, v, op.field) : { ok: true as const };
+          if (!chk.ok) { log.push(`BLOCKED secret ${op.field}: ${chk.reason} ${chk.ask}`); break; }
           await el(page, id).fill(v, { timeout: 6000 });
           log.push(`filled ${op.field} (hidden)`);
         } else if (op.op === "press") {
@@ -191,7 +215,13 @@ export async function runBrowser(input: {
       }
     }
 
-    const snap = await snapshot(page, log);
+    const bodyText = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
+    const formError = validationErrorIn(bodyText);
+    const guard = nextLoginGuard(input.session?.loginGuard, loginSignature(page.url(), formError), Boolean(formError));
+    const guardNote = guard.stop
+      ? "LOGIN LOOP GUARD: this same login screen has refused 3 times. STOP retrying. Ask the user with ask_user / need_login for the correct username or password (private card), or hand over with Take control. Do not type the same value again."
+      : "";
+    const snap = await snapshot(page, log, guardNote);
     const storageState = await ctx.storageState();
     const cookies = storageState.cookies ?? (await ctx.cookies());
     return {
@@ -204,6 +234,7 @@ export async function runBrowser(input: {
           origins: storageState.origins ?? [],
         },
         savedAt: Date.now(),
+        loginGuard: guard.state,
       },
     };
   } finally {

@@ -3,6 +3,9 @@
 // This is used by the browser's own toolbar only; the terminal has no access to it (lib/pc-guard.ts).
 import { connect, exec, performAction } from "@/lib/e2b-server";
 import { NEWTAB_URL } from "@/lib/browser-newtab";
+import { addressFromInput } from "@/lib/cloud-browser-core";
+
+export { addressFromInput };
 
 type Sb = Awaited<ReturnType<typeof connect>>;
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
@@ -12,19 +15,6 @@ export type PcTab = { id: string; title: string; url: string };
 
 const ID = /^[A-Za-z0-9]{8,64}$/;
 export const isTabId = (s: string) => ID.test(s);
-
-/** What a person typed in the address bar → a safe address. Words become a web search. */
-export function addressFromInput(input: string): string {
-  const raw = String(input ?? "").trim().slice(0, 2000);
-  if (!raw) throw new Error("Type an address or a search.");
-  if (/^about:blank$/i.test(raw)) return raw;
-  if (/^https?:\/\//i.test(raw)) return raw;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z0-9.-]+:\d+(\/|$)/i.test(raw)) throw new Error("Only http and https addresses can be opened.");
-  const looksLikeHost = !/\s/.test(raw) && (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#].*)?$/i.test(raw) || /^localhost(:\d+)?([/?#].*)?$/i.test(raw));
-  // addresses on this computer itself (a dev server) are plain http
-  if (looksLikeHost) return (/^(localhost|127\.|10\.|192\.168\.|0\.0\.0\.0)/i.test(raw) ? "http://" : "https://") + raw;
-  return "https://www.google.com/search?q=" + encodeURIComponent(raw);
-}
 
 export async function listTabs(sb: Sb): Promise<{ tabs: PcTab[]; down: boolean }> {
   const r = await exec(sb, "curl -fsS -m 4 http://127.0.0.1:9222/json/list", 10_000).catch(() => null);
@@ -53,15 +43,27 @@ export async function newTab(sb: Sb, url?: string): Promise<string> {
 
 export async function activateTab(sb: Sb, id: string): Promise<void> {
   if (!isTabId(id)) throw new Error("Bad tab.");
-  await exec(sb, `curl -fsS -m 4 http://127.0.0.1:9222/json/activate/${id}`, 8_000);
+  const r = await exec(sb, `curl -fsS -m 4 http://127.0.0.1:9222/json/activate/${id}`, 8_000);
+  if (r.exitCode !== 0) throw new Error("That tab was closed.");
 }
 
-/** Closing the last tab would close the whole browser window, so a fresh tab is opened first. */
-export async function closeTab(sb: Sb, id: string): Promise<void> {
-  if (!isTabId(id)) throw new Error("Bad tab.");
-  const { tabs } = await listTabs(sb);
-  if (tabs.length <= 1) await newTab(sb);
-  await exec(sb, `curl -fsS -m 4 http://127.0.0.1:9222/json/close/${id}`, 8_000);
+// Closes for one computer are serialised: two closes racing when two tabs are open both
+// saw "2 tabs", both closed, and Chrome's window shut with every tab in it (the watchdog
+// then relaunched a blank new-tab page; the session was lost).
+const closeChains = new Map<string, Promise<unknown>>();
+export function closeTab(sb: Sb, id: string): Promise<void> {
+  const key = String((sb as unknown as { sandboxId?: string }).sandboxId ?? "one");
+  const run = async () => {
+    if (!isTabId(id)) throw new Error("Bad tab.");
+    const { tabs } = await listTabs(sb);
+    if (!tabs.some((t) => t.id === id)) return; // already closed: nothing to do
+    if (tabs.length <= 1) await newTab(sb); // closing the last tab would close the window
+    const r = await exec(sb, `curl -fsS -m 4 http://127.0.0.1:9222/json/close/${id}`, 8_000);
+    if (r.exitCode !== 0) throw new Error("That tab was already closed.");
+  };
+  const next = (closeChains.get(key) ?? Promise.resolve()).then(run, run);
+  closeChains.set(key, next.catch(() => {}));
+  return next;
 }
 
 // A tiny DevTools client that runs inside the computer (Node 22 has WebSocket built in).
@@ -101,7 +103,9 @@ ws.onmessage = (e) => {
 async function cdp(sb: Sb, id: string, calls: Array<[string, unknown?]>): Promise<boolean> {
   if (!isTabId(id)) throw new Error("Bad tab.");
   const b64 = Buffer.from(CDP_JS, "utf8").toString("base64");
-  const r = await exec(sb, `echo ${b64} | base64 -d > /tmp/venus-cdp.mjs && node /tmp/venus-cdp.mjs ${id} ${q(JSON.stringify(calls))}`, 20_000).catch(() => null);
+  // Unique temp file: overlapping go/back/reload calls used to truncate the shared
+  // /tmp/venus-cdp.mjs while the other copy was starting node on it.
+  const r = await exec(sb, `F=$(mktemp /tmp/venus-cdp.XXXXXX.mjs) && echo ${b64} | base64 -d > "$F" && node "$F" ${id} ${q(JSON.stringify(calls))}; C=$?; rm -f "$F"; exit $C`, 20_000).catch(() => null);
   if (!r) return false;
   try {
     const line = r.stdout.trim().split("\n").pop() || "{}";
@@ -112,8 +116,11 @@ async function cdp(sb: Sb, id: string, calls: Array<[string, unknown?]>): Promis
 export async function goTo(apiKey: string, sandboxId: string, id: string, input: string): Promise<string> {
   const url = addressFromInput(input);
   const sb = await connect(apiKey, sandboxId);
-  await activateTab(sb, id).catch(() => null);
+  // If the tab is gone (closed by the agent or in another window), say so. The old code
+  // fell through to typing into whatever tab happened to be active and navigated THAT.
+  await activateTab(sb, id);
   if (await cdp(sb, id, [["Page.navigate", { url }]])) return url;
+  await activateTab(sb, id);
   // No DevTools client in this computer: type it into the address bar the old way.
   await performAction(apiKey, sandboxId, { type: "key", keys: "ctrl+l" });
   await sleep(250);
@@ -124,9 +131,10 @@ export async function goTo(apiKey: string, sandboxId: string, id: string, input:
 
 export async function navigate(apiKey: string, sandboxId: string, id: string, what: "back" | "forward" | "reload"): Promise<void> {
   const sb = await connect(apiKey, sandboxId);
-  await activateTab(sb, id).catch(() => null);
+  await activateTab(sb, id); // gone tab: error, never reload/go-back on a different tab
   const calls: Array<[string, unknown?]> = what === "reload" ? [["Page.reload", {}]] : [["history", what === "back" ? -1 : 1]];
   if (await cdp(sb, id, calls)) return;
+  await activateTab(sb, id);
   await performAction(apiKey, sandboxId, { type: "key", keys: what === "back" ? "alt+Left" : what === "forward" ? "alt+Right" : "F5" });
 }
 
