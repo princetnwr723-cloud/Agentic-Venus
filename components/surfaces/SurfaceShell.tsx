@@ -54,6 +54,23 @@ export default function SurfaceShell({ title, sub, children, action }: {
   const path = usePathname();
   useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
 
+  const embedded = path.startsWith("/dashboard");
+  if (embedded) {
+    return (
+      <div className="h-full overflow-y-auto bg-bg text-ink">
+        <div className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{sub}</p>
+            </div>
+            {action}
+          </div>
+          {!user ? <Loading /> : children}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-bg text-ink">
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-50"

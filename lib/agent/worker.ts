@@ -91,9 +91,11 @@ async function giveUp(uid: string, runId: string, code: string, message: string)
 export function kick(uid: string, runId: string, chatId: string, origin: string): void {
   let token: string;
   try { token = signJob(uid, chatId, runId, 2 * 3600_000); }
-  catch (e) {
-    const why = e instanceof Error ? e.message : "no job token";
-    void giveUp(uid, runId, "config", `The background agent could not start (${why}). Set ROUTINE_RUNNER_SECRET (32+ characters) in Vercel -> Settings -> Environment Variables and redeploy.`);
+  catch {
+    // No server secret at all to sign with: ordinary chat must still work.
+    // Run this slice directly in this function instead of stopping with a
+    // technical error. If it needs more slices, the queue + open chat wake it.
+    runAfter(runSlice(uid, runId, { origin }).catch(() => {}));
     return;
   }
   if (!canKickDirect()) {
@@ -108,7 +110,9 @@ export function kick(uid: string, runId: string, chatId: string, origin: string)
       .then(async (r) => {
         // 5xx / time-outs are normal for a long slice: the scheduler and the open chat wake the run again. A 4xx means the step can never start.
         if (r.ok || r.status >= 500) return;
-        await giveUp(uid, runId, "step_refused", `The server refused to start the next step (HTTP ${r.status}). Check that ROUTINE_RUNNER_SECRET is set, that Vercel Deployment Protection is off for /api/agent/step, and that NEXT_PUBLIC_APP_URL is your real site address.`);
+        // Never show env-var instructions in chat. Try once directly, then a plain English note.
+        const direct = await runSlice(uid, runId, { origin }).catch(() => null);
+        if (!direct) await giveUp(uid, runId, "step_refused", "I could not start this task just now. Please send your message again in a moment.");
       }),
   );
 }

@@ -26,6 +26,7 @@ import { byRecent, lastActivity, type Chat } from "@/lib/chats";
 import { PRESET_AGENTS } from "@/lib/bots";
 import { avatarFor, setActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import { closeDrawer, openDrawer, useDashFlag, useDrawer, useSidebarHidden } from "@/lib/mobile-ui";
+import { setWorkspaceView, useWorkspaceView, type WorkspaceView } from "@/lib/workspace-view";
 import InboxPanel from "@/components/dashboard/InboxPanel";
 import ArtifactsHub from "@/components/artifacts/ArtifactsHub";
 import type { SettingsSection } from "@/components/dashboard/SettingsModal";
@@ -199,10 +200,14 @@ export default function Sidebar({
     return () => window.removeEventListener("keydown", on);
   }, [moreOpen, profileMenu]);
 
+  const view = useWorkspaceView();
   const navigate = (href: string) => {
     closeMenus();
     closeDrawer();
-    if (href !== pathname) router.push(href);
+    // Side buttons swap the right side of THIS workspace; no new page/tab,
+    // and the chat stays mounted underneath exactly as it was left.
+    const key = href.replace("/", "") || "chat";
+    setWorkspaceView(key === "dashboard" ? "chat" : (key as WorkspaceView));
   };
 
   // Venus Dive is PC-only: inside the desktop app the bridge opens the
@@ -225,7 +230,7 @@ export default function Sidebar({
   };
 
   const railItems = RAIL_ITEMS.filter((i) => i.key === "chat" || pins.includes(i.key));
-  const isOn = (item: RailItem) => pathname === item.href || pathname.startsWith(`${item.href}/`);
+  const isOn = (item: RailItem) => view === item.key;
 
   // big tiles on top: Main + the first coworkers; the open coworker always
   // gets a tile so the chosen card is visible even when it is further down
@@ -418,7 +423,7 @@ export default function Sidebar({
             {/* big buddy tiles: Main + the first coworkers */}
             {!needle && (
               <div className="vs-tiles" role="list" aria-label="Main and first coworkers">
-                <button type="button" onClick={go(onMainChat)} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""}`} title="Main — your personal agent">
+                <button type="button" onClick={go(() => { setWorkspaceView("chat"); onMainChat(); })} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""}`} title="Main — your personal agent">
                   <span className="vs-tile-buddy">
                     <BotAvatar color={avatarFor(mainChat?.id, mainChat?.agentColor ?? "bd.cw-orb:#7c6cff")} size={48} working={busy && isMain} animate={isMain ? true : "hover"} />
                     {inboxCount > 0 && !isMain && <i className="vs-tile-dot" />}
@@ -430,7 +435,7 @@ export default function Sidebar({
                   const live = busy && active;
                   const unread = !live && inbox.unread(chat.id);
                   return (
-                    <button key={chat.id} type="button" onClick={() => { onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""}`} title={chat.agentName}>
+                    <button key={chat.id} type="button" onClick={() => { setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""}`} title={chat.agentName}>
                       <span className="vs-tile-buddy">
                         <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={48} working={live} animate={active ? true : "hover"} />
                         {(live || unread) && <i className={`vs-tile-dot ${live ? "live" : ""}`} />}
@@ -472,7 +477,7 @@ export default function Sidebar({
                 const unread = !live && inbox.unread(chat.id);
                 return (
                   <div key={chat.id} className="group relative">
-                    <button type="button" onClick={() => { onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""}`}>
+                    <button type="button" onClick={() => { setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""}`}>
                       <span className="vs-buddy"><BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={40} working={live} animate={active ? true : "hover"} /></span>
                       <span className="vs-chat-text">
                         <span className="vs-chat-name" title={chat.agentName}>{chat.agentName}</span>
@@ -579,10 +584,10 @@ export default function Sidebar({
         onClose={() => setInboxOpen(false)}
         items={inbox.items}
         brief={brief}
-        onOpenChat={(id) => { inbox.mark([id]); setInboxOpen(false); onSelect(id); }}
+        onOpenChat={(id) => { inbox.mark([id]); setInboxOpen(false); setWorkspaceView("chat"); onSelect(id); }}
         onMarkAll={inbox.markAll}
       />
-      <ArtifactsHub open={hubOpen} onClose={() => setHubOpen(false)} chats={chats} onOpenChat={onSelect} />
+      <ArtifactsHub open={hubOpen} onClose={() => setHubOpen(false)} chats={chats} onOpenChat={(id) => { setWorkspaceView("chat"); onSelect(id); }} />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
+import { jobTokenReady } from "@/lib/job-token-core";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -28,7 +29,7 @@ export async function GET() {
 
   const has = (...k: string[]) => k.every((x) => Boolean(env[x]));
   checks.push({ id: "auth", label: "Sign-in", ok: has("FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"), note: "Server sign-in check" });
-  checks.push({ id: "runner", label: "Background agent", ok: (env.ROUTINE_RUNNER_SECRET ?? "").length >= 32, note: "Background runs and schedules" });
+  checks.push({ id: "runner", label: "Background agent", ok: jobTokenReady(), note: "Background runs" });
   checks.push({ id: "monitoring", label: "Error alerts", ok: Boolean(env.SENTRY_DSN || env.NEXT_PUBLIC_SENTRY_DSN || env.ALERT_WEBHOOK_URL), note: "Sentry or alert webhook set" });
   checks.push({ id: "payments", label: "Agent payments", ok: (env.VENUS_PAYMENTS_MODE ?? "beta") !== "off", note: `Mode: ${(env.VENUS_PAYMENTS_MODE ?? "beta").toLowerCase() === "on" ? "on" : (env.VENUS_PAYMENTS_MODE ?? "beta").toLowerCase() === "off" ? "off" : "beta (every payment needs your approval)"}` });
 

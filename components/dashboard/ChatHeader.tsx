@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Bell, ChevronDown, Clock, Globe, KeyRound, Layers, Map, Plug, Sparkles, Users } from "lucide-react";
+import { Activity, Bell, Clock, Globe, KeyRound, Layers, Map, Plug, Sparkles, Users } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
@@ -114,7 +114,6 @@ export default function ChatHeader({
             </span>
             <span className="vw-island-name" title={name}>{name}</span>
             {working && <span className="vw-island-dot" role="status" aria-label="Working" />}
-            <ChevronDown size={15} className="vw-island-chev" aria-hidden="true" />
           </button>
           <div className="vw-actions">
             {headerKeys.map((k) => defs.find((d) => d.key === k)).filter((d): d is Def => Boolean(d)).map((d) => (

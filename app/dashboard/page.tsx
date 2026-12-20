@@ -52,7 +52,17 @@ import Sidebar from "@/components/dashboard/Sidebar";
 import LoadingScreen from "../loading";
 import ChatThread from "@/components/dashboard/ChatThread";
 import ChatHeader from "@/components/dashboard/ChatHeader";
-import { closeDrawer, useDrawer } from "@/lib/mobile-ui";
+import { closeDrawer, openDrawer, useDrawer } from "@/lib/mobile-ui";
+import { setWorkspaceView, useWorkspaceView } from "@/lib/workspace-view";
+import dynamic from "next/dynamic";
+// Side surfaces live INSIDE the workspace: the rail swaps the right side,
+// the chat stays mounted underneath exactly as it was left.
+const HomeView = dynamic(() => import("@/components/surfaces/views/HomeView"), { ssr: false });
+const LibraryView = dynamic(() => import("@/components/surfaces/views/LibraryView"), { ssr: false });
+const PlanningView = dynamic(() => import("@/components/surfaces/views/PlanningView"), { ssr: false });
+const WorkflowsView = dynamic(() => import("@/components/surfaces/views/WorkflowsView"), { ssr: false });
+const UsageView = dynamic(() => import("@/components/surfaces/views/UsageView"), { ssr: false });
+const MarketplaceHub = dynamic(() => import("@/components/marketplace/MarketplaceHub"), { ssr: false });
 import ChatComposer, { type Mentionable } from "@/components/dashboard/ChatComposer";
 import NewChatScreen from "@/components/dashboard/NewChatScreen";
 import RunBar from "@/components/dashboard/RunBar";
@@ -126,6 +136,12 @@ export default function DashboardPage() {
   const { apiKeys, e2bKey, pcCredentials, savePcCredential, loading: keysLoading } = useKeys();
   const router = useRouter();
   const drawerOpen = useDrawer();
+  const workspaceView = useWorkspaceView();
+  useEffect(() => {
+    const on = (e: Event) => { const id = (e as CustomEvent<string>).detail; if (id) setActiveId(id); };
+    window.addEventListener("venus:open-chat", on);
+    return () => window.removeEventListener("venus:open-chat", on);
+  }, []);
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [customAgents, setCustomAgents] = useState<CustomAgent[]>([]);
@@ -1969,8 +1985,17 @@ export default function DashboardPage() {
       <Sidebar loading={!chatsLoaded} chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
 
       <div className="vs-stage flex min-w-0 flex-1" data-open={drawerOpen ? "true" : "false"}
-        onClickCapture={(e) => { if (drawerOpen) { e.preventDefault(); e.stopPropagation(); closeDrawer(); } }}>
-        <div className={`relative flex min-w-0 flex-1 flex-col ${drawerOpen ? "pointer-events-none" : ""}`}>
+        onClickCapture={(e) => {
+          if (drawerOpen) { e.preventDefault(); e.stopPropagation(); closeDrawer(); return; }
+          // links inside embedded surfaces stay in the workspace too
+          const a = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+          const href = a?.getAttribute("href") ?? "";
+          const m = href.match(/^\/(home|library|planning|workflows|marketplace|usage)(\?|$)/);
+          if (m) { e.preventDefault(); e.stopPropagation(); setWorkspaceView(m[1] as typeof workspaceView); }
+          else if (href === "/dashboard") { e.preventDefault(); e.stopPropagation(); setWorkspaceView("chat"); }
+        }}
+        >
+        <div className={`relative flex min-w-0 flex-1 flex-col ${drawerOpen ? "pointer-events-none" : ""} ${workspaceView !== "chat" ? "hidden" : ""}`}>
           {activeChat && (
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor}
@@ -2115,6 +2140,17 @@ export default function DashboardPage() {
             onRunTask={handleRunPcTask} onStop={() => handleStop(activeChat.id)} onRedirect={(t) => void handleRedirectPcTask(t)} onReply={(r) => handleReply(activeChat.id, r)}
             onToggleFullscreen={() => setPcFullscreen((v) => !v)}
           />
+        )}
+        {workspaceView !== "chat" && (
+          <div className="relative min-w-0 flex-1 overflow-hidden">
+            <button type="button" onClick={openDrawer} aria-label="Open menu" className="absolute left-3 top-3 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-line bg-panel text-ink md:hidden">=</button>
+            {workspaceView === "home" && <HomeView />}
+            {workspaceView === "library" && <LibraryView />}
+            {workspaceView === "planning" && <PlanningView />}
+            {workspaceView === "workflows" && <WorkflowsView />}
+            {workspaceView === "usage" && <UsageView />}
+            {workspaceView === "marketplace" && <div className="h-full overflow-y-auto"><MarketplaceHub /></div>}
+          </div>
         )}
       </div>
 

@@ -16,7 +16,7 @@ test('main chat: sidebar tab opens a real chat and every message gets the contex
   assert.match(page, /main: true/);
   assert.match(page, /mainChatContext\(chatsRef\.current, chat\.id\)/);
   const sidebar = read('components/dashboard/Sidebar.tsx');
-  assert.match(sidebar, /onClick=\{go\(onMainChat\)\}/);
+  assert.match(sidebar, /setWorkspaceView\("chat"\); onMainChat\(\)/);
   assert.doesNotMatch(sidebar, /requestFullscreen/);
 });
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { setWorkspaceView } from "@/lib/workspace-view";
 import { ArrowLeft, Bot, Check, Flag, Github, Plug, Plus, Search, ShieldCheck, Sparkles, Trash2, X, Zap } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { gradientArt } from "@/lib/gradient-art";
@@ -146,7 +147,7 @@ export default function MarketplaceHub() {
         await api(user.uid, { action: "install", id: l.id, chatId: made.id });
         say(l.agent?.requires?.length ? `${l.name} is added. It starts once you connect: ${l.agent.requires.map(connectorLabel).join(", ")}.` : `${l.name} is ready. Opening your agents…`);
         setOpen(null);
-        window.setTimeout(() => router.push("/dashboard"), 1400);
+        window.setTimeout(() => { if (window.location.pathname.startsWith("/dashboard")) setWorkspaceView("chat"); else router.push("/dashboard"); }, 1400);
         return;
       }
       const chatId = await ensureChat();
@@ -183,7 +184,7 @@ export default function MarketplaceHub() {
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-bg/60 to-bg" />
         <div className="relative mx-auto max-w-6xl px-4 pb-4 pt-6 sm:px-6">
           <div className="flex items-center justify-between gap-3">
-            <button onClick={() => router.push(user ? "/dashboard" : "/")} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> {user ? "Dashboard" : "Home"}</button>
+            <button onClick={() => { if (user && window.location.pathname.startsWith("/dashboard")) setWorkspaceView("chat"); else router.push(user ? "/dashboard" : "/"); }} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> {user ? "Dashboard" : "Home"}</button>
             <div className="flex gap-2">
               <button onClick={() => setImp(true)} className={`${btnGhost} flex items-center gap-1.5 rounded-full`}><Github size={14} /> Import skills</button>
               <button onClick={() => (user ? setShare(true) : router.push("/"))} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><Plus size={14} /> Share yours</button>
