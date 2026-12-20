@@ -9,6 +9,7 @@ import { FILE_TOOLS } from "./files";
 import { BOT_TOOLS } from "./bots";
 import type { ToolCtx } from "./types";
 import type { Def } from "./plugins";
+import { bookingGoal, callSetupCard, type CallReadiness } from "@/lib/weak-spots-core";
 
 const s = (v: unknown, n = 2000) => String(v ?? "").trim().slice(0, n);
 const reqOf = (ctx?: ToolCtx) => (ctx?.baseUrl ? new Request(ctx.baseUrl) : undefined);
@@ -48,6 +49,17 @@ async function statusText(uid: string): Promise<string> {
   return lines.join("\n");
 }
 
+async function callReadiness(uid: string): Promise<CallReadiness> {
+  const [st, sec] = await Promise.all([getTele(uid), getResolvedVoiceSecrets(uid)]);
+  return {
+    providerConnected: Boolean(sec.twilioSid && sec.twilioToken),
+    fromNumber: st.fromNumber || "",
+    ownerNumber: st.ownerNumber || "",
+    voiceChosen: Boolean(st.voiceChosen),
+  };
+}
+const callReady = (r: CallReadiness) => r.providerConnected && Boolean(r.fromNumber);
+
 async function ownerNumber(uid: string): Promise<string> {
   const n = (await getTele(uid)).ownerNumber;
   if (!n) throw new Error("The owner's number is not saved yet. Ask the owner for their number and save it with voice.settings (owner_number).");
@@ -60,7 +72,9 @@ const CALL_TOOLS: Def[] = [
     description: "START HERE whenever the owner talks about phone calls, calling setup, call limits, balance or numbers. Shows the connected phone company, account details, balance and limits, numbers, owner number and voice, and tells you the next setup step to ask the owner.",
     run: async (_a, _cred, ctx) => {
       if (!ctx) throw new Error("Not available here.");
-      return statusText(ctx.uid);
+      const r = await callReadiness(ctx.uid);
+      return (await statusText(ctx.uid)) + (callReady(r) ? "" : `\n\n${callSetupCard(r)}\nShow this setup card to the owner as it is. Do not claim a call was made.`);
+
     },
   },
   {
@@ -170,6 +184,8 @@ const CALL_TOOLS: Def[] = [
     description: "Make a real PHONE CALL with your own voice to a person (client, lead, vendor), from this agent's number. The user approves every call first. You talk to them live; when the call ends, a summary and the follow-up tasks are posted in this chat.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Calls can only be started from a chat.");
+      const ready = await callReadiness(ctx.uid);
+      if (!callReady(ready)) return `${callSetupCard(ready)}\n\nNo call was made. Show this setup card to the owner as it is, then help them connect a provider (voice.connect).`;
       const to = /^(|me|my number|myself|owner|my phone|mujhe|mera number|mere number pe)$/i.test(s(a.to, 40)) ? await ownerNumber(ctx.uid) : s(a.to, 20);
       const r = await placeOutboundCall(ctx.uid, { to, goal: s(a.goal), context: s(a.context, 3000), chatId: ctx.chatId, approved: true });
       return `Call started to ${r.to} (id ${r.id}, status ${r.status}). The conversation happens live; the summary will be posted in this chat when it ends.`;
@@ -183,6 +199,22 @@ const CALL_TOOLS: Def[] = [
       const to = await ownerNumber(ctx.uid);
       const r = await placeOutboundCall(ctx.uid, { to, goal: `Report to your owner (they asked you to call them): ${s(a.goal)}`, context: s(a.context, 3000), chatId: ctx.chatId, approved: true });
       return `Calling the owner on ${r.to} now (id ${r.id}). The summary will be posted in this chat when the call ends.`;
+    },
+  },
+  {
+    name: "voice.book", risk: "write",
+    params: "to:+E164 number of the business, what:string (table/appointment/room/service to book), when:string (date + time, plus fallback), name_for_booking?:string, party_size?:string, context?:string (budget cap, preferences, phone to leave)",
+    description: "Phone a business and BOOK something for the owner (restaurant table, salon/clinic appointment, hotel room, service visit). The owner approves the exact booking first. The caller asks for a confirmation number, never pays, never shares card details. If calling is not set up, returns the English setup card and makes NO call (never fake a booking). Summary with the confirmation reference is posted in this chat when the call ends.",
+    run: async (a, _cred, ctx) => {
+      if (!ctx) throw new Error("Calls can only be started from a chat.");
+      const ready = await callReadiness(ctx.uid);
+      if (!callReady(ready)) return `${callSetupCard(ready)}\n\nNo call was made and nothing is booked. Show this setup card to the owner as it is.`;
+      const b = bookingGoal(a);
+      if (b.missing.length) throw new Error(`Before I phone them I still need: ${b.missing.join("; ")}. Ask the owner, then call voice.book again.`);
+      const to = s(a.to, 20);
+      if (!to) throw new Error("Give `to`: the business phone number with country code, for example +919876543210. Never invent a number: use one the owner gave or one found with vmaps/web search.");
+      const r = await placeOutboundCall(ctx.uid, { to, goal: b.goal, context: b.context, chatId: ctx.chatId, approved: true });
+      return `Booking call started to ${r.to} (id ${r.id}, status ${r.status}). It is NOT booked yet: the summary with the confirmation number (or the reason it failed) will be posted in this chat when the call ends. Do not tell the owner it is booked until that summary says so.`;
     },
   },
   {

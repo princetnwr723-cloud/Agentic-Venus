@@ -39,7 +39,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid recovery path." }, { status: 400 });
     }
     const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
-    const { sandboxId, persistence, machine, machineConfigured } = await createSandbox(apiKey, { timezone, lang, agent, planId, idempotencyKey });
+    const { sandboxId, persistence, machine, machineConfigured, templateFallback } = await createSandbox(apiKey, { timezone, lang, agent, planId, idempotencyKey });
     // Start the fast-core setup now (detached): by the time the first task is sent, Node + Chrome
     // are already there instead of installing while the user watches "Getting the browser ready".
     await connect(apiKey, sandboxId).then((sb) => startCodeSetup(sb)).catch(() => {});
@@ -59,7 +59,9 @@ export async function POST(req: Request) {
       const chat = chatOfRecoveryPath(recoveryPath);
       if (chat) await restoreBrowserProfile(sb, owner2, chat).catch(() => false);
     }
-    return NextResponse.json({ sandboxId, persistence, restored, planId, machine, machineConfigured, machineNote: machineConfigured
+    return NextResponse.json({ sandboxId, persistence, restored, planId, machine, machineConfigured, templateFallback, machineNote: templateFallback
+      ? "Your browser is open at the standard size for now. The bigger machine is not ready on the server yet, so we opened the standard one instead of stopping your work."
+      : machineConfigured
       ? `Your cloud browser runs on a ${machineLabel(planId)} machine (${planId} plan). A paused browser keeps the size it was created with; a bigger plan applies to the next new browser.`
       : `Your ${planId} plan includes a ${machineLabel(planId)} machine, but that bigger browser template is not set up on the server yet, so this browser runs at the standard size for now.` });
   } catch (err) {

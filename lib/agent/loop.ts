@@ -13,6 +13,7 @@ import { riskNote } from "./risk.ts";
 import { attachCards } from "./cards.ts";
 import { attachRun } from "./runcard.ts";
 import { redactArgsJson, redactSecretsInText } from "../form-field-core.ts";
+import { alreadyHonest, callSignature, evidenceNudge, fallbackNote, honestNote, looksEmpty, recordAttempt, repeatBlock, resumeNote, unsupportedClaims, updateCheckpoint } from "./resilience-core.ts";
 
 export type ToolOutcome = { ok: boolean; text: string; needsApproval?: { summary: string; risk: string }; flagged?: string[]; risk?: "read" | "write" };
 export type ModelReq = { system: { stable: string; volatile: string }; messages: AgentMsg[]; tools: ToolDef[]; maxTokens: number; round: number; onText?: (delta: string) => void };
@@ -63,7 +64,7 @@ export type LoopResult =
   | { status: "error"; code: string; message: string };
 
 export function newState(task: string): RunState {
-  return { task, summary: "", messages: [buildHead(task, "")], round: 0, tainted: false, queue: [], turnResults: [], pending: null, inflight: null, usage: emptyUsage(), costMicros: 0, nudges: 0, calls: 0, compactions: 0, lastText: "" };
+  return { task, summary: "", messages: [buildHead(task, "")], round: 0, tainted: false, queue: [], turnResults: [], pending: null, inflight: null, usage: emptyUsage(), costMicros: 0, nudges: 0, calls: 0, compactions: 0, lastText: "", attempts: {}, asked: [], evidenceNudges: 0 };
 }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.floor(n * 0.7))}\n[… ${s.length - n} characters cut …]\n${s.slice(-Math.floor(n * 0.3))}` : s);
@@ -100,7 +101,10 @@ export async function resolvePending(s: RunState, deps: LoopDeps, reply: Reply):
     await deps.save(s);
     const r = await deps.runTool(p.name, p.args ?? call.input, { approved: true, force: s.tainted });
     if (r.flagged?.length) s.tainted = true;
-    s.turnResults.push(resultBlock(call.id, clip(r.text, 12_000), !r.ok));
+    // an approved action that ran is checkpointed like any other: a later slice must not do it twice
+    s.attempts = recordAttempt(s.attempts ?? {}, p.name, p.args ?? call.input, r.ok && !looksEmpty(r.text));
+    s.checkpoint = updateCheckpoint(s.checkpoint, s.round, p.name, r.ok, deps.now());
+    s.turnResults.push(resultBlock(call.id, clip(r.ok && !looksEmpty(r.text) ? r.text : r.text + fallbackNote(p.name, r.text, []), 12_000), !r.ok));
     await deps.emit({ kind: "result", text: `${p.name}: ${clip(redactSecretsInText(r.text), 300)}`, data: { name: p.name, ok: r.ok, approved: true } });
   } else {
     const r = resultFromReply(p, reply);
@@ -117,12 +121,22 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
   const known = [...names(o.tools), ...HITL_NAMES];
   const toolByName = new Map(o.tools.map((t) => [t.name, t]));
   let forcedCompact = false;
+  // checkpoint resume: a slice that picks up saved work says so, and the attempt ledger /
+  // checkpoint in the saved state stop it repeating finished steps (see resilience-core.ts)
+  if (s.round > 0 || s.queue.length || s.turnResults.length || s.checkpoint?.done.length) {
+    await deps.emit({ kind: "info", text: resumeNote(s.checkpoint, s.round, s.queue.length), data: { resumed: true, round: s.round } });
+  }
 
   const compact = async (force: boolean) => {
     const r = await compactMessages(s.task, s.summary, s.messages, deps.summarize, o.compact, force);
     if (r.changed) {
       s.messages = r.messages; s.summary = r.summary;
-      if (r.summarised) s.compactions++;
+      if (r.summarised) {
+        s.compactions++;
+        // old read results were summarised away, so reading them again is legitimate;
+        // the write ledger stays, so nothing already sent/done is repeated
+        for (const a of Object.values(s.attempts ?? {})) if (toolByName.get(a.name)?.risk !== "write") a.oks = 0;
+      }
       await deps.emit({ kind: "compact", text: r.summarised ? `Trimmed the history (${r.before} -> ${r.after} tokens), the summary is saved.` : `Cut old tool outputs (${r.before} -> ${r.after} tokens).`, data: { before: r.before, after: r.after } });
       await deps.save(s);
     }
@@ -201,14 +215,20 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     }
     const m = resolveToolName(call.name, known, o.fromNative);
     if (m.name === null) {
-      s.turnResults.push(resultBlock(call.id, `Unknown tool "${call.name}".${m.suggestions.length ? ` Did you mean: ${m.suggestions.join(", ")}?` : ""} Use only the tools you were given.`, true));
+      const text = `Unknown tool "${call.name}".${m.suggestions.length ? ` Did you mean: ${m.suggestions.join(", ")}?` : ""} Use only the tools you were given.`;
+      s.attempts = recordAttempt(s.attempts ?? {}, call.name, call.input, false);
+      s.turnResults.push(resultBlock(call.id, text + fallbackNote(call.name, text, known), true));
       s.queue = s.queue.filter((c) => c.id !== call.id);
+      await deps.save(s);
       return null;
     }
     const name = m.name;
     if (call.raw !== undefined) {
-      s.turnResults.push(resultBlock(call.id, `The arguments of "${name}" were not valid JSON, so nothing ran. Send the call again with valid JSON arguments.`, true));
+      const text = `The arguments of "${name}" were not valid JSON, so nothing ran. Send the call again with valid JSON arguments.`;
+      s.attempts = recordAttempt(s.attempts ?? {}, name, call.input, false);
+      s.turnResults.push(resultBlock(call.id, text + fallbackNote(name, text, known), true));
       s.queue = s.queue.filter((c) => c.id !== call.id);
+      await deps.save(s);
       return null;
     }
     if (name === "request_approval" && o.autoApprove && autoDecision(name, String(call.input.summary ?? ""), s.tainted) === "approve") {
@@ -217,12 +237,39 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       await deps.emit({ kind: "info", text: "Approved automatically", data: { auto: true } });
       return null;
     }
-    if (isHitlName(name)) return pendingFromHitl({ id: call.id, name, input: call.input }, deps.now(), s.tainted);
+    if (isHitlName(name)) {
+      // the owner is asked only when truly needed, and never the same question/approval twice:
+      // login/OTP/secret/takeover may legitimately repeat step by step, ask/approval may not
+      if (name === "ask_user" || name === "request_approval") {
+        const sig = callSignature(name, { q: String(call.input.question ?? call.input.summary ?? "").toLowerCase().replace(/\s+/g, " ").trim() });
+        if ((s.asked ?? []).includes(sig)) {
+          s.turnResults.push(resultBlock(call.id, "You already asked the owner this exact thing in this task, so they were not asked again. Use their earlier answer, decide with good judgement, and say what you assumed. Only ask again if something material has changed, and then ask a clearly different question.", true));
+          s.queue = s.queue.filter((c) => c.id !== call.id);
+          await deps.save(s);
+          return null;
+        }
+        s.asked = [...(s.asked ?? []), sig].slice(-40);
+      }
+      return pendingFromHitl({ id: call.id, name, input: call.input }, deps.now(), s.tainted);
+    }
     const def = toolByName.get(name)!;
     const { args, errors } = checkArgs(def.schema, call.input);
     if (errors.length) {
-      s.turnResults.push(resultBlock(call.id, repairMessage(name, errors, def.schema), true));
+      const text = repairMessage(name, errors, def.schema);
+      s.attempts = recordAttempt(s.attempts ?? {}, name, args, false);
+      s.turnResults.push(resultBlock(call.id, text + fallbackNote(name, text, known), true));
       s.queue = s.queue.filter((c) => c.id !== call.id);
+      await deps.save(s);
+      return null;
+    }
+    // no loops, no double write: the exact same call that already failed twice, already did a
+    // write once, or already returned the same read 3 times does not run again (polls excepted)
+    const blockedRepeat = repeatBlock(s.attempts ?? {}, name, args, def.risk);
+    if (blockedRepeat) {
+      s.turnResults.push(resultBlock(call.id, blockedRepeat + fallbackNote(name, blockedRepeat, known), true));
+      s.queue = s.queue.filter((c) => c.id !== call.id);
+      await deps.emit({ kind: "info", text: `Skipped a repeated "${name}" call instead of running it again.`, data: { name, repeat: true } });
+      await deps.save(s);
       return null;
     }
     await deps.emit({ kind: "tool", text: name, data: { name, args: clip(redactArgsJson(args), 300) } });
@@ -270,7 +317,13 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       return pendingFromApproval({ id: call.id, name, input: args }, note ? `${r.needsApproval.summary}\n${note}` : r.needsApproval.summary, deps.now(), s.tainted);
     }
     if (r.flagged?.length) { s.tainted = true; await deps.emit({ kind: "info", text: `"${name}" returned text that tries to give orders (${r.flagged.join(", ")}). Write actions now need your approval.` }); }
-    s.turnResults.push(resultBlock(call.id, clip(r.text, o.toolOutputChars), !r.ok));
+    // checkpoint this step and ledger the exact call BEFORE the save below, so a slice that dies
+    // right after never repeats finished work; a failure/empty result carries its 3-route plan
+    const empty = r.ok && looksEmpty(r.text);
+    s.attempts = recordAttempt(s.attempts ?? {}, name, args, r.ok && !empty);
+    s.checkpoint = updateCheckpoint(s.checkpoint, s.round, name, r.ok && !empty, deps.now());
+    const shown = !r.ok || empty ? r.text + fallbackNote(name, empty ? `${name} returned no results` : r.text, known) : r.text;
+    s.turnResults.push(resultBlock(call.id, clip(shown, o.toolOutputChars), !r.ok));
     s.queue = s.queue.filter((c) => c.id !== call.id);
     await deps.emit({ kind: "result", text: `${name}: ${clip(redactSecretsInText(r.text), 300)}`, data: { name, ok: r.ok } });
     await deps.save(s);
@@ -296,7 +349,16 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       const group = parallelGroup(s.queue, toolByName, s.inflight);
       if (group.length > 1) {
         const order = new Map(s.queue.map((c, i) => [c.id, i]));
-        const pends = await Promise.all(group.map((c) => execCall(c)));
+        // the identical read twice in one step runs once; the copy gets a pointer to the first result
+        const seenSig = new Set<string>();
+        const unique = group.filter((c) => {
+          const sig = callSignature(c.name, c.input);
+          if (!seenSig.has(sig)) { seenSig.add(sig); return true; }
+          s.turnResults.push(resultBlock(c.id, `Duplicate of another "${c.name}" call in this same step, so it was not run again. Use that call's result.`, true));
+          s.queue = s.queue.filter((x) => x.id !== c.id);
+          return false;
+        });
+        const pends = await Promise.all(unique.map((c) => execCall(c)));
         s.turnResults.sort((a, b) => (order.get(a.toolUseId) ?? 0) - (order.get(b.toolUseId) ?? 0));
         const first = pends.find((x): x is Pending => !!x);
         if (first) {
@@ -398,6 +460,19 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       await deps.save(s);
       continue;
     }
+    // evidence check: hard numbers/links in the final answer must appear in the task or a tool
+    // result. Twice the model is sent back to verify/correct; after that the answer goes out with
+    // an honest "not verified" note instead of a confident invention (resilience-core.ts)
+    const unsupported = unsupportedClaims(turn.text, s.task, s.messages);
+    if (unsupported.length && (s.evidenceNudges ?? 0) < 2 && s.nudges < o.maxNudges) {
+      s.evidenceNudges = (s.evidenceNudges ?? 0) + 1;
+      s.nudges++;
+      s.messages.push({ role: "user", content: [{ type: "text", text: evidenceNudge(unsupported, known) }] });
+      await deps.emit({ kind: "info", text: "Checking the answer against its sources before finishing.", data: { evidence: unsupported.map((c) => c.text) } });
+      await deps.save(s);
+      continue;
+    }
+    if (unsupported.length && !alreadyHonest(turn.text)) s.lastText = turn.text + honestNote(unsupported);
     if (await applySteer()) continue; // an instruction arrived while the last answer was written
     if (await deps.shouldStop()) { await deps.save(s); return { status: "stopped" }; }
     s.messages = repairToolPairs(s.messages);

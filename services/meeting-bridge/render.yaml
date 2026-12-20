@@ -1,0 +1,14 @@
+# One-click bridge deploy on Render: New -> Blueprint -> pick this repo, root directory services/meeting-bridge.
+# Then set APP_URL + MEETING_BOT_SECRET here, and MEETING_BRIDGE_URL=wss://<this-service>.onrender.com in the app.
+services:
+  - type: web
+    name: agenticvenus-meeting-bridge
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: APP_URL
+        sync: false
+      - key: MEETING_BOT_SECRET
+        sync: false

@@ -9,7 +9,8 @@ import { gradientArt } from "@/lib/gradient-art";
 import { altsOf } from "@/lib/coworker-gate";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys } from "@/lib/keys-context";
-import { createChat, deleteChat, listChats, type Chat } from "@/lib/chats";
+import { appendChatMessages, createChat, deleteChat, listChats, type Chat } from "@/lib/chats";
+import { coworkerRecipe, coworkerWelcome } from "@/lib/setup-minute-core";
 import { createRoutine } from "@/lib/routines";
 import { getModelPref } from "@/lib/model-pref";
 import { PROVIDERS } from "@/lib/providers";
@@ -140,7 +141,13 @@ export default function MarketplaceHub() {
         const p = pickModel();
         made = await createChat(user.uid, { agentName: l.name, agentColor: (l.color as AvatarColor) || "teal", provider: p.provider, model: p.model });
         await api(user.uid, { action: "install", id: l.id, chatId: made.id });
-        say(l.agent?.requires?.length ? `${l.name} is added. It starts once you connect: ${l.agent.requires.map(connectorLabel).join(", ")}.` : `${l.name} is ready. Opening your agents…`);
+        // Day-one recipe: the new coworker opens with its first task already prepared
+        // (tappable in the chat), instead of a blank box. Best-effort: never fail the install.
+        const recipe = coworkerRecipe(l);
+        await appendChatMessages(user.uid, made.id, [{ role: "assistant", content: coworkerWelcome(l), at: Date.now() }]).catch(() => undefined);
+        say(l.agent?.requires?.length
+          ? `${l.name} is added with a first task ready: ${recipe.title}. It starts once you connect: ${l.agent.requires.map(connectorLabel).join(", ")}.`
+          : `${l.name} is ready with a first task prepared: ${recipe.title}. Opening your agents…`);
         setOpen(null);
         window.setTimeout(() => { if (window.location.pathname.startsWith("/dashboard")) setWorkspaceView("chat"); else router.push("/dashboard"); }, 1400);
         return;
@@ -345,6 +352,16 @@ function Detail(p: {
             <div className="mt-2 flex flex-wrap gap-1.5">{l.agent.requires.map((r) => <span key={r} className="rounded-full border border-amber-400/50 px-2.5 py-1 text-[11px] text-ink">{connectorLabel(r)}</span>)}</div>
           </div>
         )}
+
+        {l.kind === "agent" && (() => { const r = coworkerRecipe(l); return (
+          <div className="mt-4 rounded-lg border border-avatar-teal/40 bg-avatar-teal/[0.06] p-3">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-ink"><Sparkles size={13} /> First task on day one: {r.title}</p>
+            <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-xs leading-relaxed text-muted">
+              {r.steps.map((step) => <li key={step}>{step}</li>)}
+            </ol>
+            <p className="mt-1.5 text-xs text-muted">It opens with this task ready to tap: “{r.prompt}”</p>
+          </div>
+        ); })()}
 
         {!!l.fields?.length && (
           <div className="mt-4 space-y-2.5">

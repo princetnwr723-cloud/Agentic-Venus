@@ -8,7 +8,7 @@ export const FREE_PACK = {
   label: "Built in",
   note: "Always on. No key needed. Weather, wiki, currency, RSS, the verifiers (leads, facts, links), phone calls, missions (long background jobs), notify.send (message the owner), memory / recall / skills, and the repository tools (clone a GitHub repo into the workspace, edit files, push all changes).",
   tools: [
-    "web.read", "weather.now", "wiki.summary", "currency.convert", "rss.read",
+    "web.search", "web.read", "weather.now", "wiki.summary", "currency.convert", "rss.read",
     "verify.leads", "verify.facts", "verify.urls", "mail.send ✎", "mail.send_many ✎", "mail.status", "plan.set", "plan.done", "plan.status", "voice.call ✎", "voice.calls", "mission.start ✎", "mission.status", "notify.send",
     "recall.search", "memory.save", "skill.save ✎", "repo.status", "repo.clone ✎", "repo.count_lines", "repo.tree", "repo.search", "repo.read_file", "repo.largest_files", "repo.todos", "repo.find_secrets", "repo.dependencies", "repo.history", "terminal.run ✎", "terminal.check", "terminal.stop", "repo.write_file ✎", "repo.push ✎", "reverse.guide", "attachments.list", "attachments.read", "attachments.link",
   ],

@@ -1,4 +1,4 @@
-import { webRead } from "@/lib/web-tools-server";
+import { webRead, webSearch } from "@/lib/web-tools-server";
 import { assertPublicUrl, http } from "./net";
 import type { Risk, ToolCtx } from "./types";
 
@@ -16,7 +16,13 @@ const strip = (x: string) => x.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]*
 // ---------------- free pack (no key) ----------------
 export const FREE_TOOLS: Def[] = [
   {
-    name: "web.read", description: "Read a public web page as plain text.", params: "url:string", risk: "read",
+    // the search route of the 3-route fallback: browser -> search -> read, or search first for facts.
+    // webSearch itself already falls through keyed providers to free scrapers (web-tools-server.ts).
+    name: "web.search", description: "Search the web and get titled results with links and snippets. Use for current facts, prices, news and finding the right page, then web.read the best result to verify numbers before answering. If the cloud browser is blocked or too slow, this is the next route.", params: "query:string", risk: "read",
+    run: async (a) => webSearch(s(a.query)),
+  },
+  {
+    name: "web.read", description: "Read a public web page as plain text. If it is blocked or JavaScript-only, fall back to browser.run, or web.search for another source.", params: "url:string", risk: "read",
     run: async (a) => webRead(s(a.url), 4500),
   },
   {

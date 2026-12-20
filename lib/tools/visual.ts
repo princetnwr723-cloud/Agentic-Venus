@@ -4,6 +4,10 @@
 import type { Def } from "./plugins";
 import { safeFetch } from "./net";
 import { createSignedUpload, supabaseConfigured } from "@/lib/supabase-server";
+import { getAdminDb } from "@/lib/firebase-admin";
+import { resolveValue } from "@/lib/vault";
+import { getExistingOpenAIKey } from "@/lib/voice-utils";
+import { imageEndpoint, imageFromResponse, imageRequestBody, imageSetupCard, imageSize, pickImageProvider, type ImageProvider } from "@/lib/weak-spots-core";
 
 const s = (v: unknown, n = 4000) => String(v ?? "").trim().slice(0, n);
 const UA = "AgenticVenus/1.0 (https://agenticvenus.app; image fetch for chat)";
@@ -134,7 +138,77 @@ async function find(query: string, count: number): Promise<Found[]> {
   return [...w, ...o];
 }
 
+
+/** The owner's own image-provider keys: chat API keys first, then server env keys. Never logged, never shown. */
+async function imageKeys(uid: string): Promise<Partial<Record<ImageProvider, string>>> {
+  const out: Partial<Record<ImageProvider, string>> = {};
+  try {
+    const snap = await getAdminDb().collection("users").doc(uid).get();
+    const keys = ((snap.data() as { apiKeys?: Record<string, string> } | undefined)?.apiKeys ?? {});
+    for (const [prov, field] of [["openai", "openai"], ["gemini", "gemini"], ["xai", "grok"]] as Array<[ImageProvider, string]>) {
+      if (keys[field]) { try { out[prov] = await resolveValue(uid, keys[field]); } catch { /* unreadable key: treated as missing */ } }
+    }
+  } catch { /* env keys below may still work */ }
+  if (!out.openai) { const k = await getExistingOpenAIKey(uid).catch(() => null); if (k) out.openai = k; }
+  if (!out.openai && process.env.OPENAI_API_KEY) out.openai = process.env.OPENAI_API_KEY;
+  if (!out.gemini && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)) out.gemini = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!out.xai && process.env.XAI_API_KEY) out.xai = process.env.XAI_API_KEY;
+  return out;
+}
+
+const IMAGE_GENERATE: Def = {
+  name: "image.generate", risk: "write",
+  params: "prompt:string (what to draw, detailed), size?:string (square|portrait|landscape), provider?:openai|gemini|xai, model?:string",
+  description:
+    "Generate a REAL AI image in the chat with the owner's own provider key (OpenAI gpt-image-1, Google Gemini image, or xAI Grok image, whichever key is saved in Settings → API keys). " +
+    "Use it whenever the owner asks to generate/draw/create an image, logo, poster, banner or artwork. The owner approves first because each image costs their provider balance. " +
+    "If no key is saved it returns an English setup card: show that card exactly and NEVER substitute a stock photo or claim an image was generated. " +
+    "On success paste the returned markdown line unchanged in your reply.",
+  run: async (a, _cred, ctx) => {
+    if (!ctx) throw new Error("Images can only be generated from a chat.");
+    const prompt = s(a.prompt ?? a.description ?? a.text, 2000);
+    if (prompt.length < 3) throw new Error("Give a `prompt`: what should the image show?");
+    const keys = await imageKeys(ctx.uid);
+    const have = { openai: Boolean(keys.openai), gemini: Boolean(keys.gemini), xai: Boolean(keys.xai) };
+    const prov = pickImageProvider(have, s(a.provider, 20));
+    if (!prov) return imageSetupCard();
+    if (!supabaseConfigured()) {
+      return `🎨 **Image storage is not set up on this server**\nYour ${prov.label} key is ready, but generated images are stored privately before they can be shown in chat, and that storage (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY) is missing. I did not generate anything, so you were not billed. Ask the site owner to add the storage keys and redeploy.`;
+    }
+    const size = imageSize(a.size ?? a.shape);
+    const model = s(a.model, 80);
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (prov.id === "gemini") headers["x-goog-api-key"] = keys.gemini!;
+    else headers.Authorization = `Bearer ${keys[prov.id]}`;
+    let res: Response;
+    try {
+      res = await fetch(imageEndpoint(prov.id, model), {
+        method: "POST", headers,
+        body: JSON.stringify(imageRequestBody(prov.id, prompt, size, model)),
+        signal: AbortSignal.timeout(90_000),
+      });
+    } catch (e) {
+      throw new Error(`${prov.label} image generation could not be reached (${e instanceof Error ? e.message : "network error"}). No image was made. Try again in a minute.`);
+    }
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = s(json?.error?.message ?? json?.error ?? json?.message, 240);
+      if (res.status === 401 || res.status === 403) return `🎨 **${prov.label} refused the saved key** (${res.status}${msg ? `: ${msg}` : ""}).\nNo image was generated. Check the key in Settings → API keys (it must be an API key with image access and billing enabled), then ask again.`;
+      throw new Error(`${prov.label} could not generate the image (${res.status}${msg ? `: ${msg}` : ""}). No image was made; you may not have been billed. Try a simpler prompt or another provider.`);
+    }
+    const img = imageFromResponse(prov.id, json);
+    if (!img) throw new Error(`${prov.label} answered without an image. Nothing was generated; try again with a clearer prompt.`);
+    const bytes = Buffer.from(img.b64, "base64");
+    if (bytes.length < 2000 || bytes.length > 12 * 1024 * 1024) throw new Error(`${prov.label} returned an unusable image (${bytes.length} bytes). Nothing was saved.`);
+    const ext = img.mime.includes("jpeg") || img.mime.includes("jpg") ? "jpg" : img.mime.includes("webp") ? "webp" : "png";
+    const path = await store(ctx.uid, ctx.chatId, bytes, ext);
+    const alt = safeAlt(prompt) || "Generated image";
+    return `IMAGE GENERATED with ${prov.label} (${model || prov.model}). Paste this line unchanged in your reply, then one short sentence about it:\n\n![${alt}](vimg:${path})\n_AI-generated with ${prov.label}_`;
+  },
+};
+
 export const VISUAL_TOOLS: Def[] = [
+  IMAGE_GENERATE,
   {
     name: "image.search", risk: "read",
     params: "query:string (what the picture shows, 2-6 words), count?:number (1-3, default 2), page_url?:string (instead of query: take the main picture of this web page), queries?:string[] (2-6 different things: ONE picture for each, for cards / a menu / a list)",

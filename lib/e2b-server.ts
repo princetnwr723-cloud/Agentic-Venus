@@ -8,7 +8,7 @@ import { deviceFromKey, isLocalKey, isLocalSandboxId, sandboxIdOf } from "@/lib/
 import { E2B_NOT_CONFIGURED, resolveE2bKey } from "@/lib/e2b-key";
 import { machineForPlan, type PlanId } from "@/lib/plans";
 import { idlePauseMinutes } from "@/lib/browser-persistence-core";
-import { isSandboxCreateFallbackError, isTemplateShapeError } from "@/lib/cloud-browser-core";
+import { isSandboxCreateFallbackError, isTemplateMissingError, isTemplateShapeError, templateCandidates } from "@/lib/cloud-browser-core";
 
 // Idle auto-pause: how long the browser may sit unused before E2B pauses it (memory + files + logins kept, paused = free).
 // Default 5 minutes so credits are only spent while work happens; every connect() during a task pushes it forward again.
@@ -228,6 +228,17 @@ export function templateForPlan(planId: PlanId): string {
   return per || String(process.env.E2B_TEMPLATE ?? "").trim();
 }
 
+// Templates E2B told us do not exist (env set, template never built). Remembered for a
+// while so every open does not waste a failed try; after that we check again in case
+// the owner built it meanwhile.
+const badTemplates = new Map<string, number>();
+const BAD_TEMPLATE_MS = 6 * 60 * 60 * 1000;
+function knownBadTemplates(): Set<string> {
+  const now = Date.now();
+  for (const [t, at] of badTemplates) if (now - at > BAD_TEMPLATE_MS) badTemplates.delete(t);
+  return new Set(badTemplates.keys());
+}
+
 /** True when this plan really gets its own machine size (its template is configured, or it is the shared Free size). */
 export function machineConfiguredForPlan(planId: PlanId): boolean {
   if (planId === "free") return true;
@@ -237,13 +248,13 @@ export function machineConfiguredForPlan(planId: PlanId): boolean {
 export async function createSandbox(
   apiKeyInput: string,
   opts?: { provision?: boolean; timezone?: string; lang?: string; agent?: { name?: string; hex?: string; svg?: string }; planId?: PlanId; idempotencyKey?: string }
-): Promise<{ sandboxId: string; persistence: PersistenceMode; planId: PlanId; machine: { vCpu: number; ramGiB: number }; machineConfigured: boolean }> {
+): Promise<{ sandboxId: string; persistence: PersistenceMode; planId: PlanId; machine: { vCpu: number; ramGiB: number }; machineConfigured: boolean; templateFallback: boolean }> {
   const apiKey = cleanKey(apiKeyInput);
   if (isLocalKey(apiKey)) {
     const deviceId = deviceFromKey(apiKey);
     await assertDeviceOnline(deviceId);
     const planId = opts?.planId ?? "free";
-    return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle", planId, machine: machineForPlan(planId), machineConfigured: false };
+    return { sandboxId: sandboxIdOf(deviceId), persistence: "lifecycle", planId, machine: machineForPlan(planId), machineConfigured: false, templateFallback: false };
   }
   if (!apiKey) throw new Error(E2B_NOT_CONFIGURED);
 
@@ -253,57 +264,69 @@ export async function createSandbox(
   // E2B_TEMPLATE = the prebuilt browser image (see e2b-template/): Chrome, Node, tools and the live view are already inside,
   // so the sandbox is ready in a second or two. TZ / VENUS_LANG make the browser show the person's own time and language.
   const planId: PlanId = opts?.planId ?? "free";
-  const template = templateForPlan(planId);
+  const perPlanTemplate = String(process.env[`E2B_TEMPLATE_${planId.toUpperCase()}`] ?? "").trim();
+  const sharedTemplate = String(process.env.E2B_TEMPLATE ?? "").trim();
+  // A configured template may not exist on E2B (never built). That must never stop the
+  // browser: try the plan template, then the shared one, then the default image, which
+  // provisions Chrome itself. The owner sees a plain note, never a red technical error.
+  const candidates = templateCandidates(perPlanTemplate, sharedTemplate, knownBadTemplates());
+  const wantedTemplate = perPlanTemplate || sharedTemplate;
   const tz = /^[A-Za-z0-9_+\-\/]{1,60}$/.test(opts?.timezone ?? "") ? (opts?.timezone as string) : "";
   const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(opts?.lang ?? "") ? (opts?.lang as string) : "";
   const envs: Record<string, string> = { ...(tz ? { TZ: tz } : {}), ...(lang ? { VENUS_LANG: lang } : {}) };
-  // resolution: a big, sharp 1920x1080 screen (the stock image is about 1024x768).
-  const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true }, resolution: [1920, 1080] as [number, number], ...(template ? { template } : {}), ...(Object.keys(envs).length ? { envs } : {}) };
-  // An idempotency key (when the caller can supply a stable one for this creation) makes a
-  // retried create return the same sandbox instead of a second, orphaned one. Fallback
-  // attempts change the request body, so they get a suffixed key.
   const idem = /^[a-z0-9-]{1,200}$/.test(opts?.idempotencyKey ?? "") ? (opts?.idempotencyKey as string) : "";
-  const attempts: Array<{ mode: PersistenceMode; opts: Record<string, unknown> }> = [
-    { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true }, ...(idem ? { idempotencyKey: idem } : {}) } },
-    { mode: "autoPause", opts: { ...base, autoPause: true, ...(idem ? { idempotencyKey: idem + "-b" } : {}) } },
-    { mode: "none", opts: { ...base, ...(idem ? { idempotencyKey: idem + "-c" } : {}) } },
-  ];
 
   let sandbox: DesktopSandbox | undefined;
   let persistence: PersistenceMode = "none";
   let lastErr: unknown;
-  for (let i = 0; i < attempts.length; i++) {
-    const a = attempts[i];
-    try {
-      if (template) {
-        const rest: Record<string, unknown> = { ...(a.opts as Record<string, unknown>) };
-        delete rest.template;
-        try { sandbox = (await (Sandbox as unknown as { create: (t: string, o: unknown) => Promise<unknown> }).create(template, rest)) as unknown as DesktopSandbox; }
-        catch (err) {
-          // Only an argument-shape refusal may retry the other call shape; a network drop
-          // may mean the sandbox was already created, and retrying would orphan a second one.
-          if (!isTemplateShapeError(describeError(err, ""))) throw err;
-          sandbox = (await Sandbox.create({ ...rest, template } as never)) as unknown as DesktopSandbox;
+  let templateUsed = "";
+  for (let c = 0; c < candidates.length && !sandbox; c++) {
+    const template = candidates[c];
+    const base = { apiKey, timeoutMs: SANDBOX_TIMEOUT_MS, network: { allowPublicTraffic: true }, resolution: [1920, 1080] as [number, number], ...(template ? { template } : {}), ...(Object.keys(envs).length ? { envs } : {}) };
+    const suffix = c === 0 ? "" : `-t${c}`;
+    const attempts: Array<{ mode: PersistenceMode; opts: Record<string, unknown> }> = [
+      { mode: "lifecycle", opts: { ...base, lifecycle: { onTimeout: "pause", autoResume: true }, ...(idem ? { idempotencyKey: idem + suffix } : {}) } },
+      { mode: "autoPause", opts: { ...base, autoPause: true, ...(idem ? { idempotencyKey: idem + suffix + "-b" } : {}) } },
+      { mode: "none", opts: { ...base, ...(idem ? { idempotencyKey: idem + suffix + "-c" } : {}) } },
+    ];
+    for (let i = 0; i < attempts.length; i++) {
+      const a = attempts[i];
+      try {
+        if (template) {
+          const rest: Record<string, unknown> = { ...(a.opts as Record<string, unknown>) };
+          delete rest.template;
+          try { sandbox = (await (Sandbox as unknown as { create: (t: string, o: unknown) => Promise<unknown> }).create(template, rest)) as unknown as DesktopSandbox; }
+          catch (err) {
+            if (!isTemplateShapeError(describeError(err, ""))) throw err;
+            sandbox = (await Sandbox.create({ ...rest, template } as never)) as unknown as DesktopSandbox;
+          }
+        } else {
+          sandbox = (await Sandbox.create(a.opts as never)) as unknown as DesktopSandbox;
         }
-      } else {
-        sandbox = (await Sandbox.create(a.opts as never)) as unknown as DesktopSandbox;
+        persistence = a.mode;
+        templateUsed = template;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const msg = describeError(err, "");
+        if (template && isTemplateMissingError(msg)) { badTemplates.set(template, Date.now()); break; }
+        if (i === attempts.length - 1 || !isSandboxCreateFallbackError(msg)) break;
       }
-      persistence = a.mode;
-      break;
-    } catch (err) {
-      lastErr = err;
-      // Weaker persistence options only help when those options were refused. Anything
-      // ambiguous (network, timeout, 5xx) surfaces instead of creating a duplicate.
-      if (i === attempts.length - 1 || !isSandboxCreateFallbackError(describeError(err, ""))) break;
     }
+    // Only a missing template moves to the next candidate; other failures surface.
+    if (!sandbox && !(candidates[c] && isTemplateMissingError(describeError(lastErr, "")))) break;
   }
-  if (!sandbox) throw new Error(describeError(lastErr, "Could not create a computer."));
+  const templateFallback = Boolean(wantedTemplate) && templateUsed !== wantedTemplate;
+  if (!sandbox) {
+    const msg = describeError(lastErr, "Could not create a computer.");
+    throw new Error(isTemplateMissingError(msg) ? "Your cloud computer could not start just now. Please try again in a moment." : msg);
+  }
 
   // Look at what was really created (a missing/ignored template gives the stock desktop image, which has no Chrome).
   const probe = await exec(sandbox, "command -v google-chrome >/dev/null 2>&1 && echo chrome; echo probed", 10_000).catch(() => null);
   if (!probe?.stdout.includes("chrome") && opts?.provision !== false) await startProvisioningInBackground(sandbox);
   await ensureBrowserOnly(sandbox, { timezone: tz, lang, agent: opts?.agent });
-  return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence, planId, machine: machineForPlan(planId), machineConfigured: machineConfiguredForPlan(planId) };
+  return { sandboxId: (sandbox as unknown as { sandboxId: string }).sandboxId, persistence, planId, machine: machineForPlan(planId), machineConfigured: machineConfiguredForPlan(planId) && !templateFallback, templateFallback };
 }
 
 /**

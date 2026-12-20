@@ -9,7 +9,9 @@ import {
   addressFromInput,
   cleanFileName,
   isSandboxCreateFallbackError,
+  isTemplateMissingError,
   isTemplateShapeError,
+  templateCandidates,
   shellQuote,
   startJobScript,
   tabAfterClose,
@@ -161,4 +163,22 @@ test("tab polling cannot wake or keep awake a paused browser; create validates f
   assert.match(fsRoute, /insideParent\(r\)\} rm -rf/);
   assert.match(fsRoute, /insideParent\(r\)\} SRC=/);
   assert.doesNotMatch(fsRoute, /\.slice\(0, 400\)/);
+});
+
+test("template missing on E2B: recognised, and candidates fall back plan -> shared -> default", () => {
+  assert.equal(isTemplateMissingError("SandboxError: 404: template 'agenticvenus-browser' not found"), true);
+  assert.equal(isTemplateMissingError("template does not exist"), true);
+  assert.equal(isTemplateMissingError("connection reset"), false);
+  assert.equal(isTemplateMissingError("template must be a string"), false);
+  assert.deepEqual(templateCandidates("big", "shared"), ["big", "shared", ""]);
+  assert.deepEqual(templateCandidates("", "shared"), ["shared", ""]);
+  assert.deepEqual(templateCandidates("same", "same"), ["same", ""]);
+  assert.deepEqual(templateCandidates("", ""), [""]);
+  // a template already known missing is not tried again
+  assert.deepEqual(templateCandidates("big", "shared", new Set(["big"])), ["shared", ""]);
+  assert.deepEqual(templateCandidates("big", "shared", new Set(["big", "shared"])), [""]);
+  const server = read("lib/e2b-server.ts");
+  assert.match(server, /isTemplateMissingError/);
+  assert.match(server, /badTemplates\.set/);
+  assert.match(server, /templateFallback/);
 });

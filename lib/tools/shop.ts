@@ -9,6 +9,8 @@ import { webSearch } from "@/lib/web-tools-server";
 import { IMG_DATA, MAX_IMG, money, symbolOf } from "@/lib/pay-product";
 import { normItem, numOf, shopFence, storeOf, type ShopItem } from "@/lib/shop";
 import { NOT_SHOPS, PRODUCTY, UA, decode, extractProduct, parseHits, s, signImage, snippetPrice, verifyImage, type Found, type Hit } from "@/lib/shop-core";
+import { STAGE_LABEL, checkoutCard, checkoutPlan, compareOffers, defaultStores, nextOrderStage, orderStageFromText, type OrderStage } from "@/lib/shop-checkout-core";
+import { getAdminDb } from "@/lib/firebase-admin";
 
 export { signImage, verifyImage, extractProduct, parseHits };
 
@@ -69,7 +71,7 @@ async function pool<T, R>(list: T[], n: number, fn: (x: T) => Promise<R>): Promi
 }
 
 export async function findProducts(query: string, opts: { stores?: string[]; budget?: number | null; limit?: number } = {}): Promise<{ items: Found[]; read: number; blocked: number }> {
-  const stores = (opts.stores ?? []).map((x) => x.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").toLowerCase()).filter((x) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(x)).slice(0, 3);
+  const stores = (opts.stores ?? []).map((x) => x.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").toLowerCase()).filter((x) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(x)).slice(0, 5);
   const queries = stores.length ? stores.map((st) => `${query} site:${st}`) : [`${query} buy price`, `${query} best price`];
   const hits: Hit[] = [];
   const settled = await Promise.allSettled(queries.map((q) => webSearch(q)));
@@ -118,6 +120,13 @@ const memOf = (ctx?: { uid?: string; chatId?: string }): Mem => {
 
 const priceLine = (f: Found) => (f.price !== null ? money(f.price, symbolOf(f.currency)) : "price not found");
 
+/** Puts found products in the chat memory and returns their ref ids (shop.show / shop.checkout use them). */
+function registerFound(ctx: { uid?: string; chatId?: string } | undefined, items: Found[]): string[] {
+  const mem = memOf(ctx);
+  return items.map((f) => { const id = "s" + mem.next++; mem.items.set(id, f); return id; });
+}
+const ordersCol = (uid: string) => getAdminDb().collection("users").doc(uid).collection("shopOrders");
+
 function toItem(f: Found, id: string, extra: Record<string, unknown> = {}): ShopItem | null {
   return normItem({
     id, name: f.name, store: f.store, price: f.price, was: f.was, currency: f.currency, rating: f.rating, reviews: f.reviews, url: f.url,
@@ -150,10 +159,9 @@ export const SHOP_TOOLS: Def[] = [
         return `Shop found no products for "${query}"${budget ? ` under ${budget}` : ""}${blocked ? ` (${blocked} store page(s) blocked the server)` : ""}. ` +
           `Try other words, another store, or open the store with the cloud browser, read the real prices from the page and call shop.show with name, price, store and url for each product.`;
       }
-      const mem = memOf(ctx);
-      const lines = items.map((f) => {
-        const id = "s" + mem.next++;
-        mem.items.set(id, f);
+      const refs = registerFound(ctx, items);
+      const lines = items.map((f, i) => {
+        const id = refs[i];
         return `${id}. ${f.name} — ${priceLine(f)} — ${f.store}${f.rating ? ` — rating ${f.rating}${f.reviews ? ` (${f.reviews} reviews)` : ""}` : ""}${f.imageUrl ? "" : " — no picture"}${f.fromSnippet ? " — price from the search result, not confirmed on the page" : ""}\n   ${f.url}`;
       });
       return `${items.length} product(s) for "${query}"${budget ? ` under ${budget}` : ""} (${read} store page(s) read${blocked ? `, ${blocked} blocked` : ""}):\n${lines.join("\n")}\n\n` +
@@ -199,6 +207,145 @@ export const SHOP_TOOLS: Def[] = [
       return `Cards ready: ${items.length} product(s), top pick "${top.name}".${problems.length ? ` (skipped: ${problems.join("; ")})` : ""}\n` +
         `They are added under your reply automatically. Write ONE short English sentence before them (what you compared and your pick) and ONE closing line asking the owner to choose or tap Order now. Do not repeat the product details.\n\n` +
         shopFence({ title: spec.title, verdict: spec.verdict, query: spec.query, items });
+    },
+  },
+
+  {
+    name: "shop.compare",
+    description: "Shop: compare the SAME product's price across several stores (default: Amazon.in, Flipkart, Croma, Reliance Digital for India; Amazon, Walmart, Best Buy, Target otherwise). Groups offers of the same product, names the cheapest store and the real saving. Use it for \"compare prices\", \"cheapest place to buy\", \"kahan sasta milega\". Then shop.show the best offers as cards, or shop.checkout the winner.",
+    params: "query:string, stores?:string (comma separated), budget?:number, region?:string (\"india\" for Indian stores)",
+    risk: "read",
+    run: async (a, _c, ctx) => {
+      const query = s(a.query ?? a.q ?? a.product, 160);
+      if (!query) throw new Error("shop.compare needs a query, for example {\"query\":\"boAt Airdopes 141\"}.");
+      const given = s(a.stores ?? a.store ?? a.sites, 200).split(/[,;\s]+/).filter(Boolean);
+      const stores = given.length ? given : defaultStores(`${query} ${s(a.region, 30)}`);
+      const budget = numOf(a.budget ?? a.max_price ?? a.max);
+      const { items, read, blocked } = await findProducts(query, { stores, budget, limit: 14 });
+      if (!items.length) {
+        return `No prices found for "${query}" in ${stores.join(", ")}${blocked ? ` (${blocked} store page(s) blocked the server)` : ""}. ` +
+          `Try other words or stores, or open the stores with the cloud browser, read the real prices and call shop.compare again is not needed: pass what you saw to shop.show / shop.checkout. Never invent a price.`;
+      }
+      const refs = registerFound(ctx, items);
+      const groups = compareOffers(items.map((f, i) => ({
+        ref: refs[i], name: f.name, store: f.store, price: f.price, currency: symbolOf(f.currency),
+        rating: f.rating, url: f.url, confirmed: !f.fromSnippet,
+      })));
+      const lines = groups.slice(0, 5).map((g) => {
+        const rows = g.offers.map((o) => `  ${o.ref}. ${o.store} — ${o.price !== null ? money(o.price, o.currency) : "price not found"}${o.rating ? ` · ★${o.rating}` : ""}${o.confirmed ? "" : " · price from search result, not confirmed on the page"}\n     ${o.url}`);
+        const head = g.cheapest
+          ? `${g.title}\n  Cheapest: ${g.cheapest.store} at ${money(g.cheapest.price!, g.cheapest.currency)}${g.saves ? ` (saves ${money(g.saves, g.cheapest.currency)} vs ${g.priciest!.store})` : ""} · compared in ${g.stores.length} store(s): ${g.stores.join(", ")}`
+          : `${g.title}\n  No confirmed price in ${g.stores.join(", ")}`;
+        return [head, ...rows].join("\n");
+      });
+      return `Price comparison for "${query}" across ${stores.join(", ")} (${read} store page(s) read${blocked ? `, ${blocked} blocked` : ""}). Delivery charges are NOT included unless a page said so: say that honestly.\n\n${lines.join("\n\n")}\n\n` +
+        `Now shop.show the best 3-6 offers as cards (ref ids above, one pick), or if the owner already chose, go to checkout: open the product page with the cloud browser, add to cart, read the FINAL total and the merchant UPI id from the checkout page, then shop.checkout.`;
+    },
+  },
+  {
+    name: "shop.checkout",
+    description: "Shop: prepare a checkout and show the owner the exact payment card BEFORE any payment: product, final total, and for UPI the merchant UPI id + amount + tap-to-pay link. This tool NEVER pays. First read the final total (and the merchant UPI id, exactly as printed) from the store checkout page with the cloud browser. Never guess a UPI id or a total. After the owner approves and pays in their own UPI app / the approval card, record the order id with shop.order_update.",
+    params: "ref?:string (from shop.search/shop.compare) OR product:string + price:number + store:string + url?:string, qty?:number, delivery?:number, total?:number (final total from the checkout page), payment_method?:upi|card|cod, upi_id?:string (merchant UPI id from the checkout page), payee_name?:string, currency?:string",
+    risk: "read",
+    run: async (a, _c, ctx) => {
+      const known = s(a.ref ?? a.id, 24) ? memOf(ctx).items.get(s(a.ref ?? a.id, 24)) : undefined;
+      const plan = checkoutPlan({
+        ...a,
+        product: a.product ?? a.name ?? known?.name,
+        price: a.price ?? known?.price,
+        store: a.store ?? known?.store,
+        url: a.url ?? known?.url,
+        currency: a.currency ?? (known ? symbolOf(known.currency) : undefined),
+      });
+      if (!plan.product) throw new Error("shop.checkout needs a product: pass ref from shop.search/shop.compare, or product + price + store.");
+      return checkoutCard(plan) + `\n\nShow this card to the owner exactly as it is and wait for their approval. ` +
+        (plan.missing.length
+          ? `Do NOT ask them to pay yet: first get ${plan.missing.join("; ")} from the store checkout page (cloud browser), then call shop.checkout again.`
+          : `When the owner approves, call shop.order_update with action:"approved" and these same details to save the order, then the owner pays (UPI in their own app / Allow on the approval card). Payment is never made by you.`);
+    },
+  },
+  {
+    name: "shop.order_update",
+    description: "Shop: save or update an order record. action:\"approved\" after the owner approved the checkout card (saves it as waiting-for-payment, NOT paid). action:\"paid\" only with the order_id and/or UPI utr the owner or store gave. action:\"tracking\" with tracking_text copied from the store/tracking page. Never mark paid or placed without an order id or UTR.",
+    params: "action:approved|paid|tracking, id?:string (saved order id), product?:string, store?:string, total?:number, currency?:string, url?:string, order_id?:string, utr?:string, tracking_text?:string, tracking_url?:string, eta?:string",
+    risk: "write",
+    run: async (a, _c, ctx) => {
+      if (!ctx) throw new Error("Orders can only be saved from a chat.");
+      const action = s(a.action, 20).toLowerCase();
+      const col = ordersCol(ctx.uid);
+      let id = s(a.id, 60);
+      let cur: Record<string, any> | null = null;
+      if (id) { const d = await col.doc(id).get(); if (d.exists) cur = d.data() as Record<string, any>; }
+      if (!cur) {
+        if (action !== "approved") throw new Error("No saved order with that id. First shop.checkout, get the owner's approval, then shop.order_update action:\"approved\".");
+        const ref = col.doc();
+        id = ref.id;
+        cur = {
+          product: s(a.product ?? a.name, 140), store: s(a.store, 60).toLowerCase(), total: numOf(a.total),
+          currency: s(a.currency, 8) || "₹", url: s(a.url, 900), stage: "prepared", chatId: ctx.chatId,
+          createdAt: Date.now(), updatedAt: Date.now(),
+        };
+        if (!cur.product) throw new Error("shop.order_update needs the product name.");
+        await ref.set(cur);
+      }
+      const stage = nextOrderStage((cur.stage as OrderStage) || "prepared", {
+        approved: action === "approved",
+        ownerSaysPaid: action === "paid",
+        orderId: s(a.order_id, 60), utr: s(a.utr, 40),
+        trackingText: s(a.tracking_text, 2000),
+      });
+      const patch: Record<string, unknown> = { stage, updatedAt: Date.now() };
+      if (s(a.order_id, 60)) patch.orderId = s(a.order_id, 60);
+      if (s(a.utr, 40)) patch.utr = s(a.utr, 40);
+      if (s(a.tracking_url, 900).startsWith("https://")) patch.trackingUrl = s(a.tracking_url, 900);
+      if (s(a.eta, 80)) patch.eta = s(a.eta, 80);
+      if (s(a.tracking_text, 2000)) patch.trackingText = s(a.tracking_text, 500);
+      await col.doc(id).set(patch, { merge: true });
+      const note = stage === "awaiting_owner_payment"
+        ? "Saved. This is NOT paid yet: the owner now pays in their own UPI app (or taps Allow on the approval card). After that, ask for the order id / UTR and call shop.order_update action:\"paid\"."
+        : stage === "payment_claimed"
+          ? "Saved as payment claimed. Ask the owner for the order id (or UTR) from the store confirmation; without it I cannot honestly call this order placed."
+          : `Saved. Status: ${STAGE_LABEL[stage]}.`;
+      return `Order ${id}: ${cur.product}${cur.store ? ` · ${cur.store}` : ""}${cur.total ? ` · ${cur.currency}${cur.total}` : ""} — ${STAGE_LABEL[stage]}.${patch.orderId ? ` Order id: ${patch.orderId}.` : ""}${patch.eta ? ` ETA: ${patch.eta}.` : ""}\n${note}`;
+    },
+  },
+  {
+    name: "shop.orders",
+    description: "Shop: the owner's saved orders with honest status (prepared / waiting for payment / placed / shipped / delivered). With tracking_url it reads that page now and updates the stage from what the page actually says. Use for \"where is my order\", \"order track karo\".",
+    params: "id?:string, tracking_url?:string (https tracking page to read now)",
+    risk: "read",
+    run: async (a, _c, ctx) => {
+      if (!ctx) throw new Error("Orders are only available in a chat.");
+      const col = ordersCol(ctx.uid);
+      const id = s(a.id, 60);
+      const rows: Array<{ id: string; d: Record<string, any> }> = [];
+      if (id) { const d = await col.doc(id).get(); if (d.exists) rows.push({ id, d: d.data() as Record<string, any> }); }
+      else {
+        const snap = await col.orderBy("createdAt", "desc").limit(8).get().catch(() => null);
+        for (const d of snap?.docs ?? []) rows.push({ id: d.id, d: d.data() as Record<string, any> });
+      }
+      if (!rows.length) return "No saved orders yet. After a checkout the owner approves, save it with shop.order_update so it can be tracked here.";
+      const tUrl = s(a.tracking_url, 900);
+      if (tUrl.startsWith("https://") && rows.length) {
+        try {
+          const html = await getHtml(tUrl);
+          const text = decode(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).slice(0, 6000);
+          const stage = orderStageFromText(text);
+          const first = rows[0];
+          if (stage !== "unknown" && stage !== first.d.stage) {
+            await col.doc(first.id).set({ stage, trackingUrl: tUrl, updatedAt: Date.now() }, { merge: true });
+            first.d = { ...first.d, stage, trackingUrl: tUrl };
+          } else if (stage === "unknown") {
+            return `I read the tracking page but it did not clearly say the delivery stage, so I will not guess. Current saved status: ${STAGE_LABEL[(first.d.stage as OrderStage) || "unknown"]}. Ask the owner what the page shows, or open it with the cloud browser and pass the exact words as tracking_text to shop.order_update.`;
+          }
+        } catch (e) {
+          return `Could not read that tracking page (${e instanceof Error ? e.message : "error"}). Saved status stays: ${rows.map((r) => `${r.d.product} — ${STAGE_LABEL[(r.d.stage as OrderStage) || "unknown"]}`).join("; ")}. Try opening it with the cloud browser.`;
+        }
+      }
+      return rows.map((r) => {
+        const d = r.d;
+        return `• ${d.product}${d.store ? ` · ${d.store}` : ""}${d.total ? ` · ${d.currency ?? ""}${d.total}` : ""} — ${STAGE_LABEL[(d.stage as OrderStage) || "unknown"]}${d.orderId ? ` · order ${d.orderId}` : ""}${d.eta ? ` · ETA ${d.eta}` : ""}${d.trackingUrl ? `\n  ${d.trackingUrl}` : ""} (id ${r.id})`;
+      }).join("\n");
     },
   },
 ];

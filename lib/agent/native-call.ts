@@ -43,7 +43,9 @@ const joinText = (m: AgentMsg) => m.content.filter((b): b is Extract<Block, { ty
 // request is cut to a safe number: the tools the run needs always stay, the rest are ranked by the task text.
 export const MAX_TOOLS = 120;
 const SAFE_TOOLS = 60; // used for the one retry when a provider still says "too many tools"
-const MUST_KEEP = new Set(["ask_user", "request_approval", "request_secret", "request_takeover"]);
+// the human cards plus the 3 fallback routes (search / read / browser) and the evidence checker:
+// a capped tool list must never leave the agent with no other route when one fails
+const MUST_KEEP = new Set(["ask_user", "request_approval", "request_secret", "request_login", "request_takeover", "web.search", "web.read", "browser.run", "verify.facts"]);
 const TOOL_STOP = new Set(["the", "and", "for", "with", "that", "this", "you", "your", "from", "have", "will", "can", "please", "bhai", "kro", "karo", "kar", "hai", "ka", "ki", "ke", "ko", "me", "se", "aur", "kya", "tum", "aap", "mujhe", "kal", "aaj"]);
 const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").split(" ").filter((w) => w.length >= 3 && !TOOL_STOP.has(w));
 const stem = (w: string) => w.slice(0, 5);

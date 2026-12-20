@@ -186,7 +186,10 @@ export const VERIFY_TOOLS: Def[] = [
         const must = (Array.isArray(x?.must_contain) && x.must_contain.length ? x.must_contain.map((t: unknown) => s(t, 60)) : deriveTerms(claim)).map((t: string) => t.toLowerCase()).filter(Boolean).slice(0, 8);
         const p = await fetchPage(url, 8000);
         if (p.status === 0 || p.status >= 400) return { i, claim, verdict: "rejected", reason: "source page could not be read" + (p.status ? " (HTTP " + p.status + ")" : "") };
-        const hit = must.filter((t: string) => p.text.includes(t)), miss = must.filter((t: string) => !p.text.includes(t));
+        // "1,000" on the page must match "1000" in the claim (and the other way round)
+        const uncomma = (x: string) => x.replace(/(\d),(?=\d)/g, "$1");
+        const hay = uncomma(p.text);
+        const hit = must.filter((t: string) => hay.includes(uncomma(t))), miss = must.filter((t: string) => !hay.includes(uncomma(t)));
         const ok = must.length > 0 && hit.length / must.length >= 0.75;
         return { i, claim, verdict: ok ? "verified" : "rejected", reason: ok ? hit.length + " of " + must.length + " key terms found on the source page" : must.length ? "missing on the source page: " + miss.join(", ") : "no key terms to check" };
       });

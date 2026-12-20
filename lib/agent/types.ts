@@ -71,6 +71,14 @@ export type RunState = {
   calls: number;
   compactions: number;
   lastText: string;
+  /** exact-call ledger (hashes only, see resilience-core.ts): stops repeat loops and double writes across slices */
+  attempts?: Record<string, { name: string; fails: number; oks: number }>;
+  /** last finished steps, saved with the state so a resumed slice knows what is already done */
+  checkpoint?: { round: number; done: string[]; failed: string[]; at: number };
+  /** how often the final answer was sent back for evidence (capped, then an honest note is appended) */
+  evidenceNudges?: number;
+  /** hashes of ask_user / request_approval cards already shown: the owner is never asked the same thing twice */
+  asked?: string[];
 };
 
 export type Latch = { until: number; reason: string; kind: "provider" | "plan" | "cost"; armedAt: number };

@@ -2,6 +2,7 @@
 // keeps it in the call, and (through the live WebSocket stream) gives us the transcript while the call runs and plays the agent's voice into it.
 // Pure helpers (request body, status mapping, transcript file reading) and three small API calls. No database here.
 import { normalizeTranscript, type LiveSeg } from "./meetings-core.ts";
+import { bridgeUrlFrom } from "./weak-spots-core.ts";
 
 export const AUDIO_HZ = 24_000; // the sample rate of the voice we play into the call (16000, 24000, 32000 or 48000 are accepted by MeetingBaaS)
 
@@ -10,7 +11,10 @@ export const meetingBaasKey = () => env("MEETINGBAAS_API_KEY");
 export const meetingBaasBase = () => (env("MEETINGBAAS_API_URL") || "https://api.meetingbaas.com").replace(/\/+$/, "");
 /** The public wss:// address of services/meeting-bridge. Without it the bot still joins and writes notes (transcript after the call) but cannot talk. */
 export function bridgeBase(): string {
-  const u = env("MEETING_BRIDGE_URL").replace(/\/+$/, "");
+  // MEETING_BRIDGE_URL wins. Hosted path: MEETING_BRIDGE_HOSTED=1 when the bridge runs
+  // behind this app's own domain at /meeting-bridge (one host, no separate URL to manage).
+  const app = (env("NEXT_PUBLIC_APP_URL") || env("APP_URL")).replace(/\/+$/, "");
+  const u = bridgeUrlFrom(process.env, app);
   return /^wss:\/\/[^\s/]+(:\d+)?(\/[^\s]*)?$/i.test(u) ? u : "";
 }
 

@@ -15,6 +15,9 @@ import { VIDEO_TOOLS } from "./video";
 import { REVERSE_TOOLS } from "./reverse";
 import { ATTACHMENT_TOOLS } from "./attachments";
 import { SHOP_TOOLS } from "./shop";
+import { SOCIAL_TOOLS, type SocialCred } from "./social";
+import { SOCIAL_PROVIDERS } from "./oauth-catalog";
+import { oauthAccess } from "./oauth-token";
 import { cut } from "./net";
 import { unpack } from "./catalog";
 import { META_SPECS, composioSpecs, runComposio } from "./composio-tools";
@@ -30,7 +33,7 @@ const ALL: Record<string, Def[]> = {
   identity: IDENTITY_TOOLS,
   ...CHANNEL_TOOLS,
 };
-const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...VIDEO_TOOLS, ...SHOP_TOOLS, ...(META_TOOLS as unknown as Def[])];
+const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...VIDEO_TOOLS, ...SHOP_TOOLS, ...SOCIAL_TOOLS, ...(META_TOOLS as unknown as Def[])];
 /** "Unknown tool" with the closest real names, so the model fixes the name instead of giving up. */
 const unknownTool = (name: string): ToolResult => {
   const near = suggest(name, 5);
@@ -84,6 +87,8 @@ function summarize(name: string, args: Record<string, unknown>): string {
       name === "social.post_video" ? `Video: ${args.video_id ? clip(args.video_id, 40) : "the newest finished video"}` : "",
       text ? `Text: ${text}` : "",
       args.link ? `Link: ${clip(args.link, 200)}` : "",
+      args.to ? `To: ${clip(args.to, 80)}` : "",
+      (args.post_id || args.url) && name === "social.comment" ? `On: ${clip(args.post_id ?? args.url, 200)}` : "",
       args.image_url ? `Picture: ${clip(args.image_url, 200)}` : "",
       args.subreddit ? `Subreddit: r/${clip(args.subreddit, 40)}` : "",
       name === "social.finish" ? "Completes a post that was still processing." : `Visibility: ${args.visibility ? clip(args.visibility, 20) : "public"}`,
@@ -140,6 +145,20 @@ async function callToolRaw(
   }
 
   const free = ALL_FREE.find((t) => t.name === name);
+  if (free && name.startsWith("social.")) {
+    // social.* tools act with the owner's OAuth login per platform (Connectors → YouTube/X/Meta/...).
+    // Tokens are resolved (and refreshed) here; a platform that is not connected is reported, never faked.
+    if (mustAsk(free.risk, false)) return ask(name, args, "write");
+    const cred: SocialCred = { tokens: {}, errors: {} };
+    await Promise.all(SOCIAL_PROVIDERS.map(async (prov) => {
+      const raw = c[`oauth:${prov.id}`];
+      if (!raw) return;
+      try { cred.tokens[prov.id] = await oauthAccess(prov, raw, opts.ctx); }
+      catch (e) { cred.errors[prov.id] = e instanceof Error ? e.message : `${prov.label} login could not be read: press Reconnect in Connectors.`; }
+    }));
+    try { return good(await free.run(args, [JSON.stringify(cred)], opts.ctx), name, free.risk); }
+    catch (e) { return { ok: false, text: e instanceof Error ? e.message : "Tool failed.", risk: free.risk }; }
+  }
   if (free) {
     // mail.* honours the "don't ask before write actions" switch of any connected sender
     const autoMail = name.startsWith("mail.") && (isAuto(c, "smtp") || isAuto(c, "email"));

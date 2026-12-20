@@ -10,6 +10,7 @@ import { identifyAccount } from "./oauth-identify";
 import { OAUTH_PROVIDERS, SOCIAL_PROVIDERS } from "./oauth-catalog";
 import type { Def } from "./plugins";
 import type { ToolCtx } from "./types";
+import { socialCapability, socialTargetId } from "@/lib/weak-spots-core";
 
 // ---------------------------------------------------------------- platforms
 
@@ -735,6 +736,105 @@ function needTargets(a: Record<string, unknown>): Platform[] {
 
 const withLink = (text: string, link: string) => (link && !text.includes(link) ? `${text}${text ? "\n\n" : ""}${link}` : text);
 
+
+/* ------------------------------------------------------------------ */
+/* Comments and DMs: only where the platform API really allows it.     */
+/* Every send is risk:"write", so the owner approves the exact text    */
+/* and recipient first (registry approval gate).                       */
+/* ------------------------------------------------------------------ */
+
+async function commentOn(c: SocialCred, p: Platform, a: Record<string, unknown>, text: string): Promise<string> {
+  const cap = socialCapability(p, "comment");
+  if (!cap.ok) throw new Error(`${PLATFORMS[p].label} comment is not possible through its API: ${cap.why}. Nothing was sent. Draft the comment for the owner to paste instead.`);
+  const tok = tokenFor(c, p);
+  const target = s(a.post_id ?? a.video_id ?? a.media_id ?? a.url ?? a.link ?? a.target, 500);
+  const id = socialTargetId(p, target);
+  if (p === "x") {
+    if (!id) throw new Error("Give the X post link or its numeric id so I reply to the right post.");
+    if (text.length > 280) throw new Error(`X reply is ${text.length} characters; the limit is 280.`);
+    const r = check(await call(`${X}/tweets`, { method: "POST", headers: bearer(tok), json: { text, reply: { in_reply_to_tweet_id: id } } }), "X");
+    const rid = r.json?.data?.id;
+    if (!rid) throw new Error(`X did not confirm the reply: ${apiMessage(r)}`);
+    return `X reply posted: https://x.com/i/status/${rid}`;
+  }
+  if (p === "youtube") {
+    if (!id) throw new Error("Give the YouTube video link or id to comment on.");
+    const r = check(await call(`${YT}/commentThreads?part=snippet`, {
+      method: "POST", headers: bearer(tok),
+      json: { snippet: { videoId: id, topLevelComment: { snippet: { textOriginal: text } } } },
+    }), "YouTube");
+    const cid = r.json?.id;
+    if (!cid) throw new Error(`YouTube did not confirm the comment: ${apiMessage(r)} (the login may need the comment permission: press Reconnect for YouTube in Connectors)`);
+    return `YouTube comment posted on https://www.youtube.com/watch?v=${id}`;
+  }
+  if (p === "facebook" || p === "instagram") {
+    if (!id) throw new Error(`Give the numeric ${p === "facebook" ? "Page post id (pageid_postid)" : "Instagram media id"}: a pretty permalink cannot be turned into one. social.my_posts shows your recent posts.`);
+    const pg = pickPage(await metaPages(tok), a, p === "instagram");
+    const r = check(await call(`${FB}/${id}/comments`, { method: "POST", form: { message: text, access_token: pg.token } }), PLATFORMS[p].label);
+    const cid = r.json?.id;
+    if (!cid) throw new Error(`${PLATFORMS[p].label} did not confirm the comment: ${apiMessage(r)} (the login may need comment permission: press Reconnect in Connectors)`);
+    return `${PLATFORMS[p].label} comment posted (id ${cid}) as ${p === "instagram" ? "@" + (pg.ig?.username ?? pg.name) : pg.name}.`;
+  }
+  if (p === "threads") {
+    if (!id) throw new Error("Give the numeric Threads post id to reply to (social.my_posts shows yours).");
+    if (text.length > 500) throw new Error(`Threads reply is ${text.length} characters; the limit is 500.`);
+    const me = await thUser(tok);
+    const cont = check(await call(`${TH}/${me.id}/threads`, { method: "POST", form: { media_type: "TEXT", text, reply_to_id: id, access_token: tok } }), "Threads");
+    const cid = cont.json?.id;
+    if (!cid) throw new Error(`Threads did not create the reply: ${apiMessage(cont)} (the login may need the replies permission: press Reconnect for Threads)`);
+    return `Threads reply: ${await thPublish(tok, me, cid)}`;
+  }
+  if (p === "reddit") {
+    if (!id) throw new Error("Give the Reddit post link or id to comment on.");
+    const r = check(await call(`${RD}/api/comment`, { method: "POST", headers: rdHeaders(tok), form: { api_type: "json", thing_id: `t3_${id}`, text } }), "Reddit");
+    const errs = r.json?.json?.errors as unknown[][] | undefined;
+    if (errs?.length) throw new Error(`Reddit refused the comment: ${errs.map((e) => e.slice(0, 2).join(": ")).join("; ")}`);
+    const link = r.json?.json?.data?.things?.[0]?.data?.permalink;
+    return `Reddit comment posted${link ? `: https://www.reddit.com${link}` : ""}.`;
+  }
+  throw new Error(`${PLATFORMS[p].label} comment is not supported here.`);
+}
+
+async function dmTo(c: SocialCred, p: Platform, a: Record<string, unknown>, text: string): Promise<string> {
+  const cap = socialCapability(p, "dm");
+  if (!cap.ok) throw new Error(`${PLATFORMS[p].label} DM is not possible through its API: ${cap.why}. Nothing was sent. Draft the message for the owner to send instead.`);
+  const tok = tokenFor(c, p);
+  const to = s(a.to ?? a.username ?? a.recipient ?? a.user, 120).replace(/^@/, "");
+  if (!to) throw new Error("Give `to`: who should receive the DM (username, or the numeric id for Facebook/Instagram)?");
+  if (p === "x") {
+    let pid = /^\d{5,25}$/.test(to) ? to : "";
+    if (!pid) {
+      const u = check(await call(`${X}/users/by/username/${encodeURIComponent(to)}`, { headers: bearer(tok) }), "X");
+      pid = String(u.json?.data?.id ?? "");
+      if (!pid) throw new Error(`X user @${to} was not found.`);
+    }
+    const r = check(await call(`${X}/dm_conversations/with/${pid}/messages`, { method: "POST", headers: bearer(tok), json: { text } }), "X");
+    if (!r.json?.data?.dm_event_id && !r.json?.data?.dm_conversation_id) throw new Error(`X did not confirm the DM: ${apiMessage(r)} (the login may need dm.write: press Reconnect for X in Connectors, and the person must allow DMs)`);
+    return `X DM sent to @${to}.`;
+  }
+  if (p === "facebook" || p === "instagram") {
+    if (!/^\d{5,30}$/.test(to)) throw new Error(`${PLATFORMS[p].label} DMs need the person's numeric ${p === "facebook" ? "Page-scoped id (PSID)" : "Instagram-scoped id"} from a conversation they started with your Page/account. A username cannot be messaged cold through the API, and replies only work within 24 hours of their last message.`);
+    const pg = pickPage(await metaPages(tok), a, p === "instagram");
+    const r = check(await call(`${FB}/me/messages`, {
+      method: "POST",
+      json: { recipient: { id: to }, messaging_type: "RESPONSE", message: { text } },
+      headers: { Authorization: `Bearer ${pg.token}` },
+    }), PLATFORMS[p].label);
+    if (!r.json?.message_id && !r.json?.recipient_id) throw new Error(`${PLATFORMS[p].label} did not confirm the DM: ${apiMessage(r)} (outside the 24-hour reply window, or the login needs messaging permission: press Reconnect in Connectors)`);
+    return `${PLATFORMS[p].label} DM sent as ${p === "instagram" ? "@" + (pg.ig?.username ?? pg.name) : pg.name}.`;
+  }
+  if (p === "reddit") {
+    const r = check(await call(`${RD}/api/compose`, {
+      method: "POST", headers: rdHeaders(tok),
+      form: { api_type: "json", to, subject: s(a.subject, 100) || "Hello", text },
+    }), "Reddit");
+    const errs = r.json?.json?.errors as unknown[][] | undefined;
+    if (errs?.length) throw new Error(`Reddit refused the message: ${errs.map((e) => e.slice(0, 2).join(": ")).join("; ")}`);
+    return `Reddit private message sent to u/${to}.`;
+  }
+  throw new Error(`${PLATFORMS[p].label} DM is not supported here.`);
+}
+
 export const SOCIAL_TOOLS: Def[] = [
   {
     name: "social.accounts", risk: "read", params: "",
@@ -973,6 +1073,33 @@ export const SOCIAL_TOOLS: Def[] = [
         return state === "PUBLISH_COMPLETE" ? "TikTok: published (or saved as private, depending on the app's audit status)." : `TikTok status: ${state || "unknown"}. Check again in a minute.`;
       }
       throw new Error(`${PLATFORMS[p].label} posts are never left half-finished.`);
+    },
+  },
+
+  {
+    name: "social.comment", risk: "write",
+    params: "platform:x|youtube|facebook|instagram|threads|reddit, post_id?:string (post/video link or id), url?:string, text:string, page?:string (Facebook/Instagram Page when several)",
+    description: "Comment or reply on ONE post/video as the owner (X reply, YouTube comment, Facebook Page comment, Instagram comment, Threads reply, Reddit comment). The owner approves the exact text first. LinkedIn, TikTok and Pinterest do not allow app comments: the tool says so honestly and nothing is sent. Never claim a comment is live without the ✓ link/id it returns.",
+    run: async (a, cred) => {
+      const c = credOf(cred);
+      const p = normPlatform(a.platform);
+      if (!p) throw new Error("`platform` is required: x, youtube, facebook, instagram, threads or reddit.");
+      const text = s(a.text ?? a.comment ?? a.message, 5000);
+      if (!text) throw new Error("`text` is required: the exact comment to post.");
+      return `✓ ${await commentOn(c, p, a, text)}`;
+    },
+  },
+  {
+    name: "social.dm", risk: "write",
+    params: "platform:x|facebook|instagram|reddit, to:string (X/Reddit username, or numeric PSID/IGSID for Facebook/Instagram), text:string, subject?:string (Reddit), page?:string",
+    description: "Send ONE direct message as the owner where the platform API allows it (X DM, Facebook Messenger / Instagram DM reply within 24 hours of their last message, Reddit private message). The owner approves the exact text and recipient first. YouTube, Threads, LinkedIn, TikTok and Pinterest have no DM API for apps: the tool says so honestly and nothing is sent. No bulk DMs: one person per call, only people the owner named.",
+    run: async (a, cred) => {
+      const c = credOf(cred);
+      const p = normPlatform(a.platform);
+      if (!p) throw new Error("`platform` is required: x, facebook, instagram or reddit.");
+      const text = s(a.text ?? a.message ?? a.dm, 5000);
+      if (!text) throw new Error("`text` is required: the exact message to send.");
+      return `✓ ${await dmTo(c, p, a, text)}`;
     },
   },
 ];

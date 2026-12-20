@@ -473,7 +473,7 @@ function FenceBlock({ lang, code, closed }: { lang: string; code: string; closed
 
 function renderInline(text: string, prefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const re = /(`[^`\n]+`)|(!\[[^\]\n]*\]\([^\s)]+\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\((?:https?:\/\/|\/(?!\/))[^\s)]+\))|(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g;
+  const re = /(`[^`\n]+`)|(!\[[^\]\n]*\]\([^\s)]+\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\((?:https?:\/\/|upi:\/\/pay\?|\/(?!\/))[^\s)]+\))|(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g;
   let last = 0;
   let i = 0;
   let m: RegExpExecArray | null;
@@ -505,8 +505,9 @@ function renderInline(text: string, prefix: string): ReactNode[] {
     } else if (m[5]) {
       nodes.push(<em key={k}>{renderInline(tok.slice(1, -1), k)}</em>);
     } else if (m[6]) {
-      const mm = /^\[([^\]]+)\]\(((?:https?:\/\/|\/(?!\/))[^)]+)\)$/.exec(tok);
-      nodes.push(mm ? <a key={k} href={mm[2]} target="_blank" rel="noreferrer noopener" className="text-gold underline">{mm[1]}</a> : tok);
+      const mm = /^\[([^\]]+)\]\(((?:https?:\/\/|upi:\/\/pay\?|\/(?!\/))[^)]+)\)$/.exec(tok);
+      const upiOk = !mm?.[2].startsWith("upi://") || /^upi:\/\/pay\?[^\s]*\bpa=[A-Za-z0-9][A-Za-z0-9._-]{1,63}%40[A-Za-z][A-Za-z0-9]{1,31}\b/.test(mm[2]);
+      nodes.push(mm && upiOk ? <a key={k} href={mm[2]} {...(mm[2].startsWith("upi://") ? {} : { target: "_blank", rel: "noreferrer noopener" })} className="text-gold underline">{mm[1]}</a> : tok);
     } else {
       nodes.push(<a key={k} href={tok} target="_blank" rel="noreferrer noopener" className="break-all text-gold underline">{tok}</a>);
     }

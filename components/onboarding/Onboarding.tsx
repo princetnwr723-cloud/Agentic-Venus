@@ -12,7 +12,9 @@ import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 import PlanConnect from "@/components/dashboard/PlanConnect";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
-import { E2B_SIGNUP_URL, ONBOARD_STEPS, ONBOARD_TOOLS, looksLikeE2bKey, nextStep, parseOnboardStep, prevStep, providerKeyError, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
+import { E2B_SIGNUP_URL, ONBOARD_STEPS, hasAiConnected, looksLikeE2bKey, nextStep, parseOnboardStep, prevStep, providerKeyError, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
+import { SETUP_STATE_KEY, bestFirstTask, parseSetupState, serializeSetupState, setupProgress, shouldResumeSetup } from "@/lib/setup-minute-core";
+import SetupTools from "@/components/onboarding/SetupTools";
 import { track } from "@/lib/analytics";
 import BrandLogo from "@/components/rich/BrandLogo";
 import { brandByName } from "@/lib/brand-logos";
@@ -22,7 +24,6 @@ function Logo({ name, size = 44 }: { name: string; size?: number }) {
   const b = brandByName(name);
   return <BrandLogo brand={b} name={b?.label ?? name} color={b?.color ?? "#6d5cff"} size={size} />;
 }
-const TOOL_BRAND: Record<string, string> = { gmail: "gmail", calendar: "googlecalendar", github: "github", slack: "slack", notion: "notion", sheets: "googlesheets" };
 
 const btn = "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#7a68ff] to-[#4f46e5] text-[14.5px] font-semibold text-white shadow-[0_12px_28px_-10px_rgba(109,92,255,0.85)] disabled:opacity-50";
 const ghost = "flex h-12 items-center justify-center rounded-full border border-line px-5 text-[14px] font-medium text-muted";
@@ -40,6 +41,8 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
   const [ownKey, setOwnKey] = useState("");
   const [e2b, setE2b] = useState("");
   const [busy, setBusy] = useState(false);
+  const [connectedTools, setConnectedTools] = useState<string[]>([]);
+  const connectedRef = useRef<string[]>([]);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const started = useRef(Boolean(forceStep));
@@ -51,10 +54,23 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
 
   const flag = user ? `av:onboarded:${user.uid}` : "";
   const stepFlag = user ? `av:onboard-step:${user.uid}` : "";
+  const setupFlag = user ? SETUP_STATE_KEY(user.uid) : "";
+  const saveSetup = (next: OnboardStep, tools: string[]) => {
+    try {
+      if (forceStep || !setupFlag) return;
+      localStorage.setItem(setupFlag, serializeSetupState({ step: next, connectedTools: tools, updatedAt: Date.now() }));
+      if (stepFlag) localStorage.setItem(stepFlag, next);
+    } catch { /* private mode */ }
+  };
   const goTo = (next: OnboardStep) => {
     stepRef.current = next;
     setStep(next); setErr(""); setNote("");
-    try { if (!forceStep && stepFlag) localStorage.setItem(stepFlag, next); } catch { /* private mode */ }
+    saveSetup(next, connectedRef.current);
+  };
+  const onToolsConnected = (ids: string[]) => {
+    connectedRef.current = ids;
+    setConnectedTools(ids);
+    saveSetup(stepRef.current, ids);
   };
   const advance = () => goTo(nextStep(stepRef.current));
   const back = () => { if (!busyRef.current) goTo(prevStep(stepRef.current)); };
@@ -64,13 +80,17 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
     const dismissed = (() => { try { return Boolean(localStorage.getItem(flag)); } catch { return false; } })();
     // A refresh or a trip to /connectors mid-setup resumes where it left off, even
     // though the AI key now exists (that used to make steps 2-3 vanish for good).
-    const resumed = (() => { try { return parseOnboardStep(localStorage.getItem(stepFlag)); } catch { return null; } })();
-    if (shouldShowOnboarding({ signedIn: true, keysLoading, keysError, apiKeys, dismissed, resumedStep: resumed })) {
+    const saved = (() => { try { return parseSetupState(localStorage.getItem(setupFlag)); } catch { return null; } })();
+    const legacy = (() => { try { return parseOnboardStep(localStorage.getItem(stepFlag)); } catch { return null; } })();
+    const resumed = saved?.step ?? legacy;
+    if (shouldResumeSetup({ signedIn: true, keysLoading, keysError, dismissed, saved })
+      || shouldShowOnboarding({ signedIn: true, keysLoading, keysError, apiKeys, dismissed, resumedStep: resumed })) {
       started.current = true;
+      if (saved?.connectedTools.length) { connectedRef.current = saved.connectedTools; setConnectedTools(saved.connectedTools); }
       if (resumed && resumed !== "ai") { stepRef.current = resumed; setStep(resumed); }
       setOpen(true);
     }
-  }, [user, keysLoading, keysError, apiKeys, flag, stepFlag, forceStep]);
+  }, [user, keysLoading, keysError, apiKeys, flag, stepFlag, setupFlag, forceStep]);
 
   // ChatGPT sign-in connected (it sets the provider ref): move on by itself. Only on
   // that route, so going Back to change AI does not bounce straight forward again.
@@ -90,7 +110,15 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
     try {
       if (flag) localStorage.setItem(flag, "1");
       if (stepFlag) localStorage.removeItem(stepFlag);
+      if (setupFlag) localStorage.removeItem(setupFlag);
     } catch { /* private mode */ }
+    setClaudeKey(""); setOwnKey(""); setE2b("");
+    setOpen(false);
+  };
+  // Left midway: keep the saved step + connected tools, so next visit resumes exactly here.
+  const pause = () => {
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    saveSetup(stepRef.current, connectedRef.current);
     setClaudeKey(""); setOwnKey(""); setE2b("");
     setOpen(false);
   };
@@ -137,9 +165,9 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
             <img src="/logo.png" alt="AgenticVenus" width={40} height={40} className="rounded-xl shadow-sm" />
             <div className="leading-tight">
               <div className="text-[16px] font-semibold tracking-tight">Welcome to AgenticVenus</div>
-              <div className="text-[12.5px] text-muted">Two minutes of setup, then I start working for you.</div>
+              <div className="text-[12.5px] text-muted">About a minute of setup, then I start working for you.</div>
             </div>
-            <button onClick={finish} aria-label="Skip setup" className="ml-auto flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted"><X size={17} /></button>
+            <button onClick={pause} aria-label="Close setup and resume later" className="ml-auto flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted"><X size={17} /></button>
           </div>
 
           <ol className="mt-5 flex gap-1.5" aria-label="Setup progress">
@@ -147,6 +175,14 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               <li key={s.id} className={`flex-1 rounded-full px-2 py-1.5 text-center text-[11.5px] font-semibold ${s.id === step ? "bg-[#6d5cff] text-white" : "bg-panel2 text-muted"}`}>{s.label}</li>
             ))}
           </ol>
+          {(() => { const prog = setupProgress({ step, aiConnected: hasAiConnected(apiKeys), connectedTools, computerReady: paid || Boolean(e2bKey) }); return (
+            <div className="mt-2.5">
+              <p className="text-[12px] font-medium text-muted" aria-live="polite">{prog.line}</p>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-panel2" role="progressbar" aria-valuenow={prog.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Setup progress">
+                <div className="h-full rounded-full bg-gradient-to-r from-[#6d5cff] to-[#ff6fae] transition-all" style={{ width: `${prog.percent}%` }} />
+              </div>
+            </div>
+          ); })()}
 
           {err && <p role="alert" className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-[13px] text-red-500">{err}</p>}
           {note && <p role="status" className="mt-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-[13px]">{note}</p>}
@@ -229,20 +265,12 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
           {step === "tools" && (
             <section className="mt-5">
               <h2 className="text-[20px] font-semibold tracking-tight">Connect these tools so I understand your work</h2>
-              <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Connect a tool and I look at it myself, prepare the first useful jobs, and ask you with a simple Yes / No card. Nothing runs without your yes.</p>
-              <div className="mt-4 grid gap-2">
-                {ONBOARD_TOOLS.map((t) => (
-                  <Link key={t.id} href="/connectors" target="_blank" rel="noreferrer" className="press flex items-center gap-3.5 rounded-3xl border border-line p-3.5 transition hover:border-[#6d5cff]/50">
-                    <Logo name={TOOL_BRAND[t.id] ?? t.id} size={44} />
-                    <span className="min-w-0"><span className="block text-[14.5px] font-semibold">{t.label}</span><span className="block text-[12.5px] leading-snug text-muted">{t.why}</span></span>
-                    <ArrowRight size={16} className="ml-auto shrink-0 text-muted" />
-                  </Link>
-                ))}
-              </div>
+              <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">One click per tool — you sign in on its own page, and the moment it connects I show you the first useful job as a simple Yes / No card, right here. Nothing runs without your yes.</p>
+              <div className="mt-4"><SetupTools initialConnected={connectedTools} onConnectedChange={onToolsConnected} /></div>
               <div className="mt-4 flex gap-2">
                 <button className={ghost} onClick={back}><ArrowLeft size={15} /> Back</button>
                 <button className={`${btn} flex-1`} onClick={advance}>Continue <ArrowRight size={15} /></button>
-                <button className={ghost} onClick={finish}>Skip for now</button>
+                <button className={ghost} onClick={pause}>Finish later</button>
               </div>
             </section>
           )}
@@ -293,12 +321,20 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
             <section className="mt-5 text-center">
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500"><Check size={26} /></span>
               <h2 className="mt-3 text-[20px] font-semibold tracking-tight">You are set. I am on it.</h2>
-              <p className="mx-auto mt-1.5 max-w-[400px] text-[13.5px] leading-relaxed text-muted">Connect Gmail and I will find the work waiting in your inbox and ask before I touch anything. Just say yes.</p>
+              {(() => { const first = bestFirstTask(connectedTools); return (
+                <p className="mx-auto mt-1.5 max-w-[420px] text-[13.5px] leading-relaxed text-muted">
+                  {first
+                    ? <>Your first job is already prepared: <b className="text-ink">{first.title}</b> Just say yes on the card and I start.</>
+                    : "Connect Gmail any time and I will find the work waiting in your inbox and ask before I touch anything. Just say yes."}
+                </p>
+              ); })()}
               <button className={`${btn} mt-5`} onClick={finish}>Open my dashboard <ArrowRight size={15} /></button>
+              <Link href="/marketplace" onClick={finish} className="mt-3 block text-[13px] font-medium text-[#6d5cff]">Or add a ready-made coworker — it arrives with its first task prepared</Link>
             </section>
           )}
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[12px] text-muted"><ShieldCheck size={14} className="text-emerald-500" /> Nothing sends, posts or pays without your approval.</p>
+          <button type="button" onClick={finish} className="mx-auto mt-2 block text-[12px] font-medium text-muted underline-offset-2 hover:underline">Don't show setup again</button>
         </div>
       </div>
     </div>

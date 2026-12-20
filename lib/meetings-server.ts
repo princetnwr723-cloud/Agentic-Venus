@@ -21,6 +21,7 @@ import { makeCtx } from "@/lib/tools/connectors";
 import { extractToolCalls } from "@/lib/tools/prompt";
 import type { ToolResult, ToolSpec } from "@/lib/tools/types";
 import { lastSeenAt } from "@/lib/presence";
+import { meetingSpeakPlan, type MeetingSpeakPlan } from "@/lib/weak-spots-core";
 import { bridgeBase, botArtifacts, botStatus, createBot, failureReason, fetchTranscriptLines, fetchTranscriptResult, leaveBot, mapStatus, meetingBaasKey, sendChatMessage, type OurStatus } from "@/lib/meetingbaas";
 import { DEFAULT_SETTINGS, signalsToProposals } from "@/lib/watchers-core";
 import {
@@ -67,6 +68,21 @@ const explicitSecret = () => String(process.env.MEETING_BOT_SECRET || process.en
 const botSecret = () => explicitSecret().length >= 16 ? explicitSecret() : meetingBaasKey() ? createHmac("sha256", "agentic-venus-meeting-secret-v1").update(meetingBaasKey()).digest("hex") : "";
 /** The bot needs a MeetingBaaS key. The voice and the live transcript also need the bridge (MEETING_BRIDGE_URL) and a secret of its own (the bridge must know it). */
 export const meetingsConfigured = () => Boolean(meetingBaasKey()) && botSecret().length >= 16;
+/** Can the agent really TALK in a meeting right now? Facts only, with the English setup card when not. */
+export async function speakReadiness(uid: string): Promise<MeetingSpeakPlan> {
+  let voiceOk = false;
+  try {
+    const v = await getVoiceSettings(uid);
+    // the free phone voice cannot be played into a meeting; a real TTS provider (or local voice) can
+    voiceOk = Boolean(v.ttsProvider && v.ttsProvider !== "twilio");
+  } catch { voiceOk = false; }
+  let appUrlOk = false;
+  try { appUrlOk = /^https:\/\//.test(appBaseUrl()); } catch { appUrlOk = false; }
+  return meetingSpeakPlan({
+    baasKey: Boolean(meetingBaasKey()), bridgeUrl: bridgeBase(),
+    secretOk: explicitSecret().length >= 16, appUrlOk, voiceOk,
+  });
+}
 const siteNow = () => { try { return appBaseUrl(); } catch { return ""; } };
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const PLATFORM_NAME: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Microsoft Teams", webex: "Webex" };

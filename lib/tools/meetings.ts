@@ -196,4 +196,15 @@ export const MEETING_TOOLS: Def[] = [
       return t ? t.slice(0, 60_000) : "There is no saved transcript for that meeting (it may not be finished, or nobody spoke).";
     },
   },
+
+  {
+    name: "meeting.setup", risk: "read", params: "",
+    description: "Can the agent really TALK in meetings, or only take notes? Checks the meeting-bot key, the hosted bridge, the shared secret, the app address and the voice, and returns either \"speaking is ready\" or the exact English one-click setup card. Use it when the owner asks why the agent did not speak, or how to enable speaking. Never claim speaking works unless this says ready.",
+    run: async (_a, _cred, ctx) => {
+      if (!ctx) throw new Error("Not available here.");
+      const { speakReadiness } = await import("@/lib/meetings-server");
+      const plan = await speakReadiness(ctx.uid);
+      return plan.card + (plan.canSpeak ? "" : `\n\nShow this card to the owner as it is. Do not promise speaking until every missing item is done and this tool says ready.`);
+    },
+  },
 ];

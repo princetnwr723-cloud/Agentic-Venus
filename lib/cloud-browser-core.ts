@@ -45,6 +45,28 @@ export function isTemplateShapeError(message: string): boolean {
 }
 
 /**
+ * The configured template does not exist on E2B (env set, template never built, or built
+ * under another account). This is refused BEFORE anything is created, so retrying with
+ * the next template, and finally the default image, can never double-create.
+ */
+export function isTemplateMissingError(message: string): boolean {
+  const m = String(message ?? "");
+  return /template[^.]{0,80}(not found|does not exist|doesn't exist|unknown|missing)/i.test(m)
+    || /(not found|does not exist)[^.]{0,80}template/i.test(m)
+    || /\b404\b[^.]{0,80}template/i.test(m);
+}
+
+/** Templates to try in order: the plan's own, then the shared one, then "" (E2B default image). Known-bad ones are skipped. */
+export function templateCandidates(perPlan: string, shared: string, knownBad: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = [];
+  for (const t of [String(perPlan ?? "").trim(), String(shared ?? "").trim()]) {
+    if (t && !out.includes(t) && !knownBad.has(t)) out.push(t);
+  }
+  out.push("");
+  return out;
+}
+
+/**
  * A safe file name: basename only, plain characters, max 120 chars. When a long name is
  * shortened the extension is kept (cutting ".pdf" off made downloads unopenable and two
  * long names collide into one file).

@@ -1,0 +1,20 @@
+# One-command bridge deploy on Fly.io:  fly launch --copy-config  (from this folder)
+# Then: fly secrets set APP_URL=https://your-app.example.com MEETING_BOT_SECRET=<same as app>
+# In the app set MEETING_BRIDGE_URL=wss://<this-app>.fly.dev
+app = "agenticvenus-meeting-bridge"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  path = "/health"
+  interval = "30s"
+  timeout = "5s"
