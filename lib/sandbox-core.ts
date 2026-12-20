@@ -99,4 +99,26 @@ export async function nodeReady(sb: Sb): Promise<boolean> {
   return (parseInt(r?.stdout.trim() ?? "0", 10) || 0) >= 18;
 }
 
+/**
+ * Browser-ready = Node 18+ AND Chrome present (one round-trip). The setup script touches
+ * .browser-ready as soon as its fast core (parallel Node + Chrome downloads) lands, long
+ * before the full toolbelt finishes, so a first task waits seconds, not minutes.
+ */
+export async function browserReady(sb: Sb): Promise<boolean> {
+  const r = await exec(
+    sb,
+    "n=$(node -p 'process.versions.node.split(\".\")[0]' 2>/dev/null || echo 0); if [ \"$n\" -ge 18 ] && command -v google-chrome >/dev/null 2>&1; then echo BROWSER_READY; else echo NOT_READY; fi",
+    8_000
+  ).catch(() => null);
+  return Boolean(r?.stdout.includes("BROWSER_READY"));
+}
+
+/** Honest English phase for the step UI, read from the setup log's own step markers. */
+export function setupPhase(log: string): string {
+  if (/BROWSER READY/.test(log)) return "Browser ready — finishing background setup…";
+  if (/\[0\/5\]/.test(log)) return "Preparing your browser (first time only)…";
+  if (/waiting for another package install/i.test(log)) return "Waiting for another install to finish…";
+  return "Preparing your browser (first time only)…";
+}
+
 export async function startCodeSetup(sb: Sb) { await startJob(sb, "codesetup", CODE_SETUP_SCRIPT); }

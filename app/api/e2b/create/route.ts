@@ -4,6 +4,7 @@ import { chatOfRecoveryPath, restoreBrowserProfile } from "@/lib/browser-profile
 import { readBody, requestStatus } from "@/lib/request";
 import { assertPcAllowed, planIdFor } from "@/lib/billing-server";
 import { machineLabel } from "@/lib/plans";
+import { startCodeSetup } from "@/lib/sandbox-core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,9 @@ export async function POST(req: Request) {
     const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? ""), svg: typeof (body.agent as { svg?: unknown }).svg === "string" ? String((body.agent as { svg?: string }).svg) : "" } : undefined;
     const planId = await planIdFor(String(body.uid || ""));
     const { sandboxId, persistence, machine } = await createSandbox(apiKey, { timezone, lang, agent, planId });
+    // Start the fast-core setup now (detached): by the time the first task is sent, Node + Chrome
+    // are already there instead of installing while the user watches "Getting the browser ready".
+    await connect(apiKey, sandboxId).then((sb) => startCodeSetup(sb)).catch(() => {});
     // The browser reports the person's own location (from the request, no permission prompt): pages that ask for it get the same place.
     const lat = Number(req.headers.get("x-vercel-ip-latitude")), lon = Number(req.headers.get("x-vercel-ip-longitude"));
     if (Number.isFinite(lat) && Number.isFinite(lon) && req.headers.get("x-vercel-ip-latitude")) {

@@ -34,12 +34,13 @@ export async function ensureNode(env: PcEnv, sandboxId: string, onLine: (l: stri
   if (s.state === "ready") return;
   if (s.state !== "installing") await post(env, "/api/computer-setup", { action: "setup", sandboxId });
   const t0 = Date.now();
-  let told = false;
-  for (let i = 0; i < 160; i++) {
-    await sleep(1500);
-    // Only a slow first start says anything (a normal start is silent and instant).
-    if (!told && Date.now() - t0 > 8000) { told = true; onLine("Getting the browser ready (first time only)…"); }
+  let told = "";
+  for (let i = 0; i < 400; i++) {
+    await sleep(600); // poll fast: the fast core lands in seconds, a 1.5s poll added dead time
     const t = await post(env, "/api/computer-setup", { action: "status", sandboxId, light: true });
+    // Honest English phase from the server (only a slow first start says anything).
+    const phase = typeof t.phase === "string" && t.phase ? t.phase : "Preparing your browser (first time only)…";
+    if (Date.now() - t0 > 3000 && phase !== told) { told = phase; onLine(phase); }
     if (t.state === "ready") return;
     if (t.state === "failed") throw new Error("Browser setup failed:\n" + String(t.log).slice(-400));
   }

@@ -82,6 +82,44 @@ node_ok() {
   command -v node >/dev/null 2>&1 && [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ]
 }
 
+step "[0/5] browser fast core (Node + Chrome + driver, downloads in parallel)"
+# The browser agent needs only Node 18+, Chrome and playwright-core. Those come FIRST, with the
+# downloads in parallel and no apt update in the way, and .browser-ready is touched the moment
+# they exist: the task starts then, while the full toolbelt below keeps installing in the
+# background. (Before this, a first start waited for apt + Python libraries: about 1-3 minutes.)
+mkdir -p /home/user/runner /home/user/work /home/user/Documents /home/user/Downloads /tmp/jobs
+NEED_NODE=0; node_ok || NEED_NODE=1
+NEED_CHROME=0; command -v google-chrome >/dev/null 2>&1 || NEED_CHROME=1
+if [ "$NEED_NODE" = "1" ]; then
+  ( NODE_FILE=$(curl -fsSL --retry 3 https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt | grep -o 'node-v22[0-9.]*-linux-x64.tar.xz' | head -1)
+    [ -n "$NODE_FILE" ] && curl -fsSL --retry 3 -o /tmp/node.tar.xz "https://nodejs.org/dist/latest-v22.x/$NODE_FILE" ) >/tmp/jobs/node-dl.log 2>&1 &
+  NODE_DL=$!
+fi
+if [ "$NEED_CHROME" = "1" ]; then
+  ( curl -fsSL --retry 3 -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb ) >/tmp/jobs/chrome-dl.log 2>&1 &
+  CHROME_DL=$!
+fi
+if [ "$NEED_NODE" = "1" ]; then
+  wait $NODE_DL || true
+  if [ -s /tmp/node.tar.xz ]; then sudo tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 && hash -r; fi
+fi
+if [ "$NEED_CHROME" = "1" ]; then
+  wait $CHROME_DL || true
+  if [ -s /tmp/chrome.deb ]; then
+    # No apt update first: the desktop image already carries Chrome's libraries. Refresh only on failure.
+    sudo -E apt-get -o Dpkg::Lock::Timeout=600 install -y /tmp/chrome.deb || { apt_refresh && apt_get install -y /tmp/chrome.deb; } || echo "Chrome install will be retried by the background steps"
+  fi
+fi
+if node_ok && [ ! -d /home/user/runner/node_modules/playwright-core ]; then
+  ( cd /home/user/runner && (test -f package.json || echo '{}' > package.json) && npm i playwright-core@1.49.1 --no-audit --no-fund --silent ) >/tmp/jobs/driver-install.log 2>&1 &
+  DRIVER_PID=$!
+fi
+if node_ok && command -v google-chrome >/dev/null 2>&1; then
+  touch /home/user/.browser-ready
+  echo "BROWSER READY (toolbelt keeps installing in the background)"
+fi
+[ -n "\${DRIVER_PID:-}" ] && wait $DRIVER_PID || true
+
 step "[1/5] system packages"
 apt_refresh || die "could not download the package lists from the Ubuntu mirrors"
 apt_get install -y git curl ca-certificates unzip zip jq xz-utils || die "could not install the core tools (git, curl, zip)"

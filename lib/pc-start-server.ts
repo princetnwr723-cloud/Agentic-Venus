@@ -7,7 +7,7 @@ import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent } from "@/lib/voice-calls";
 import { resolveValue } from "@/lib/vault";
 import { connect, createSandbox, GONE_PREFIX } from "@/lib/e2b-server";
-import { codeState, nodeReady, startCodeSetup } from "@/lib/sandbox-core";
+import { browserReady, codeState, startCodeSetup } from "@/lib/sandbox-core";
 import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
 import { startPcJob } from "@/lib/pc-runner-server";
 import { assertPcAllowed, openPcJob, planIdFor } from "@/lib/billing-server";
@@ -112,6 +112,7 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
       await say("create", "🖥️ Creating a new browser…");
       sandboxId = (await createSandbox(e2bKey, { planId })).sandboxId;
       sb = await connect(e2bKey, sandboxId);
+      await startCodeSetup(sb).catch(() => {}); // fast core installs while the task is prepared, not after it
       await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now(), pcMachinePlan: planId });
     } else {
       await chatRef.update({ pcPaused: false, pcActiveAt: Date.now() }).catch(() => {});
@@ -133,7 +134,7 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
       await startCodeSetup(sb); // the setup script is safe to run again
       return;
     }
-    if ((st.state === "none" || st.state === "installing") && (await nodeReady(sb))) {
+    if ((st.state === "none" || st.state === "installing") && (await browserReady(sb))) {
       if (st.state === "none") await startCodeSetup(sb); // the toolbelt finishes in the background; the browser task starts now
     } else if (st.state === "none" || st.state === "installing") {
       if (st.state === "none") await startCodeSetup(sb);

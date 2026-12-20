@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { connect, exec } from "@/lib/e2b-server";
 import { readBody, requestStatus } from "@/lib/request";
 import { webRead, webSearch } from "@/lib/web-tools-server";
-import { codeState, nodeReady, startCodeSetup } from "@/lib/sandbox-core";
+import { browserReady, codeState, setupPhase, startCodeSetup } from "@/lib/sandbox-core";
 import { isLocalSandboxId } from "@/lib/local-relay-core";
 import { PC_SETUP_VERSION } from "@/lib/pc-toolbelt";
 
@@ -117,10 +117,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       case "status": {
         const st = await codeStateWithRepair(sb);
-        // light: the caller (the browser agent) can start as soon as Node exists; the toolbelt keeps installing in the background.
-        if (body.light && st.state !== "ready" && st.state !== "failed" && (await nodeReady(sb))) {
+        // light: the caller (the browser agent) can start as soon as Node + Chrome exist
+        // (the setup script's fast core); the toolbelt keeps installing in the background.
+        if (body.light && st.state !== "ready" && st.state !== "failed") {
           if (st.state === "none") await startCodeSetup(sb);
-          return NextResponse.json({ state: "ready", log: "", background: true });
+          if (await browserReady(sb)) return NextResponse.json({ state: "ready", log: "", background: true, phase: "Browser ready" });
+          return NextResponse.json({ ...st, state: "installing", phase: setupPhase(st.log) });
         }
         return NextResponse.json(st);
       }

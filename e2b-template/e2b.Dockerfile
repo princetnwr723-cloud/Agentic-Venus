@@ -39,7 +39,7 @@ RUN mkdir -p /home/user/runner /home/user/work /home/user/Documents /home/user/D
     && echo 'export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"' >> /home/user/.bashrc
 
 # Marks the sandbox as "already set up" (same markers pcSetupScript writes; keep the version equal to PC_SETUP_VERSION in lib/pc-toolbelt.ts).
-RUN echo 9 > /home/user/.code-version && touch /home/user/.code-ready /home/user/.pc-apps-full
+RUN echo 9 > /home/user/.code-version && touch /home/user/.code-ready /home/user/.pc-apps-full /home/user/.browser-ready
 
 # The e2b desktop SDK runs `startxfce4` after it starts the X server. Here that name starts ONLY the browser window
 # (openbox is just a window manager, no desktop, no panel, no icons). The browser fills the whole screen.

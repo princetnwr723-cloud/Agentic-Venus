@@ -45,11 +45,23 @@ Audit of the startup path (`lib/e2b-server.ts`, `lib/pc-start-server.ts`):
 | Browser already awake | under 1s |
 | Waking the saved (paused) browser | about 1–4s, tabs/logins intact |
 | First ever, prebuilt template set | about 2–8s |
-| First ever, no template | 1–3 minutes once (Chrome install) — build the template |
+| First ever, no template | fast core only: Node + Chrome download in parallel, task starts when they land (target under ~30s); the full toolbelt finishes in the background |
 
-**Prince's one setup step:** build the template once and set `E2B_TEMPLATE=agenticvenus-browser`
-(see `e2b-template/README.md`). Without it, the first start of each new browser still pays the
-Chrome install. Everything after that first start is resume-speed either way.
+## Fast first start (the 1m30s "Getting the browser ready" fix)
+
+The wait was not Chrome alone: the browser task waited for the **whole toolbelt** (apt refresh,
+system packages, Python libraries) because readiness was only marked at the end of setup.
+Now `lib/pc-toolbelt.ts` starts with a **fast core**: Node and Chrome download **in parallel**
+(no apt update in the way), the browser driver installs, `.browser-ready` is touched, and the
+task starts — the toolbelt keeps installing in the background. Setup also starts **at browser
+creation** and on **dashboard warm**, so it usually finishes while the user is still typing.
+The step UI shows the honest English phase ("Preparing your browser (first time only)…") and
+the client polls every 600ms instead of 1.5s.
+
+**Optional, one command:** `bash scripts/build-browser-templates.sh` builds all four plan
+templates (Chrome + Node baked in) and prints the `E2B_TEMPLATE*` env lines to set in Vercel.
+With templates set, even the first-ever start is about 2–8s. Without them, the fast core above
+still applies; no manual template work is required for the browser to be fast.
 
 ## Machine size by plan
 
