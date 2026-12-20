@@ -21,8 +21,8 @@ export const SECTIONS = [
 
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-3xl border border-dashed border-line bg-panel/60 px-6 py-14 text-center">
-      <BotAvatar color="teal" size={56} />
+    <div className="flex flex-col items-center rounded-3xl border border-dashed border-line bg-panel/60 px-6 py-10 text-center">
+      <BotAvatar color="teal" size={44} />
       <h2 className="mt-4 text-base font-semibold text-ink">{title}</h2>
       <p className="mt-1 max-w-md text-sm leading-relaxed text-muted">{body}</p>
       {action && <div className="mt-5">{action}</div>}
@@ -58,11 +58,11 @@ export default function SurfaceShell({ title, sub, children, action }: {
   if (embedded) {
     return (
       <div className="h-full overflow-y-auto bg-bg text-ink">
-        <div className="mx-auto w-full max-w-6xl px-4 pb-16 pt-6 sm:px-6">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-6 sm:px-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{sub}</p>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+              <p className="mt-1 text-sm text-muted">{sub}</p>
             </div>
             {action}
           </div>
@@ -75,7 +75,7 @@ export default function SurfaceShell({ title, sub, children, action }: {
     <div className="min-h-screen bg-bg text-ink">
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-50"
         style={{ background: "radial-gradient(38% 60% at 22% 0%, #5b4cf555, transparent 70%), radial-gradient(34% 55% at 62% 0%, #c04cff44, transparent 70%), radial-gradient(30% 50% at 88% 0%, #ffa95c33, transparent 70%)" }} />
-      <div className="relative mx-auto w-full max-w-6xl px-4 pb-20 pt-5 sm:px-6">
+      <div className="relative mx-auto w-full max-w-5xl px-4 pb-20 pt-5 sm:px-6">
         <header className="flex flex-wrap items-center gap-3">
           <Link href="/home" aria-label="AgenticVenus home"><Logo size={20} /></Link>
           <nav className="ml-auto flex flex-wrap gap-1 rounded-full border border-line bg-panel/80 p-1" aria-label="Sections">
@@ -87,10 +87,10 @@ export default function SurfaceShell({ title, sub, children, action }: {
             ))}
           </nav>
         </header>
-        <div className="mb-7 mt-10 flex flex-wrap items-end justify-between gap-4">
+        <div className="mb-6 mt-8 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">{sub}</p>
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+            <p className="mt-1 text-sm text-muted">{sub}</p>
           </div>
           {action}
         </div>

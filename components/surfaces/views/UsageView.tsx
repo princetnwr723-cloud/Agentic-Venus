@@ -60,7 +60,7 @@ export default function UsageView() {
   );
 
   return (
-    <SurfaceShell title="Usage" sub="Real counts from your chats and recorded runs. Cost is an estimate from text size and list prices — not a bill.">
+    <SurfaceShell title="Usage" sub="How much your team worked. Cost is an estimate.">
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <select value={bot} onChange={(e) => setBot(e.target.value)} aria-label="Coworker"
           className="rounded-full border border-line bg-panel px-4 py-2 text-sm text-ink focus:border-gold focus:outline-none">
@@ -90,7 +90,7 @@ export default function UsageView() {
           action={<button onClick={() => setWorkspaceView("chat")} className="rounded-full bg-white px-5 py-2 text-sm font-medium text-bg hover:opacity-90">Open chat</button>} />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
             {stat(MessageSquare, "Messages you sent", String(totals.sent), `last ${days} days`)}
             {stat(Bot, "Replies received", String(totals.replies), `last ${days} days`)}
             {stat(Play, "Recorded runs", String(totals.runs), "from the last 50 runs kept")}
@@ -137,7 +137,7 @@ export default function UsageView() {
             </div>
           </section>
 
-          <h2 className="mb-3 mt-10 text-lg font-semibold text-ink">By coworker</h2>
+          <h2 className="mb-3 mt-8 text-base font-semibold text-ink">By coworker</h2>
           <div className="divide-y divide-line overflow-hidden rounded-3xl border border-line bg-panel">
             {rows.filter((r) => r.sent + r.replies + r.runs > 0).map((r) => (
               <button key={r.chatId} onClick={() => setBot(bot === r.chatId ? "all" : r.chatId)}
@@ -151,10 +151,6 @@ export default function UsageView() {
               </button>
             ))}
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-faint">
-            How this is counted: messages from your saved chat history in the window; runs and cost from the last 50 recorded
-            agent runs, priced with the same estimate as the Runs page. Older runs beyond those 50 are not in the cost figure.
-          </p>
         </>
       )}
     </SurfaceShell>

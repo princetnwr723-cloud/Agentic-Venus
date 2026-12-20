@@ -5,7 +5,7 @@ import { openWorkspaceChat, setWorkspaceView } from "@/lib/workspace-view";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarDays, FolderOpen, Gauge, MessageSquare, MonitorSmartphone, Store } from "lucide-react";
+import { ArrowRight, FolderOpen, Gauge, MessageSquare, MonitorSmartphone, Store } from "lucide-react";
 import SurfaceShell, { EmptyState, ErrorState, Loading } from "@/components/surfaces/SurfaceShell";
 import { useAllRoutines, useChats, useTraces } from "@/components/surfaces/data";
 import BotAvatar from "@/components/BotAvatar";
@@ -78,12 +78,12 @@ export default function HomeView() {
   const first = user?.displayName?.split(" ")[0];
 
   return (
-    <SurfaceShell title={first ? `Hello, ${first}` : "Home"} sub="Your team at a glance: coworkers, today's routines, usage and the cloud computer.">
+    <SurfaceShell title={first ? `Hello, ${first}` : "Home"} sub="Your team, today.">
       {chats.error ? <ErrorState message={chats.error} onRetry={chats.reload} />
       : !chats.data ? <Loading />
       : live.length === 0 ? (
         <EmptyState title="No coworkers yet"
-          body="Add a ready-made coworker from the Marketplace, or start one in chat. Everything they make, run and use will show up here."
+          body="Add one from the Marketplace, or start in chat."
           action={(
             <div className="flex flex-wrap justify-center gap-2">
               <button onClick={() => setWorkspaceView("marketplace")} className="flex items-center gap-1.5 rounded-full bg-white px-5 py-2 text-sm font-medium text-bg hover:opacity-90"><Store size={14} /> Browse coworkers</button>
@@ -91,10 +91,10 @@ export default function HomeView() {
             </div>
           )} />
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2">
           <Card title={`Coworkers · ${live.length}`} href="/dashboard">
             <div className="space-y-1">
-              {live.slice(0, 6).map((c) => {
+              {live.slice(0, 4).map((c) => {
                 const last = [...(c.messages ?? [])].reverse().find((m) => m.content?.trim());
                 return (
                   <button key={c.id} onClick={() => openWorkspaceChat(c.id)}
@@ -108,11 +108,11 @@ export default function HomeView() {
                   </button>
                 );
               })}
-              {live.length > 6 && <p className="px-2 pt-1 text-xs text-faint">+{live.length - 6} more in chat</p>}
+              {live.length > 4 && <p className="px-2 pt-1 text-xs text-faint">+{live.length - 4} more in chat</p>}
             </div>
           </Card>
 
-          <div className="space-y-3">
+          <div className="space-y-4">
             <Card title="Today's routines" href="/planning">
               {routines.error ? <p className="text-sm text-muted">Could not load routines. <button onClick={routines.reload} className="text-ink underline">Retry</button></p>
               : !routines.data ? <p className="text-sm text-muted">Loading…</p>
@@ -134,7 +134,7 @@ export default function HomeView() {
               )}
             </Card>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Card title="Usage · 30 days" href="/usage">
                 {usage ? (
                   <div className="space-y-1.5 text-sm">
@@ -179,21 +179,6 @@ export default function HomeView() {
             </Card>
           </div>
 
-          <section className="rounded-3xl border border-line bg-panel p-5 lg:col-span-2">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink"><CalendarDays size={15} className="text-gold" /> Quick start</h2>
-            <div className="flex flex-wrap gap-2">
-              {[
-                ["/dashboard", "Chat with a coworker"],
-                ["/marketplace", "Add a bot, skill or app"],
-                ["/planning", "Plan a routine"],
-                ["/workflows", "Run a workflow"],
-                ["/library", "Open your files"],
-                ["/usage", "See usage"],
-              ].map(([href, label]) => (
-                <Link key={href} href={href} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel2">{label}</Link>
-              ))}
-            </div>
-          </section>
         </div>
       )}
     </SurfaceShell>

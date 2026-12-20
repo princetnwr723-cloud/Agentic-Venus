@@ -79,13 +79,13 @@ export default function WorkflowsView() {
   const empty = recipes.data?.length === 0 && routines.data?.length === 0;
 
   return (
-    <SurfaceShell title="Workflows" sub="Work that repeats: recipes your coworkers learned, and routines that run on a schedule. Run any of them right now.">
+    <SurfaceShell title="Workflows" sub="Saved work you can run again.">
       {msg && <p className="mb-4 rounded-2xl border border-line bg-panel px-4 py-3 text-sm text-ink">{msg}</p>}
       {error ? <ErrorState message={error} onRetry={() => { recipes.reload(); routines.reload(); }} />
       : loading ? <Loading />
       : empty ? (
         <EmptyState title="No workflows yet"
-          body="Finish a task on the computer and the coworker saves it as a recipe. Or set a routine and it repeats on its own."
+          body="Create a routine, or add a ready-made one."
           action={(
             <div className="flex flex-wrap justify-center gap-2">
               <button onClick={() => setWorkspaceView("planning")} className="rounded-full bg-white px-5 py-2 text-sm font-medium text-bg hover:opacity-90">Create a routine</button>
@@ -97,7 +97,7 @@ export default function WorkflowsView() {
           <section>
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <h2 className="text-lg font-semibold text-ink">Recipes</h2>
-              <span className="text-xs text-faint">learned tasks, replayed step by step with no AI model</span>
+              <span className="text-xs text-faint">tasks a coworker learned</span>
               {liveChats.length > 0 && (recipes.data?.length ?? 0) > 0 && (
                 <label className="ml-auto flex items-center gap-2 text-xs text-muted">Run as
                   <select value={runChat?.id ?? ""} onChange={(e) => setChatId(e.target.value)}
@@ -110,7 +110,7 @@ export default function WorkflowsView() {
             {(recipes.data?.length ?? 0) === 0
               ? <p className="rounded-3xl border border-dashed border-line bg-panel/60 px-5 py-8 text-center text-sm text-muted">No recipes yet. When a coworker finishes a task on the computer, it is saved here automatically.</p>
               : (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-4 md:grid-cols-2">
                   {recipes.data!.map((r) => (
                     <article key={r.id} className="flex flex-col rounded-3xl border border-line bg-panel p-4">
                       <div className="flex items-start gap-3">
@@ -137,7 +137,7 @@ export default function WorkflowsView() {
                       )}
                       <div className="mt-4 flex gap-2">
                         <button onClick={() => void runRecipe(r)} disabled={busy === "recipe:" + r.id}
-                          className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50">
+                          className="flex h-10 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 text-sm font-medium text-bg hover:opacity-90 disabled:opacity-50">
                           {busy === "recipe:" + r.id ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run recipe
                         </button>
                         <button onClick={() => void removeRecipe(r)} aria-label={`Delete ${r.name}`}
@@ -149,7 +149,7 @@ export default function WorkflowsView() {
               )}
           </section>
 
-          <section className="mt-10">
+          <section className="mt-8">
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <h2 className="text-lg font-semibold text-ink">Routines</h2>
               <span className="text-xs text-faint">scheduled work</span>
@@ -175,7 +175,7 @@ export default function WorkflowsView() {
                       {r.lastStatus === "ok" && <CheckCircle2 size={16} className="text-emerald-400" />}
                       {r.lastStatus === "error" && <XCircle size={16} className="text-red-400" />}
                       <button onClick={() => void runRoutine(r)} disabled={busy === "routine:" + r.id}
-                        className="flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-medium text-bg hover:opacity-90 disabled:opacity-50">
+                        className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3.5 text-[13px] font-medium text-bg hover:opacity-90 disabled:opacity-50">
                         {busy === "routine:" + r.id ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Run now
                       </button>
                     </div>

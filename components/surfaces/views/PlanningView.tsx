@@ -86,7 +86,7 @@ export default function PlanningView() {
   );
 
   return (
-    <SurfaceShell title="Planning" sub="Every routine your coworkers run, on a calendar. Times come from each routine's real schedule."
+    <SurfaceShell title="Planning" sub="Work that runs on a schedule."
       action={<button onClick={() => setCreating(true)} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><CalendarPlus size={15} /> New routine</button>}>
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div className="flex rounded-full border border-line bg-panel p-1">
@@ -100,7 +100,7 @@ export default function PlanningView() {
           <button onClick={() => step(1)} aria-label="Next" className="rounded-full border border-line bg-panel p-2 text-muted hover:text-ink"><ChevronRight size={15} /></button>
         </div>
         <h2 className="text-sm font-medium text-ink">{title}</h2>
-        <span className="text-xs text-faint">{occ.length} run{occ.length === 1 ? "" : "s"} in view</span>
+        
       </div>
       {msg && <p className="mb-4 rounded-2xl border border-line bg-panel px-4 py-3 text-sm text-ink">{msg}</p>}
 
@@ -108,7 +108,7 @@ export default function PlanningView() {
       : !routines.data ? <Loading />
       : routines.data.length === 0 ? (
         <EmptyState title="No routines yet"
-          body="A routine is work a coworker repeats on a schedule — a morning brief, a price check, a weekly report. Create the first one and it appears here."
+          body="Create one and a coworker repeats that work on time."
           action={<button onClick={() => setCreating(true)} className="rounded-full bg-white px-5 py-2 text-sm font-medium text-bg hover:opacity-90">Create a routine</button>} />
       ) : (
         <>
@@ -118,7 +118,7 @@ export default function PlanningView() {
               : <div className="space-y-2">{occ.map(occCard)}</div>
           )}
           {view === "week" && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
               {Array.from({ length: 7 }, (_, i) => addDays(range.from, i)).map((d) => {
                 const list = occ.filter((o) => sameDay(o.at, d));
                 const today = sameDay(Date.now(), d);
@@ -161,7 +161,7 @@ export default function PlanningView() {
             </div>
           )}
 
-          <h2 className="mb-3 mt-10 text-lg font-semibold text-ink">All routines</h2>
+          <h2 className="mb-3 mt-8 text-base font-semibold text-ink">All routines</h2>
           <div className="divide-y divide-line overflow-hidden rounded-3xl border border-line bg-panel">
             {routines.data.map((r) => (
               <div key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -170,18 +170,18 @@ export default function PlanningView() {
                   <p className="truncate text-sm font-medium text-ink">{r.name} {!r.enabled && <span className="ml-1 rounded-full bg-panel2 px-2 py-0.5 text-[11px] text-muted">paused</span>}</p>
                   <p className="truncate text-xs text-muted">{describeSchedule(effectiveSchedule(r), r.tz || "UTC")} · {chatName(r.chatId)}
                     {r.enabled && r.nextRunAt ? ` · next ${new Date(r.nextRunAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
-                    {r.lastRunAt ? ` · last ran ${new Date(r.lastRunAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : " · never ran yet"}</p>
+                    </p>
                 </div>
                 <button onClick={() => void runNow(r)} disabled={busy === r.id}
-                  className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-[13px] text-ink hover:bg-panel2 disabled:opacity-50">
+                  className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-3.5 text-[13px] text-ink hover:bg-panel2 disabled:opacity-50">
                   {busy === r.id ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Run now
                 </button>
                 <button onClick={() => void toggle(r)} disabled={busy === r.id}
-                  className="rounded-full border border-line px-3 py-1.5 text-[13px] text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50">
+                  className="h-9 shrink-0 whitespace-nowrap rounded-full border border-line px-3.5 text-[13px] text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50">
                   {r.enabled ? "Pause" : "Resume"}
                 </button>
                 <button onClick={() => openWorkspaceChat(r.chatId)}
-                  className="rounded-full bg-white px-3 py-1.5 text-[13px] font-medium text-bg hover:opacity-90">Open chat</button>
+                  className="h-9 shrink-0 whitespace-nowrap rounded-full bg-white px-3.5 text-[13px] font-medium text-bg hover:opacity-90">Open chat</button>
               </div>
             ))}
           </div>

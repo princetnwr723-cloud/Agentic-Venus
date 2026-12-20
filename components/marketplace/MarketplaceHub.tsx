@@ -29,8 +29,6 @@ const TABS: Array<[Tab, string]> = [["bots", "Bots"], ["skills", "Skills"], ["ap
 const KIND_OF: Record<Exclude<Tab, "apps">, ListingKind> = { bots: "agent", skills: "skill", routines: "automation" };
 const LOGO_SLUG: Record<string, string> = { google: "gmail", microsoft: "outlook", github_oauth: "github", notion_oauth: "notion", x: "twitter", meta: "facebook" };
 const logoOf = (id: string) => `https://logos.composio.dev/api/${LOGO_SLUG[id] ?? id}`;
-type Sort = "new" | "most";
-const SOURCES: Array<["all" | "official" | "community", string]> = [["all", "Everyone"], ["official", "Official"], ["community", "Community"]];
 
 async function api<T = any>(uid: string, body: Record<string, unknown>): Promise<T> {
   const res = await fetch("/api/marketplace", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid, ...body }) });
@@ -48,9 +46,7 @@ export default function MarketplaceHub() {
   const [chats, setChats] = useState<Chat[]>([]);
   const [target, setTarget] = useState("");
   const [tab, setTab] = useState<Tab>("bots");
-  const [sort, setSort] = useState<Sort>("new");
   const [appF, setAppF] = useState("");
-  const [src, setSrc] = useState<"all" | "official" | "community">("all");
   const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Listing | null>(null);
@@ -94,15 +90,14 @@ export default function MarketplaceHub() {
   const [limit, setLimit] = useState(24);
   const all = useMemo(() => [...BUILTIN, ...community], [community]);
   const kind: ListingKind | "all" = tab === "apps" ? "agent" : KIND_OF[tab];
-  const cats = useMemo(() => categoriesOf(filterListings(all, { kind, source: src })), [all, kind, src]);
+  const cats = useMemo(() => categoriesOf(filterListings(all, { kind, source: "all" })), [all, kind]);
   const catNow = cats.includes(cat) ? cat : "all";
   const shown = useMemo(() => {
-    let list = filterListings(all, { q, kind, category: catNow, source: src });
+    let list = filterListings(all, { q, kind, category: catNow, source: "all" });
     if (tab === "bots" && appF) list = list.filter((l) => l.agent?.requires?.some((r) => altsOf(r).includes(appF)));
-    if (sort === "most") return [...list].sort((a, b) => (b.installs ?? 0) - (a.installs ?? 0));
     const key = (l: Listing) => (l.fresh ? 4e15 : l.createdAt ?? 0);
     return [...list].sort((a, b) => key(b) - key(a)); // stable: the rest keep their order
-  }, [all, q, kind, catNow, src, sort, tab, appF]);
+  }, [all, q, kind, catNow, tab, appF]);
   const appsShown = useMemo(() => Object.entries(CONNECTORS).filter(([id, n]) => !q.trim() || n.toLowerCase().includes(q.trim().toLowerCase()) || id.includes(q.trim().toLowerCase())), [q]);
   const botCount = (id: string) => all.filter((l) => l.agent?.requires?.some((r) => altsOf(r).includes(id))).length;
   const targetChat = chats.find((c) => c.id === target);
@@ -182,7 +177,7 @@ export default function MarketplaceHub() {
       <div className="relative overflow-hidden">
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-10 h-[460px] opacity-60" style={{ background: "radial-gradient(40% 55% at 25% 40%, #5b4cf5aa, transparent 70%), radial-gradient(40% 55% at 60% 30%, #c04cffaa, transparent 70%), radial-gradient(35% 50% at 85% 55%, #ffa95caa, transparent 70%)" }} />
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-bg/60 to-bg" />
-        <div className="relative mx-auto max-w-6xl px-4 pb-4 pt-6 sm:px-6">
+        <div className="relative mx-auto max-w-5xl px-4 pb-4 pt-6 sm:px-6">
           <div className="flex items-center justify-between gap-3">
             <button onClick={() => { if (user && window.location.pathname.startsWith("/dashboard")) setWorkspaceView("chat"); else router.push(user ? "/dashboard" : "/"); }} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> {user ? "Dashboard" : "Home"}</button>
             <div className="flex gap-2">
@@ -190,10 +185,10 @@ export default function MarketplaceHub() {
               <button onClick={() => (user ? setShare(true) : router.push("/"))} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><Plus size={14} /> Share yours</button>
             </div>
           </div>
-          <h1 className="mt-14 text-5xl font-semibold tracking-tight text-ink sm:text-7xl">Marketplace</h1>
-          <p className="mt-4 max-w-2xl text-base text-ink/70 sm:text-lg">Coworkers trained on your apps, skills that make every teammate sharper, and routines that run on a schedule. All free. {BUILTIN.length} official and {community.length} community listings.</p>
+          <h1 className="mt-6 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Marketplace</h1>
+          <p className="mt-1 text-sm text-muted">Ready-made coworkers, skills and routines. All free.</p>
 
-          <div className="mt-8 inline-flex flex-wrap rounded-full border border-white/15 bg-white/5 p-1">
+          <div className="mt-5 inline-flex flex-wrap rounded-full border border-white/15 bg-white/5 p-1">
             {TABS.map(([k, l]) => (
               <button key={k} onClick={() => { setTab(k); setCat("all"); if (k !== "bots") setAppF(""); }} className={`rounded-full px-5 py-2 text-sm ${tab === k ? "bg-white font-medium text-bg" : "text-muted hover:text-ink"}`}>{l}</button>
             ))}
@@ -201,22 +196,12 @@ export default function MarketplaceHub() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+      <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[220px] flex-1">
             <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-faint" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tab === "apps" ? "Search apps" : `Search ${TABS.find((t) => t[0] === tab)?.[1].toLowerCase()}`} className="w-full rounded-full border border-line bg-panel px-11 py-3 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none" />
           </div>
-          {tab !== "apps" && (
-            <>
-              <div className="flex rounded-full border border-line bg-panel p-1 text-xs">
-                {([["new", "Newest"], ["most", "Most added"]] as const).map(([k, l]) => <button key={k} onClick={() => setSort(k)} className={`rounded-full px-4 py-2 ${sort === k ? "bg-white font-medium text-bg" : "text-muted"}`}>{l}</button>)}
-              </div>
-              <div className="flex rounded-full border border-line bg-panel p-1 text-xs">
-                {SOURCES.map(([k, l]) => <button key={k} onClick={() => setSrc(k)} className={`rounded-full px-3 py-2 ${src === k ? "bg-white font-medium text-bg" : "text-muted"}`}>{l}</button>)}
-              </div>
-            </>
-          )}
         </div>
 
         {tab !== "apps" && (
@@ -235,16 +220,16 @@ export default function MarketplaceHub() {
 
         {tab === "apps" ? (
           <>
-            <p className="mt-6 text-sm text-muted">Connect an app in a chat and every coworker trained on it starts working. Pick an app to see who needs it.</p>
-            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            <p className="mt-5 text-sm text-muted">Pick an app to see which coworkers use it.</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {appsShown.map(([id, n]) => <AppCard key={id} id={id} name={n} count={botCount(id)} onPick={() => { setAppF(id); setTab("bots"); setCat("all"); setQ(""); }} />)}
             </div>
             {appsShown.length === 0 && <p className="mt-16 text-center text-sm text-muted">No app by that name.</p>}
           </>
         ) : shown.length === 0 ? (
-          <p className="mt-16 text-center text-sm text-muted">Nothing matches. Try another word, or share your own.</p>
+          <p className="mt-16 text-center text-sm text-muted">Nothing matches. Try another word.</p>
         ) : (
-          <div className="mt-6 grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {shown.slice(0, limit).map((l) => <Card key={l.id} l={l} onOpen={() => router.push(`/marketplace/${encodeURIComponent(l.id)}`)} onAdd={() => openListing(l)} />)}
           </div>
         )}
@@ -273,25 +258,29 @@ function Card({ l, onOpen, onAdd }: { l: Listing; onOpen: () => void; onAdd: () 
   const Icon = ICON[l.kind];
   const gated = l.kind === "agent" && !!l.agent?.requires?.length;
   return (
-    <div onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}
-      className="group cursor-pointer text-left" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 260px" }}>
-      <div className="relative flex aspect-[1/0.95] items-center justify-center overflow-hidden rounded-3xl transition-transform duration-200 group-hover:-translate-y-1" style={{ background: gradientArt(l.name), contain: "paint" }}>
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.18]" style={{ backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")" }} />
-        <div className="relative flex flex-col items-center gap-2 px-3 text-center">
-          <BotAvatar color={((l.color as AvatarColor) || "teal") as AvatarColor} size={l.kind === "agent" ? 64 : 48} />
-          <span className={`${l.kind === "agent" ? "text-lg" : "text-xl sm:text-2xl"} font-semibold leading-tight text-white drop-shadow`}>{l.name}</span>
-        </div>
-        <button onClick={(e) => { e.stopPropagation(); onAdd(); }} aria-label={`Add ${l.name}`}
-          className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-bg shadow-lg transition-transform hover:scale-105">
-          <Plus size={13} /> Add
-        </button>
+    <article onClick={onOpen} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}
+      className="group flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-3xl border border-line bg-panel text-left" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 300px" }}>
+      <div className="relative flex h-32 items-center justify-center" style={{ background: gradientArt(l.name) }}>
+        <BotAvatar color={((l.color as AvatarColor) || "teal") as AvatarColor} size={56} />
         {l.fresh && <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-bg">New</span>}
-        <span className="absolute bottom-3 right-3 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium text-white">{l.category}</span>
-        {gated && <span className="absolute bottom-3 left-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white" title="Needs apps connected"><Plug size={14} /></span>}
       </div>
-      <div className="mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-faint"><Icon size={12} /> {KIND_LABEL[l.kind]}{l.official ? <span className="flex items-center gap-1 normal-case tracking-normal text-avatar-teal"><ShieldCheck size={11} /> Official</span> : <span className="normal-case tracking-normal">Community</span>}</div>
-      <p className="mt-1 line-clamp-2 text-sm text-muted">{gated ? `Needs ${l.agent!.requires!.map(connectorLabel).join(", ")}. ` : ""}{l.tagline}</p>
-    </div>
+      <div className="flex flex-1 flex-col p-4">
+        <h2 className="line-clamp-2 break-words text-base font-semibold leading-snug text-ink">{l.name}</h2>
+        <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-faint">
+          <span className="rounded-full bg-panel2 px-2 py-0.5 font-medium text-muted">{l.category}</span>
+          <span className="flex items-center gap-1"><Icon size={11} /> {KIND_LABEL[l.kind]}</span>
+          {l.official && <span className="flex items-center gap-1 text-avatar-teal"><ShieldCheck size={11} /> Official</span>}
+        </p>
+        <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted">{l.tagline}</p>
+        {gated && <p className="mt-2 flex items-center gap-1.5 text-xs text-faint"><Plug size={12} /> Needs {l.agent!.requires!.map(connectorLabel).join(", ")}</p>}
+        <div className="mt-auto pt-4">
+          <button onClick={(e) => { e.stopPropagation(); onAdd(); }} aria-label={`Add ${l.name}`}
+            className="flex h-9 items-center gap-1 whitespace-nowrap rounded-full bg-white px-4 text-sm font-semibold text-bg hover:opacity-90">
+            <Plus size={14} /> Add
+          </button>
+        </div>
+      </div>
+    </article>
   );
 }
 

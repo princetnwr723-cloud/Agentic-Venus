@@ -121,7 +121,7 @@ export default function LibraryView() {
   };
 
   return (
-    <SurfaceShell title="Library" sub="Everything your coworkers made, and the files on their computer. Preview, download, or send a file straight into a chat.">
+    <SurfaceShell title="Library" sub="Files your coworkers made.">
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div className="flex rounded-full border border-line bg-panel p-1">
           {([["creations", "Creations", Sparkles], ["computer", "Computer files", MonitorSmartphone]] as const).map(([k, label, I]) => (
@@ -143,29 +143,29 @@ export default function LibraryView() {
         : !chats.data ? <Loading />
         : shownCreations.length === 0 ? (
           <EmptyState title={q ? "Nothing matches that search" : "No creations yet"}
-            body={q ? "Try another word, or clear the search." : "When a coworker builds a page, document, deck or app in chat, it lands here automatically."}
+            body={q ? "Try another word." : "Ask a coworker to make something. It will appear here."}
             action={<button onClick={() => setWorkspaceView("chat")} className="rounded-full bg-white px-5 py-2 text-sm font-medium text-bg hover:opacity-90">Open chat</button>} />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {shownCreations.map((c) => {
               const files = creationFiles(c);
               const bytes = files.reduce((n, f) => n + new Blob([f.content]).size, 0);
               return (
-                <article key={c.key} className="flex flex-col rounded-3xl border border-line bg-panel p-4">
+                <article key={c.key} className="flex min-w-0 flex-col rounded-3xl border border-line bg-panel p-5">
                   <div className="flex items-start gap-3">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-panel2"><Icon name={files[0]?.path ?? ""} /></span>
                     <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-sm font-semibold text-ink">{c.artifact.title || "Untitled"}</h2>
-                      <p className="mt-0.5 text-xs text-muted">{KIND_LABEL[c.artifact.kind]} · by {c.agentName} · {when(c.at)}</p>
-                      <p className="text-xs text-faint">{files.length} file{files.length === 1 ? "" : "s"} · {humanBytes(bytes)}{c.versions.length > 1 ? ` · ${c.versions.length} versions` : ""}</p>
+                      <h2 className="line-clamp-2 break-words text-base font-semibold leading-snug text-ink">{c.artifact.title || "Untitled"}</h2>
+                      <p className="mt-1 text-xs text-muted">{KIND_LABEL[c.artifact.kind]} · {c.agentName}</p>
+                      <p className="mt-0.5 text-xs text-faint">{when(c.at)} · {humanBytes(bytes)}</p>
                     </div>
                   </div>
-                  <div className="mt-4 flex gap-2">
+                  <div className="mt-5 flex flex-wrap gap-2">
                     <button onClick={() => setPreview({ title: c.artifact.title || files[0].path, kind: "text", text: files.map((f) => (files.length > 1 ? `— ${f.path} —\n` : "") + f.content).join("\n\n").slice(0, 60000) })}
-                      className="flex-1 rounded-full border border-line px-3 py-2 text-[13px] text-ink hover:bg-panel2">Preview</button>
-                    <button onClick={() => downloadCreation(c)} aria-label="Download" className="flex items-center gap-1.5 rounded-full border border-line px-3 py-2 text-[13px] text-ink hover:bg-panel2"><Download size={14} /></button>
+                      className="h-10 whitespace-nowrap rounded-full border border-line px-4 text-sm text-ink hover:bg-panel2">Preview</button>
+                    <button onClick={() => downloadCreation(c)} aria-label="Download" className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-4 text-sm text-ink hover:bg-panel2"><Download size={14} /> Download</button>
                     <button onClick={() => setSendFile({ name: files.length === 1 ? (files[0].path.split("/").pop() || "file.txt") : `${c.artifact.title || "creation"}.txt`, get: async () => new Blob([files.map((f) => f.content).join("\n\n")], { type: "text/plain" }) })}
-                      className="flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-[13px] font-medium text-bg hover:opacity-90"><Send size={14} /> Send to chat</button>
+                      className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 text-sm font-medium text-bg hover:opacity-90"><Send size={14} /> Send to chat</button>
                   </div>
                 </article>
               );
@@ -174,7 +174,7 @@ export default function LibraryView() {
         )
       ) : !pcSandboxId ? (
         <EmptyState title="No computer yet"
-          body="Your coworkers get a cloud computer when they first browse or run a task. Files they download or save will show up here."
+          body="It starts on the first computer task. Saved files will appear here."
           action={<button onClick={() => setWorkspaceView("chat")} className="rounded-full bg-white px-5 py-2 text-sm font-medium text-bg hover:opacity-90">Give a coworker a task</button>} />
       ) : (
         <>
@@ -207,7 +207,7 @@ export default function LibraryView() {
                     <>
                       <button onClick={() => void downloadFs(f)} aria-label={`Download ${f.name}`} className="rounded-full p-2 text-muted hover:bg-panel2 hover:text-ink"><Download size={16} /></button>
                       <button onClick={() => setSendFile({ name: f.name, get: () => fsBlob(f) })}
-                        className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[13px] font-medium text-bg hover:opacity-90"><Send size={13} /> Send to chat</button>
+                        className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3.5 text-[13px] font-medium text-bg hover:opacity-90"><Send size={13} /> Send to chat</button>
                     </>
                   )}
                 </div>
