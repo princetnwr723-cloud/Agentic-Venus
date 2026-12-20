@@ -111,7 +111,7 @@ export function b(
     hex,
     eyes,
     svg,
-    motion: extra.motion ?? "bob",
+    motion: extra.motion ?? "squish",
     face: extra.face ?? "dot",
     ink: extra.ink,
     blush: extra.blush ?? true,
