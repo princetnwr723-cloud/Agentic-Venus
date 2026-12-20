@@ -24,7 +24,7 @@ test("sidebar: loading shows skeletons, not 'No coworkers yet'",()=>{
 test("chat header: backdrop covers buddy + name pill, scroll padding clears it",()=>{
   const css=read("app/globals.css");
   assert.match(css,/\.vw-top::before \{[^}]*height: calc\(var\(--sat\) \+ 156px\)/);
-  assert.ok(!css.includes("vw-buddy-disc"),"buddy is original, no glass disc");
+  assert.ok(!css.includes("vw-buddy-disc"),"buddy is original, no disc");
   assert.match(css,/\.vw-scroll \{ padding-top: calc\(var\(--sat\) \+ 142px\)/);
   const h=read("components/dashboard/ChatHeader.tsx");
   assert.ok(!h.includes("vw-buddy-disc"));

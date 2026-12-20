@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, Globe, Plug } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
-import { useRunStatus } from "@/lib/run-status";
 import type { AvatarColor } from "@/lib/bots";
 import { BUDDY_SIZES, openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
 
@@ -60,15 +59,6 @@ export default function ChatHeader({
   const router = useRouter();
   const shown = avatarFor(getActiveChat(), color);
   const working = busy || teamRunning;
-  const runLine = useRunStatus();
-  const statusLine = working ? (runLine || "is working") : "";
-  // keep the last status text while the pill smoothly closes, so it never snaps shut
-  const [shownStatus, setShownStatus] = useState("");
-  useEffect(() => { if (statusLine) setShownStatus(statusLine); }, [statusLine]);
-  useEffect(() => {
-    document.documentElement.classList.toggle("run-status-on", Boolean(statusLine));
-    return () => document.documentElement.classList.remove("run-status-on");
-  }, [statusLine]);
 
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   useEffect(() => {
@@ -111,14 +101,9 @@ export default function ChatHeader({
           <button type="button" onClick={() => (isMobile ? openDrawer() : toggleSidebar())} aria-label={sidebarHidden ? "Show sidebar" : "Chats"} aria-expanded={!sidebarHidden} title={sidebarHidden ? "Show sidebar" : "Full-screen chat"} className="vw-orb press">
             <span className="vw-lines" />
           </button>
-          <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press" style={{ "--buddy": `${buddyPx}px` } as CSSProperties}>
+          <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-buddy press">
             <BotAvatar color={shown} size={buddyPx} working={working} />
-            <span className="vw-name" data-working={statusLine ? "true" : "false"}>
-              <span className="vw-name-text">{name}</span>
-              <span className="vw-status-wrap" aria-hidden={!statusLine}>
-                <span className="vw-status" role={statusLine ? "status" : undefined} aria-live="polite">{shownStatus || "is working"}</span>
-              </span>
-            </span>
+            <span className="vw-name">{name}</span>
           </button>
           <div className="vw-actions">
             <button type="button" onClick={onPc} aria-label={pcLabel} title={pcLabel} aria-pressed={pcOpen} className={`vw-orb press ${pcOpen ? "vw-orb-on" : ""}`}>

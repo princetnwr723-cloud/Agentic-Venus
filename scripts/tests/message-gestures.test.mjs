@@ -47,7 +47,7 @@ test("reaction toggle: same emoji removes, different replaces",()=>{
   assert.equal(toggle("🔥","🔥"),undefined);
   assert.equal(toggle("🔥","❤️"),"❤️");
 });
-test("buddy header: original look, no glass disc, sizes 56/68/84",()=>{
+test("buddy header: original look, no disc, sizes 56/68/84",()=>{
   const header=readFileSync(new URL("../../components/dashboard/ChatHeader.tsx",import.meta.url),"utf8");
   const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
   const ui=readFileSync(new URL("../../lib/mobile-ui.ts",import.meta.url),"utf8");
@@ -59,9 +59,9 @@ test("buddy header: original look, no glass disc, sizes 56/68/84",()=>{
 
 test("buddy name pill: styled in BOTH themes, right under buddy",()=>{
   const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
-  // reference pill: large rounded blue-grey, buddy lightly overlapping its top
-  assert.match(css,/^\.vw-name \{[^}]*border-radius: 999px;[^}]*background: linear-gradient\(180deg, rgb\(74 86 106/m);
-  assert.match(css,/\.vw-name\[data-working="true"\] \{[^}]*margin-top: calc\(var\(--buddy, 68px\) \* -0\.22\);[^}]*border-radius: 24px;/);
+  // original name pill under the buddy, both themes
+  assert.match(css,/^\.vw-name \{[^}]*border-radius: 999px;[^}]*background: rgb\(60 60 64/m);
+  assert.ok(!css.includes("vw-run-status"),"no status pill under the name");
   assert.match(css,/html\[data-theme="light"\] \.vw-name \{/);
   assert.match(css,/\.vw-buddy \{[^}]*flex-direction: column; align-items: center;/);
 });

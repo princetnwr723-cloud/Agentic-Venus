@@ -732,25 +732,7 @@ font[style] { background: transparent !important; box-shadow: none !important; }
 .vw-lines { width: 22px; height: 9px; border-block: 2.5px solid currentColor; border-radius: 1px; }
 .vw-buddy { position: absolute; left: 50%; top: calc(var(--sat) + 4px); z-index: 2; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .vw-buddy.press:active { transform: translateX(-50%) scale(.97); }
-.vw-buddy > :first-child { position: relative; z-index: 2; }
-/* Name + run-status pill, matched to the reference: the buddy circle sits in
-   front and lightly overlaps the top of a large rounded blue-grey pill; the
-   name is bold white in the middle and the status is smaller light grey text
-   just under it. Idle = name only, as before. Working = the same pill grows
-   smoothly (padding, width, radius and the status row all animate, no snap). */
-.vw-name { position: relative; z-index: 1; margin-top: -6px; min-width: 0; max-width: min(264px, 62vw); display: flex; flex-direction: column; align-items: center; border-radius: 999px; padding: 6px 18px 7px; color: #fff; background: linear-gradient(180deg, rgb(74 86 106 / .94), rgb(52 63 82 / .96)); border: 1px solid rgb(255 255 255 / .07); box-shadow: 0 10px 28px rgb(0 0 0 / .38), inset 0 1px 0 rgb(255 255 255 / .10); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); transition: margin-top .38s cubic-bezier(.22, 1, .36, 1), padding .38s cubic-bezier(.22, 1, .36, 1), min-width .38s cubic-bezier(.22, 1, .36, 1), border-radius .38s cubic-bezier(.22, 1, .36, 1); }
-.vw-name[data-working="true"] { margin-top: calc(var(--buddy, 68px) * -0.22); min-width: calc(var(--buddy, 68px) * 1.68); border-radius: 24px; padding: calc(var(--buddy, 68px) * 0.24) 20px 11px; }
-.vw-name-text { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 17px; font-weight: 650; line-height: 1.18; letter-spacing: -0.01em; text-align: center; }
-/* status row opens/closes by height so the pill grows instead of jumping */
-.vw-status-wrap { display: grid; grid-template-rows: 0fr; max-width: 100%; opacity: 0; transition: grid-template-rows .38s cubic-bezier(.22, 1, .36, 1), opacity .26s ease; }
-.vw-name[data-working="true"] .vw-status-wrap { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows .38s cubic-bezier(.22, 1, .36, 1), opacity .3s ease .08s; }
-.vw-status { min-height: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font-size: 14.5px; font-weight: 400; line-height: 1.3; letter-spacing: -0.005em; color: rgb(203 213 226 / .80); padding-top: 2px; }
-html[data-theme="light"] .vw-status { color: rgb(71 85 105 / .88); }
-.vw-top::before { transition: height .38s cubic-bezier(.22, 1, .36, 1); }
-html.run-status-on .vw-top::before { height: calc(var(--sat) + 178px); }
-.vw-scroll { transition: padding-top .38s cubic-bezier(.22, 1, .36, 1); }
-html.run-status-on .vw-scroll { padding-top: calc(var(--sat) + 164px) !important; scroll-padding-top: calc(var(--sat) + 164px); }
-@media (prefers-reduced-motion: reduce) { .vw-name, .vw-status-wrap, .vw-top::before, .vw-scroll { transition: none; } }
+.vw-name { position: relative; margin-top: -2px; max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 999px; padding: 5px 16px; font-size: 15px; font-weight: 600; color: #fff; background: rgb(60 60 64 / .72); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 /* enough room under the floating buddy + name pill that the FIRST message
    sits fully below the header blur instead of disappearing behind it */
 .vw-scroll { padding-top: calc(var(--sat) + 142px) !important; scroll-padding-top: calc(var(--sat) + 142px); }
@@ -765,7 +747,7 @@ html.meeting-panel-open .vw-scroll { padding-top: calc(var(--sat) + 216px) !impo
 .vw-box { background: rgb(var(--c-panel) / .88) !important; }
 html[data-theme="light"] .vw-top::before { background: linear-gradient(rgb(255 255 255 / .82), transparent); }
 html[data-theme="light"] .vw-orb { color: #1c1c22; background: rgb(255 255 255 / .72); border-color: rgb(20 20 30 / .08); box-shadow: 0 6px 20px rgb(30 30 60 / .08); }
-html[data-theme="light"] .vw-name { color: #14181f; background: linear-gradient(180deg, rgb(255 255 255 / .94), rgb(237 240 246 / .96)); border-color: rgb(15 23 42 / .07); box-shadow: 0 10px 28px rgb(30 41 59 / .14), inset 0 1px 0 rgb(255 255 255 / .9); }
+html[data-theme="light"] .vw-name { color: #1c1c22; background: rgb(255 255 255 / .8); box-shadow: 0 6px 20px rgb(30 30 60 / .08); }
 html[data-theme="light"] .vw-bot { background: #f0f0f4 !important; }
 html[data-theme="light"] .vw-me { background: #0a84ff !important; }
 
@@ -774,9 +756,7 @@ html[data-theme="light"] .vw-me { background: #0a84ff !important; }
   .vw-top { gap: 6px; padding-left: 12px; padding-right: 12px; }
   .vw-top .vw-orb { width: 42px; height: 42px; }
   .vw-actions { gap: 6px; }
-  .vw-name { max-width: 148px; padding: 5px 15px 6px; }
-  .vw-name[data-working="true"] { min-width: calc(var(--buddy, 68px) * 1.56); border-radius: 22px; padding: calc(var(--buddy, 68px) * 0.24) 16px 10px; }
-  .vw-name-text { font-size: 16px; } .vw-status { font-size: 13.5px; }
+  .vw-name { max-width: 92px; padding: 4px 12px; font-size: 14px; }
 }
 
 /* ---------------- Profile page (IdentityPanel): full screen on a phone, a centred sheet on a computer ---------------- */
