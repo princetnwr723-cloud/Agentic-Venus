@@ -33,7 +33,7 @@ test("long-press: Muse style reaction pill + lifted message + Reply/Copy/Select/
   assert.match(lib,/REACTIONS = \["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"\]/);
   assert.match(lib,/MORE_REACTIONS/); assert.match(lib,/toggleReaction/);
   assert.match(src,/React to this message/); assert.match(src,/More reactions/);
-  assert.match(src,/vw-lift/); assert.match(src,/backdrop-blur/);
+  assert.match(src,/vw-lift/); assert.match(src,/bg-black\/55/);
   for(const label of ['"Reply"','"Copy"','"Select"','"Share"']) assert.ok(src.includes(`label: ${label}`),label);
   assert.match(src,/navigator\.share/);
   assert.match(src,/Your reaction/);
@@ -62,52 +62,72 @@ test("buddy name pill: styled in BOTH themes, right under buddy",()=>{
   assert.match(css,/^\.vw-name \{[^}]*margin-top: -5px;[^}]*border-radius: 999px;[^}]*background: rgb\(60 60 64/m);
   assert.match(css,/\.vw-buddy \{[^}]*flex-direction: column; align-items: center;/);
 });
-test("hold menu anchored to message side, native callout suppressed",()=>{
+test("hold menu anchored in place next to message, native callout suppressed",()=>{
   const src=readFileSync(new URL("../../components/dashboard/ChatThread.tsx",import.meta.url),"utf8");
   const css=readFileSync(new URL("../../app/globals.css",import.meta.url),"utf8");
-  // centred column, aligned to the message's own side; menu same width cap, no left pin
-  assert.match(src,/max-w-\[440px\][^`]*items-end[^`]*items-start/);
-  assert.ok(!src.includes("w-[min(300px,78%)]"),"menu no longer left-pinned far from a right-side message");
-  assert.match(src,/role="menu" aria-label="Message options"[^>]*className="w-\[min\(300px,100%\)\]/);
+  // bubble rect captured, menu/emoji/clone fixed at anchored positions, no centre column
+  assert.match(src,/querySelector\("\.vw-me, \.vw-bot"\)/);
+  assert.match(src,/anchoredHoldMenu\(viewport\.w, viewport\.h, menu\.rect/);
+  assert.ok(!src.includes("max-w-[440px]"),"no centre lifted column");
+  assert.match(src,/left: layout\.menuLeft, top: layout\.menuTop/);
+  assert.match(src,/left: layout\.emojiLeft, top: layout\.emojiTop/);
+  assert.match(src,/left: layout\.cloneLeft, top: layout\.cloneTop/);
+  // aas-paas tap / Esc / chat scroll closes
+  assert.match(src,/bg-black\/55" role="presentation" onClick=\{\(\) => setMenu\(null\)\}/);
+  assert.match(src,/e\.key === "Escape"/);
+  assert.match(src,/addEventListener\("scroll", onScroll, true\)/);
   // native selection callout off on bubbles, Select turns it back on for one message
   assert.match(css,/\.vw-msg-shell, \.vw-msg-shell \* \{ -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; \}/);
   assert.match(css,/\.vw-selectable \.vw-msg-shell/);
   assert.match(src,/setSelectable\(i\)/);
 });
 
-test("hold menu layout: whole group fits phone/tablet, anchored to message side",()=>{
-  // mirrored from lib/message-gestures.ts holdMenuLayout
-  const layout=(vw,vh,mine)=>{
-    const pad=16, columnW=Math.max(260,Math.min(440,vw-pad*2));
-    const emojiBtn=Math.max(28,Math.min(44,Math.floor((columnW-52)/8)));
-    const menuW=Math.min(300,columnW), columnLeft=(vw-columnW)/2;
-    const menuLeft=columnLeft+(mine?columnW-menuW:0);
-    const room=Math.max(300,vh-pad*2-60-24);
-    const liftedMaxH=Math.round(Math.min(260,Math.max(72,room*0.34)));
-    const menuMaxH=Math.round(room-liftedMaxH);
-    return {pad,columnW,emojiBtn,emojiBarW:emojiBtn*8+36+16,menuW,menuLeft,liftedMaxH,menuMaxH,totalMaxH:pad*2+60+24+liftedMaxH+menuMaxH};
+test("anchored hold menu: emoji above, menu below, same side, never clipped",()=>{
+  // mirrored from lib/message-gestures.ts anchoredHoldMenu
+  const layout=(vw,vh,rect,mine,items)=>{
+    const pad=12,gap=10,emojiH=54,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+    const columnW=Math.min(440,vw-pad*2);
+    const emojiBtn=Math.max(28,Math.min(42,Math.floor((columnW-52)/8)));
+    const emojiW=emojiBtn*8+52, menuW=Math.min(300,vw-pad*2);
+    const menuH=Math.min(items*52+20,vh-pad*2);
+    const sideLeft=(w)=>clamp(mine?rect.right-w:rect.left,pad,Math.max(pad,vw-pad-w));
+    const totalH=emojiH+gap+rect.height+gap+menuH;
+    let cloneTop=rect.top, cloneMaxH=rect.height;
+    if(totalH<=vh-pad*2) cloneTop=clamp(rect.top,pad+emojiH+gap,vh-pad-menuH-gap-rect.height);
+    else { cloneTop=pad+emojiH+gap; cloneMaxH=Math.max(72,vh-pad*2-emojiH-menuH-gap*2); }
+    const emojiTop=cloneTop-gap-emojiH;
+    const menuTop=cloneTop+Math.min(rect.height,cloneMaxH)+gap;
+    return {pad,emojiW,emojiLeft:sideLeft(emojiW),emojiTop,menuW,menuLeft:sideLeft(menuW),menuTop,menuMaxH:Math.max(120,vh-pad-menuTop),cloneTop,cloneMaxH,menuH};
   };
-  for(const [vw,vh] of [[390,844],[390,660],[360,640],[320,568],[820,1180],[1280,800]]){
-    for(const mine of [true,false]){
-      const l=layout(vw,vh,mine);
-      assert.ok(l.emojiBarW<=l.columnW,`emoji bar fits ${vw}px`);
-      assert.ok(l.menuLeft>=l.pad-0.5&&l.menuLeft+l.menuW<=vw-l.pad+0.5,`menu inside ${vw}px mine=${mine}`);
-      assert.ok(l.totalMaxH<=vh,`group height fits ${vw}x${vh}: ${l.totalMaxH}`);
-      assert.ok(l.menuMaxH>=150,"menu tall enough / scrolls");
-      if(mine) assert.ok(l.menuLeft+l.menuW>=vw/2,"user menu on right side");
-      else assert.ok(l.menuLeft<vw/2,"agent menu on left side");
-    }
-  }
+  // normal in-place: user right message mid-screen, no shift
+  let l=layout(390,844,{top:300,bottom:360,left:180,right:374,width:194,height:60},true,5);
+  assert.equal(l.cloneTop,300); assert.equal(l.emojiTop,300-64); assert.equal(l.menuTop,370);
+  assert.equal(l.menuLeft+l.menuW,374,"menu right edge = message right edge");
+  // agent left message
+  l=layout(390,844,{top:300,bottom:420,left:16,right:330,width:314,height:120},false,5);
+  assert.equal(l.menuLeft,16); assert.ok(l.emojiLeft>=12&&l.emojiLeft+l.emojiW<=390-12); assert.equal(l.cloneTop,300);
+  // near bottom: shifts up just enough, menu still below message, fits
+  l=layout(390,700,{top:600,bottom:660,left:180,right:374,width:194,height:60},true,5);
+  assert.ok(l.menuTop+l.menuH<=700-12+1); assert.ok(l.emojiTop>=12); assert.ok(l.cloneTop<600);
+  // near top: shifts down so emoji fits above
+  l=layout(390,844,{top:20,bottom:80,left:16,right:300,width:284,height:60},false,5);
+  assert.equal(l.emojiTop,12);
+  // tall message capped, group fits, menu scrolls
+  l=layout(390,660,{top:100,bottom:900,left:16,right:360,width:344,height:800},false,7);
+  assert.ok(l.menuTop+l.menuMaxH<=660); assert.ok(l.cloneMaxH>=72);
+  // PC wide: anchored to message, not screen centre
+  l=layout(1280,800,{top:300,bottom:360,left:700,right:1000,width:300,height:60},true,5);
+  assert.equal(l.menuLeft+l.menuW,1000); assert.equal(l.cloneTop,300);
   const lib=readFileSync(new URL("../../lib/message-gestures.ts",import.meta.url),"utf8");
-  assert.match(lib,/export function holdMenuLayout/);
+  assert.match(lib,/export function anchoredHoldMenu/);
 });
 test("hold menu: portal to body, scrollable menu, emoji bar never shrinks away",()=>{
   const src=readFileSync(new URL("../../components/dashboard/ChatThread.tsx",import.meta.url),"utf8");
   assert.match(src,/createPortal\(/); assert.match(src,/document\.body/);
-  assert.match(src,/holdMenuLayout\(viewport\.w, viewport\.h/);
-  assert.match(src,/aria-label="React to this message" className="flex w-full shrink-0/);
+  assert.match(src,/anchoredHoldMenu\(viewport\.w, viewport\.h, menu\.rect/);
+  assert.match(src,/aria-label="React to this message"/);
   assert.match(src,/role="menu"[^>]*overflow-y-auto overscroll-contain/);
-  assert.match(src,/safe-area-inset-top/); assert.match(src,/safe-area-inset-bottom/);
+  assert.match(src,/bg-black\/55/);
   assert.match(src,/visualViewport/);
 });
 test("vibration: firm hold buzz, light reaction tick, native haptics first",()=>{

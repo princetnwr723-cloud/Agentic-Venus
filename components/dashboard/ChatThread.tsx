@@ -16,7 +16,7 @@ import FileCard from "@/components/dashboard/FileCard";
 import { ReplayCard } from "@/components/dashboard/WorkCards";
 import { fountFeedback, getFountStatus, subscribeFount } from "@/lib/fount/client";
 import { useSyncExternalStore } from "react";
-import { holdMenuLayout, isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, MORE_REACTIONS, REACTIONS, replyPreview, swipeOffset, swipeTriggersReply, toggleReaction, type MenuActionId } from "@/lib/message-gestures";
+import { anchoredHoldMenu, isHorizontalDrag, longPressCancelled, LONG_PRESS_MS, menuActions, MORE_REACTIONS, REACTIONS, replyPreview, swipeOffset, swipeTriggersReply, toggleReaction, type AnchorRect, type MenuActionId } from "@/lib/message-gestures";
 import { haptic } from "@/lib/haptics";
 import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
@@ -34,7 +34,7 @@ import type { AvatarColor } from "@/lib/bots";
 // runs before the screen is painted (so a chat never flashes at its top), and falls back to useEffect where there is no screen
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-type MenuState = { index: number } | null;
+type MenuState = { index: number; rect: AnchorRect } | null;
 
 /**
  * One message, Muse style: no button row under it.
@@ -44,7 +44,7 @@ type MenuState = { index: number } | null;
 function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, children }: {
   label: string;
   onReplySwipe?: () => void;
-  onOpenMenu: () => void;
+  onOpenMenu: (rect: AnchorRect) => void;
   reaction?: string;
   mine?: boolean;
   children: React.ReactNode;
@@ -53,6 +53,15 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
   const [pressing, setPressing] = useState(false);
   const drag = useRef<{ x: number; y: number; id: number; horizontal: boolean; timer: number } | null>(null);
   const suppressClick = useRef(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+  // anchor = the bubble itself, so the menu opens right next to this message, in place
+  const openMenu = () => {
+    const host = shellRef.current;
+    const bubble = host?.querySelector(".vw-me, .vw-bot") ?? host;
+    const r = bubble?.getBoundingClientRect();
+    onOpenMenu(r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }
+                 : { top: 120, bottom: 180, left: 16, right: 320, width: 304, height: 60 });
+  };
 
   const clearTimer = () => { if (drag.current) window.clearTimeout(drag.current.timer); };
   const interactive = (e: React.PointerEvent) => Boolean((e.target as HTMLElement).closest("a,button,input,textarea,select,[data-no-gesture]"));
@@ -64,6 +73,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-goldSoft text-gold"><Reply size={17} /></span>
       </div>
       <div
+        ref={shellRef}
         role="article"
         aria-label={label}
         tabIndex={0}
@@ -77,7 +87,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
             if (drag.current && !drag.current.horizontal) {
               suppressClick.current = true;
               haptic("hold");
-              onOpenMenu();
+              openMenu();
             }
           }, LONG_PRESS_MS);
           drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId, horizontal: false, timer };
@@ -108,10 +118,10 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
           setPressing(false);
         }}
         onPointerCancel={() => { clearTimer(); drag.current = null; setDx(0); setPressing(false); }}
-        onContextMenu={(e) => { if (!interactive(e as unknown as React.PointerEvent)) { e.preventDefault(); onOpenMenu(); } }}
+        onContextMenu={(e) => { if (!interactive(e as unknown as React.PointerEvent)) { e.preventDefault(); openMenu(); } }}
         onClickCapture={(e) => { if (suppressClick.current) { suppressClick.current = false; e.preventDefault(); e.stopPropagation(); } }}
         onKeyDown={(e) => {
-          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); onOpenMenu(); }
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); openMenu(); }
         }}
       >
         {children}
@@ -124,7 +134,7 @@ function MessageShell({ label, onReplySwipe, onOpenMenu, reaction, mine, childre
         type="button"
         aria-label="Message options"
         title="Message options"
-        onClick={onOpenMenu}
+        onClick={openMenu}
         className="vw-msg-dots absolute -top-2 right-1 h-7 w-7 items-center justify-center rounded-full border border-line bg-panel2 text-muted opacity-0 shadow-panel transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/msg:opacity-100"
       >
         <MoreHorizontal size={15} />
@@ -210,8 +220,11 @@ export default function ChatThread({
     if (!menu) return;
     setMoreEmoji(false);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
+    // aas-paas tap/scroll = band: scrolling the chat closes it (menu's own scroll does not)
+    const onScroll = (e: Event) => { if (!(e.target as HTMLElement)?.closest?.('[role="menu"]')) setMenu(null); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("scroll", onScroll, true); };
   }, [menu]);
   const [showDown, setShowDown] = useState(false); // true = the reader scrolled up, so the "scroll to latest" button is shown
 
@@ -371,7 +384,7 @@ export default function ChatThread({
             <MessageShell
               label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
               onReplySwipe={onReply && !card ? () => onReply(replyPreview(plainText), m.at) : undefined}
-              onOpenMenu={() => setMenu({ index: i })}
+              onOpenMenu={(rect) => setMenu({ index: i, rect })}
               reaction={reactionOf(m)}
               mine={m.role === "user"}
             >
@@ -493,38 +506,42 @@ export default function ChatThread({
                   </button>
                 );
               };
-              const layout = holdMenuLayout(viewport.w, viewport.h, m.role === "user");
+              const layout = anchoredHoldMenu(viewport.w, viewport.h, menu.rect, m.role === "user", actions.length + (extra.length ? 1 : 0));
               const emojiBtn = (emoji: string) => (
                 <button key={emoji} type="button" aria-label={`React with ${emoji}`} aria-pressed={reactionOf(m) === emoji} onClick={() => pick(emoji)}
-                  style={{ width: layout.emojiBtn, height: layout.emojiBtn, fontSize: layout.emojiBtn - 16 }}
+                  style={{ width: layout.emojiBtn, height: layout.emojiBtn, fontSize: layout.emojiBtn - 15 }}
                   className={`vw-react-btn flex shrink-0 items-center justify-center rounded-full leading-none ${reactionOf(m) === emoji ? "bg-gold/25 ring-1 ring-gold" : ""}`}>{emoji}</button>
               );
-              // Portal to <body>: inside the chat scroller the fixed overlay was clipped to a band on phones.
-              // Heights are viewport-clamped caps, so emoji bar + lifted message + whole menu always fit;
-              // a tall message or menu scrolls inside its own cap instead of pushing the group off screen.
+              // In place, Muse style: message stays bright where it is, rest dims,
+              // emoji pill directly above it, menu card directly below on its own side.
+              // Portal to <body> so the chat scroller never clips it. Tap anywhere around = band.
               return createPortal(
-              <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-[6px]" role="presentation" onClick={() => setMenu(null)}
-                style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}>
-                <div className={`vw-lift mx-auto flex h-full w-full max-w-[440px] flex-col justify-center gap-3 px-4 py-4 ${m.role === "user" ? "items-end" : "items-start"}`}
-                  style={{ width: layout.columnW + layout.pad * 2, maxWidth: layout.columnW + layout.pad * 2 }} onClick={(e) => e.stopPropagation()}>
-                  {/* reaction pill above the lifted message, like Muse; sized to fit a 390px phone */}
-                  <div role="group" aria-label="React to this message" className="flex w-full shrink-0 items-center justify-between gap-0.5 rounded-full bg-panel2 px-2 py-2 shadow-panel">
+              <div className="fixed inset-0 z-[90] bg-black/55" role="presentation" onClick={() => setMenu(null)}>
+                <div className="vw-lift" onClick={(e) => e.stopPropagation()}>
+                  {/* emoji pill, directly above the message */}
+                  <div role="group" aria-label="React to this message"
+                    style={{ left: layout.emojiLeft, top: layout.emojiTop, width: layout.emojiW, height: layout.emojiH }}
+                    className="fixed flex items-center justify-between gap-0.5 rounded-full bg-panel2 px-2 shadow-panel">
                     {REACTIONS.map(emojiBtn)}
                     <button type="button" aria-label="More reactions" aria-expanded={moreEmoji} onClick={() => setMoreEmoji((v) => !v)}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-panel text-muted transition-colors hover:text-ink"><Plus size={18} /></button>
                   </div>
                   {moreEmoji && (
-                    <div role="group" aria-label="More reactions" className="flex max-h-[132px] w-full shrink-0 flex-wrap items-center gap-0.5 overflow-y-auto rounded-[26px] bg-panel2 px-2 py-2 shadow-panel">
+                    <div role="group" aria-label="More reactions"
+                      style={{ left: layout.emojiLeft, top: Math.max(layout.pad, layout.emojiTop - 140), width: layout.emojiW }}
+                      className="fixed flex max-h-[132px] flex-wrap items-center gap-0.5 overflow-y-auto rounded-[26px] bg-panel2 px-2 py-2 shadow-panel">
                       {MORE_REACTIONS.map(emojiBtn)}
                     </div>
                   )}
-                  {/* the message itself, lifted; scrolls inside its cap when long */}
-                  <div style={{ maxHeight: layout.liftedMaxH }} className={`min-h-0 shrink overflow-y-auto rounded-[28px] px-5 py-4 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me w-fit max-w-[88%] text-white" : "vw-bot w-full text-ink"}`}>
+                  {/* the message itself, bright, in its own place */}
+                  <div style={{ left: layout.cloneLeft, top: layout.cloneTop, width: layout.cloneW, maxHeight: layout.cloneMaxH }}
+                    className={`fixed overflow-y-auto rounded-[22px] px-4 py-3 text-[15px] leading-relaxed shadow-panel ${m.role === "user" ? "vw-me text-white" : "vw-bot text-ink"}`}>
                     <Markdown text={plainText} />
                   </div>
-                  {/* menu card below the message, same side as the message; scrolls instead of clipping */}
-                  <div role="menu" aria-label="Message options" style={{ width: layout.menuW, maxHeight: layout.menuMaxH }}
-                    className="w-[min(300px,100%)] min-h-0 shrink overflow-y-auto overscroll-contain rounded-[32px] bg-panel2 p-2 shadow-panel">
+                  {/* menu card directly below the message, same side; scrolls instead of clipping */}
+                  <div role="menu" aria-label="Message options"
+                    style={{ left: layout.menuLeft, top: layout.menuTop, width: layout.menuW, maxHeight: layout.menuMaxH }}
+                    className="fixed overflow-y-auto overscroll-contain rounded-[28px] bg-panel2 p-2 shadow-panel">
                     {primary.map(row)}
                     {extra.length > 0 && <div className="mx-3 my-1.5 border-t border-line" aria-hidden="true" />}
                     {extra.map(row)}

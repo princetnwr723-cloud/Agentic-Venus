@@ -87,3 +87,43 @@ export function holdMenuLayout(viewportW: number, viewportH: number, mine: boole
     totalMaxH: pad * 2 + emojiBarH + gaps + liftedMaxH + menuMaxH,
   };
 }
+
+export interface AnchorRect { top: number; bottom: number; left: number; right: number; width: number; height: number }
+
+/**
+ * In-place anchored hold menu (Muse reference): the message stays where it is,
+ * bright, with the emoji pill directly above it and the menu card directly
+ * below it, aligned to the message's own side. Only when the group would fall
+ * off the top/bottom edge does it shift the smallest amount needed, and a tall
+ * message is capped (scrolls) so emoji + message + menu always fit.
+ */
+export function anchoredHoldMenu(viewportW: number, viewportH: number, rect: AnchorRect, mine: boolean, menuItems: number) {
+  const pad = 12, gap = 10, emojiH = 54;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const columnW = Math.min(440, viewportW - pad * 2);
+  const emojiBtn = Math.max(28, Math.min(42, Math.floor((columnW - 52) / 8)));
+  const emojiW = emojiBtn * 8 + 52;
+  const menuW = Math.min(300, viewportW - pad * 2);
+  const menuH = Math.min(menuItems * 52 + 20, viewportH - pad * 2);
+  const sideLeft = (w: number) => clamp(mine ? rect.right - w : rect.left, pad, Math.max(pad, viewportW - pad - w));
+  const totalH = emojiH + gap + rect.height + gap + menuH;
+  let cloneTop = rect.top;
+  let cloneMaxH = rect.height;
+  if (totalH <= viewportH - pad * 2) {
+    // fits whole: stay in place, shift only if an edge would clip emoji/menu
+    cloneTop = clamp(rect.top, pad + emojiH + gap, viewportH - pad - menuH - gap - rect.height);
+  } else {
+    // tall message: cap it (it scrolls) so the whole group fits
+    cloneTop = pad + emojiH + gap;
+    cloneMaxH = Math.max(72, viewportH - pad * 2 - emojiH - menuH - gap * 2);
+  }
+  const emojiTop = cloneTop - gap - emojiH;
+  const menuTop = cloneTop + Math.min(rect.height, cloneMaxH) + gap;
+  return {
+    pad, gap, emojiH, emojiBtn, emojiW, emojiLeft: sideLeft(emojiW), emojiTop,
+    menuW, menuLeft: sideLeft(menuW), menuTop, menuMaxH: Math.max(120, viewportH - pad - menuTop),
+    cloneLeft: clamp(rect.left, pad, Math.max(pad, viewportW - pad - rect.width)),
+    cloneTop, cloneW: Math.min(rect.width, viewportW - pad * 2), cloneMaxH,
+    shifted: Math.abs(cloneTop - rect.top) > 1,
+  };
+}
