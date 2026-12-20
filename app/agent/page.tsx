@@ -8,6 +8,7 @@ import { useKeys } from "@/lib/keys-context";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { createChat } from "@/lib/chats";
 import { agentApi, usd, watchRuns, type RunView } from "@/lib/agent/client";
+import { signInPath } from "@/lib/app-home";
 
 export default function AgentPage() {
   const { user, loading } = useAuth();
@@ -22,7 +23,7 @@ export default function AgentPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
   useEffect(() => { if (user) return watchRuns(user.uid, setRuns); }, [user]);
   useEffect(() => { if (ready.length && !ready.some((p) => p.id === provider)) setProvider(ready[0].id); }, [ready, provider]);
   useEffect(() => { setModel(PROVIDERS.find((p) => p.id === provider)?.models[0] ?? ""); }, [provider]);

@@ -8,6 +8,7 @@ import { CalendarDays, FolderOpen, Gauge, Home, MessageSquare, Store, Workflow }
 import Logo from "@/components/Logo";
 import BotAvatar from "@/components/BotAvatar";
 import { useAuth } from "@/lib/auth-context";
+import { signInPath } from "@/lib/app-home";
 
 export const SECTIONS = [
   { href: "/home", label: "Home", Icon: Home },
@@ -52,7 +53,7 @@ export default function SurfaceShell({ title, sub, children, action }: {
   const { user, loading } = useAuth();
   const router = useRouter();
   const path = usePathname();
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
 
   const embedded = path.startsWith("/dashboard");
   if (embedded) {

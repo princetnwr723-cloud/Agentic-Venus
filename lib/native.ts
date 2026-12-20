@@ -4,6 +4,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { signInWithCustomToken } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import type { SocialProviderId } from "@/lib/auth-providers";
+import { isNativeShell } from "@/lib/app-home";
 
 export const APP_SCHEME = "agenticvenus";
 const FCM_KEY = "venus_fcm_token";
@@ -24,7 +25,10 @@ type PushPlugin = {
 type BrowserPlugin = { open(o: { url: string }): Promise<void> };
 type AppPlugin = {
   addListener(ev: "appUrlOpen", cb: (e: { url: string }) => void): Promise<Handle>;
+  addListener(ev: "backButton", cb: (e: { canGoBack: boolean }) => void): Promise<Handle>;
   getLaunchUrl(): Promise<{ url: string } | undefined>;
+  minimizeApp(): Promise<void>;
+  exitApp(): Promise<void>;
 };
 type FgOptions = { id: number; title: string; body: string; smallIcon: string; notificationChannelId?: string };
 type FgPlugin = {
@@ -50,7 +54,29 @@ function P() {
 }
 
 export function isNativeApp(): boolean {
+  // app shell detection (bridge, ?app=1, remembered flag) — routing uses this
+  return isNativeShell();
+}
+
+/** True only when the real Capacitor bridge is present, so plugin calls are safe. */
+function hasPlugins(): boolean {
   return typeof window !== "undefined" && Capacitor.isNativePlatform();
+}
+
+/**
+ * The phone back button, app-style. Registering a listener stops Capacitor's
+ * default "walk the WebView history" behaviour (the website-undo feel).
+ * onBack decides: close a sheet, go to the previous in-app screen, or leave.
+ */
+export async function initNativeBack(onBack: () => "leave" | void): Promise<() => void> {
+  if (!hasPlugins()) return () => {};
+  const h = await P().app.addListener("backButton", () => {
+    if (onBack() === "leave") {
+      // minimize like a normal app; exit only if minimize is unavailable
+      void P().app.minimizeApp().catch(() => P().app.exitApp()).catch(() => {});
+    }
+  });
+  return () => { void h.remove(); };
 }
 
 // ---------------- Social login (Chrome Custom Tab + PKCE) ----------------
@@ -88,7 +114,7 @@ async function handleUrl(url: string) {
 
 /** Listens for the login link (also when the app was closed and the link started it). */
 export async function initNativeLinks(): Promise<() => void> {
-  if (!isNativeApp()) return () => {};
+  if (!hasPlugins()) return () => {};
   const seen = new Set<string>();
   const run = (url: string) => {
     if (seen.has(url)) return;
@@ -115,7 +141,7 @@ async function saveToken(token: string) {
 
 /** Asks for the notification permission, creates the alert channel and saves this phone's token on the server. */
 export async function enablePush(): Promise<boolean> {
-  if (!isNativeApp()) return false;
+  if (!hasPlugins()) return false;
   const { push } = P();
   try {
     if (pushOn) {
@@ -162,7 +188,7 @@ type Status = { jobs: Array<{ task: string; startedAt: number }>; needsYou: numb
 
 /** While a computer task runs, a steady "Venus is working" notification keeps Android from killing the app and shows the state. */
 export function startRunnerLoop(): () => void {
-  if (!isNativeApp()) return () => {};
+  if (!hasPlugins()) return () => {};
   const { fg } = P();
   let stopped = false, on = false, paused = false, denied = false, ready = false, startedAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;

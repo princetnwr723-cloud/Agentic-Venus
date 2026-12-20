@@ -7,6 +7,7 @@ import Logo from "@/components/Logo";
 import { useAuth } from "@/lib/auth-context";
 import { fullName, isPaid, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
 import { track } from "@/lib/analytics";
+import { signInPath } from "@/lib/app-home";
 
 type Phase = "idle" | "opening" | "waiting" | "done" | "error";
 
@@ -39,7 +40,7 @@ export default function CheckoutPage() {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const payingRef = useRef(false);
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("plan") || "";
     if (isPaid(p) && paidPlansOpen()) setPlanId(p as PlanId);

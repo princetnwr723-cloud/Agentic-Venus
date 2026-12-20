@@ -8,13 +8,14 @@ import { useAuth } from "@/lib/auth-context";
 import ComposioHub from "@/components/connectors/ComposioHub";
 import ViewErrorBoundary from "@/components/ViewErrorBoundary";
 import { track } from "@/lib/analytics";
+import { signInPath } from "@/lib/app-home";
 
 function Inner() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const justConnected = params.get("connected") || undefined;
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
   // A tool was just connected: the teammate starts by itself. It scans the tool, prepares the first
   // useful jobs and puts Yes / No cards in the dashboard and Main chat. Nothing runs without a yes.
   const kicked = useRef("");

@@ -36,6 +36,7 @@ import { useShortcuts } from "@/lib/shortcuts";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
 import { isMainChat } from "@/lib/main-chat";
+import { registerBackHandler } from "@/lib/back-stack";
 
 /* ---------------- the rail ---------------- */
 
@@ -135,6 +136,8 @@ export default function Sidebar({
   const ws = useWorkspaces(chats, profile.company?.trim() || "My workspace");
   const activeChatObj = chats.find((c) => c.id === activeId);
   const drawer = useDrawer();
+  // phone back button closes the drawer first, like a real app
+  useEffect(() => { if (!drawer) return; return registerBackHandler(closeDrawer); }, [drawer]);
   const sidebarHidden = useSidebarHidden();
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";

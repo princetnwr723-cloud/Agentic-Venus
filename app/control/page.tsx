@@ -8,6 +8,7 @@ import ActivityTab from "@/components/control/ActivityTab";
 import RulesTab from "@/components/control/RulesTab";
 import ResearchTab from "@/components/control/ResearchTab";
 import ChannelsTab from "@/components/control/ChannelsTab";
+import { signInPath } from "@/lib/app-home";
 
 const TABS = [
   { id: "activity", label: "Activity", icon: Activity },
@@ -22,7 +23,7 @@ export default function ControlCenter() {
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("activity");
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
   useEffect(() => { const h = window.location.hash.slice(1) as TabId; if (TABS.some((t) => t.id === h)) setTab(h); }, []);
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
 

@@ -618,25 +618,27 @@
     opacity: 0;
     transform: translate(520px, -260px) rotate(50deg) scale(0.2);
   }
-}/* Buddy avatars (components/BuddyAvatar.tsx)
-   idle     = breathing / hopping / floating + little part animations
-   thinking = .bd-working : eyes dart around, small PC pops up, thought dots
-   happy    = .bd-happy or hover : ^ ^ eyes, open smile, cheering jump        */
+}/* Buddy avatars (components/BuddyAvatar.tsx): fuzzy plush buddies
+   idle     = a soft body motion per shape (squish / puff / jelly / drift / sway / bounce / bloom)
+   thinking = .bd-working : eyes scan, body bobs, thought dots
+   working  = .bd-working : a ring of light circles the buddy
+   happy    = .bd-happy or hover : ^ ^ eyes, open smile, pop-hop                      */
 
 .bd {
   overflow: visible;
 }
 .bd-body,
 .bd-shadow,
-.bd-laptop,
+.bd-orbit,
+.bd-orbit-spin,
+.bd-specs,
 .bd-look,
 .bd-blink,
 .bd-heart,
 .bd-twinkle,
 .bd-glasses,
 .bd-zzz,
-.bd-code,
-.bd-cursor,
+.bd-smile,
 .bd-dots circle,
 .bd [class^="a-"],
 .bd [class*=" a-"] {
@@ -644,39 +646,31 @@
   transform-origin: center;
 }
 .bd .ob { transform-origin: 50% 100%; }
-.bd .ot { transform-origin: 50% 0%; }
-.bd .ol { transform-origin: 0% 50%; }
-.bd .or { transform-origin: 100% 50%; }
-.bd .obl { transform-origin: 0% 100%; }
-.bd .obr { transform-origin: 100% 100%; }
-.bd .otl { transform-origin: 0% 0%; }
-.bd .otr { transform-origin: 100% 0%; }
 
-/* ---------------- body motion ---------------- */
+/* ---------------- idle body motion (one per shape) ---------------- */
 .bd-body {
   transform-origin: 50% 100%;
-  animation: bd-bob 3.4s ease-in-out infinite;
+  animation: bd-squish 4.2s ease-in-out infinite;
   animation-delay: var(--d, 0s);
 }
 .bd-shadow {
   transform-origin: 50% 50%;
-  animation: bd-shadow 3.4s ease-in-out infinite;
+  animation: bd-shadow 4.2s ease-in-out infinite;
   animation-delay: var(--d, 0s);
 }
-.bd-m-hop .bd-body { animation: bd-hop 1.9s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-hop .bd-shadow { animation: bd-shadow-hop 1.9s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-float .bd-body { animation: bd-float 4.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-float .bd-shadow { animation: bd-shadow-hop 4.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-sway .bd-body { animation: bd-sway 3.2s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd-m-wiggle .bd-body { animation: bd-wiggle 1.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-pulse .bd-body { animation: bd-pulse 1.5s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-swim .bd-body { animation: bd-swim 2.8s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-waddle .bd-body { animation: bd-waddle 1.3s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd-m-roll .bd-body { animation: bd-roll 3.8s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
+.bd-m-squish .bd-body { animation: bd-squish 4.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-m-puff .bd-body { animation: bd-puff 5s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-m-jelly .bd-body { animation: bd-jelly 2.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-m-drift .bd-body { animation: bd-drift 6s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-m-drift .bd-shadow { animation: bd-shadow-lift 6s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-m-sway .bd-body { animation: bd-sway 4.6s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
+.bd-m-bounce .bd-body { animation: bd-bounce 2.4s cubic-bezier(0.3, 0, 0.3, 1) infinite; animation-delay: var(--d, 0s); }
+.bd-m-bounce .bd-shadow { animation: bd-shadow-lift 2.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-m-bloom .bd-body { animation: bd-bloom 5.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
 
 /* ---------------- face ---------------- */
-.bd-blink { animation: bd-blink 4.6s infinite; animation-delay: var(--d, 0s); }
-.bd-look { animation: bd-look 7s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd-blink { animation: bd-blink 5.2s infinite; animation-delay: var(--d, 0s); }
+.bd-look { animation: bd-look 8s ease-in-out infinite; animation-delay: var(--d, 0s); }
 .bd-heart { animation: bd-heartbeat 1.1s ease-in-out infinite; }
 .bd-twinkle { animation: bd-twinkle 1.6s ease-in-out infinite; }
 .bd-glasses { animation: bd-nod 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
@@ -685,49 +679,32 @@
 .bd-eyes-main { transition: opacity 0.12s; }
 .bd-cheek { transition: opacity 0.2s; }
 
-/* ---------------- part animations (used inside the shapes) ---------------- */
-.bd .a-twitch { animation: bd-twitch 5s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd .a-wag { animation: bd-wag 0.8s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-flap { animation: bd-flap 1.1s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-swing { animation: bd-swing 2.2s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-flick { animation: bd-flick 0.5s ease-in-out infinite alternate; }
-.bd .a-glow { animation: bd-glow 1.6s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-spin { animation: bd-spin 9s linear infinite; }
-.bd .a-spinr { animation: bd-spin 9s linear infinite reverse; }
-.bd .a-steam { animation: bd-steam 2.4s ease-in infinite; animation-delay: var(--d, 0s); }
+/* ---------------- plush parts ---------------- */
+.bd .a-ear { animation: bd-ear 3.8s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.bd .a-petals { animation: bd-petals 16s linear infinite; transform-origin: 50% 50%; transform-box: view-box; }
+.bd-specs { animation: bd-nod 4.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
 .bd .a-twinkle { animation: bd-twinkle 1.8s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.bd .a-drift { animation: bd-drift 3.4s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-bounce { animation: bd-bounce 0.7s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
 .bd .a-tick { animation: bd-spin 6s linear infinite; }
 .bd .a-tock { animation: bd-spin 72s linear infinite; }
-.bd .a-wave { animation: bd-wave 1.9s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-wave2 { animation: bd-wave 1.9s ease-in-out infinite alternate-reverse; animation-delay: var(--d, 0s); }
-.bd .a-snap { animation: bd-snap 1.4s ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
-.bd .a-beacon { animation: bd-beacon 1.2s steps(1) infinite; }
-.bd .a-fall { animation: bd-fall 1.3s ease-in infinite; animation-delay: var(--d, 0s); }
-.bd .a-pop { animation: bd-pop 1.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
 
-/* ---------------- thinking (working) ---------------- */
-.bd-laptop {
+/* ---------------- working: light ring + thought dots ---------------- */
+.bd-orbit {
   opacity: 0;
-  transform: translateY(12px) scale(0.55);
-  transform-origin: 50% 100%;
+  transform: scale(0.85);
   transition: opacity 0.35s, transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25);
   pointer-events: none;
 }
-.bd-working .bd-laptop { opacity: 1; transform: none; }
-.bd-code { transform-origin: 0% 50%; animation: bd-code 1.2s ease-in-out infinite; }
-.bd-cursor { animation: bd-cursor 0.7s steps(1) infinite; }
+.bd-orbit-spin { animation: bd-spin 4.5s linear infinite; }
+.bd-working .bd-orbit { opacity: 1; transform: none; }
 .bd-dots { opacity: 0; }
 .bd-dots circle { animation: bd-dot 1.2s ease-in-out infinite; }
 .bd-working .bd-dots { opacity: 1; }
 
-.bd.bd-working .bd-body { animation: bd-think 1s ease-in-out infinite; }
-.bd.bd-working .bd-look { animation: bd-scan 1.3s ease-in-out infinite; }
-.bd.bd-working .bd-blink { animation: bd-blink 2s infinite; }
-.bd.bd-working .a-wag,
-.bd.bd-working .a-flap { animation-duration: 0.3s; }
-.bd.bd-working .a-glow { animation-duration: 0.5s; }
+.bd.bd-working .bd-body { animation: bd-nodwork 1.1s ease-in-out infinite; }
+.bd.bd-working .bd-look { animation: bd-scan 1.4s ease-in-out infinite; }
+.bd.bd-working .bd-blink { animation: bd-blink 2.4s infinite; }
+.bd.bd-working .a-ear { animation-duration: 0.7s; }
+.bd.bd-working .a-petals { animation-duration: 5s; }
 
 /* ---------------- happy (forced or hover) ---------------- */
 .bd.bd-happy .bd-eyes-main,
@@ -737,16 +714,16 @@
 .bd.bd-happy .bd-cheek,
 .bd:hover .bd-cheek { opacity: 0.9; }
 .bd.bd-happy .bd-body,
-.bd:hover .bd-body { animation: bd-cheer 0.8s ease-in-out infinite; }
+.bd:hover .bd-body { animation: bd-pophop 0.9s cubic-bezier(0.3, 0, 0.3, 1) infinite; }
 .bd.bd-happy .bd-shadow,
-.bd:hover .bd-shadow { animation: bd-shadow-hop 0.8s ease-in-out infinite; }
-.bd.bd-happy .a-wag,
-.bd:hover .a-wag { animation-duration: 0.25s; }
-.bd.bd-happy .a-flap,
-.bd:hover .a-flap { animation-duration: 0.28s; }
+.bd:hover .bd-shadow { animation: bd-shadow-lift 0.9s ease-in-out infinite; }
+.bd.bd-happy .a-ear,
+.bd:hover .a-ear { animation-duration: 0.35s; }
+.bd.bd-happy .a-petals,
+.bd:hover .a-petals { animation-duration: 3s; }
 .bd.bd-working:hover .bd-eyes-main { opacity: 1; }
 .bd.bd-working:hover .bd-eyes-joy { opacity: 0; }
-.bd.bd-working:hover .bd-body { animation: bd-think 1s ease-in-out infinite; }
+.bd.bd-working:hover .bd-body { animation: bd-nodwork 1.1s ease-in-out infinite; }
 
 /* ---------------- still / hover-only ---------------- */
 .bd-still,
@@ -756,74 +733,73 @@
 .bd-hoveronly .bd-blink { animation: none !important; }
 
 /* ---------------- keyframes ---------------- */
-@keyframes bd-bob {
+@keyframes bd-squish {
   0%, 100% { transform: translateY(0) scale(1, 1); }
-  50% { transform: translateY(-2.2%) scale(1.012, 0.99); }
+  30% { transform: translateY(0) scale(1.045, 0.94); }
+  52% { transform: translateY(-3%) scale(0.98, 1.035); }
+  72% { transform: translateY(0) scale(1.02, 0.975); }
 }
-@keyframes bd-hop {
-  0%, 100% { transform: translateY(0) scale(1, 1); }
-  18% { transform: translateY(0) scale(1.05, 0.93); }
-  42% { transform: translateY(-11%) scale(0.97, 1.05); }
-  62% { transform: translateY(0) scale(1.04, 0.95); }
-  72% { transform: translateY(0) scale(1, 1); }
+@keyframes bd-puff {
+  0%, 100% { transform: scale(1, 1) rotate(0deg); }
+  40% { transform: scale(1.06, 1.04) rotate(-1.2deg); }
+  70% { transform: scale(1.02, 1.07) rotate(1.2deg); }
 }
-@keyframes bd-float {
-  0%, 100% { transform: translateY(0) rotate(-1.6deg); }
-  50% { transform: translateY(-6%) rotate(1.6deg); }
+@keyframes bd-jelly {
+  0%, 100% { transform: scale(1, 1); }
+  25% { transform: scale(1.07, 0.93); }
+  50% { transform: scale(0.94, 1.07); }
+  75% { transform: scale(1.04, 0.96); }
+}
+@keyframes bd-drift {
+  0%, 100% { transform: translate(0, 0) rotate(-1.5deg); }
+  25% { transform: translate(2.5%, -4%) rotate(1deg); }
+  50% { transform: translate(0, -6%) rotate(1.8deg); }
+  75% { transform: translate(-2.5%, -3%) rotate(-1deg); }
 }
 @keyframes bd-sway {
-  0% { transform: rotate(-4deg); }
-  100% { transform: rotate(4deg); }
+  0% { transform: rotate(-4.5deg) translateX(-1.5%); }
+  100% { transform: rotate(4.5deg) translateX(1.5%); }
 }
-@keyframes bd-wiggle {
-  0%, 55%, 100% { transform: rotate(0deg); }
-  62% { transform: rotate(-7deg); }
-  72% { transform: rotate(6deg); }
-  82% { transform: rotate(-4deg); }
-  92% { transform: rotate(2deg); }
+@keyframes bd-bounce {
+  0%, 38%, 100% { transform: translateY(0) scale(1, 1); }
+  10% { transform: translateY(0) scale(1.07, 0.9); }
+  22% { transform: translateY(-14%) scale(0.95, 1.08); }
+  32% { transform: translateY(0) scale(1.05, 0.94); }
 }
-@keyframes bd-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.06); }
+@keyframes bd-bloom {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(1.07) rotate(-3deg); }
+  70% { transform: scale(0.97) rotate(3deg); }
 }
-@keyframes bd-swim {
-  0%, 100% { transform: translate(-3%, 0) rotate(-3deg); }
-  50% { transform: translate(3%, -2%) rotate(3deg); }
+@keyframes bd-petals {
+  to { transform: rotate(360deg); }
 }
-@keyframes bd-waddle {
-  0%, 100% { transform: rotate(-4deg) translateY(0); }
-  25% { transform: rotate(0deg) translateY(-2.5%); }
-  50% { transform: rotate(4deg) translateY(0); }
-  75% { transform: rotate(0deg) translateY(-2.5%); }
-}
-@keyframes bd-roll {
-  0% { transform: rotate(-9deg); }
-  100% { transform: rotate(9deg); }
+@keyframes bd-ear {
+  0%, 70%, 100% { transform: rotate(0deg); }
+  78% { transform: rotate(-14deg); }
+  86% { transform: rotate(9deg); }
+  93% { transform: rotate(-5deg); }
 }
 @keyframes bd-shadow {
   0%, 100% { transform: scale(1); opacity: 0.18; }
-  50% { transform: scale(0.94); opacity: 0.14; }
+  50% { transform: scale(0.95); opacity: 0.14; }
 }
-@keyframes bd-shadow-hop {
+@keyframes bd-shadow-lift {
   0%, 100% { transform: scale(1); opacity: 0.18; }
-  42% { transform: scale(0.7); opacity: 0.09; }
-  62% { transform: scale(1.04); opacity: 0.2; }
+  40% { transform: scale(0.72); opacity: 0.09; }
 }
-@keyframes bd-cheer {
-  0%, 100% { transform: translateY(0) rotate(0deg) scale(1.02, 0.97); }
-  25% { transform: translateY(-9%) rotate(-5deg) scale(0.98, 1.04); }
-  50% { transform: translateY(0) rotate(0deg) scale(1.03, 0.96); }
-  75% { transform: translateY(-9%) rotate(5deg) scale(0.98, 1.04); }
+@keyframes bd-pophop {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1.05, 0.93); }
+  35% { transform: translateY(-13%) rotate(-6deg) scale(0.95, 1.08); }
+  65% { transform: translateY(-13%) rotate(6deg) scale(0.95, 1.08); }
 }
-@keyframes bd-think {
-  0%, 100% { transform: translate(0, 0) rotate(-2deg); }
-  25% { transform: translate(0.6%, -1%) rotate(0deg); }
-  50% { transform: translate(0, 0) rotate(2deg); }
-  75% { transform: translate(-0.6%, -1%) rotate(0deg); }
+@keyframes bd-nodwork {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-2.5%) scale(1.02, 0.98); }
 }
 @keyframes bd-blink {
-  0%, 90%, 100% { transform: scaleY(1); }
-  94% { transform: scaleY(0.08); }
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.08); }
 }
 @keyframes bd-look {
   0%, 18%, 100% { transform: translate(0, 0); }
@@ -854,76 +830,12 @@
   30% { opacity: 1; }
   100% { transform: translate(3px, -6px) scale(1.15); opacity: 0; }
 }
-@keyframes bd-twitch {
-  0%, 86%, 100% { transform: rotate(0deg); }
-  90% { transform: rotate(-9deg); }
-  94% { transform: rotate(4deg); }
-  97% { transform: rotate(-3deg); }
-}
-@keyframes bd-wag {
-  0% { transform: rotate(-14deg); }
-  100% { transform: rotate(14deg); }
-}
-@keyframes bd-flap {
-  0% { transform: rotate(0deg) scaleY(1); }
-  100% { transform: rotate(20deg) scaleY(0.92); }
-}
-@keyframes bd-swing {
-  0% { transform: rotate(-9deg); }
-  100% { transform: rotate(9deg); }
-}
-@keyframes bd-flick {
-  0% { transform: scale(1, 1) skewX(-3deg); }
-  100% { transform: scale(0.94, 1.12) skewX(3deg); }
-}
-@keyframes bd-glow {
-  0% { opacity: 0.45; transform: scale(0.96); }
-  100% { opacity: 1; transform: scale(1.04); }
-}
 @keyframes bd-spin {
   to { transform: rotate(360deg); }
-}
-@keyframes bd-steam {
-  0% { transform: translateY(2px) scale(0.8); opacity: 0; }
-  30% { opacity: 0.8; }
-  100% { transform: translateY(-9px) scale(1.15); opacity: 0; }
-}
-@keyframes bd-fall {
-  0% { transform: translateY(-4px); opacity: 0; }
-  25% { opacity: 1; }
-  100% { transform: translateY(9px); opacity: 0; }
-}
-@keyframes bd-drift {
-  0% { transform: translateX(-3px); }
-  100% { transform: translateX(3px); }
-}
-@keyframes bd-bounce {
-  0% { transform: translateY(0); }
-  100% { transform: translateY(-3px); }
-}
-@keyframes bd-wave {
-  0% { transform: rotate(-7deg) skewX(-4deg); }
-  100% { transform: rotate(7deg) skewX(4deg); }
-}
-@keyframes bd-snap {
-  0% { transform: rotate(-12deg); }
-  100% { transform: rotate(8deg); }
-}
-@keyframes bd-beacon {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0.25; }
 }
 @keyframes bd-pop {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.12); }
-}
-@keyframes bd-code {
-  0%, 100% { transform: scaleX(0.35); }
-  50% { transform: scaleX(1); }
-}
-@keyframes bd-cursor {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0; }
 }
 @keyframes bd-dot {
   0%, 100% { opacity: 0.3; transform: scale(0.8); }
@@ -936,7 +848,7 @@
 }
 
 /* ======================================================================
-   Fluffy fur + states  (idle / thinking / working / waiting / blocked / done)
+   States  (idle / thinking / working / waiting / blocked / done)
    ====================================================================== */
 
 /* overlays (badges / brows) are hidden until their state is on */
@@ -953,27 +865,27 @@
 .bd.bd-s-done .bd-ov-done { opacity: 1; }
 .bd.bd-s-blocked .bd-ov-block { animation: bd-pop 0.9s ease-in-out infinite; }
 
-/* Thinking = eyes dart + thought dots, no PC.  Working = PC + code, no dots. */
-.bd.bd-s-thinking .bd-laptop { opacity: 0; transform: translateY(12px) scale(0.55); }
+/* Thinking = eyes dart + thought dots, no ring.  Working = light ring, no dots. */
+.bd.bd-s-thinking .bd-orbit { opacity: 0; transform: scale(0.85); }
 .bd.bd-s-working .bd-dots { opacity: 0; }
 
-/* Waiting = slow sway, eyes glance around, clock badge */
-.bd.bd-s-waiting .bd-body { animation: bd-waitsway 3s ease-in-out infinite; }
+/* Waiting = slow breathing, eyes glance around, clock badge */
+.bd.bd-s-waiting .bd-body { animation: bd-yawn 3.6s ease-in-out infinite; }
 .bd.bd-s-waiting .bd-look { animation: bd-glance 4.5s ease-in-out infinite; }
 .bd.bd-s-waiting:hover .bd-eyes-main { opacity: 1; }
 .bd.bd-s-waiting:hover .bd-eyes-joy { opacity: 0; }
-.bd.bd-s-waiting:hover .bd-body { animation: bd-waitsway 3s ease-in-out infinite; }
+.bd.bd-s-waiting:hover .bd-body { animation: bd-yawn 3.6s ease-in-out infinite; }
 
-/* Blocked = shake, stern brows, red badge */
-.bd.bd-s-blocked .bd-body { animation: bd-shake 0.55s ease-in-out infinite; }
+/* Blocked = quick tremble, stern brows, red badge */
+.bd.bd-s-blocked .bd-body { animation: bd-tremble 0.5s ease-in-out infinite; }
 .bd.bd-s-blocked .bd-look { animation: none; }
 .bd.bd-s-blocked:hover .bd-eyes-main { opacity: 1; }
 .bd.bd-s-blocked:hover .bd-eyes-joy { opacity: 0; }
-.bd.bd-s-blocked:hover .bd-body { animation: bd-shake 0.55s ease-in-out infinite; }
+.bd.bd-s-blocked:hover .bd-body { animation: bd-tremble 0.5s ease-in-out infinite; }
 
-@keyframes bd-waitsway {
-  0%, 100% { transform: translateY(0) rotate(-3deg); }
-  50% { transform: translateY(-1.5%) rotate(3deg); }
+@keyframes bd-yawn {
+  0%, 100% { transform: scale(1, 1) translateY(0); }
+  50% { transform: scale(1.035, 1.05) translateY(-1%); }
 }
 @keyframes bd-glance {
   0%, 12%, 100% { transform: translate(0, 0); }
@@ -981,12 +893,11 @@
   52%, 70% { transform: translate(-2.2px, -1.2px); }
   82% { transform: translate(0, 0); }
 }
-@keyframes bd-shake {
-  0%, 100% { transform: translateX(0) rotate(0deg); }
-  20% { transform: translateX(-2.6%) rotate(-2.5deg); }
-  40% { transform: translateX(2.6%) rotate(2.5deg); }
-  60% { transform: translateX(-1.8%) rotate(-1.5deg); }
-  80% { transform: translateX(1.8%) rotate(1.5deg); }
+@keyframes bd-tremble {
+  0%, 100% { transform: translateX(0) scale(1, 1); }
+  25% { transform: translateX(-2.2%) scale(1.02, 0.98); }
+  50% { transform: translateX(0) scale(0.98, 1.02); }
+  75% { transform: translateX(2.2%) scale(1.02, 0.98); }
 }
 
 /* the fur picture fades in when it is ready */

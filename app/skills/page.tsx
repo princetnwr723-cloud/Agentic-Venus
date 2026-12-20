@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { signInPath } from "@/lib/app-home";
 import { ArrowLeft, Brain as BrainIcon, Lightbulb, Plus, Search, Share2, ShieldAlert, Sparkles, Trash2, UserRound } from "lucide-react";
 import SkillGallery from "@/components/skills/SkillGallery";
 import BotAvatar from "@/components/BotAvatar";
@@ -56,7 +57,7 @@ export default function SkillsPage() {
 
   useEffect(() => {
     if (!loading && !user) {
-      router.replace("/");
+      router.replace(signInPath());
     }
   }, [loading, user, router]);
 

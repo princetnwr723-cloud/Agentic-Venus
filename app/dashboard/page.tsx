@@ -93,6 +93,7 @@ import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
 import { mentionNames, normName } from "@/lib/mentions";
 import { meetingJoinRequest } from "@/lib/meeting-link";
 import { MAX_CHAT_MESSAGE_CHARS, endWork, mergeServerMessages, pushWork, setWorkLabel, uniqueMessageTimes, type WorkEntry } from "@/lib/chat-run-core";
+import { signInPath } from "@/lib/app-home";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
@@ -333,7 +334,7 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, activeId]);
 
-  useEffect(() => { if (!authLoading && !user) router.replace("/"); }, [authLoading, user, router]);
+  useEffect(() => { if (!authLoading && !user) router.replace(signInPath()); }, [authLoading, user, router]);
 
   // ---- every chat has its OWN memory + skills (nothing is shared between chats) ----
   const brainOf = (id: string): Brain => brains.current[id] ?? { memories: [], skills: [] };

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { registerBackHandler } from "@/lib/back-stack";
 
 /** Bottom sheet in liquid glass: springs up, closes with a swipe down, a tap outside or Escape. */
 export default function GlassSheet({
@@ -34,6 +36,12 @@ export default function GlassSheet({
     return () => clearTimeout(t);
   }, [open]);
 
+  // phone back button closes the sheet first, like a real app
+  useEffect(() => {
+    if (!open) return;
+    return registerBackHandler(onClose);
+  }, [open, onClose]);
+
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => {
@@ -43,10 +51,12 @@ export default function GlassSheet({
     return () => window.removeEventListener("keydown", k);
   }, [open, onClose]);
 
-  if (!mounted) return null;
+  if (!mounted || typeof document === "undefined") return null;
 
-  return (
-    <div className="fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={title}>
+  // Portal to <body>: the sheet is always the top layer, dimming everything
+  // behind it. Template cards and the sidebar drawer can never overlap it.
+  return createPortal(
+    <div className="fixed inset-0 z-[120]" role="dialog" aria-modal="true" aria-label={title}>
       <div
         className={`absolute inset-0 bg-black/55 backdrop-blur-sm ${leaving ? "gs-fade-out" : "gs-fade-in"}`}
         onClick={onClose}
@@ -84,6 +94,7 @@ export default function GlassSheet({
         {title && <h2 className="px-1 pb-3 text-[13px] font-medium text-muted">{title}</h2>}
         <div className="max-h-[70dvh] overflow-y-auto overscroll-contain">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

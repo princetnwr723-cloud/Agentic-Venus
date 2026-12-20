@@ -13,7 +13,7 @@ function hash(s: string) {
 /**
  * One animated buddy.
  *  state    = idle | thinking | working | waiting | blocked | done
- *  working  = "thinking": eyes dart, a little PC pops up, thought dots   (old prop)
+ *  working  = "thinking": eyes dart, a light ring circles the buddy, thought dots (old prop)
  *  happy    = forced happy face + cheering jump (hovering does this too) (old prop)
  *  animate  = true | false | "hover" (still until the pointer is over it)
  */

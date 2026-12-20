@@ -9,6 +9,7 @@ import { useKeys } from "@/lib/keys-context";
 import { listChats, type Chat } from "@/lib/chats";
 import type { VpMeta } from "@/lib/vpassword";
 import LinkWalletCard from "@/components/dashboard/LinkWalletCard";
+import { signInPath } from "@/lib/app-home";
 
 type LogRow = { at: number; label: string; site: string; what: string; chatId: string };
 type Kind = "login" | "card" | "session" | "proxy";
@@ -94,7 +95,7 @@ export default function VPasswordPage() {
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
 
   const call = useCallback(async (action: string, extra: Record<string, unknown> = {}) => {
     const res = await fetch("/api/vpassword", {

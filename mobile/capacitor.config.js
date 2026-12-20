@@ -8,7 +8,7 @@ module.exports = {
   webDir: "www",
   backgroundColor: "#0a0a0b",
   server: {
-    url: url + "/app-login",
+    url: url + "/app-login?app=1",
     androidScheme: "https",
     // shown when the website cannot be reached (no internet)
     errorPath: "index.html",

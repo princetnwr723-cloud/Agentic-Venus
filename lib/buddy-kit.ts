@@ -1,4 +1,4 @@
-// Buddies: 300+ animated unique 3D characters (shapes) x ANY colour x 9 faces.
+// Buddies: fuzzy plush characters (squares, clouds, flowers, hexagons, triangles) x ANY colour x 9 faces.
 // This file holds the shared types + tiny helpers used by the catalog files.
 //
 // A buddy value looks like:   "bd.cat:#ffa94d"        (shape + colour)
@@ -49,25 +49,16 @@ export const BUDDY_FACE_LABELS: Record<BuddyFace, string> = {
   sparkle: "Starstruck",
 };
 
-export type BuddyMotion =
-  | "bob"
-  | "hop"
-  | "float"
-  | "sway"
-  | "wiggle"
-  | "pulse"
-  | "swim"
-  | "waddle"
-  | "roll";
+export type BuddyMotion = "squish" | "puff" | "jelly" | "drift" | "sway" | "bounce" | "bloom";
 
-export type BuddyGroup = "boxes" | "prisms" | "gems" | "cans" | "rounds";
+export type BuddyGroup = "squares" | "clouds" | "flowers" | "hexagons" | "triangles";
 
 export const BUDDY_GROUP_LABELS: Record<BuddyGroup, string> = {
-  boxes: "Boxes",
-  prisms: "Prisms",
-  gems: "Gems & cones",
-  cans: "Cans",
-  rounds: "Rounds",
+  squares: "Squares",
+  clouds: "Clouds",
+  flowers: "Flowers",
+  hexagons: "Hexagons",
+  triangles: "Triangles",
 };
 
 export type BuddyValue = `bd.${string}:#${string}`;
@@ -89,6 +80,8 @@ export type BuddyDef = {
   tags: string;
   /** slope (y per x) of the face the eyes sit on; the eyes are skewed to lie flat on a 3D side */
   skew?: number;
+  /** y of a small smile drawn under the eyes (faces without their own mouth); omit for no smile */
+  smile?: number;
 };
 
 type Extra = {
@@ -98,6 +91,7 @@ type Extra = {
   blush?: boolean;
   tags?: string;
   skew?: number;
+  smile?: number;
 };
 
 export function b(
@@ -120,6 +114,7 @@ export function b(
     blush: extra.blush ?? true,
     tags: extra.tags ?? "",
     skew: extra.skew,
+    smile: extra.smile,
   };
 }
 

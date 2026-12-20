@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Activity, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { estimateCost, listTraces, type Trace } from "@/lib/trace";
+import { signInPath } from "@/lib/app-home";
 
 const dot: Record<Trace["status"], string> = {
   running: "bg-gold", done: "bg-avatar-teal", error: "bg-red-400", stopped: "bg-faint",
@@ -17,7 +18,7 @@ export default function RunsPage() {
   const [traces, setTraces] = useState<Trace[]>([]);
   const [open, setOpen] = useState<string | null>(null);
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
   useEffect(() => { if (user) listTraces(user.uid).then(setTraces).catch(() => {}); }, [user]);
 
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;

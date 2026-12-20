@@ -1,5 +1,5 @@
 // Buddies engine: catalog, value parsing and the SVG builder.
-// (All buddies are 3D cube-style characters, see lib/buddy-cubes.ts.)
+// (All buddies are fuzzy plush characters, see lib/buddy-cubes.ts.)
 
 import { lum, mix, normHex } from "@/lib/avatar-theme";
 import {
@@ -33,8 +33,8 @@ export const DEFAULT_BUDDY = "cw-visor";
 const RE = /^bd\.([a-z0-9-]+)(?:\.([a-z]+))?:(#[0-9a-fA-F]{6})$/;
 
 /**
- * Avatars saved before the 3D cube update used other shapes (cat, fox, pizza...). Those ids no longer exist, so each one
- * is mapped to the same cube every time (keeping the colour the person chose) and no avatar ever goes blank.
+ * Avatars saved before the plush update used other shapes (cubes, cats, pizza...). Those ids no longer exist, so each one
+ * is mapped to the same plush buddy every time (keeping the colour the person chose) and no avatar ever goes blank.
  */
 function resolveId(id: string): string {
   if (Object.prototype.hasOwnProperty.call(BUDDY_MAP, id)) return id;
@@ -89,7 +89,7 @@ const FIXED: Record<string, string> = {
   n: "#8a5a3b",
 };
 
-function palette(hex: string): Record<string, string> {
+function palette(hex: string, id: string): Record<string, string> {
   return {
     ...FIXED,
     c: hex,
@@ -100,6 +100,7 @@ function palette(hex: string): Record<string, string> {
     h: mix(hex, "#000000", 0.3),
     i: mix(hex, "#000000", 0.38),
     l: mix(hex, "#ffffff", 0.42),
+    u: `${id}-${hex.slice(1)}`,
   };
 }
 
@@ -157,8 +158,8 @@ function shades(x1: number, x2: number, y: number, s: number, single: boolean): 
   );
 }
 
-function mouth(face: BuddyFace, ex: number, ey: number, s: number, ink: string): string {
-  const y = ey + 9.5 * s;
+function mouth(face: BuddyFace, ex: number, ey: number, s: number, ink: string, yAt?: number): string {
+  const y = yAt ?? ey + 9.5 * s;
   switch (face) {
     case "joy":
     case "sparkle":
@@ -194,6 +195,8 @@ function eyesFor(face: BuddyFace, def: BuddyDef, ink: string, hl: string): strin
   return out;
 }
 
+const SMILE_INK = "#1c1a26";
+
 function faceSvg(def: BuddyDef, face: BuddyFace, hex: string): string {
   const [ex, ey, gap, sc] = def.eyes;
   const s = sc ?? 1;
@@ -214,10 +217,17 @@ function faceSvg(def: BuddyDef, face: BuddyFace, hex: string): string {
   const joyEyes =
     eye("joy", x1, ey, s, joyInk, hl, 0) + (single ? "" : eye("joy", x2, ey, s, joyInk, hl, 1));
 
+  // plush buddies with glasses / big eyes keep their mouth clear of the frames
+  const smileArc =
+    def.smile !== undefined
+      ? `<path class="bd-smile" d="M${n2(ex - 4.6 * s)} ${n2(def.smile)} Q${n2(ex)} ${n2(def.smile + 4.8 * s)} ${n2(ex + 4.6 * s)} ${n2(def.smile)}" fill="none" stroke="${SMILE_INK}" stroke-width="${n2(2 * s)}" stroke-linecap="round"/>`
+      : "";
+  const mainMouth = mouth(face, ex, ey, s, ink, def.smile) || smileArc;
+
   const inner =
     cheeks +
-    `<g class="bd-eyes-main"><g class="bd-look">${eyesFor(face, def, ink, hl)}</g>${mouth(face, ex, ey, s, ink)}</g>` +
-    `<g class="bd-eyes-joy">${joyEyes}${mouth("joy", ex, ey, s, joyInk)}</g>`;
+    `<g class="bd-eyes-main"><g class="bd-look">${eyesFor(face, def, ink, hl)}</g>${mainMouth}</g>` +
+    `<g class="bd-eyes-joy">${joyEyes}${mouth("joy", ex, ey, s, joyInk, def.smile)}</g>`;
 
   // 3D bodies: lay the face flat on the sloped side of the cube
   if (def.skew) {
@@ -227,15 +237,11 @@ function faceSvg(def: BuddyDef, face: BuddyFace, hex: string): string {
   return `<g class="bd-face">${inner}</g>`;
 }
 
-const LAPTOP =
-  `<g class="bd-laptop"><g>` +
-  `<path d="M27 88 L73 88 L77 93 Q78 95 75 95 L25 95 Q22 95 23 93 Z" fill="#b9bec9" stroke="#8d93a1" stroke-width="1"/>` +
-  `<rect x="31" y="68" width="38" height="21" rx="3" fill="#1b1d26" stroke="#0e0f14" stroke-width="1"/>` +
-  `<rect x="34" y="71" width="32" height="15" rx="1.6" fill="#0c1b2e"/>` +
-  `<rect class="bd-code" x="36" y="73.5" width="14" height="2" rx="1" fill="#5ee6a8"/>` +
-  `<rect class="bd-code" x="39" y="77" width="20" height="2" rx="1" fill="#7db7ff" style="animation-delay:.17s"/>` +
-  `<rect class="bd-code" x="36" y="80.5" width="11" height="2" rx="1" fill="#ffd166" style="animation-delay:.34s"/>` +
-  `<rect class="bd-cursor" x="50" y="80.2" width="2" height="2.6" fill="#fff"/>` +
+/** Working: a ring of light circles the buddy and a few sparks fly off it (no more little laptop). */
+const ORBIT =
+  `<g class="bd-orbit"><g class="bd-orbit-spin">` +
+  `<circle cx="50" cy="50" r="47" fill="none" stroke="#7c6cff" stroke-width="2.2" stroke-dasharray="3 9" stroke-linecap="round" opacity=".8"/>` +
+  `<circle cx="50" cy="3" r="3.4" fill="#ffd23f"/><circle cx="97" cy="50" r="2.4" fill="#5ee6a8"/><circle cx="3" cy="50" r="2.4" fill="#7db7ff"/>` +
   `</g></g>`;
 
 const DOTS =
@@ -244,11 +250,11 @@ const DOTS =
 /** the inside of the <svg> (viewBox 0 0 100 100) for one buddy. */
 export function buddyInner(def: BuddyDef, hexIn: string, face: BuddyFace): string {
   const hex = normHex(hexIn) ?? def.hex;
-  const pal = palette(hex);
+  const pal = palette(hex, def.id);
   return (
     `<ellipse class="bd-shadow" cx="50" cy="94" rx="34" ry="4" fill="#000" opacity=".18"/>` +
     `<g class="bd-body">${paint(def.svg, pal)}${paint(faceSvg(def, face, hex), pal)}</g>` +
-    LAPTOP +
+    ORBIT +
     DOTS +
     stateOverlays(def.eyes)
   );

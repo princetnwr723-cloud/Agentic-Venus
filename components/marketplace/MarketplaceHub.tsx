@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { signInPath } from "@/lib/app-home";
 import { setWorkspaceView } from "@/lib/workspace-view";
 import { ArrowLeft, Bot, Check, Flag, Github, Plug, Plus, Search, ShieldCheck, Sparkles, Trash2, X, Zap } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
@@ -133,7 +134,7 @@ export default function MarketplaceHub() {
   }, [all]);
 
   async function install(l: Listing) {
-    if (!user) { router.push("/"); return; }
+    if (!user) { router.push(signInPath()); return; }
     setBusy(true);
     let made: Chat | null = null;
     try {
@@ -174,7 +175,7 @@ export default function MarketplaceHub() {
   }
 
   async function report(l: Listing) {
-    if (!user) { router.push("/"); return; }
+    if (!user) { router.push(signInPath()); return; }
     try { await api(user.uid, { action: "report", id: l.id }); say("Thanks. Your report was sent."); }
     catch (e) { say(e instanceof Error ? e.message : "Could not send the report.", false); }
   }
@@ -189,7 +190,7 @@ export default function MarketplaceHub() {
             <button onClick={() => { if (user && window.location.pathname.startsWith("/dashboard")) setWorkspaceView("chat"); else router.push(user ? "/dashboard" : "/"); }} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft size={15} /> {user ? "Dashboard" : "Home"}</button>
             <div className="flex gap-2">
               <button onClick={() => setImp(true)} className={`${btnGhost} flex items-center gap-1.5 rounded-full`}><Github size={14} /> Import skills</button>
-              <button onClick={() => (user ? setShare(true) : router.push("/"))} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><Plus size={14} /> Share yours</button>
+              <button onClick={() => (user ? setShare(true) : router.push(signInPath()))} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90"><Plus size={14} /> Share yours</button>
             </div>
           </div>
           <h1 className="mt-6 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Marketplace</h1>
@@ -250,7 +251,7 @@ export default function MarketplaceHub() {
         />
       )}
       {share && user && <ShareModal uid={user.uid} defaultAuthor={user.displayName ?? ""} onClose={() => setShare(false)} onChanged={refreshCommunity} say={say} />}
-      {imp && <ImportModal uid={user?.uid ?? null} chats={chats} target={target} setTarget={setTarget} ensureChat={ensureChat} onClose={() => setImp(false)} onSignIn={() => router.push("/")} />}
+      {imp && <ImportModal uid={user?.uid ?? null} chats={chats} target={target} setTarget={setTarget} ensureChat={ensureChat} onClose={() => setImp(false)} onSignIn={() => router.push(signInPath())} />}
 
       {toast && (
         <div className={`fixed bottom-5 left-1/2 z-[60] max-w-[92vw] -translate-x-1/2 rounded-lg border px-4 py-2.5 text-sm shadow-lg ${toast.ok ? "border-avatar-teal/50 bg-panel text-ink" : "border-red-900/60 bg-red-950/80 text-red-200"}`}>

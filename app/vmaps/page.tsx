@@ -10,6 +10,7 @@ import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import { parseGeocodeLines, splitToolText, type Block } from "@/lib/vmaps/ui";
+import { signInPath } from "@/lib/app-home";
 
 type Tab = "ask" | "places" | "nearby" | "route" | "leads";
 type Result = { n: number; summary: string; details: string; block: Block | null };
@@ -41,7 +42,7 @@ export default function VmapsPage() {
   const [result, setResult] = useState<Result | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
 
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
 

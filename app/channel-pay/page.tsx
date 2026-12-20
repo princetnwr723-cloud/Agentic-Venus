@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { signInPath } from "@/lib/app-home";
 
 const input = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none";
 type Status = { enabled: boolean; maxPerPayment: number; lockedUntil: number };
@@ -17,7 +18,7 @@ export default function ChannelPayPage() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { if (!loading && !user) router.replace("/"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
 
   const call = useCallback(async (action: string, extra: Record<string, unknown> = {}) => {
     const res = await fetch("/api/channel-pay", {

@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { disableThisDevice, enablePush, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
+import { disableThisDevice, enablePush, initNativeBack, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
+import { nativeBounce } from "@/lib/app-home";
+import { decideBack, runBackHandlers } from "@/lib/back-stack";
 import { clearScheduler, resyncScheduler, setupScheduler } from "@/lib/native-scheduler";
 import { enableWebPush } from "@/lib/web-notifications";
 
@@ -26,13 +28,49 @@ export default function NativeBridge() {
     return () => { dead = true; off(); };
   }, []);
 
-  // the app always lives behind its own login page
+  // The app never shows the website: no landing page, ever. Signed in it
+  // lives on the chat (/m); signed out, on its own login page.
   useEffect(() => {
     if (!isNativeApp() || loading) return;
+    const bounce = nativeBounce(path, !!user);
+    if (bounce && bounce !== path) { router.replace(bounce); return; }
     const open = OPEN.some((p) => path.startsWith(p));
     if (!user && !open) router.replace("/app-login");
-    if (user && path.startsWith("/app-login")) router.replace("/m");
   }, [user, loading, path, router]);
+
+  // App-style back button: close the open sheet/drawer first, then the
+  // previous in-app screen, and at the chat home leave (minimize) the app.
+  // It never walks website history back to the landing page.
+  const historyRef = useRef<string[]>([]);
+  const stateRef = useRef({ user: !!user, path });
+  stateRef.current = { user: !!user, path };
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const h = historyRef.current;
+    if (h[h.length - 1] !== path) h.push(path);
+    if (h.length > 50) h.splice(0, h.length - 50);
+  }, [path]);
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let off = () => {};
+    let dead = false;
+    void initNativeBack(() => {
+      const decision = decideBack({
+        overlayOpen: false, // runBackHandlers below is the real check
+        history: historyRef.current,
+        signedIn: stateRef.current.user,
+      });
+      if (runBackHandlers()) return;
+      if (decision.kind === "go") {
+        // drop the current screen so the next back goes one step further
+        historyRef.current = historyRef.current.slice(0, -1);
+        router.replace(decision.path);
+        return;
+      }
+      return "leave";
+    }).then((f) => { if (dead) f(); else off = f; });
+    return () => { dead = true; off(); };
+  }, [router]);
 
   useEffect(() => {
     if (!isNativeApp() || !user) return;

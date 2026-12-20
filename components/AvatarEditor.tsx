@@ -41,7 +41,7 @@ type Mood = BuddyState;
 type Tab = "buddies" | "mascots";
 type GroupFilter = BuddyGroup | "all";
 
-const GROUPS: GroupFilter[] = ["all", "boxes", "prisms", "gems", "cans", "rounds"];
+const GROUPS: GroupFilter[] = ["all", "squares", "clouds", "flowers", "hexagons", "triangles"];
 
 function Colours({ hex, onPick }: { hex: string; onPick: (h: string) => void }) {
   const [text, setText] = useState(hex);
@@ -215,7 +215,7 @@ export default function AvatarEditor({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search buddies (cube, hex, pyramid, egg...)"
+              placeholder="Search buddies (cloud, flower, hexagon, glasses...)"
               className="w-full rounded-lg border border-line bg-bg px-3 py-2 text-xs text-ink placeholder:text-faint focus:border-gold"
             />
             <div className="flex flex-wrap gap-1.5">
