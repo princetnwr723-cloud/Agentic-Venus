@@ -11,6 +11,8 @@ import { brainText, notifyOwner } from "@/lib/channels";
 import { audit } from "@/lib/audit";
 import { learnFromRun } from "@/lib/learning";
 import type { ToolSpec } from "@/lib/tools/types";
+import { formatConnectedTools } from "@/lib/agent/connected-core";
+import type { ConnectedInfo } from "@/lib/tools/registry";
 
 export type MissionStatus = "running" | "waiting_call" | "needs_approval" | "done" | "error" | "stopped";
 export type Mission = {
@@ -74,11 +76,12 @@ async function postToChat(uid: string, chatId: string, content: string) {
   await ref.update({ messages: [...prior, { role: "assistant", content, at: Date.now() }] });
 }
 
-function systemPrompt(m: Mission, agent: Agent, specs: ToolSpec[], bt: { role: string; mem: string }) {
+function systemPrompt(m: Mission, agent: Agent, specs: ToolSpec[], bt: { role: string; mem: string }, connected?: ConnectedInfo) {
   return [
     `You are ${agent.name}, an autonomous AI teammate running a MISSION for your owner. Nobody answers questions during a mission: decide and act.`,
     m.routine ? "This mission is ONE RUN of a scheduled routine. Keep it focused on the task, and never try to create, change or run routines or missions." : "",
     bt.role ? `YOUR ROLE: ${bt.role}` : "",
+    connected ? formatConnectedTools({ apps: connected.apps, other: connected.other, builtin: connected.builtin, role: `${agent.name} ${bt.role}`, task: m.goal }) : "",
     bt.mem ? `WHAT YOU REMEMBER:\n${bt.mem}` : "",
     `HOW TO WORK
 - Work in small steps. Each reply: one short line of thought, then up to 3 tool calls: [[TOOL:name|{json}]]. You get the results next.
@@ -152,7 +155,8 @@ export async function advance(uid: string, id: string, budgetMs = 40_000) {
     const agent = await loadAgent(uid, m.chatId);
     const ctx = makeCtx(uid, m.chatId);
     // missions and routines cannot start missions or routines themselves (no runaway loops)
-    const specs = (await buildCatalog(agent.connectors, ctx)).specs.filter((s) => !s.name.startsWith("mission.") && !s.name.startsWith("identity.") && !s.name.startsWith("routine."));
+    const catalog = await buildCatalog(agent.connectors, ctx);
+    const specs = catalog.specs.filter((s) => !s.name.startsWith("mission.") && !s.name.startsWith("identity.") && !s.name.startsWith("routine."));
     const bt = await brainText(uid, m.chatId, m.goal);
 
     while (Date.now() - t0 < budgetMs && m.status === "running" && m.steps < m.maxSteps) {
@@ -164,7 +168,7 @@ export async function advance(uid: string, id: string, budgetMs = 40_000) {
         : m.messages;
       const raw = (await callProvider({
         provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 1800,
-        messages: [{ role: "system", content: systemPrompt(m, agent, specs, bt) }, ...msgs] as ChatMsg[],
+        messages: [{ role: "system", content: systemPrompt(m, agent, specs, bt, catalog.connected) }, ...msgs] as ChatMsg[],
       })).trim();
       m.steps++;
 

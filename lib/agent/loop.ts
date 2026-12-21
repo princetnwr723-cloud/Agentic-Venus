@@ -13,6 +13,7 @@ import { riskNote } from "./risk.ts";
 import { attachCards } from "./cards.ts";
 import { attachRun } from "./runcard.ts";
 import { redactArgsJson, redactSecretsInText } from "../form-field-core.ts";
+import { isParallelSafe } from "./fast-core.ts";
 import { alreadyHonest, callSignature, evidenceNudge, fallbackNote, honestNote, looksEmpty, recordAttempt, repeatBlock, resumeNote, unsupportedClaims, updateCheckpoint } from "./resilience-core.ts";
 
 export type ToolOutcome = { ok: boolean; text: string; needsApproval?: { summary: string; risk: string }; flagged?: string[]; risk?: "read" | "write" };
@@ -49,9 +50,13 @@ export type LoopOpts = {
   deadline: number; maxCostMicros: number; compact: CompactOpts; toolOutputChars: number; fromNative?: (n: string) => string | undefined;
   /** Automatic mode: ordinary approvals are given by the system (see autopilot.ts) */
   autoApprove?: boolean;
+  /** Tools not offered up front (fast start). They activate on demand: if the model calls one
+   *  by name, or tools.search/composio.search names one, it joins the offered list at once.
+   *  Speed never removes a capability; the full catalog is always one step away. */
+  reserveTools?: ToolDef[];
 };
 export const DEFAULT_LOOP: Omit<LoopOpts, "tools" | "system" | "deadline"> = {
-  maxRounds: 40, maxToolsPerRound: 8, maxNudges: 6, maxTokens: 8192, maxCostMicros: 3_000_000, compact: DEFAULT_COMPACT, toolOutputChars: 12_000,
+  maxRounds: 40, maxToolsPerRound: 12, maxNudges: 6, maxTokens: 8192, maxCostMicros: 3_000_000, compact: DEFAULT_COMPACT, toolOutputChars: 12_000,
 };
 
 export type LoopResult =
@@ -71,16 +76,15 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, Math.floor(
 const resultBlock = (id: string, content: string, isError = false): ToolResultBlock => ({ type: "tool_result", toolUseId: id, content: content || "(empty)", ...(isError ? { isError } : {}) });
 const names = (tools: ToolDef[]) => tools.map((t) => t.name);
 
-/** Read-only tools that touch no shared state, so several can run at the same moment. */
-const PARALLEL_SAFE = /^(web\.|weather\.|wiki\.|currency\.|rss\.|verify\.|recall\.|github\.(search|list|get)|attachments\.(list|read|link)|repo\.status|plan\.status|mission\.status|mail\.status|voice\.calls)/;
-const PARALLEL_MAX = 6;
+/** Independent read tools run together (fast-core.ts); writes/screen tools keep strict order. */
+const PARALLEL_MAX = 8;
 
 /** The calls at the front of the queue that may run together (empty or one call = nothing to parallelise). */
 function parallelGroup(queue: ModelCall[], byName: Map<string, ToolDef>, inflight: string | null | undefined): ModelCall[] {
   const out: ModelCall[] = [];
   for (const c of queue) {
     const def = byName.get(c.name);
-    if (!def || def.risk !== "read" || !PARALLEL_SAFE.test(c.name) || c.raw !== undefined || inflight === c.id) break;
+    if (!def || !isParallelSafe(c.name, def.risk) || c.raw !== undefined || inflight === c.id) break;
     out.push(c);
     if (out.length >= PARALLEL_MAX) break;
   }
@@ -118,8 +122,18 @@ export async function resolvePending(s: RunState, deps: LoopDeps, reply: Reply):
 }
 
 export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise<LoopResult> {
-  const known = [...names(o.tools), ...HITL_NAMES];
-  const toolByName = new Map(o.tools.map((t) => [t.name, t]));
+  const activeTools: ToolDef[] = [...o.tools];
+  const known = [...names(activeTools), ...HITL_NAMES];
+  const toolByName = new Map(activeTools.map((t) => [t.name, t]));
+  const reserve = new Map((o.reserveTools ?? []).filter((t) => !toolByName.has(t.name)).map((t) => [t.name, t]));
+  const activate = (name: string): boolean => {
+    const def = reserve.get(name);
+    if (!def) return false;
+    reserve.delete(name); activeTools.push(def); toolByName.set(name, def); known.push(name);
+    void deps.emit({ kind: "info", text: `Tool unlocked on demand: ${name}`, data: { name, expand: true } });
+    return true;
+  };
+  const activateNamedIn = (text: string) => { for (const name of [...reserve.keys()]) if (text.includes(name)) activate(name); };
   let forcedCompact = false;
   // checkpoint resume: a slice that picks up saved work says so, and the attempt ledger /
   // checkpoint in the saved state stop it repeating finished steps (see resilience-core.ts)
@@ -148,7 +162,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       const reserved = estTokens(JSON.stringify(s.messages)) + estTokens(o.system.stable + o.system.volatile) + o.maxTokens;
       await deps.reserve?.(reserved);
       try {
-        const turn = await deps.callModel({ system: o.system, messages: s.messages, tools: o.tools, maxTokens: o.maxTokens, round: s.round, ...(deps.onText ? { onText: deps.onText } : {}) });
+        const turn = await deps.callModel({ system: o.system, messages: s.messages, tools: activeTools, maxTokens: o.maxTokens, round: s.round, ...(deps.onText ? { onText: deps.onText } : {}) });
         const actual = turn.usage.inTok + turn.usage.outTok + turn.usage.cacheRead + turn.usage.cacheWrite;
         await deps.settle?.(reserved, actual);
         const answered = turn.model ?? deps.model;
@@ -158,6 +172,9 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
         return turn;
       } catch (e) {
         await deps.settle?.(reserved, 0).catch(() => {});
+        // latest instruction wins: the owner redirected/stopped mid-answer and worker.ts
+        // aborted the stale model call; never retry it, hand straight back to the loop
+        if ((e as { code?: string })?.code === "steered" || (e as { code?: string })?.code === "owner_stopped") throw e;
         const c = classifyError(e);
         if (c.code === "context_exceeded" && !forcedCompact) {
           forcedCompact = true;
@@ -213,6 +230,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       s.queue = s.queue.filter((c) => c.id !== call.id); s.inflight = null;
       return null;
     }
+    if (!toolByName.has(call.name)) activate(call.name); // on-demand expand: full power, fast start
     const m = resolveToolName(call.name, known, o.fromNative);
     if (m.name === null) {
       const text = `Unknown tool "${call.name}".${m.suggestions.length ? ` Did you mean: ${m.suggestions.join(", ")}?` : ""} Use only the tools you were given.`;
@@ -323,6 +341,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     s.attempts = recordAttempt(s.attempts ?? {}, name, args, r.ok && !empty);
     s.checkpoint = updateCheckpoint(s.checkpoint, s.round, name, r.ok && !empty, deps.now());
     const shown = !r.ok || empty ? r.text + fallbackNote(name, empty ? `${name} returned no results` : r.text, known) : r.text;
+    if (name === "tools.search" || name === "composio.search") activateNamedIn(r.text);
     s.turnResults.push(resultBlock(call.id, clip(shown, o.toolOutputChars), !r.ok));
     s.queue = s.queue.filter((c) => c.id !== call.id);
     await deps.emit({ kind: "result", text: `${name}: ${clip(redactSecretsInText(r.text), 300)}`, data: { name, ok: r.ok } });
@@ -409,6 +428,8 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     let turn: ModelTurn;
     try { turn = await modelWithRetry(); } catch (e) {
       s.round--;
+      if ((e as { code?: string })?.code === "owner_stopped") { await deps.save(s); return { status: "stopped" }; }
+      if ((e as { code?: string })?.code === "steered") { await applySteer(); continue; }
       // a provider hiccup (model "not found" for a moment, overload, network) never ends a run that already works:
       // the state is saved and the run goes on by itself after a short wait. Only after 12 hiccups in a row does it stop.
       const c = classifyError(e);
@@ -461,10 +482,10 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       continue;
     }
     // evidence check: hard numbers/links in the final answer must appear in the task or a tool
-    // result. Twice the model is sent back to verify/correct; after that the answer goes out with
+    // result. Once the model is sent back to verify/correct; after that the answer goes out with
     // an honest "not verified" note instead of a confident invention (resilience-core.ts)
     const unsupported = unsupportedClaims(turn.text, s.task, s.messages);
-    if (unsupported.length && (s.evidenceNudges ?? 0) < 2 && s.nudges < o.maxNudges) {
+    if (unsupported.length && (s.evidenceNudges ?? 0) < 1 && s.nudges < o.maxNudges) {
       s.evidenceNudges = (s.evidenceNudges ?? 0) + 1;
       s.nudges++;
       s.messages.push({ role: "user", content: [{ type: "text", text: evidenceNudge(unsupported, known) }] });

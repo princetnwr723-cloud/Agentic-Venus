@@ -3,7 +3,8 @@
 // A few "meta" tools cover the thousands of tools that do not fit into the prompt: composio.search finds one, composio.run runs it.
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { readyApps, allToolkits, composioConfigured, executeTool, isSlug, toolsOf, type ComposioTool, type Toolkit } from "@/lib/composio";
+import { accountsOf, readyApps, allToolkits, composioConfigured, executeTool, isSlug, toolsOf, type ComposioTool, type Toolkit } from "@/lib/composio";
+import { formatConnectedTools, type ConnectedApp } from "@/lib/agent/connected-core";
 import { setChatApp } from "@/lib/composio-store";
 import { safeId } from "./catalog";
 import type { Risk, ToolCtx, ToolResult, ToolSpec } from "./types";
@@ -37,30 +38,38 @@ function meetNote<T extends { text?: string }>(app: string, r: T): T {
   return { ...r, text: `${r.text}\n\nNOTE: this app only reads ${app}'s own records. It did NOT put the agent into any call and says nothing about whether the agent is in a meeting. To join a call use meeting.join, to know the real state use meeting.status.` };
 }
 
-export async function composioSpecs(c: Conn, uid?: string): Promise<{ specs: ToolSpec[]; errors: string[] }> {
+export async function composioSpecs(c: Conn, uid?: string): Promise<{ specs: ToolSpec[]; errors: string[]; apps: ConnectedApp[] }> {
   const specs: ToolSpec[] = [...META_SPECS];
   const errors: string[] = [];
   const apps = enabledApps(c);
-  if (!apps.length) return { specs, errors };
-  if (!composioConfigured()) return { specs, errors: ["composio — COMPOSIO_API_KEY is not set on the server"] };
+  const state = new Map<string, ConnectedApp>();
+  if (!composioConfigured()) return { specs, errors: apps.length ? ["composio — COMPOSIO_API_KEY is not set on the server"] : errors, apps: [] };
   let live = apps;
   if (uid) {
     try {
-      const active = await withTimeout(readyApps(uid), 8_000);
+      const [active, accounts] = await Promise.all([withTimeout(readyApps(uid), 8_000), withTimeout(accountsOf(uid), 8_000).catch(() => [])]);
       live = apps.filter((a) => active.has(a));
-      for (const a of apps) if (!active.has(a)) errors.push(`composio:${a} — switched on but not signed in yet: call composio.connect {"app":"${a}"}`);
+      for (const a of apps) {
+        if (active.has(a)) state.set(a, { slug: a, status: "ready" });
+        else { state.set(a, { slug: a, status: "waiting" }); errors.push(`composio:${a} — switched on but not signed in yet: call composio.connect {"app":"${a}"}`); }
+      }
+      // signed in by the owner but not switched on for this chat: the agent must still KNOW
+      for (const acc of accounts) if (acc.status === "ACTIVE" && !state.has(acc.toolkit)) state.set(acc.toolkit, { slug: acc.toolkit, status: "signed-in" });
     } catch (e) { errors.push(`composio — ${e instanceof Error ? e.message : "could not check sign-ins"}`); }
+  } else {
+    for (const a of apps) state.set(a, { slug: a, status: "ready" });
   }
   const lists = await Promise.allSettled(live.map((a) => withTimeout(toolsOf(a), 12_000)));
   lists.forEach((r, i) => {
     const app = live[i];
     if (r.status === "rejected") { errors.push(`composio:${app} — ${r.reason instanceof Error ? r.reason.message : "tools could not be loaded"}`); return; }
+    const st = state.get(app); if (st) st.tools = r.value.length;
     for (const t of r.value.slice(0, LISTED_PER_APP)) {
       specs.push({ name: `${srcOf(app)}.${t.slug}`, description: t.description || t.name, params: t.params, risk: t.risk, source: `composio:${app}` });
     }
     if (r.value.length > LISTED_PER_APP) errors.push(`composio:${app} — ${r.value.length - LISTED_PER_APP} more tools: use composio.search {"query":"…","app":"${app}"}`);
   });
-  return { specs, errors };
+  return { specs, errors, apps: [...state.values()] };
 }
 
 /* ------------------------------------------------------------------ running */
@@ -145,10 +154,8 @@ export async function runComposio(name: string, args: Record<string, unknown>, c
     switch (name) {
       case "composio.connect": return await connect(args, c, ctx);
       case "composio.apps": {
-        const apps = enabledApps(c);
-        if (!apps.length) return { ok: true, risk: "read", text: "No Composio app is switched on for this chat. Use composio.connect." };
-        const active = ctx ? await readyApps(ctx.uid) : new Set<string>();
-        return { ok: true, risk: "read", text: apps.map((a) => `${a}: ${active.has(a) ? "signed in" : "NOT signed in (composio.connect)"}`).join("\n") };
+        const { apps } = await composioSpecs(c, ctx?.uid);
+        return { ok: true, risk: "read", text: formatConnectedTools({ apps }) };
       }
       case "composio.search": return await search(args, c);
       case "composio.run": {

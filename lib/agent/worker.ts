@@ -47,6 +47,8 @@ import { addUsage } from "./budget.ts";
 import { collectSecrets, scrubText } from "./scrub-core.ts";
 import { redactSecretsInText } from "@/lib/form-field-core";
 import { preflight, runSliceCore } from "./slice.ts";
+import { FAST_BUDGET, classifyTask, payloadChars, promptSections, selectTools } from "./fast-core.ts";
+import { formatConnectedTools } from "./connected-core.ts";
 import { sweepMemories, touchMemories } from "./memory-sweep.ts";
 import type { AgentEvent, ModelTurn, ToolDef } from "./types.ts";
 
@@ -124,9 +126,11 @@ export type StartInput = { chatId: string; task: string; provider: ProviderId; m
 /** The last chat messages as context, then the new request. */
 async function taskWithHistory(uid: string, chatId: string, task: string): Promise<string> {
   try {
+    const budget = FAST_BUDGET[classifyTask(task)]; // a small lookup does not drag 14 long messages behind it
     const msgs = ((await chatRef(uid, chatId).get()).data() as { messages?: Array<{ role: string; content: string }> } | undefined)?.messages ?? [];
-    const recent = msgs.slice(-14, -1).map((m) => `${m.role === "user" ? "OWNER" : "YOU"}: ${String(m.content ?? "").slice(0, 1500)}`);
-    return recent.length ? `Earlier in this chat (context only):\n${recent.join("\n")}\n\nCurrent request from the owner:\n${task}` : task;
+    const recent = msgs.slice(-(budget.historyMsgs + 1), -1).map((m) => `${m.role === "user" ? "OWNER" : "YOU"}: ${String(m.content ?? "").slice(0, budget.historyChars)}`);
+    const older = msgs.length - 1 > recent.length ? "\n(Older messages exist beyond this window: use recall.search if an earlier detail matters. Never guess it.)" : "";
+    return recent.length ? `Earlier in this chat (context only):\n${recent.join("\n")}${older}\n\nCurrent request from the owner:\n${task}` : task;
   } catch { return task; }
 }
 
@@ -212,13 +216,25 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     if (stop) { wake(); return stop; }
 
     // keys: only references are stored; the real keys are opened here, for this slice only
+    const keyRefs = [{ provider: run.provider, model: run.model, keyRef: run.keyRef }, ...run.fallbacks];
+    const keyResults = await Promise.allSettled(keyRefs.map((k) => resolveValue(uid, k.keyRef)));
     const cands: Cand[] = [];
-    for (const k of [{ provider: run.provider, model: run.model, keyRef: run.keyRef }, ...run.fallbacks]) {
-      try { cands.push({ provider: k.provider as ProviderId, model: k.model, apiKey: await resolveValue(uid, k.keyRef) }); }
-      catch (e) { if (!cands.length) throw e; }
-    }
+    keyResults.forEach((r, i) => {
+      if (r.status === "fulfilled") cands.push({ provider: keyRefs[i].provider as ProviderId, model: keyRefs[i].model, apiKey: r.value });
+      else if (!cands.length && i === 0) throw r.reason;
+    });
 
-    const cs = (await chatRef(uid, run.chatId).get()).data() as { connectors?: Record<string, unknown>; agentName?: string } | undefined;
+    const kind = classifyTask(run.task);
+    const budget = FAST_BUDGET[kind];
+    const [csSnap, savedState, brainEarly, rulesEarly, routeEarly, planEarly] = await Promise.all([
+      chatRef(uid, run.chatId).get().catch(() => null),
+      S.loadState(uid, runId).catch(() => null),
+      brainContext(uid, run.chatId, run.task).catch(() => ({ role: "", mem: "" })),
+      loadRules(uid).catch(() => []),
+      loadRoute(uid).catch(() => ({ mode: "balanced" as const })),
+      ownerRun ? Promise.resolve("max") : planIdOf(uid).catch(() => "free"),
+    ]);
+    const cs = csSnap?.data() as { connectors?: Record<string, unknown>; agentName?: string } | undefined;
     const stored: Record<string, string> = {};
     for (const [k, v] of Object.entries(cs?.connectors ?? {})) if (typeof v === "string") stored[k] = v;
     const { connectors, broken } = await resolveConnectorsSafe(uid, stored);
@@ -234,14 +250,24 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     const ctx = makeCtx(uid, run.chatId, { baseUrl: o.origin, origin: o.origin, model: { provider: run.provider, model: run.model }, vision });
     const cat = await buildCatalog(connectors, ctx);
     // a read-only run (proactive research) is only offered tools that look, search and read, and it cannot ask the owner anything
-    const tools: ToolDef[] = run.readOnly ? cat.specs.filter((t) => t.risk === "read").map(toolDef) : [...cat.specs.map(toolDef), ...HITL_TOOLS];
+    const allTools: ToolDef[] = run.readOnly ? cat.specs.filter((t) => t.risk === "read").map(toolDef) : [...cat.specs.map(toolDef), ...HITL_TOOLS];
+    const readyApps = cat.connected.apps.filter((a) => a.status === "ready").map((a) => a.slug);
+    const selected = selectTools(allTools.filter((t) => !HITL_TOOLS.some((h) => h.name === t.name)), run.task, kind, readyApps);
+    const tools: ToolDef[] = [...selected, ...(run.readOnly ? [] : HITL_TOOLS)];
+    const reserveTools = allTools.filter((t) => !tools.some((x) => x.name === t.name)); // on-demand expand in the loop: nothing is lost
     const names = buildNameMap(tools.map((t) => t.name));
 
-    const state = (await S.loadState(uid, runId)) ?? newState(run.task);
+    const state = savedState ?? newState(run.task);
 
     // system prompt: stable (persona, rules, memory: cached) and volatile (clock, broken connectors)
-    const brain = await brainContext(uid, run.chatId, run.task).catch(() => ({ role: "", mem: "" }));
-    const stable = [SYSTEM_RULES + ARTIFACT_PROMPT + FEED_PROMPT + SHOP_PROMPT, run.autoApprove ? AUTO_NOTE : "", run.readOnly ? READONLY_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
+    const brain = brainEarly;
+    const sections = promptSections(run.task, kind);
+    const stable = [SYSTEM_RULES
+      + (sections.artifact ? ARTIFACT_PROMPT : "\n\nIf the owner asks for a website, app, game or deck, deliver it as an artifact block in your final answer (live Preview), never as a file or zip.")
+      + (sections.feed ? FEED_PROMPT : "")
+      + (sections.shop ? SHOP_PROMPT : "\n\nIf the owner wants to buy or compare a product, use the shop.* tools (find them with tools.search) and compare real prices before recommending.")
+      + `\n\n${formatConnectedTools({ apps: cat.connected.apps, other: cat.connected.other, builtin: cat.connected.builtin, role: `${cs?.agentName ?? ""} ${brain.role}`, task: run.task })}`
+      + (reserveTools.length ? `\n\nMORE TOOLS ON DEMAND: ${reserveTools.length} more tools exist beyond the ones listed (connected apps via Composio included). If the right tool is not listed, find it with tools.search or composio.search and call it by name; it unlocks immediately. Never say a job cannot be done just because a tool is not listed.` : ""), run.autoApprove ? AUTO_NOTE : "", run.readOnly ? READONLY_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
     const volatile = [`Now: ${new Date().toISOString()} (UTC).`, broken.length ? `Saved logins that cannot be read right now: ${broken.join(", ")}. Tell the owner to reconnect them if you need them.` : "", cat.errors.length ? `Tool catalog notes: ${cat.errors.slice(0, 5).join(" | ")}` : ""].filter(Boolean).join("\n");
 
     // recall counts as use: memories that match this task stay alive (see decay.ts)
@@ -253,7 +279,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
 
     let round = 0;
     const live = liveSink((t) => S.setLive(uid, runId, t, round));
-    const callOne = async (c: Cand, req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
+    const callOne = async (c: Cand, req: Parameters<LoopDeps["callModel"]>[0], signal?: AbortSignal): Promise<ModelTurn> => {
       // Plan engine (Rerun-style): the official Claude Code / Codex CLI on the owner's own
       // cloud computer answers on their Claude/ChatGPT plan. Tools still run through OUR loop
       // (JSON protocol in the prompt), so approvals for send/post/pay/delete stay enforced here.
@@ -268,7 +294,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
         return { ...turn, usage: { inTok: Math.ceil(prompt.length / 4), outTok: Math.ceil(r.text.length / 4), cacheRead: 0, cacheWrite: 0 } };
       }
       if (supportsNative(c.provider)) {
-        return callNative({ provider: c.provider, apiKey: c.apiKey, model: c.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens, names, longCache: false, onText: req.onText });
+        return callNative({ provider: c.provider, apiKey: c.apiKey, model: c.model, system: req.system, messages: req.messages, tools: req.tools, maxTokens: req.maxTokens, names, longCache: false, onText: req.onText, signal });
       }
       // Cohere / Perplexity: no native tools, a JSON protocol in the prompt
       const sys = `${req.system.stable}\n\n${req.system.volatile}\n\n${textProtocol(req.tools)}`;
@@ -280,11 +306,12 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
 
     let pref = 0; // the candidate that answered last: no need to knock on a dead door every round
     const expanded = new Set<string>();
-    const callWithFallback = async (req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
+    const callWithFallback = async (req: Parameters<LoopDeps["callModel"]>[0], signal?: AbortSignal): Promise<ModelTurn> => {
       let last: unknown;
       for (let i = pref; i < cands.length; i++) {
-        try { live.reset(); const t = await callOne(cands[i], req); pref = i; return { ...t, model: cands[i].model }; }
+        try { live.reset(); const t = await callOne(cands[i], req, signal); pref = i; return { ...t, model: cands[i].model }; }
         catch (e) {
+          if (signal?.aborted) throw e; // owner redirected/stopped: never knock on the next model with a stale request
           last = e;
           const c = classifyError(e);
           if (!c.switchProvider) throw e;
@@ -305,25 +332,25 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     };
 
     // ---- the owner's rules, the independent reviewer and the model routing (see review-core.ts, route-core.ts)
-    const rules = await loadRules(uid).catch(() => []);
+    const rules = rulesEarly;
     const reviewer = reviewerFor(pickReviewer(cands, run.provider));
-    const routeSetting = await loadRoute(uid).catch(() => ({ mode: "balanced" as const }));
+    const routeSetting = routeEarly;
     const route = cands[0] && cands[0].provider === run.provider && cands[0].model === run.model ? routePlan({ mode: routeSetting.mode, model: run.model, tier: tierOf(run.provider as ProviderId) }) : null;
     const riskOf = new Map(tools.map((t) => [t.name, t.risk]));
     const isWrite = (n: string) => riskOf.get(names.fromNative(n) ?? n) === "write";
     let cheapFails = 0, escalations = 0, routeAnnounced = false;
-    const routedCall = async (req: Parameters<LoopDeps["callModel"]>[0]): Promise<ModelTurn> => {
-      if (!route || cheapFails >= 2) return callWithFallback(req);
+    const routedCall = async (req: Parameters<LoopDeps["callModel"]>[0], signal?: AbortSignal): Promise<ModelTurn> => {
+      if (!route || cheapFails >= 2) return callWithFallback(req, signal);
       const streak = recentErrorStreak(req.messages);
-      if (startStrong(streak)) return callWithFallback(req);
+      if (startStrong(streak)) return callWithFallback(req, signal);
       let cheap: ModelTurn | null = null;
-      try { live.reset(); cheap = { ...(await callOne({ ...cands[0], model: route.fast }, req)), model: route.fast }; } catch { cheapFails++; cheap = null; }
-      if (!cheap) return callWithFallback(req);
+      try { live.reset(); cheap = { ...(await callOne({ ...cands[0], model: route.fast }, req, signal)), model: route.fast }; } catch { cheapFails++; cheap = null; }
+      if (!cheap) return callWithFallback(req, signal);
       if (!routeAnnounced) { routeAnnounced = true; await emit({ kind: "info", text: `Model routing: ${route.fast} plans and reads, ${run.model} decides every step that changes something.`, data: { route: "balanced" } }); }
       const why = escalateReason(cheap, isWrite, streak);
       if (!why) return cheap;
       if (escalations++ < 3) await emit({ kind: "info", text: `Strong model used: ${WHY_TEXT[why]}.`, data: { route: "strong", why } });
-      const strong = await callWithFallback(req);
+      const strong = await callWithFallback(req, signal);
       return { ...strong, usage: addUsage(strong.usage, cheap.usage) }; // the discarded cheap turn is still counted against the plan
     };
 
@@ -366,8 +393,23 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       onText: (d) => live.push(d),
       callModel: async (req) => {
         round = req.round; live.reset();
-        try { return await routedCall(req); }
-        finally { await live.flush().catch(() => {}); await S.clearLive(uid, runId); live.reset(); }
+        // latest instruction wins: if the owner redirects or stops while the model is still
+        // answering, cancel that stale answer at once instead of waiting for it to finish
+        const ctl = new AbortController();
+        let abortCode: string | null = null;
+        const watcher = setInterval(() => {
+          void S.getRun(uid, runId).then((r) => {
+            if (!r || ctl.signal.aborted) return;
+            if (r.stopRequested) { abortCode = "owner_stopped"; ctl.abort(); }
+            else if (r.steer) { abortCode = "steered"; ctl.abort(); }
+          }).catch(() => {});
+        }, 800);
+        try { return await routedCall(req, ctl.signal); }
+        catch (e) {
+          if (abortCode) { const err = new Error(abortCode === "steered" ? "Owner redirected" : "Owner stopped") as Error & { code: string }; err.code = abortCode; throw err; }
+          throw e;
+        }
+        finally { clearInterval(watcher); await live.flush().catch(() => {}); await S.clearLive(uid, runId); live.reset(); }
       },
       runTool: async (name, input, flags): Promise<ToolOutcome> => {
         const owner = brokenOwner(name, broken);
@@ -390,12 +432,13 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
 
     const window = contextWindow(run.model);
     // the per-run cost cap depends on the plan (Free is small, paid plans get more; see cost-policy.ts). The owner is never capped.
-    const runPlan = ownerRun ? "max" : await planIdOf(uid).catch(() => "free");
+    const runPlan = planEarly;
     const opts = {
-      ...DEFAULT_LOOP, tools, system: { stable, volatile }, maxRounds: run.maxRounds, deadline: startedAt + SLICE_MS(), maxCostMicros: ownerRun ? Number.MAX_SAFE_INTEGER : costCap(run, runCostBase(runPlan)), autoApprove: Boolean(run.autoApprove),
+      ...DEFAULT_LOOP, tools, reserveTools, system: { stable, volatile }, maxTokens: budget.maxTokens, toolOutputChars: budget.toolOutputChars, maxRounds: run.maxRounds, deadline: startedAt + SLICE_MS(), maxCostMicros: ownerRun ? Number.MAX_SAFE_INTEGER : costCap(run, runCostBase(runPlan)), autoApprove: Boolean(run.autoApprove),
       compact: { ...DEFAULT_COMPACT, windowTokens: window }, fromNative: names.fromNative,
     };
 
+    if (state.round === 0) await emit({ kind: "info", text: `Fast start: ${kind} job, ${tools.length}/${allTools.length} tools offered, prompt ~${Math.round(payloadChars(stable, tools) / 100) / 10}k chars. Connected: ${readyApps.join(", ") || "none yet"}.`, data: { kind, tools: tools.length, allTools: allTools.length, connected: readyApps } }).catch(() => {});
     const ended = await runSliceCore({
       S, run, uid, runId, startedAt, state, deps, opts, emit, finish, cleanup,
       io: {

@@ -25,6 +25,43 @@ import { wrapUntrusted } from "@/lib/shield";
 import { redactArgsJson, redactSecretsInText } from "@/lib/form-field-core";
 import { healedTool } from "@/lib/autorepair/server";
 import type { Risk, ToolCtx, ToolResult, ToolSpec } from "./types";
+import type { ConnectedApp } from "@/lib/agent/connected-core";
+
+export type ConnectedInfo = { apps: ConnectedApp[]; other: string[]; builtin: string[] };
+
+const OTHER_LABELS: Record<string, string> = {
+  "oauth:google": "Google (Gmail, Calendar, Sheets, Drive)",
+  "oauth:microsoft": "Microsoft 365 (Outlook, Calendar, OneDrive)",
+  "oauth:slack": "Slack",
+  "oauth:github_oauth": "GitHub",
+  "oauth:youtube": "YouTube", "oauth:x": "X (Twitter)", "oauth:linkedin": "LinkedIn",
+  "oauth:meta": "Facebook + Instagram", "oauth:threads": "Threads", "oauth:tiktok": "TikTok",
+  "oauth:pinterest": "Pinterest", "oauth:reddit": "Reddit",
+  identity: "your own agent email inbox",
+  github: "GitHub (token)", notion: "Notion", telegram: "Telegram", whatsapp: "WhatsApp",
+  sms: "SMS", slackbot: "Slack DM", email: "email sending", smtp: "email sending (SMTP)",
+};
+
+/** Non-Composio connections + built-in abilities, for the agent's connected-tools list. */
+function connectedInfo(c: Conn, specs: ToolSpec[], apps: ConnectedApp[]): ConnectedInfo {
+  const other: string[] = [];
+  for (const k of Object.keys(c)) {
+    if (!c[k] || k.startsWith("composio:") || k.startsWith("composio-off:") || k.startsWith("auto:")) continue;
+    const label = OTHER_LABELS[k] ?? (k.startsWith("mcp:") ? `MCP server "${k.slice(4)}"` : k.startsWith("api:") ? `API "${k.slice(4)}"` : k.startsWith("oauth:") ? k.slice(6) : "");
+    if (label && !other.includes(label)) other.push(label);
+  }
+  const has = (re: RegExp) => specs.some((t) => re.test(t.name));
+  const builtin = [
+    has(/^web\./) ? "web search + page reading" : "",
+    has(/^browser\./) ? "cloud browser/computer" : "",
+    has(/^file/) ? "files" : "",
+    has(/^terminal\./) ? "cloud terminal" : "",
+    has(/^meeting\./) ? "meeting join + notes" : "",
+    has(/^routine\./) ? "routines" : "",
+    has(/^shop\./) ? "shopping price compare" : "",
+  ].filter(Boolean);
+  return { apps, other, builtin };
+}
 
 type Conn = Record<string, string>;
 // Connectors the owner adds are all Composio apps now (see lib/tools/composio-tools.ts). Only two kinds of built-in
@@ -44,14 +81,16 @@ const toSpec = (d: Def, source: string): ToolSpec => ({ name: d.name, descriptio
 const isAuto = (c: Conn, id: string) => c["auto:" + id] === "1";
 
 /** Tools the agent can use in this chat: the built-in ones, plus every Composio app switched on for it (this chat or all chats). */
-export async function buildCatalog(c: Conn, ctx?: ToolCtx): Promise<{ specs: ToolSpec[]; errors: string[] }> {
+export async function buildCatalog(c: Conn, ctx?: ToolCtx): Promise<{ specs: ToolSpec[]; errors: string[]; connected: ConnectedInfo }> {
   const specs: ToolSpec[] = ALL_FREE.map((d) => toSpec(d, "free"));
   for (const [id, defs] of Object.entries(ALL)) if (c[id]) specs.push(...defs.map((d) => toSpec(d, id)));
   try {
     const r = await composioSpecs(c, ctx?.uid);
-    return { specs: [...specs, ...r.specs], errors: r.errors };
+    const all = [...specs, ...r.specs];
+    return { specs: all, errors: r.errors, connected: connectedInfo(c, all, r.apps) };
   } catch (e) {
-    return { specs: [...specs, ...META_SPECS], errors: [`composio — ${e instanceof Error ? e.message : "failed"}`] };
+    const all = [...specs, ...META_SPECS];
+    return { specs: all, errors: [`composio — ${e instanceof Error ? e.message : "failed"}`], connected: connectedInfo(c, all, []) };
   }
 }
 

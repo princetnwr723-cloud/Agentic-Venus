@@ -1,12 +1,18 @@
 import { getAdminDb } from "@/lib/firebase-admin";
 import { isPlaceholder, resolveValue, vaultPut } from "@/lib/vault";
-import { universalApps } from "@/lib/composio-store";
+import { accountsOf, composioConfigured, isSlug } from "@/lib/composio";
+import { disabledApps, universalApps } from "@/lib/composio-store";
 import type { ToolCtx } from "./types";
 
 /**
  * Opens every saved connector on its own. One connector whose secret cannot be read
  * (for example after the server key changed) no longer breaks all the others:
  * it is reported in `broken` so the UI can say "reconnect".
+ *
+ * Composio apps: this chat's own + universal + every app the owner is actually SIGNED IN
+ * to. That last part is what makes a brand-new chat/coworker know its connected tools
+ * from the first message (the owner connected Gmail once; every worker can use it).
+ * An app the owner explicitly turned off (all chats, or this chat) stays off.
  */
 export async function resolveConnectorsSafe(uid: string, stored: Record<string, string>): Promise<{ connectors: Record<string, string>; broken: string[] }> {
   const connectors: Record<string, string> = {};
@@ -16,8 +22,25 @@ export async function resolveConnectorsSafe(uid: string, stored: Record<string, 
     if (!isPlaceholder(v)) { connectors[k] = v; continue; }
     try { connectors[k] = await resolveValue(uid, v); } catch { broken.push(k); }
   }
-  // Composio apps the owner switched on for ALL chats (the universal list) are added to every chat's connectors.
-  try { for (const app of await universalApps(uid)) if (!connectors[`composio:${app}`]) connectors[`composio:${app}`] = "1"; } catch { /* the chat's own apps still work */ }
+  try {
+    const [universal, disabled, signedIn] = await Promise.all([
+      universalApps(uid).catch(() => [] as string[]),
+      disabledApps(uid).catch(() => [] as string[]),
+      composioConfigured()
+        ? Promise.race([accountsOf(uid), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("slow")), 8_000))])
+            .then((acc) => acc.filter((a) => a.status === "ACTIVE").map((a) => a.toolkit)).catch(() => [] as string[])
+        : Promise.resolve([] as string[]),
+    ]);
+    const off = new Set(disabled);
+    for (const app of [...universal, ...signedIn]) {
+      if (!isSlug(app) || off.has(app) || stored[`composio-off:${app}`]) continue;
+      if (!connectors[`composio:${app}`]) connectors[`composio:${app}`] = "1";
+    }
+    // an app switched on explicitly for THIS chat wins over a global off
+    for (const k of Object.keys(stored)) {
+      if (k.startsWith("composio:") && stored[k] && !connectors[k]) connectors[k] = stored[k];
+    }
+  } catch { /* the chat's own apps still work */ }
   return { connectors, broken };
 }
 

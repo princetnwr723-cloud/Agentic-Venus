@@ -11,6 +11,7 @@ import { handleChannelCommand } from "@/lib/channel-control";
 import { classifyAction } from "@/lib/agent/risk";
 import { actorNote, can, mayApprove, type Role } from "@/lib/orgs-core";
 import { parseProposalReply } from "@/lib/watchers-core";
+import { formatConnectedTools } from "@/lib/agent/connected-core";
 
 type Turn = { role: "user" | "assistant"; content: string };
 type Pending = { name: string; args: Record<string, unknown>; summary: string };
@@ -84,7 +85,8 @@ export async function handleInbound(p: { uid: string; chatId: string; channel: s
       }
     }
 
-    const specs = (await buildCatalog(agent.connectors, ctx)).specs;
+    const catalog = await buildCatalog(agent.connectors, ctx);
+    const specs = catalog.specs;
     const bt = await brainText(uid, p.chatId, userText);
     const system =
       [
@@ -95,6 +97,7 @@ export async function handleInbound(p: { uid: string; chatId: string; channel: s
         `Actions that change things outside need the owner's OK: the system asks them to reply YES.`,
         p.actor ? actorNote(p.actor, p.actor.orgName) : "",
         bt.role ? `YOUR ROLE: ${bt.role}` : "",
+        formatConnectedTools({ apps: catalog.connected.apps, other: catalog.connected.other, builtin: catalog.connected.builtin, role: `${agent.name} ${bt.role}`, task: userText }),
         bt.mem ? `WHAT YOU REMEMBER:\n${bt.mem}` : "",
       ].filter(Boolean).join("\n\n") + toolPrompt(specs);
 
