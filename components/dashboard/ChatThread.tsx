@@ -24,7 +24,8 @@ import VFeedCard from "@/components/rich/VFeedCard";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
 import { hasShop, splitShop, type ShopPiece } from "@/lib/shop";
 import { hasRich, splitRich, type Seg } from "@/lib/rich-feed";
-import ConnectCard, { parseConnectCard } from "@/components/dashboard/ConnectCard";
+import ConnectCard, { extractConnectCards } from "@/components/dashboard/ConnectCard";
+import { fallbackReply } from "@/lib/reply-guard-core";
 import PayCards from "@/components/dashboard/PayCard";
 import { FixItButton } from "@/components/autorepair/AutoRepair";
 import BotAvatar from "@/components/BotAvatar";
@@ -174,7 +175,8 @@ function viewOf(m: ChatMessage) {
   const split = splitSuggestions(m.content);
   // Legacy internal noise never renders: "🧠 Learned: …" notes, and the old alarming "⚠️ Verifier (fail): …" banner.
   const cleaned = split.body.replace(/^\s*⚠️\s*\*\*Verifier \((?:fail|partial)\):\*\*[^\n]*\n+/, "");
-  const body = redactSecretsInText(extractToolCalls(cleaned).clean); // old messages: raw [[TOOL:...]] and any plain-text secret show clean/hidden
+  const noRawJson = cleaned.replace(/```(?:json)?\s*\n?\s*\{\s*"tool_calls"[\s\S]*?```/gi, ""); // old messages: raw tool-call JSON never shows
+  const body = redactSecretsInText(extractToolCalls(noRawJson).clean); // old messages: raw [[TOOL:...]] and any plain-text secret show clean/hidden
   const tool = /^🔧\s*Using\s+(.+?)…?$/.exec(body.trim());
   return { body, next: split.next, empty: /^[.\u2026\s]*$/.test(body), toolName: tool ? tool[1] : "" };
 }
@@ -349,7 +351,10 @@ export default function ChatThread({
         const { body, next, empty, toolName } = viewOf(m);
         const isLast = i === messages.length - 1;
         // an empty "…" bubble or an old "Using tool…" line is only a placeholder: once anything follows it, it is gone
-        if (isAssistant && (empty || toolName) && !(isLast && (busy || pending))) return null;
+        if (isAssistant && toolName && !(isLast && (busy || pending))) return null;
+        if (isAssistant && empty && !isLast) return null; // old empty placeholder, superseded
+        // last message is an empty reply and nothing is running: say so honestly, never silence
+        const emptyFinal = isAssistant && empty && isLast && !busy && !pending;
         if (isAssistant && toolName) {
           return (
             <div key={i} data-msg={i} className="flex flex-col items-start">
@@ -367,14 +372,19 @@ export default function ChatThread({
         }
         const from = mark ? memberOf(mark.member) : null;
         const active = replyingAt != null && replyingAt === m.at;
-        // The agent asked to connect a service: show the logo card with a Connect button instead of text.
-        const card = isAssistant ? parseConnectCard(m.content) : null;
+        // Connect cards: proper ```composio blocks AND composio.connect({...}) written as text by
+        // the model (also in old saved messages) become real cards; the raw code never shows.
+        const extracted = isAssistant ? extractConnectCards(body, chatId ?? "") : { text: body, cards: [] };
+        const cards = extracted.cards;
+        const card = cards[0] ?? null;
         // Finished work and files: the text is cleaned and the files / video / replay / code preview become cards of their own.
-        const work = isAssistant && !card ? parseWork(body) : null;
+        const work = isAssistant ? parseWork(extracted.text) : null;
         const st = work ? statusOf(work.text) : { text: "", s: null };
-        const shownText = work ? st.text : body;
+        const shownText = emptyFinal
+          ? fallbackReply([...messages.slice(0, i)].reverse().find((x) => x.role === "user")?.content ?? "")
+          : work ? st.text : extracted.text;
         const cardCount = work ? work.files.length + (work.replay ? 1 : 0) : 0;
-        const showBubble = Boolean(card) || Boolean(shownText.trim()) || cardCount === 0;
+        const showBubble = Boolean(shownText.trim()) || (cards.length === 0 && cardCount === 0);
         const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
         const sameSpeaker = !from && i > 0 && messages[i - 1].role === "assistant" && !messages[i - 1].team;
         // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
@@ -382,7 +392,7 @@ export default function ChatThread({
         const plainText = m.role === "user" ? (splitAttachmentBlock(m.content).text || m.content) : (work ? work.text : body);
         const actions = menuActions({
           role: m.role === "user" ? "user" : "assistant",
-          canReply: Boolean(onReply) && !card,
+          canReply: Boolean(onReply),
           canRetry: Boolean(onRetry) && !busy,
           canEdit: Boolean(onEdit),
           canRoutine: Boolean(onSaveAsRoutine),
@@ -414,14 +424,14 @@ export default function ChatThread({
             else for (let k = i - 1; k >= 0; k--) if (messages[k].role === "user") { onRetry?.(messages[k].content); break; }
           }
         };
-        const baseSegs = !card && isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
+        const baseSegs = isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
         const segs: Array<Seg | ShopPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece> => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"} ${selectable === i ? "vw-selectable" : ""}`}>
             {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
             <MessageShell
               label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
-              onReplySwipe={onReply && !card ? () => onReply(replyPreview(plainText), m.at) : undefined}
+              onReplySwipe={onReply ? () => onReply(replyPreview(plainText), m.at) : undefined}
               onOpenMenu={(rect) => setMenu({ index: i, at: m.at, rect })}
               reaction={reactionOf(m)}
               mine={m.role === "user"}
@@ -485,7 +495,7 @@ export default function ChatThread({
                         <st.s.Icon size={13} /> {st.s.label}
                       </div>
                     )}
-                    {card ? <ConnectCard card={card} /> : <Markdown text={shownText || "…"} />}
+                    <Markdown text={shownText || "…"} />
                   </div>
                 )}
 
@@ -495,6 +505,15 @@ export default function ChatThread({
                   <div className={`${showBubble ? "mt-2.5" : ""} space-y-2.5`}>
                     {work.replay && <ReplayCard path={work.replay.path} />}
                     {work.files.map((f) => <FileCard key={f.path} file={f} />)}
+                  </div>
+                )}
+                {cards.length > 0 && (
+                  <div className={`${showBubble || cardCount > 0 ? "mt-2.5" : ""} space-y-2.5`}>
+                    {cards.map((c) => (
+                      <div key={c.app} className="vw-bot w-fit max-w-[94%] rounded-[22px] border border-line bg-panel px-4 py-3 shadow-panel sm:max-w-[88%]">
+                        <ConnectCard card={c} />
+                      </div>
+                    ))}
                   </div>
                 )}
 

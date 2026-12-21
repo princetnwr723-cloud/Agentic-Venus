@@ -23,7 +23,7 @@ test('stored run result/error and events are redacted at the store', () => {
   assert.match(store, /safe\.result = redactSecretsInText/);
   assert.match(store, /message: redactSecretsInText\(err\.message\)/);
   assert.match(store, /redactSecretArgs\(e\.data\)/);
-  assert.match(read('lib/agent/slice.ts'), /const result = redactSecretsInText\(res\.text\)/);
+  assert.match(read('lib/agent/slice.ts'), /ensureReply\(redactSecretsInText\(res\.text\)/); // redacted, and never an empty reply
 });
 
 test('browser credsFor mirrors /api/creds: exact site, one-time and OTP deletion', () => {

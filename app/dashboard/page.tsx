@@ -93,6 +93,8 @@ import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
 import { mentionNames, normName } from "@/lib/mentions";
 import { meetingJoinRequest } from "@/lib/meeting-link";
 import { MAX_CHAT_MESSAGE_CHARS, endWork, mergeServerMessages, pushWork, setWorkLabel, uniqueMessageTimes, type WorkEntry } from "@/lib/chat-run-core";
+import { ensureReply, fallbackReply, isBlankReply } from "@/lib/reply-guard-core";
+import { embedConnectCards } from "@/lib/connect-card-core";
 import { signInPath } from "@/lib/app-home";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
@@ -184,6 +186,7 @@ export default function DashboardPage() {
   const [sendingByChat, setSendingByChat] = useState<Record<string, boolean>>({});
   const [streamingByChat, setStreamingByChat] = useState<Record<string, boolean>>({});
   const submitLockRef = useRef<Set<string>>(new Set()); // taken synchronously, before any await
+  const submitQueueRef = useRef<Map<string, string[]>>(new Map()); // messages sent while a submit is in flight: queued, never dropped
   const setSendingFor = (chatId: string, v: boolean) => setSendingByChat((cur) => (Boolean(cur[chatId]) === v ? cur : { ...cur, [chatId]: v }));
   const setStreamingFor = (chatId: string, v: boolean) => setStreamingByChat((cur) => (Boolean(cur[chatId]) === v ? cur : { ...cur, [chatId]: v }));
   const [attach, setAttach] = useState<Attachment[]>([]);
@@ -507,7 +510,7 @@ export default function DashboardPage() {
     const c = chatsRef.current.find((x) => x.id === chatId);
     return c ? messagesOf(c, turnThread.current[chatId] ?? threadSelRef.current[chatId] ?? MAIN) : [];
   };
-  const say = (chatId: string, content: string) => appendMessages(chatId, [{ role: "assistant", content, at: Date.now() }]);
+  const say = (chatId: string, content: string) => appendMessages(chatId, [{ role: "assistant", content: ensureReply(embedConnectCards(content, chatId), content), at: Date.now() }]); // never an empty bubble, never raw connect code
 
   // ---- Two tappable next steps under every agent reply ----
   async function suggestNext(chat: Chat, text: string): Promise<string[]> {
@@ -1583,7 +1586,7 @@ export default function DashboardPage() {
         return ack("Understood — I will act in that role from now on. What is the first thing you want me to handle?");
       case "assemble": ack("On it — putting the team together. Nothing will be started yet."); void assembleFor(chat, text); return;
       case "clarify": return ack("Can you tell me a little more about what exactly you want me to do?");
-      case "remember": return void (await applyMemoryCommand(chat, `add|${task}`));
+      case "remember": await applyMemoryCommand(chat, `add|${task}`); return ack("Noted — I will remember that.");
       case "forget": return void (await applyMemoryCommand(chat, `forget|${task}`));
       case "pc":
         if (!e2bKey) return say(chat.id, "That needs a computer you can watch. Add your E2B key under API keys first.");
@@ -1636,7 +1639,14 @@ export default function DashboardPage() {
     const chatId = activeChat.id;
     // one submit per chat at a time, taken synchronously: a double-click, Enter + click, or a
     // suggestion tapped twice cannot start the same command twice, and another chat stays usable
-    if (submitLockRef.current.has(chatId)) return;
+    if (submitLockRef.current.has(chatId)) {
+      // a second message while the first is still being sent is QUEUED, never silently dropped
+      const q = submitQueueRef.current.get(chatId) ?? [];
+      q.push(text); submitQueueRef.current.set(chatId, q);
+      toast("Pehla message ja raha hai — ye bhi line me lag gaya, apne aap bhej diya jayega.");
+      if (fromComposer) setDraft("");
+      return;
+    }
     submitLockRef.current.add(chatId);
     setSendingFor(chatId, true);
     try {
@@ -1645,6 +1655,10 @@ export default function DashboardPage() {
       submitLockRef.current.delete(chatId);
       setSendingFor(chatId, false);
       setStreamingFor(chatId, false);
+      const q = submitQueueRef.current.get(chatId) ?? [];
+      const next = q.shift();
+      if (q.length) submitQueueRef.current.set(chatId, q); else submitQueueRef.current.delete(chatId);
+      if (next) void submitText(next);
     }
   }
 
@@ -1891,16 +1905,24 @@ export default function DashboardPage() {
         if (/PLAN OPEN:\s*\d+/.test(st.text)) replyOut = `${extractToolCalls(replyOut).clean}\n\n⏸️ Some steps are still open. Say "continue" and I will pick up where I stopped.`;
       }
 
-      const parsed = extractCommands(extractToolCalls(replyOut).clean);
+      let parsed = extractCommands(extractToolCalls(replyOut).clean);
+      if (isBlankReply(parsed.clean) && !ran.length) {
+        // empty / tool-only answer: one direct-answer retry, then the honest fallback — never silence
+        try {
+          const retry = await callLLM(chat, system, "Your last reply was empty. Answer the owner's latest message NOW in plain words, in the owner's language, with no tool calls.", convo);
+          if (!isBlankReply(retry)) parsed = extractCommands(extractToolCalls(retry).clean);
+        } catch { /* fallback below */ }
+      }
       cmds = parsed.cmds.filter((c) => c.cmd === "memory" || c.cmd === "skill"); // chat can never start heavy work by itself
-      const body = attachRunBlock(parsed.clean || (cmds.length ? "Done." : "…"), ran);
+      const body = embedConnectCards(attachRunBlock(ensureReply(parsed.clean || (cmds.length ? "Done." : ""), text), ran), chat.id);
       if (splitSuggestions(body).next.length) say(chat.id, body);
       else await sayNext(chat, body); // the model forgot the next-step line: a fast model writes it
       void fr.end({ summary: body, verify: (task, summary, evidence) => verifyResult((s, p) => callLLM(chat, s, p, [], "verify"), { task, summary, evidence }) });
       // quietly learn about the owner from this message (profile memory)
       void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: chat.id, user: text, reply: plainRich(body).slice(0, 1500) }) }).then(() => loadChatBrain(chat.id)).catch(() => {});
     } catch (err) {
-      say(chat.id, `⚠️ ${err instanceof Error ? err.message : "Something went wrong."}`);
+      const msg = err instanceof Error ? err.message : "";
+      say(chat.id, fallbackReply(text, msg && msg.length <= 160 && !/\b(at |Error:|stack|undefined|null)\b/.test(msg) ? msg : undefined));
     } finally {
       // the streamed draft was only a placeholder: the real answer (or the error) replaces it
       if (placeholderAt !== undefined) {

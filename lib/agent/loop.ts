@@ -13,6 +13,7 @@ import { riskNote } from "./risk.ts";
 import { attachCards } from "./cards.ts";
 import { attachRun } from "./runcard.ts";
 import { redactArgsJson, redactSecretsInText } from "../form-field-core.ts";
+import { ensureReply, isBlankReply } from "../reply-guard-core.ts";
 import { isParallelSafe } from "./fast-core.ts";
 import { alreadyHonest, callSignature, evidenceNudge, fallbackNote, honestNote, looksEmpty, recordAttempt, repeatBlock, resumeNote, unsupportedClaims, updateCheckpoint } from "./resilience-core.ts";
 
@@ -414,7 +415,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     if (s.round >= o.maxRounds) {
       await deps.emit({ kind: "info", text: `Stopped after ${o.maxRounds} steps. Say "continue" to go on.` });
       await deps.save(s);
-      return { status: "maxrounds", text: s.lastText || "I stopped after many steps. Say \"continue\" and I will pick up where I left off." };
+      return { status: "maxrounds", text: isBlankReply(s.lastText) ? ensureReply("", s.task, "I stopped after many steps") + " Say \"continue\" and I will pick up where I left off." : s.lastText };
     }
 
     // 2b) the owner redirected the task from the Activity view
@@ -467,9 +468,12 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
       await deps.save(s);
       continue;
     }
-    if (!turn.text.trim() && s.nudges < o.maxNudges) {
-      s.nudges++;
-      s.messages.push({ role: "user", content: [{ type: "text", text: "Your last reply was empty. Either call a tool or write the final answer for the owner." }] });
+    // Empty / dots-only answer: retry with a direct-answer instruction. This budget is its OWN
+    // (not the shared nudges the gate/evidence checks spend), so an empty final can never slip
+    // through as silence just because earlier nudges were used up.
+    if (isBlankReply(turn.text) && (s.emptyRetries ?? 0) < 2) {
+      s.emptyRetries = (s.emptyRetries ?? 0) + 1;
+      s.messages.push({ role: "user", content: [{ type: "text", text: "Your last reply was empty. Answer the owner's latest message NOW in plain words, in the owner's language. If a tool is truly needed, call it; otherwise write the final answer directly. Do not reply with dots or nothing." }] });
       await deps.save(s);
       continue;
     }
@@ -501,6 +505,6 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     await deps.save(s);
     // the map / lead cards of Vmaps tools always reach the chat, even if the model did not copy their block
     // ...and so do the chips of the tools that really ran (logo, tick, what each one found)
-    return { status: "done", text: attachRun(attachCards(s.lastText, s.messages), s.messages) || "Done." };
+    return { status: "done", text: ensureReply(attachRun(attachCards(s.lastText, s.messages), s.messages), s.task) };
   }
 }

@@ -7,6 +7,8 @@ import { describeLatch, latchActive } from "./budget.ts";
 import { requestTakeover } from "./takeover.ts";
 import type { AgentEvent, RunState } from "./types.ts";
 import { redactSecretsInText } from "../form-field-core.ts";
+import { embedConnectCards } from "../connect-card-core.ts";
+import { ensureReply, fallbackReply } from "../reply-guard-core.ts";
 
 type Wake = { kind: "run" | "takeover" | "expire"; at: number } | null;
 type Common = {
@@ -22,10 +24,11 @@ export const AUTO_EXTENSIONS = 3;
 export const costCap = (run: Pick<RunDoc, "costExtra">, base = DEFAULT_LOOP.maxCostMicros) => base * (1 + Math.max(0, run.costExtra ?? 0));
 
 /** Slice limit and budget latch. Returns a result when the slice must not run the loop. */
-export async function preflight(a: Common & { maxSlices: number }): Promise<{ status: string } | null> {
+export async function preflight(a: Common & { maxSlices: number; postToChat?: (text: string, at: number) => Promise<void> }): Promise<{ status: string } | null> {
   const { S, run, uid, startedAt } = a;
   if (run.slices > a.maxSlices) {
     await a.emit({ kind: "error", text: "This run used too many slices and was stopped." });
+    await a.postToChat?.(fallbackReply(run.task, "the run took too many steps and was stopped"), Date.now()).catch(() => {});
     await a.finish({ status: "error", endedAt: Date.now(), error: { code: "too_long", message: "This run used too many slices and was stopped." } }, null);
     await a.cleanup();
     return { status: "error" };
@@ -35,6 +38,7 @@ export async function preflight(a: Common & { maxSlices: number }): Promise<{ st
     const msg = describeLatch(latch, startedAt);
     await a.emit({ kind: "latch", text: msg });
     await a.finish({ status: "budget", resumeAt: latch!.until, error: { code: "latch", message: msg } }, { kind: "run", at: latch!.until });
+    await a.postToChat?.(ensureReply(msg, run.task), Date.now()).catch(() => {});
     return { status: "budget" };
   }
   return null;
@@ -63,7 +67,7 @@ export async function runSliceCore(a: Common & { state: RunState; deps: LoopDeps
   switch (res.status) {
     case "done":
     case "maxrounds": {
-      const result = redactSecretsInText(res.text).slice(0, 20_000); // stored + posted + notified: never with a secret in plain text
+      const result = embedConnectCards(ensureReply(redactSecretsInText(res.text), run.task), run.chatId).slice(0, 20_000); // stored + posted + notified: never with a secret in plain text
       await a.finish({ ...common, status: "done", ...(res.status === "maxrounds" ? { incomplete: true } : {}), result, endedAt: now, pending: null, reply: null, error: null }, null);
       await io.postToChat(result, now);
       if (run.slices > 1 || now - run.createdAt > 60_000) io.notify(`Done: ${result.slice(0, 600)}`);
@@ -98,12 +102,19 @@ export async function runSliceCore(a: Common & { state: RunState; deps: LoopDeps
       if (shared) await S.armLatch(uid, res.latch);
       await a.emit({ kind: "latch", text: res.message });
       await a.finish({ ...common, status: "budget", error: { code: res.latch.kind, message: redactSecretsInText(res.message) }, ...(shared ? { resumeAt: res.latch.until } : {}) }, shared ? { kind: "run", at: res.latch.until } : null);
+      await io.postToChat(ensureReply(redactSecretsInText(res.message), run.task), now).catch(() => {});
       // no cleanup here: "Continue" resumes this same run, and it still needs its temporary key
       return { status: "budget" };
     }
-    default:
+    default: {
       await a.finish({ ...common, status: "error", endedAt: now, error: { code: res.code, message: redactSecretsInText(res.message) } }, null);
+      // a failed run still answers in the chat: honest line + retry path, never silence
+      const shown = state.lastText && state.lastText.trim().length > 40
+        ? `${state.lastText.trim()}\n\n${fallbackReply(run.task, redactSecretsInText(res.message))}`
+        : fallbackReply(run.task, redactSecretsInText(res.message));
+      await io.postToChat(embedConnectCards(shown, run.chatId).slice(0, 20_000), now).catch(() => {});
       await a.cleanup();
       return { status: "error" };
+    }
   }
 }

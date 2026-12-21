@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, LoaderCircle } from "lucide-react";
 import AppLogo from "@/components/connectors/AppLogo";
 
-/** What the server puts into a ```composio block (see composio.connect in lib/tools/composio-tools.ts). */
-export type ConnectCardData = { v: 1; app: string; name: string; logo: string; chatId: string };
+/** What the server puts into a ```composio block (see composio.connect in lib/tools/composio-tools.ts).
+ *  Defensive extraction (model wrote composio.connect({...}) as text, old messages) lives in
+ *  lib/connect-card-core.ts and is re-exported here for the thread. */
+export type { ConnectCardData } from "@/lib/connect-card-core";
+export { extractConnectCards } from "@/lib/connect-card-core";
+import type { ConnectCardData } from "@/lib/connect-card-core";
 
 const BLOCK = /^```composio\n([\s\S]*?)\n```\s*$/;
 
@@ -20,7 +24,8 @@ export function parseConnectCard(text: string): ConnectCardData | null {
     if (typeof j.name !== "string" || j.name.length > 80) return null;
     if (typeof j.chatId !== "string" || !/^[A-Za-z0-9_-]{4,160}$/.test(j.chatId)) return null;
     let logo = "";
-    try { const u = new URL(String(j.logo ?? "")); if (u.protocol === "https:" && /(^|\.)composio\.dev$/.test(u.hostname)) logo = u.toString(); } catch { /* no logo */ }
+    if (typeof j.logo === "string" && /^\/logos\/[a-z0-9_-]+\.svg$/i.test(j.logo)) logo = j.logo;
+    else try { const u = new URL(String(j.logo ?? "")); if (u.protocol === "https:" && /(^|\.)composio\.dev$/.test(u.hostname)) logo = u.toString(); } catch { /* no logo */ }
     return { v: 1, app: j.app, name: j.name, logo, chatId: j.chatId };
   } catch { return null; }
 }

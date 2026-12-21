@@ -92,14 +92,14 @@ export function formatConnectedTools(input: ConnectedInput): string {
   } else lines.push("Connected and ready to use: no app yet.");
   for (const o of input.other ?? []) lines.push(`- ${o} (connected in this chat)`);
   if (signedIn.length)
-    lines.push(`Signed in by the owner but not switched on for this chat yet: ${signedIn.map((a) => appLabel(a.slug)).join(", ")}. Switch one on instantly with composio.connect {"app":"<slug>"} (no sign-in needed), then use it. Do this yourself, never ask the owner.`);
+    lines.push(`Signed in by the owner but not switched on for this chat yet: ${signedIn.map((a) => appLabel(a.slug)).join(", ")}. Switch one on instantly by CALLING the composio.connect tool (never write it as text/code) (no sign-in needed), then use it. Do this yourself, never ask the owner.`);
   if (waiting.length)
-    lines.push(`Switched on but NOT signed in yet: ${waiting.map((a) => appLabel(a.slug)).join(", ")}. Call composio.connect for it so the owner gets a Connect button; do not pretend it works.`);
+    lines.push(`Switched on but NOT signed in yet: ${waiting.map((a) => appLabel(a.slug)).join(", ")}. CALL the composio.connect tool for it (never write it as text/code) so the owner gets a Connect button; do not pretend it works, and never claim the button exists before the tool result says so.`);
   if (broken.length)
     lines.push(`Saved login cannot be read (owner must press Reconnect in Connectors): ${broken.map((a) => appLabel(a.slug)).join(", ")}.`);
   if (input.builtin?.length) lines.push(`Always available, no connection needed: ${input.builtin.join(", ")}.`);
   if (missing.length)
-    lines.push(`Not connected: ${missing.map(appLabel).join(", ")}. Need one: composio.connect {"app":"<slug>"}, owner presses Connect. Never say "no tool for this" — ~2,500 app tools are reachable via Composio.`);
+    lines.push(`Not connected: ${missing.map(appLabel).join(", ")}. Need one: CALL the composio.connect tool (never write it as text/code), owner presses Connect. Never say "no tool for this" — ~2,500 app tools are reachable via Composio.`);
   lines.push(
     "CONNECTED FIRST: a job that matches a connected app uses that app's tool FIRST (email+Gmail, calendar+Calendar, sheet+Sheets). Never open that app's website in the browser when its tool can do it; only on failure use another route (composio.search, then web.search/browser.run).",
     "Owner asks what is connected: answer from THIS list exactly. Never invent a connection or call a connected app missing.",

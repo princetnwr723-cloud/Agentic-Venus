@@ -68,6 +68,7 @@ export type RunState = {
   usage: Usage;
   costMicros: number;
   nudges: number;
+  emptyRetries?: number;
   calls: number;
   compactions: number;
   lastText: string;

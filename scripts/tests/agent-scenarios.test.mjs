@@ -301,7 +301,8 @@ test("BUDGET: plan used up -> the run waits (does not fail), the latch is armed,
   assert.ok(did.includes("requeue"), did.join());
   P.runId = "r1";
   assert.equal((await P.drive()).status, "done");
-  assert.equal(head(P.chat[0].t), "finished once the limit reset");
+  assert.ok(P.chat.some((m) => head(m.t) === "finished once the limit reset"), "final reply posted");
+  assert.ok(P.chat.length >= 2, "the budget stop itself also answered in chat (never silence)");
 });
 
 test("BUDGET: the owner's routines are skipped, not failed, while the latch is on (the check the routine runner uses)", async () => {
@@ -333,7 +334,8 @@ test("BUDGET: the per-run cost cap stops a runaway; every Continue grants one mo
   }
   assert.equal(run.status, "done");
   assert.ok(continues >= 2);
-  assert.equal(head(P.chat[0].t), "done at last");
+  assert.ok(P.chat.some((m) => head(m.t) === "done at last"), "final reply posted");
+  assert.ok(P.chat.length >= 2, "each budget stop also answered in chat (never silence)");
 });
 
 test("STOP: the owner presses Stop while it works: it ends at the next step with nothing half done", async () => {

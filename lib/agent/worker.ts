@@ -46,6 +46,7 @@ import { tierOf } from "@/lib/router";
 import { addUsage } from "./budget.ts";
 import { collectSecrets, scrubText } from "./scrub-core.ts";
 import { redactSecretsInText } from "@/lib/form-field-core";
+import { fallbackReply } from "@/lib/reply-guard-core";
 import { preflight, runSliceCore } from "./slice.ts";
 import { FAST_BUDGET, classifyTask, payloadChars, promptSections, selectTools } from "./fast-core.ts";
 import { formatConnectedTools } from "./connected-core.ts";
@@ -204,6 +205,19 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
   const cleanup = async () => { if (run.tempKey) await vaultDelete(uid, run.tempKey).catch(() => {}); };
   // a team step tells its team at once that it ended or paused; the scheduler is only the fallback
   const wake = () => { if (run.source?.startsWith("team:")) runAfter(import("@/lib/team-server").then((m) => m.wakeTeam(uid, run.chatId, o.origin)).catch((e) => console.error("team wake failed", e))); };
+  // Posting the reply must not fail silently: arrayUnion can refuse (huge doc, identical element),
+  // so fall back to read-append-write, and log if even that fails instead of swallowing it.
+  const postToChat = async (text: string, at: number) => {
+    if (run.source?.startsWith("team:")) return;
+    const msg = { role: "assistant", content: redactSecretsInText(text), at };
+    try { await chatRef(uid, run.chatId).update({ messages: FieldValue.arrayUnion(msg) }); return; }
+    catch { /* fall through to the explicit append */ }
+    try {
+      const snap = await chatRef(uid, run.chatId).get();
+      const cur = Array.isArray(snap.data()?.messages) ? (snap.data()!.messages as unknown[]) : [];
+      if (!cur.some((m) => (m as { at?: number })?.at === at)) await chatRef(uid, run.chatId).set({ messages: [...cur, msg] }, { merge: true });
+    } catch (e) { console.error("postToChat failed", run.chatId, e); }
+  };
 
   try {
     // the OWNER is never held back: a leftover plan / cost latch is removed, and the slice and cost limits do not apply
@@ -212,7 +226,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       const held = await S.readLatch(uid).catch(() => null);
       if (held && held.kind !== "provider") await S.clearLatch(uid).catch(() => {});
     }
-    const stop = await preflight({ S, run, uid, runId, startedAt, emit, finish, cleanup, maxSlices: ownerRun ? 5000 : MAX_SLICES });
+    const stop = await preflight({ S, run, uid, runId, startedAt, emit, finish, cleanup, maxSlices: ownerRun ? 5000 : MAX_SLICES, postToChat });
     if (stop) { wake(); return stop; }
 
     // keys: only references are stored; the real keys are opened here, for this slice only
@@ -442,7 +456,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     const ended = await runSliceCore({
       S, run, uid, runId, startedAt, state, deps, opts, emit, finish, cleanup,
       io: {
-        postToChat: async (text, at) => { if (run.source?.startsWith("team:")) return; await chatRef(uid, run.chatId).update({ messages: FieldValue.arrayUnion({ role: "assistant", content: redactSecretsInText(text), at }) }).catch(() => {}); },
+        postToChat,
         notify: (text) => { if (run.source?.startsWith("team:") && text.startsWith("Done:")) return; runAfter(notifyOwner(uid, run.chatId, plainRich(redactSecretsInText(text)))); },
         kick: () => kick(uid, runId, run.chatId, o.origin),
         afterDone: () => runAfter(sweepMemories(uid, run.chatId)),
@@ -459,6 +473,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     await emit({ kind: "error", text: c.code === "unknown" ? message : userMessage(c) });
     // a crash before the loop started: the run is over, but never silently
     await finish({ status: "error", endedAt: Date.now(), error: { code: c.code, message } }, null).catch(() => {});
+    await postToChat(fallbackReply(run.task, c.code === "unknown" ? undefined : userMessage(c)), Date.now()).catch(() => {});
     wake();
     await cleanup();
     return { status: "error" };
