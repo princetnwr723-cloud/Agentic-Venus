@@ -1,0 +1,37 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const page = readFileSync(new URL("../../app/checkout/page.tsx", import.meta.url), "utf8");
+const embed = readFileSync(new URL("../../components/billing/WhopCheckoutEmbed.tsx", import.meta.url), "utf8");
+
+test("checkout: Whop embed is themed to the site (readable price/promo/terms in dark and light)", () => {
+  assert.match(embed, /appearance=\{\{ theme: \{ appearance: theme/, "embed receives the site theme");
+  assert.match(embed, /useTheme\(\)/, "theme comes from the site theme, not a hard-coded guess");
+});
+
+test("checkout: no Gumroad-era UI (license box gone, backend stays dormant)", () => {
+  assert.ok(!/License key|Paid through Gumroad|license/i.test(page), "no license-key UI on checkout");
+});
+
+test("checkout: summary first, payment second; no summary card below the form", () => {
+  const summaryAt = page.indexOf("{summary}");
+  const paymentAt = page.indexOf('aria-label="Payment"');
+  assert.ok(summaryAt > -1 && paymentAt > summaryAt, "summary renders before payment (phone column + PC left column)");
+  assert.equal(page.match(/Order summary/g)?.length, 1, "one order summary only");
+  assert.match(page, /lg:grid-cols-\[380px_minmax\(0,1fr\)\]/, "PC two columns, summary left");
+});
+
+test("checkout: confirming state only after a payment attempt, never before paying", () => {
+  assert.ok(!/I already paid/.test(page), "no 'I already paid' box before paying");
+  assert.match(page, /onComplete=\{\(\) => \{ setPhase\("confirming"\)/, "confirming starts on embed completion");
+  assert.match(page, /status === "succeeded"/, "off-site return confirms quietly");
+  assert.match(page, /slowConfirm/, "calm slow-confirmation line exists");
+});
+
+test("checkout: plan switching, hosted fallback and success state kept", () => {
+  assert.match(page, /sellablePlans\(\)/, "Pro/Plus/Max selectable");
+  assert.match(page, /Continue to secure payment/, "hosted Whop fallback kept");
+  assert.match(page, /cloud hours every month/, "success/summary shows hours");
+  assert.match(page, /Open AgenticVenus/, "success button into the app");
+});
