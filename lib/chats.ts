@@ -7,9 +7,13 @@ import type { ProviderId } from "@/lib/providers";
 
 /** replyTo = the earlier agent reply (or the selected part of it) the owner clicked the reply icon on. */
 /** `thread` = which conversation of the coworker a message belongs to. Missing = the "main" conversation (all old messages). */
-export type ChatMessage = { role: "user" | "assistant"; content: string; at: number; replyTo?: { at: number; preview: string }; reaction?: string; thread?: string; team?: TeamMark };
+export type ChatMessage = { role: "user" | "assistant"; content: string; at: number; replyTo?: { at: number; preview: string }; reaction?: string; thread?: string; team?: TeamMark;
+  /** Group chat: which member agent spoke (buddy + name above the message). */
+  from?: { chatId: string; name: string; color: string };
+  /** Group chat: what kind of member message this is. */
+  kind?: "task" | "result" | "handoff" | "report" | "note" };
 
-/** A message of the team inside the main chat: who it is from, or (kind "task") whom the Chief is writing to. */
+/** Legacy mark from the removed team system; old messages still render, nothing new writes it. */
 export type TeamMark = { member: string; kind: "task" | "result" | "handoff" | "wait" | "report" };
 
 /** Extra conversations of one coworker. The main one is implied and is not listed. A title of "" means "name it after the first message". */
@@ -38,8 +42,14 @@ export type Chat = {
   requires?: string[];
   /** The workspace this coworker lives in. Missing = the default workspace. */
   workspace?: string;
-  /** The Main chat: the owner's personal agent with every bot's context (lib/main-chat.ts). */
+  /** The Main chat: the owner's personal agent. It works alone, like every agent, until put in a group. */
   main?: boolean;
+  /** "group" = a group chat of member agents; absent = one single agent (alone by default). */
+  kind?: "agent" | "group";
+  /** Group only: member agent chat ids (2-6). Members keep their own chat/memory/tools/browser. */
+  groupMembers?: string[];
+  /** Group only: the shared goal/context every member works from. */
+  groupGoal?: string;
   /** Archived coworkers are hidden from the sidebar (Settings → Archived brings them back). Nothing is deleted. */
   archived?: boolean;
   createdAt?: Timestamp;
@@ -71,7 +81,7 @@ export async function listChats(uid: string): Promise<Chat[]> {
 
 export async function createChat(
   uid: string,
-  init: { agentName: string; agentColor: AvatarColor; provider: ProviderId; model: string; workspace?: string; main?: boolean }
+  init: { agentName: string; agentColor: AvatarColor; provider: ProviderId; model: string; workspace?: string; main?: boolean; kind?: "agent" | "group"; groupMembers?: string[]; groupGoal?: string }
 ): Promise<Chat> {
   const ref = await addDoc(chatsCol(uid), {
     ...init, messages: [], pcSandboxId: null, pcPaused: false, codeWs: null, createdAt: serverTimestamp(),
@@ -126,6 +136,15 @@ export async function deleteChatThread(uid: string, chatId: string, threadId: st
 
 export async function updateChatThreads(uid: string, chatId: string, threads: ThreadMeta[]) {
   await updateDoc(doc(db, "users", uid, "chats", chatId), { threads });
+}
+
+/** Group chat fields (members, name, goal). Agents themselves are never touched by this. */
+export async function updateGroupChat(
+  uid: string,
+  chatId: string,
+  patch: { groupMembers?: string[]; groupGoal?: string; agentName?: string },
+): Promise<void> {
+  await updateDoc(doc(db, "users", uid, "chats", chatId), { ...patch }).catch(() => {});
 }
 
 export async function updateChatArchived(uid: string, chatId: string, archived: boolean) {

@@ -29,7 +29,6 @@ import { fallbackReply } from "@/lib/reply-guard-core";
 import PayCards from "@/components/dashboard/PayCard";
 import { FixItButton } from "@/components/autorepair/AutoRepair";
 import BotAvatar from "@/components/BotAvatar";
-import { FromDivider, memberOf, TeamNote, TeamWorking } from "@/components/dashboard/TeamEvents";
 import { avatarFor, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
 
@@ -365,12 +364,13 @@ export default function ChatThread({
             </div>
           );
         }
-        // the Chief writing to a teammate, a hand-over, or a teammate waiting: a compact card instead of a bubble
+        // legacy team-system messages stay readable as plain notes (the team system is removed)
         const mark = isAssistant ? m.team : undefined;
         if (mark && (mark.kind === "task" || mark.kind === "handoff" || mark.kind === "wait")) {
-          return <div key={i} data-msg={i} className="w-full"><TeamNote mark={mark} content={m.content} /></div>;
+          return <div key={i} data-msg={i} className="w-full"><p className="my-2 rounded-2xl border border-line bg-panel px-4 py-2.5 text-[13px] text-muted">{m.content}</p></div>;
         }
-        const from = mark ? memberOf(mark.member) : null;
+        // group chat: which member agent is speaking (buddy + name above the bubble)
+        const from = isAssistant && m.from ? { name: m.from.name, color: m.from.color as AvatarColor, kind: m.kind } : null;
         const active = replyingAt != null && replyingAt === m.at;
         // Connect cards: proper ```composio blocks AND composio.connect({...}) written as text by
         // the model (also in old saved messages) become real cards; the raw code never shows.
@@ -386,7 +386,7 @@ export default function ChatThread({
         const cardCount = work ? work.files.length + (work.replay ? 1 : 0) : 0;
         const showBubble = Boolean(shownText.trim()) || (cards.length === 0 && cardCount === 0);
         const fresh = Date.now() - (m.at ?? 0) < 10 * 60_000;
-        const sameSpeaker = !from && i > 0 && messages[i - 1].role === "assistant" && !messages[i - 1].team;
+        const sameSpeaker = !from && i > 0 && messages[i - 1].role === "assistant" && !messages[i - 1].team && !messages[i - 1].from;
         // a reply with tool chips (vrun) or a findings list (vfeed): the prose stays in bubbles, the cards sit under it like in a team chat
         // shopping cards (vshop) sit under the prose the same way; a block still being written shows a skeleton
         const plainText = m.role === "user" ? (splitAttachmentBlock(m.content).text || m.content) : (work ? work.text : body);
@@ -428,7 +428,6 @@ export default function ChatThread({
         const segs: Array<Seg | ShopPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece> => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"} ${selectable === i ? "vw-selectable" : ""}`}>
-            {from && mark?.kind === "result" && <div className="w-full"><FromDivider name={from.name} /></div>}
             <MessageShell
               label={m.role === "user" ? "Your message. Swipe to reply, hold for options." : "Agent reply. Swipe to reply, hold for options."}
               onReplySwipe={onReply ? () => onReply(replyPreview(plainText), m.at) : undefined}
@@ -460,11 +459,14 @@ export default function ChatThread({
               </div>
             ) : (
               <div className="flex w-full max-w-full items-start gap-3">
-                <div className="hidden">
-                  {from ? <BotAvatar color={from.color} size={32} animate="hover" /> : !sameSpeaker && agentColor && <BotAvatar color={avatarFor(chatId ?? null, agentColor)} size={32} animate="hover" />}
-                </div>
                 <div className="min-w-0 flex-1">
-                {(from || (agentName && !sameSpeaker)) && <p className={`${from ? "" : "hidden "}mb-1 ml-1 text-[12px] font-semibold tracking-wide text-gold`}>{from ? from.name : agentName}</p>}
+                {from && (
+                  <div className="grp-speaker">
+                    <BotAvatar color={from.color} size={26} animate="hover" />
+                    <span>{from.name}</span>
+                    {from.kind && from.kind !== "note" && <span className="grp-kind">{from.kind === "task" ? "kaam mila" : from.kind === "handoff" ? "hand-off" : from.kind === "report" ? "final" : "result"}</span>}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">
                 {segs ? (
                   <div className="w-full min-w-0 space-y-2.5">
@@ -643,7 +645,6 @@ export default function ChatThread({
         </div>
       )}
 
-      {chatId && <TeamWorking chatId={chatId} />}
 
       {/* The browser is only shown in the browser panel, never in the chat. */}
 

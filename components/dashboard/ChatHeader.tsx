@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Activity, Bell, Clock, Globe, KeyRound, Layers, Map, Plug, Sparkles, Users } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
+import GroupCluster from "@/components/dashboard/GroupCluster";
 import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
@@ -26,9 +27,8 @@ export default function ChatHeader({
   hasConnectors,
   onRoutines,
   hasRoutines,
-  onTeam,
-  teamOpen,
-  teamRunning,
+  groupMembers,
+  onGroup,
   onPc,
   pcOpen,
   hasComputer,
@@ -44,9 +44,9 @@ export default function ChatHeader({
   hasConnectors: boolean;
   onRoutines: () => void;
   hasRoutines: boolean;
-  onTeam: () => void;
-  teamOpen: boolean;
-  teamRunning: boolean;
+  /** group chat only: member buddies for the cluster icon (absent = single agent) */
+  groupMembers?: Array<{ id: string; color: AvatarColor; name: string }>;
+  onGroup?: () => void;
   onPc: () => void;
   pcOpen: boolean;
   hasComputer: boolean;
@@ -68,7 +68,7 @@ export default function ChatHeader({
   useDashFlag();
   const router = useRouter();
   const shown = avatarFor(getActiveChat(), color);
-  const working = busy || teamRunning;
+  const working = busy;
 
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   useEffect(() => {
@@ -83,7 +83,7 @@ export default function ChatHeader({
     { key: "pc", label: pcLabel, icon: <Globe size={22} />, dot: hasComputer && !pcPaused ? "bg-emerald-400" : undefined, pressed: pcOpen, onClick: onPc },
     { key: "routines", label: "Routines", icon: <Clock size={22} />, dot: hasRoutines ? "bg-gold" : undefined, onClick: onRoutines },
     { key: "connectors", label: "Connectors", icon: <Plug size={22} />, dot: hasConnectors ? "bg-emerald-400" : undefined, onClick: onConnectors },
-    { key: "team", label: "Team", icon: <Users size={22} />, dot: teamRunning ? "bg-emerald-400" : undefined, pressed: teamOpen, onClick: onTeam },
+    ...(groupMembers && onGroup ? [{ key: "group", label: "Group members", icon: <Users size={22} />, onClick: onGroup }] : []),
     { key: "autopilot", label: "Proposals and meetings", icon: <Bell size={22} />, onClick: () => window.dispatchEvent(new Event("venus:open-autopilot")) },
     { key: "artifacts", label: "Artifacts", icon: <Layers size={22} />, onClick: () => setArtifactsOpen(true) },
     { key: "skills", label: "Memory and skills", icon: <Sparkles size={22} />, onClick: onSkills },
@@ -115,9 +115,11 @@ export default function ChatHeader({
               content (never a big empty egg); a long name truncates */}
           <button type="button" onClick={onIdentity} aria-label={`Open ${name}'s profile`} className="vw-island press">
             <span className="vw-island-buddy" style={{ width: buddyPx, height: buddyPx }}>
-              <BotAvatar color={shown} size={buddyPx} working={working} />
+              {groupMembers
+                ? <GroupCluster members={groupMembers} size={buddyPx} />
+                : <BotAvatar color={shown} size={buddyPx} working={working} />}
             </span>
-            <span className="vw-island-name" title={name}>{name}</span>
+            <span className="vw-island-name" title={name}>{name}{groupMembers ? <small className="block text-[10px] font-semibold opacity-60 leading-none">{groupMembers.map((m) => m.name).join(", ")}</small> : null}</span>
             {working && <span className="vw-island-dot" role="status" aria-label="Working" />}
           </button>
           <div className="vw-actions">

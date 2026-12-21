@@ -48,7 +48,7 @@ test('run bar is the original in-chat bar: status line, timer and steps (not und
   assert.match(runBar, /steps/);
   // ...and it hides while the background agent's own bar (AgentDock) is on screen, so the
   // same run is never shown twice.
-  assert.match(runBar, /if \(agentShown && !teamRun\) return null/);
+  assert.match(runBar, /if \(agentShown\) return null/); // team system removed 21 Dec: no teamRun
   const dock = read('components/agent/AgentDock.tsx');
   assert.match(dock, /rb-dot|rb-text/);
   const page = read('app/dashboard/page.tsx');

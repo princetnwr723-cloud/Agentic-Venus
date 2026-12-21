@@ -143,7 +143,6 @@ export const PRESET_AGENTS: PresetAgent[] = [
   { id: "account-manager", name: "Account Manager", role: "Customer success", color: "bd.cw-mint:#1fb99a" },
   { id: "talent-scout", name: "Talent Scout", role: "Recruiting outreach", color: "bd.cw-pink:#e6338f" },
   { id: "expense-manager", name: "Expense Manager", role: "Finance ops", color: "bd.cw-slab-teal:#14b8a6" },
-  { id: "offsite-crew", name: "Offsite crew", role: "Group thread", color: "bd.cw-slab-orange:#fb923c" },
   // more coworkers, one job each
   { id: "market-analyst", name: "Market Analyst", role: "Watch competitors", color: "bd.cw-violet:#7c4dff" },
   { id: "content-marketer", name: "Content Marketer", role: "Create content", color: "bd.cw-sky:#38bdf8" },

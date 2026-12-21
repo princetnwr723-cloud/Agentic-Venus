@@ -33,17 +33,16 @@ type Entry = { kind: RunKind; line: string; at: number };
 /**
  * The one run bar. It sits INSIDE the chat, right under the last message (never above the message box), and says in
  * plain words what the agent is doing right now ("Searching the web", "Writing the answer" ...) with a live timer.
- * Opening it lists the steps that already happened, each with how long it took. Video / code / team runs and the
+ * Opening it lists the steps that already happened, each with how long it took. Video / code / group runs and the
  * normal "agent is working" state all use it. When the background agent has its own run bar on screen (AgentDock),
  * this one stays hidden so the same thing is never shown twice.
  */
 export default function RunBar({
-  work, venusRun, codeRun, teamRun,
+  work, venusRun, codeRun,
 }: {
   work?: { label: string; startedAt: number; owner: string; steps?: string[] } | null;
   venusRun: unknown | null;
   codeRun: unknown | null;
-  teamRun: string | null;
 }) {
   const mountedAt = useRef(Date.now()).current;
   const start = Math.min(work?.startedAt ?? Infinity, mountedAt);
@@ -54,9 +53,8 @@ export default function RunBar({
 
   const cur = work
     ? describeStep(work.owner, work.label)
-    : teamRun ? { kind: "team" as RunKind, line: NOW.team }
-      : codeRun ? { kind: "command" as RunKind, line: NOW.command }
-        : { kind: "work" as RunKind, line: venusRun ? NOW.work : NOW.work };
+    : codeRun ? { kind: "command" as RunKind, line: NOW.command }
+      : { kind: "work" as RunKind, line: NOW.work };
 
   // seed with the steps that already happened (switching chats and back must not lose them)
   const [log, setLog] = useState<Entry[]>(() => {
@@ -94,7 +92,7 @@ export default function RunBar({
     if (open) scrollIfNearBottom();
   }, [open, log.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (agentShown && !teamRun) return null;
+  if (agentShown) return null;
 
   const time = fmtDur(now - start) || "0s";
   const stepMs = now - (log[log.length - 1]?.at ?? start);

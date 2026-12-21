@@ -20,12 +20,11 @@ const when = (v: string | number) => { const d = new Date(v); return isNaN(d.get
 
 export default function IdentityPanel({
   open, onClose, chatId, name, color, presetRole, role, model, plugins, memories, skills, computer, getToken, onEmailCreated,
-  cooperation, onToggleCooperation, onApps, onSkills, onKnowledge, onRoutines, onArchive,
+  onApps, onSkills, onKnowledge, onRoutines, onArchive,
 }: {
   open: boolean; onClose: () => void; chatId: string; name: string; color: AvatarColor; presetRole?: string; role: string; model: string;
   plugins: string[]; memories: number; skills: number; computer: string; getToken: () => Promise<string>;
   onEmailCreated: (placeholder: string) => void;
-  cooperation: boolean; onToggleCooperation: (on: boolean) => void;
   /** shortcuts: its apps, its skills, what it knows (memory), its routines */
   onApps?: () => void; onSkills?: () => void; onKnowledge?: () => void; onRoutines?: () => void;
   /** tuck this coworker away (Settings → Archived brings it back) */
@@ -247,11 +246,10 @@ export default function IdentityPanel({
                 </section>
               ))}
               <section>
-                <h3 className="ip-h">Teamwork</h3>
+                <h3 className="ip-h">Group</h3>
                 <div className={group}>
                   <div className="ip-line">
-                    <span className="min-w-0 flex-1"><b>Agent cooperation</b><small>{cooperation ? "On: it uses your other agents' work by itself." : "Off: it works alone. Type @ to call one agent."}</small></span>
-                    <button type="button" role="switch" aria-checked={cooperation} aria-label="Agent cooperation" onClick={() => onToggleCooperation(!cooperation)} className={`ip-switch ${cooperation ? "on" : ""}`}><i /></button>
+                    <span className="min-w-0 flex-1"><b>Works alone</b><small>Ye agent akela kaam karta hai. List me iske buddy ko dusre buddy par drag karo to group ban jayega — phir sab apne browser ke saath milkar kaam karenge.</small></span>
                   </div>
                 </div>
               </section>

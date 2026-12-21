@@ -17,7 +17,7 @@ import {
   Archive, CalendarCheck2, ChevronRight, CircleHelp, CreditCard, FolderInput, Gauge,
   Inbox, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Menu, MessageCircle,
   MoreHorizontal, Pencil, Pin, Plug, Plus, PlusSquare, Search, Settings, Smartphone,
-  SquarePen, Store, Workflow, Zap, type LucideIcon,
+  SquarePen, Store, Users, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import VenusDiveLogo from "@/components/VenusDiveLogo";
@@ -37,6 +37,8 @@ import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
 import { shownName, useProfile } from "@/lib/profile";
 import { isMainChat } from "@/lib/main-chat";
 import { registerBackHandler } from "@/lib/back-stack";
+import GroupCluster from "@/components/dashboard/GroupCluster";
+import { GROUP_MAX, GROUP_MIN, groupStatusLine, isGroupChat } from "@/lib/agent-group-core";
 
 /* ---------------- the rail ---------------- */
 
@@ -91,6 +93,9 @@ export default function Sidebar({
   onRenameWorkspace,
   onArchive,
   onMainChat,
+  onMergeChats,
+  onCreateGroup,
+  groupStatus,
   loading = false,
 }: {
   chats: Chat[];
@@ -107,8 +112,14 @@ export default function Sidebar({
   onRenameWorkspace: (from: string, to: string) => void;
   /** hide a coworker from the list (Settings → Archived brings it back) */
   onArchive: (chatId: string) => void;
-  /** open (or create) the Main chat: the personal agent with every bot's context */
+  /** open (or create) the Main chat: the personal agent (works alone until grouped) */
   onMainChat: () => void;
+  /** drag a buddy onto another buddy/group: make or grow a group */
+  onMergeChats: (dragId: string, targetId: string) => void;
+  /** New Group picker: 2-6 agents */
+  onCreateGroup: (memberIds: string[], name: string) => void;
+  /** live per-member status inside each group, for the one-line status */
+  groupStatus?: Record<string, Record<string, string>>;
   /** chats still loading: show skeletons, never "No coworkers yet" */
   loading?: boolean;
 }) {
@@ -145,6 +156,71 @@ export default function Sidebar({
   const busy = useAnyActivity();
   useAvatarStore();
   useDashFlag();
+
+  /* ---- drag a buddy onto another buddy = group (Prince, 21 Dec) ----
+     Touch: hold ~0.4s, then drag. Mouse: click-drag. Esc / drag away cancels.
+     The dragged buddy lifts into a floating clone; the target row highlights. */
+  const [drag, setDrag] = useState<{ chat: Chat; x: number; y: number; targetId: string | null } | null>(null);
+  const [groupPicker, setGroupPicker] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [groupName, setGroupName] = useState("");
+  const dragRef = useRef<{ chat: Chat; startX: number; startY: number; active: boolean; timer: number; pointerId: number } | null>(null);
+  const suppressClickUntil = useRef(0);
+  const membersOf = (chat: Chat): Chat[] =>
+    isGroupChat(chat) ? (chat.groupMembers ?? []).map((id) => allChats.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c)) : [];
+  const agentChats = useMemo(() => allChats.filter((c) => !c.archived && !isGroupChat(c)), [allChats]);
+
+  const endDrag = (drop: boolean) => {
+    const d = dragRef.current;
+    window.clearTimeout(d?.timer);
+    dragRef.current = null;
+    setDrag((cur) => {
+      if (drop && cur?.targetId && cur.targetId !== cur.chat.id) {
+        suppressClickUntil.current = Date.now() + 350;
+        try { navigator.vibrate?.(18); } catch { /* no haptic here */ }
+        onMergeChats(cur.chat.id, cur.targetId);
+      } else if (cur) suppressClickUntil.current = Date.now() + 200;
+      return null;
+    });
+  };
+  const beginDrag = (e: React.PointerEvent, chat: Chat) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    const isTouch = e.pointerType !== "mouse";
+    const state = { chat, startX: e.clientX, startY: e.clientY, active: false, timer: 0, pointerId: e.pointerId };
+    dragRef.current = state;
+    const activate = (x: number, y: number) => {
+      if (dragRef.current !== state || state.active) return;
+      state.active = true;
+      try { navigator.vibrate?.(12); } catch { /* no haptic here */ }
+      setDrag({ chat, x, y, targetId: null });
+    };
+    if (isTouch) state.timer = window.setTimeout(() => activate(state.startX, state.startY), 380);
+    const move = (ev: PointerEvent) => {
+      if (dragRef.current !== state) return;
+      const dx = ev.clientX - state.startX, dy = ev.clientY - state.startY;
+      if (!state.active) {
+        if (isTouch) { if (Math.hypot(dx, dy) > 12) { cleanup(); dragRef.current = null; } return; }
+        if (Math.hypot(dx, dy) > 7) activate(ev.clientX, ev.clientY); else return;
+      }
+      ev.preventDefault();
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("[data-drop-id]") as HTMLElement | null;
+      const targetId = el?.dataset.dropId && el.dataset.dropId !== chat.id ? el.dataset.dropId : null;
+      setDrag({ chat, x: ev.clientX, y: ev.clientY, targetId });
+    };
+    const up = () => { cleanup(); if (state.active) endDrag(true); else { window.clearTimeout(state.timer); dragRef.current = null; } };
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && state.active) { cleanup(); endDrag(false); } };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("keydown", key);
+    };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("keydown", key);
+  };
+  const clickGuard = () => Date.now() < suppressClickUntil.current;
 
   // pinned rail items, remembered on this device
   useEffect(() => {
@@ -428,7 +504,7 @@ export default function Sidebar({
             {/* big buddy tiles: Main + the first coworkers */}
             {!needle && (
               <div className="vs-tiles" role="list" aria-label="Main and first coworkers">
-                <button type="button" onClick={go(() => { setWorkspaceView("chat"); onMainChat(); })} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""}`} title="Main — your personal agent">
+                <button type="button" data-drop-id={mainChat?.id} onPointerDown={mainChat ? (e) => beginDrag(e, mainChat) : undefined} onClick={() => { if (clickGuard()) return; go(() => { setWorkspaceView("chat"); onMainChat(); })(); }} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""} ${drag?.targetId && drag.targetId === mainChat?.id ? "grp-drop-on" : ""}`} title="Main — your personal agent. Drag a buddy onto Main to make a group">
                   <span className="vs-tile-buddy">
                     <BotAvatar color={avatarFor(mainChat?.id, mainChat?.agentColor ?? "bd.cw-orb:#7c6cff")} size={48} working={busy && isMain} animate={isMain ? true : "hover"} />
                     {inboxCount > 0 && !isMain && <i className="vs-tile-dot" />}
@@ -440,9 +516,11 @@ export default function Sidebar({
                   const live = busy && active;
                   const unread = !live && inbox.unread(chat.id);
                   return (
-                    <button key={chat.id} type="button" onClick={() => { setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""}`} title={chat.agentName}>
+                    <button key={chat.id} type="button" data-drop-id={chat.id} onPointerDown={(e) => beginDrag(e, chat)} onClick={() => { if (clickGuard()) return; setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""} ${drag?.targetId === chat.id ? "grp-drop-on" : ""} ${drag?.chat.id === chat.id ? "grp-drag-src" : ""}`} title={`${chat.agentName} — drag onto another buddy to make a group`}>
                       <span className="vs-tile-buddy">
-                        <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={48} working={live} animate={active ? true : "hover"} />
+                        {isGroupChat(chat)
+                          ? <GroupCluster members={membersOf(chat).map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={48} />
+                          : <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={48} working={live} animate={active ? true : "hover"} />}
                         {(live || unread) && <i className={`vs-tile-dot ${live ? "live" : ""}`} />}
                       </span>
                       <span className="vs-tile-name">{chat.agentName}</span>
@@ -460,12 +538,16 @@ export default function Sidebar({
 
             <div className="vs-cap-row">
               <p className="vs-cap">{needle ? "Results" : "Coworkers"}</p>
+              <button type="button" onClick={() => { setPicked([]); setGroupName(""); setGroupPicker(true); }} aria-label="New group" title="New group (or drag a buddy onto another buddy)" className="vs-inbox-btn press">
+                <Users size={17} />
+              </button>
               <button type="button" onClick={() => setInboxOpen(true)} aria-label={inboxCount > 0 ? `Inbox, ${inboxCount} unread` : "Inbox"} title="Inbox" className="vs-inbox-btn press">
                 <Inbox size={17} />
                 {inboxCount > 0 && <span className="vs-inbox-badge">{inboxCount > 9 ? "9+" : inboxCount}</span>}
               </button>
             </div>
 
+            {!needle && agentChats.length >= 2 && <p className="grp-hint">Buddy ko dusre buddy par drag karo = group ban jayega</p>}
             <nav key={drawer ? "open" : "closed"} className="vs-chats" aria-label="Coworkers">
               {loading && chats.length === 0 && (
                 <div aria-label="Loading coworkers" role="status" className="space-y-2 px-1 pt-1">
@@ -480,18 +562,24 @@ export default function Sidebar({
                 const active = chat.id === activeId;
                 const live = busy && active;
                 const unread = !live && inbox.unread(chat.id);
+                const group = isGroupChat(chat);
+                const members = group ? membersOf(chat) : [];
+                const gStatus = group ? groupStatus?.[chat.id] : undefined;
+                const anyWorking = group && members.some((m) => gStatus?.[m.id] === "working" || gStatus?.[m.id] === "thinking");
                 return (
                   <div key={chat.id} className="group relative">
-                    <button type="button" onClick={() => { setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""}`}>
-                      <span className="vs-buddy"><BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={40} working={live} animate={active ? true : "hover"} /></span>
+                    <button type="button" data-drop-id={chat.id} onPointerDown={(e) => beginDrag(e, chat)} onClick={() => { if (clickGuard()) return; setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""} ${drag?.targetId === chat.id ? "grp-drop-on" : ""} ${drag?.chat.id === chat.id ? "grp-drag-src" : ""}`} title={group ? `${chat.agentName} (group)` : `${chat.agentName} — hold and drag onto another buddy to make a group`}>
+                      <span className="vs-buddy">{group
+                        ? <GroupCluster members={members.map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={40} workingIds={new Set(members.filter((m) => gStatus?.[m.id] === "working").map((m) => m.id))} />
+                        : <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={40} working={live} animate={active ? true : "hover"} />}</span>
                       <span className="vs-chat-text">
                         <span className="vs-chat-name" title={chat.agentName}>{chat.agentName}</span>
-                        <span className={`vs-chat-status ${live ? "live" : unread ? "unread" : ""}`}>{statusLine(chat, live, unread)}</span>
+                        <span className={`vs-chat-status ${live || anyWorking ? "live" : unread ? "unread" : ""}`}>{group ? groupStatusLine(members.map((m) => ({ id: m.id, name: m.agentName })), gStatus) : statusLine(chat, live, unread)}</span>
                       </span>
                       {live && <i className="vs-dot live" />}
                       {unread && <i className="vs-dot" />}
                     </button>
-                    <button
+                    {!group && <button
                       type="button"
                       onClick={() => onArchive(chat.id)}
                       aria-label={`Archive ${chat.agentName}`}
@@ -499,7 +587,7 @@ export default function Sidebar({
                       className="vs-arch"
                     >
                       <Archive size={14} />
-                    </button>
+                    </button>}
                   </div>
                 );
               })}
@@ -583,6 +671,51 @@ export default function Sidebar({
           </div>
         </aside>
       </div>
+
+      {drag && (
+        <div className="grp-drag-clone" style={{ left: drag.x, top: drag.y }} aria-hidden>
+          {isGroupChat(drag.chat)
+            ? <GroupCluster members={membersOf(drag.chat).map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={56} />
+            : <BotAvatar color={avatarFor(drag.chat.id, drag.chat.agentColor)} size={56} working />}
+          <span>{drag.targetId ? "Chhodo = group" : drag.chat.agentName}</span>
+        </div>
+      )}
+
+      {groupPicker && (
+        <div className="grp-sheet-backdrop" onClick={() => setGroupPicker(false)} role="presentation">
+          <div className="grp-sheet" role="dialog" aria-label="New group" onClick={(e) => e.stopPropagation()}>
+            <div className="grp-sheet-head">
+              <span className="grp-picker-ic"><Users size={22} /></span>
+              <div className="min-w-0 flex-1">
+                <div className="grp-sheet-title">New group</div>
+                <div className="grp-sheet-sub">{GROUP_MIN}-{GROUP_MAX} agents chuno — har agent apne browser ke saath kaam karega</div>
+              </div>
+              <button type="button" className="vw-orb press" onClick={() => setGroupPicker(false)} aria-label="Close">×</button>
+            </div>
+            <label className="grp-field">
+              <span>Group name (optional)</span>
+              <input value={groupName} onChange={(e) => setGroupName(e.target.value)} maxLength={60} placeholder="Marketing Team" aria-label="Group name" />
+            </label>
+            <div className="grp-members">
+              {agentChats.map((a) => {
+                const on = picked.includes(a.id);
+                return (
+                  <button key={a.id} type="button" aria-pressed={on} className={`grp-member-row press ${on ? "grp-picked" : ""}`}
+                    onClick={() => setPicked((prev) => on ? prev.filter((x) => x !== a.id) : prev.length >= GROUP_MAX ? prev : [...prev, a.id])}>
+                    <BotAvatar color={avatarFor(a.id, a.agentColor)} size={38} />
+                    <span className="min-w-0 flex-1 text-left"><b>{a.agentName}</b><small>{on ? "Group me hai" : "Add karo"}</small></span>
+                    <span className={`grp-check ${on ? "on" : ""}`}>{on ? "✓" : ""}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" className="grp-btn grp-btn-main" disabled={picked.length < GROUP_MIN}
+              onClick={() => { onCreateGroup(picked, groupName.trim()); setGroupPicker(false); closeDrawer(); }}>
+              Group banao ({picked.length})
+            </button>
+          </div>
+        </div>
+      )}
 
       <InboxPanel
         open={inboxOpen}

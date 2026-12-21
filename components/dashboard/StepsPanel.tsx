@@ -103,7 +103,7 @@ function Card({ v, s, now, open, onToggle, onDismiss, onRun, busy }: {
           </span>
           <span className="min-w-0 flex-1" role="status" aria-live="polite">
             <span className="block truncate text-sm font-medium text-ink">
-              Progress<span className="font-normal text-muted"> · {v.source === "team" ? "Team" : v.title}</span>
+              Progress<span className="font-normal text-muted"> · {v.source === "team" ? "Group" : v.title}</span>
             </span>
             <span className={`block truncate text-xs ${bad ? "text-red-300" : "text-muted"}`}>{headline(v, s)}</span>
           </span>

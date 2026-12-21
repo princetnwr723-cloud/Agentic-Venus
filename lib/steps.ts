@@ -132,7 +132,7 @@ export function fromTeamRun(run: TeamRunDoc | null | undefined, now = Date.now()
     endedAt: x.endedAt,
     after: x.after,
   }));
-  return { source: "team", key: `team:${run.id}:${updatedAt}`, title: clip(run.goal, 80) || "Team goal", steps, updatedAt, startedAt: run.startedAt, live: going && !stale, stale, goal: run.goal };
+  return { source: "team", key: `team:${run.id}:${updatedAt}`, title: clip(run.goal, 80) || "Group goal", steps, updatedAt, startedAt: run.startedAt, live: going && !stale, stale, goal: run.goal };
 }
 
 export function summarize(v: RunView, busy = false): RunSummary {

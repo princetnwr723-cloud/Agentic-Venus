@@ -16,20 +16,20 @@ HOW THE AGENT WORKS: real work that needs a live computer the user can watch is 
 
 INTENTS
 - set_role: the user tells you WHO you are or gives your job ("you are my CEO", "from now on you are the lead developer of this project", "tum meri company ke head ho"). Put the role in one sentence in "role". If the same message ALSO asks for work (read the repo, assign a team...), put those steps in "then" and the remaining work as ONE self-contained instruction in "task".
-- assemble: the user asks you to hire / assemble / assign / set up a team. Nothing is started.
+- There is NO team system. The agent works ALONE unless the owner made a group (dragging one buddy onto another). Never promise to assemble a team or bring specialists in.
 - chat: questions, discussion, advice, writing, brainstorming, opinions, simple status, small lookups, AND making a website / app / game / script / video / reel / presentation / PPT / slides / pitch deck / diagram / document (the agent writes it itself: NEVER pc), AND every action a connected tool can do directly: sending, reading or searching email (gmail.*, email.*), messages (whatsapp/sms/telegram/slack), Google Sheets/Calendar/Drive (oauth_google), and posting, UPLOADING an already finished video (also "upload another one", "post it again"), or researching on a connected social platform (YouTube, X, LinkedIn, Facebook, Instagram, Threads, TikTok, Pinterest, Reddit) with the social.* tools, and adding / editing / deleting files in a GitHub repo (github.put_files, or repo.write_file + repo.push when the repo is cloned). This stays "chat" even for MANY recipients, files or platforms: the chat calls the tool. NEVER "pc", "video" or "code" for these ("video" means MAKING a new video, never uploading one). Leave "reply" empty.
 - pc: ONE job that needs a live computer (see above), including analysing or reverse engineering software (REA runs on the computer). If no tool call can do it, it is pc.
-- team: the request has 2 or more steps (listed 1,2,3 or sequenced with "then / phir / uske baad") or needs 2+ different areas of work (for example website + video + leads). The agent splits it into steps by itself, brings the right specialists in automatically, and runs independent steps in parallel and dependent steps one after the other. The user NEVER has to say "team" or "assemble".
+- Multi-step requests (listed 1,2,3, "then / phir / uske baad", or 2+ areas like website + video + leads): the agent plans the steps ITSELF and does them alone — "pc" when the steps need the live computer, otherwise "chat" (its tools run independent reads in parallel).
 - remember / forget: the user states a lasting fact or preference / asks to forget something.
 - clarify: the user wants work done but an essential detail is missing. "reply" = ONE short question.
 
 FIELDS
 - facts: durable facts or preferences the user stated about themselves, their business, their projects or how they want things done ([] if none). Max 3, each one short sentence. Never passwords, keys, tokens, card data.
-- then: ONLY with set_role. Ordered steps from "pc", "assemble", "team".
+- then: ONLY with set_role. Ordered steps from "pc" only.
 
 RULES
 - Between chat and pc for a TASK (not a question): choose chat if a connected tool in the list can do it or if the agent can simply write the result (code, page, slides, video, document), otherwise pc.
-- One single job = pc. Two or more steps or areas = team.
+- One job or many steps: pc when a live computer is needed, chat when tools/writing can do it.
 - Introductions, role statements and "what would you do" are never work orders by themselves.
 - "task" must be self-contained (resolve "do it", "haan kar do" from the recent messages).
 - "reply" is short (max 2 lines) for non-chat intents, in clear English. Never claim the work is done.`;
@@ -116,7 +116,7 @@ export function mapsIntent(t: string): boolean {
   return localSearchIntent(text);
 }
 
-// ---------- multi-step detection: the agent decides by itself when a team is needed ----------
+// ---------- multi-step detection: the agent plans several steps itself (alone, or in an owner-made group) ----------
 const D_CODE = /\b(website|web ?site|landing|app|script|api|bot|extension|game|dashboard|component|bug|code|frontend|backend)\b/i;
 const D_VIDEO = /\b(video|reel|reels|shorts?|animation|motion graphics?)\b/i;
 const D_PC = /\b(leads?|prospects?|scrape|scraping|crawl|research|download|login|log in|linkedin|google maps|competitors?|audit)\b/i;
@@ -130,7 +130,7 @@ export function stepCount(t: string): number {
   return Math.max(listed, seq);
 }
 
-/** True when the request has several steps / areas of work, so the agent plans them itself and brings in the right specialists. */
+/** True when the request has several steps / areas of work, so the agent plans them itself. (Name kept for callers; no team is ever assembled.) */
 export function needsTeam(t: string, _tools: string[] = []): boolean {
   const text = String(t ?? "").trim();
   if (!text || text.startsWith("/") || text.length > 4000) return false;
@@ -175,10 +175,9 @@ function heuristic(text: string, hasComputer: boolean): Understanding | null {
   if (SET_ROLE.test(text) && !CODE_RE.test(text)) {
     const then: Then[] = [];
     if (READ_REPO.test(text) || forcePc(text)) then.push("pc");
-    if (TEAM_ASSIGN.test(text)) then.push("assemble");
     return { ...base, intent: "set_role", role: text.slice(0, 300), then };
   }
-  if (hasComputer && needsTeam(text)) return { ...base, intent: "team" };
+  if (hasComputer && needsTeam(text)) return { ...base, intent: D_PC.test(text) || forcePc(text) ? "pc" : "chat" };
   if (CODE_RE.test(text)) return { ...base, intent: "chat" };
   if (forcePc(text)) return { ...base, intent: "pc" };
   return null;
@@ -220,25 +219,26 @@ ${a.text.slice(0, 1500)}`
     const u: Understanding = {
       intent, task: String(p.task ?? "").trim(), reply: String(p.reply ?? "").trim(), role: String(p.role ?? "").trim(), why: String(p.why ?? "").slice(0, 200),
       facts: (Array.isArray(p.facts) ? p.facts : []).map((x) => String(x).trim()).filter((x) => x.length >= 6 && x.length <= 300).slice(0, 3),
-      then: (Array.isArray(p.then) ? p.then : []).map(String).filter((x): x is Then => ["pc", "assemble", "team"].includes(x)).slice(0, 3),
+      then: (Array.isArray(p.then) ? p.then : []).map(String).filter((x): x is Then => x === "pc").slice(0, 3),
     };
 
-    // Several steps / several areas of work: the agent plans the steps and brings in the specialists by itself.
-    if (a.hasComputer && ["chat", "pc", "code", "video"].includes(intent) && needsTeam(a.text, a.tools)) {
-      u.intent = intent = "team";
+    // The team system is removed: an agent works alone until the owner makes a group.
+    // A model answer of team/assemble becomes the agent doing the work itself.
+    if (intent === "team" || intent === "assemble") {
+      u.intent = intent = a.hasComputer && (D_PC.test(a.text) || forced) ? "pc" : "chat";
       u.task = u.task || a.text;
-      u.why = "multi-step task: split into steps, specialists join automatically, independent steps run in parallel";
+      u.why = "multi-step task: the agent plans and does the steps itself";
     }
 
     // Posting / uploading / researching on a connected social platform is a social.* tool call: never the computer, never the video maker.
-    if (socialJob && ["pc", "code", "video", "team", "clarify"].includes(intent)) { u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "social media job: handled by the social.* tools"; }
+    if (socialJob && ["pc", "clarify"].includes(intent)) { u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "social media job: handled by the social.* tools"; }
 
-    if (!forced && appIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent)) {
+    if (!forced && appIntent(a.text) && ["pc", "clarify"].includes(intent)) {
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "made in the chat as an artifact";
     }
 
     // A presentation is written by the agent as an artifact: never the computer, never a team of specialists.
-    if (deckIntent(a.text) && ["pc", "code", "video", "team", "clarify"].includes(intent) && !(intent === "team" && (D_VIDEO.test(a.text) || D_PC.test(a.text)))) {
+    if (deckIntent(a.text) && ["pc", "clarify"].includes(intent)) {
       u.intent = intent = "chat"; u.task = ""; u.reply = ""; u.why = "presentation: written in the chat as an artifact";
     }
 
@@ -249,11 +249,10 @@ ${a.text.slice(0, 1500)}`
     if (forced && (intent === "chat" || intent === "clarify")) { u.intent = intent = "pc"; u.why = "work order: forced to the computer"; }
     // ...and a job a connected tool does in a call must never open the computer.
     if (!forced && repoFileIntent(a.text) && (intent === "pc")) { u.intent = intent = "chat"; u.why = "repo file task: handled by chat tools"; }
-    if (["pc", "code", "video", "team"].includes(intent) && !u.task) u.task = a.text;
+    if (intent === "pc" && !u.task) u.task = a.text;
     if (intent === "set_role" && !u.role) u.role = a.text.slice(0, 300);
     if (intent === "set_role" && !u.then.length) {
       if (READ_REPO.test(a.text) || forced) u.then.push("pc");
-      if (TEAM_ASSIGN.test(a.text)) u.then.push("assemble");
     }
     return u;
   } catch {

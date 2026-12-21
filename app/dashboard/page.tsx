@@ -12,7 +12,7 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce } from "@/lib/billing-client";
-import { lastActivity, listChats, createChat, appendChatMessages, deleteChatThread, reactToMessage, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
+import { lastActivity, listChats, createChat, appendChatMessages, deleteChatThread, reactToMessage, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, updateGroupChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
 import { listCustomAgents, createCustomAgent, type CustomAgent } from "@/lib/agents";
@@ -20,12 +20,10 @@ import { listRoutinesForChat, createRoutine, setRoutineEnabled, deleteRoutine, r
 import { setModelPref } from "@/lib/model-pref";
 import { getPowerPref, setPowerPref, powerModel, powerPrompt, type PowerLevel } from "@/lib/power";
 import { PRESET_AGENTS, parseAvatar, type AvatarColor } from "@/lib/bots";
-import { MAIN_CHAT_NAME, isMainChat, mainChatContext } from "@/lib/main-chat";
+import { MAIN_CHAT_NAME, isMainChat } from "@/lib/main-chat";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { addMemory, brainPrompt, forgetMemory, loadBrain, rankSkills, reflect, setRole, type Brain, type Verdict } from "@/lib/brain";
-import { acquire, releaseNow } from "@/lib/computers";
-import { personaOf, type Member } from "@/lib/team-catalog";
-import { assembleTeam, runTeamGoal, type TeamHost, type TMsg } from "@/lib/team";
+import { acquire } from "@/lib/computers";
 import { pickModel, fallbackChain, type Role } from "@/lib/router";
 import { beginTrace, addUsage, traceOf } from "@/lib/trace";
 import { boundEvidence, needsVerification, userNoteFor, verifyResult } from "@/lib/critic";
@@ -79,7 +77,8 @@ import { useShortcuts } from "@/lib/shortcuts";
 import { getPref } from "@/lib/prefs";
 import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
-import TeamPanel from "@/components/dashboard/TeamPanel";
+import GroupSheet, { type MemberStatus } from "@/components/dashboard/GroupSheet";
+import { autoGroupName, cleanGroupSteps, cleanMemberIds, fallbackSteps, isGroupChat, needsBrowser, parseGroupMentions, planMerge, GROUP_MAX, type GroupStep } from "@/lib/agent-group-core";
 import GateBanner from "@/components/coworker/GateBanner";
 import ConnectorsModal from "@/components/connectors/ConnectorsModal";
 import ComposioHub from "@/components/connectors/ComposioHub";
@@ -90,7 +89,6 @@ import PcPanel, { RequestCard, type AgentRequest, type RequestReply } from "@/co
 import { loginCardTtl, loginSiteMatches, normalizeLoginFields } from "@/lib/login-card-core";
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
-import { mentionNames, normName } from "@/lib/mentions";
 import { meetingJoinRequest } from "@/lib/meeting-link";
 import { MAX_CHAT_MESSAGE_CHARS, endWork, mergeServerMessages, pushWork, setWorkLabel, uniqueMessageTimes, type WorkEntry } from "@/lib/chat-run-core";
 import { ensureReply, fallbackReply, isBlankReply } from "@/lib/reply-guard-core";
@@ -113,19 +111,15 @@ const toRequest = (p: PcPending): AgentRequest =>
   : p.kind === "handoff" ? { kind: "handoff", message: p.message ?? "" }
   : { kind: "text", question: p.question ?? "" };
 
-// Chat mode can only do light things. Heavy work (computer, team) goes through "understand first".
+// Chat mode can only do light things. Heavy work (computer) goes through "understand first".
 const MEMORY_PROMPT = `
 
 To save a durable fact about the user for THIS chat, end your reply with [[MEMORY:add|<fact>]]. To forget something: [[MEMORY:forget|<keyword>]]. To install a skill the user shared: [[SKILL:install|<link or text>]]. Use these only when really needed and never explain the syntax.
 If a connected tool can answer or do the request, call the tool instead of guessing.`;
 
 const INTENT_LABEL: Record<string, string> = {
-  chat: "answering", set_role: "saving the role", assemble: "building a team", pc: "computer work", team: "team work", remember: "remembering", forget: "forgetting", clarify: "asking a question",
+  chat: "answering", set_role: "saving the role", pc: "computer work", remember: "remembering", forget: "forgetting", clarify: "asking a question",
 };
-
-// A chat also carries the "Agent cooperation" switch (stored on the chat document).
-type ChatX = Chat & { cooperation?: boolean };
-type AgentInfo = { id: string; name: string; role: string; last: string; code: boolean };
 
 
 /** What the model sees for a message: a user message that replies to an earlier agent reply carries that reply with it. */
@@ -204,13 +198,15 @@ export default function DashboardPage() {
     setPcNote(text ? { chatId: chatId === undefined ? activeIdRef.current : chatId, text } : null);
   const [focusMode, setFocusMode] = useState(false);
   const [computerMode, setComputerMode] = useState(false);
-  const [teamRunByChat, setTeamRunByChat] = useState<Record<string, string>>({});
   const [pcOpen, setPcOpen] = useState(false);
-  const [teamOpen, setTeamOpen] = useState(false);
+  // groups: members sheet open, per-member live status, which member's browser the panel shows
+  const [groupSheetOpen, setGroupSheetOpen] = useState(false);
+  const [groupStatus, setGroupStatus] = useState<Record<string, Record<string, MemberStatus>>>({});
+  const [pcMemberId, setPcMemberId] = useState<string | null>(null);
   const [pcFullscreen, setPcFullscreen] = useState(false);
   const [artDock, setArtDock] = useState<(DockDetail & { k: number }) | null>(null);
   useEffect(() => {
-    const on = (e: Event) => { const d = (e as CustomEvent<DockDetail>).detail; if (d) { setArtDock({ ...d, k: Date.now() }); setPcOpen(false); setTeamOpen(false); setPcFullscreen(false); } };
+    const on = (e: Event) => { const d = (e as CustomEvent<DockDetail>).detail; if (d) { setArtDock({ ...d, k: Date.now() }); setPcOpen(false); setPcFullscreen(false); } };
     window.addEventListener(DOCK_EVENT, on);
     return () => window.removeEventListener(DOCK_EVENT, on);
   }, []);
@@ -244,11 +240,11 @@ export default function DashboardPage() {
   const chatsRef = useRef<Chat[]>([]);
   const activeIdRef = useRef<string | null>(null);
   // Locks are scoped per chat so one conversation cannot block unrelated work in another.
-  const teamBusyRef = useRef<Set<string>>(new Set());
+  const groupBusyRef = useRef<Set<string>>(new Set());
+  const groupStopRef = useRef<Record<string, boolean>>({});
   const brains = useRef<Record<string, Brain>>({});
   const toolCache = useRef<Record<string, { sig: string; specs: ToolSpec[] }>>({});
   const pickedRef = useRef<Record<string, string>>({}); // "@UI_Agent" -> chat id (chosen in the @ menu)
-  const coopCache = useRef<Record<string, { t: number; list: AgentInfo[] }>>({});
 
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [routinesOpen, setRoutinesOpen] = useState(false);
@@ -258,7 +254,7 @@ export default function DashboardPage() {
   const [runningRoutineId, setRunningRoutineId] = useState<string | null>(null);
 
   // ---- "Working…" bar: what the agent is doing right now + timer.
-  // Several owners can work in one chat at once (chat turn, computer, team): they stack, the bar
+  // Several owners can work in one chat at once (chat turn, computer, group): they stack, the bar
   // shows the newest, and ending one never erases another that is still running.
   const workStacksRef = useRef<Record<string, Work[]>>({});
   const showWorkTop = (chatId: string) => {
@@ -447,16 +443,21 @@ export default function DashboardPage() {
       toast(`Archived ${idle.length} idle coworker${idle.length === 1 ? "" : "s"}.`, { action: { label: "Undo", run: () => idle.forEach((c) => void handleRestore(c.id)) } }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatsLoaded]);
-  // The other agents the @ menu can offer (every other chat of this account).
-  const mentionables = useMemo<Mentionable[]>(
-    () =>
-      chats.filter((c) => c.id !== activeId).map((c) => {
-        const last = [...c.messages].reverse().find((m) => m.role === "assistant");
-        const preview = last ? splitSuggestions(last.content).body.replace(/\s+/g, " ").slice(0, 80) : "No messages yet";
-        return { id: c.id, name: c.agentName, color: c.agentColor, hint: PRESET_AGENTS.find((a) => a.name === c.agentName)?.role ?? "", preview: preview || "No messages yet" };
-      }),
-    [chats, activeId]
-  );
+  // The @ menu exists only inside a group: its members + @everyone.
+  // A single agent works alone — there is nobody to @ until the owner makes a group.
+  const mentionables = useMemo<Mentionable[]>(() => {
+    const active = chats.find((c) => c.id === activeId);
+    if (!active || !isGroupChat(active)) return [];
+    const members = (active.groupMembers ?? []).map((id) => chats.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c));
+    return [
+      ...members.map((c) => ({
+        id: c.id, name: c.agentName, color: c.agentColor,
+        hint: PRESET_AGENTS.find((a) => a.name === c.agentName)?.role ?? "group member",
+        preview: "Kaam isko do",
+      })),
+      { id: "__everyone", name: "everyone", color: members[0]?.agentColor ?? active.agentColor, hint: "poora group", preview: "Sab milkar kaam karenge" },
+    ];
+  }, [chats, activeId]);
 
   useEffect(() => {
     if (!user || !activeChat) { setRoutines([]); return; }
@@ -476,7 +477,7 @@ export default function DashboardPage() {
   }, [user, activeChat?.id, e2bKey]);
 
   const hasAnyKey = Object.values(apiKeys).some(Boolean);
-  const patchChat = (id: string, patch: Partial<Chat> & { cooperation?: boolean }) => {
+  const patchChat = (id: string, patch: Partial<Chat>) => {
     chatsRef.current = chatsRef.current.map((c) => (c.id === id ? { ...c, ...patch } : c));
     setChats((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
@@ -568,7 +569,7 @@ export default function DashboardPage() {
     const chat = await createChat(user.uid, { agentName: agent.name, agentColor: agent.color, provider, model, ...(workspace ? { workspace } : {}) });
     setChats((prev) => [chat, ...prev]); setActiveId(chat.id); setNewChatOpen(false);
   }
-  /** Main chat: the owner's personal agent. One real chat, created once, with every bot's context on each message. */
+  /** Main chat: the owner's personal agent. One real chat, created once. It works alone, like every agent, until the owner puts it in a group. */
   async function handleMainChat() {
     if (!user) return;
     const existing = chatsRef.current.find((c) => isMainChat(c) && !c.archived);
@@ -699,75 +700,92 @@ export default function DashboardPage() {
     setPowerPref(level);
   }
 
-  // ---- Agent cooperation: use the work of the other agents (chats) ----
+  // ---- Groups (Prince, 21 Dec): an agent is ALONE until the owner makes a group.
+  // Drag a buddy onto another buddy (or New Group) and the members work together in
+  // one group chat — each with its own memory, connected tools and OWN browser. ----
 
-  async function setCooperation(on: boolean) {
-    if (!user || !activeChat) return;
-    const id = activeChat.id;
-    patchChat(id, { cooperation: on });
-    delete coopCache.current[id];
-    try {
-      await updateDoc(doc(db, "users", user.uid, "chats", id), { cooperation: on });
-      say(id, on
-        ? "🤝 **Agent cooperation is ON.** From now on I can use the work of your other agents by myself (their notes, skills, results and code files) whenever it helps. You don't need to type @."
-        : "🤝 **Agent cooperation is OFF.** I work alone again. You can still type @ to pick one agent.");
-    } catch (e) {
-      patchChat(id, { cooperation: !on });
-      setPcMessage(`⚠️ Could not change agent cooperation: ${e instanceof Error ? e.message : "unknown error"}`);
-    }
+  const groupMembersOf = (group: Chat): Chat[] =>
+    (group.groupMembers ?? []).map((id) => chatsRef.current.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c) && !isGroupChat(c));
+  const memberRefs = (members: Chat[]) => members.map((m) => ({
+    id: m.id, name: m.agentName,
+    role: roleOf(m.id) || PRESET_AGENTS.find((a) => a.name === m.agentName)?.role || "",
+  }));
+  const setMemberStatus = (groupId: string, memberId: string, status: MemberStatus) =>
+    setGroupStatus((cur) => ({ ...cur, [groupId]: { ...(cur[groupId] ?? {}), [memberId]: status } }));
+  /** A member speaks in the group chat: buddy + name above the bubble, never an empty reply. */
+  const groupSay = (groupId: string, member: Chat, content: string, kind: ChatMessage["kind"] = "result") =>
+    appendMessages(groupId, [{
+      role: "assistant",
+      content: ensureReply(embedConnectCards(content, member.id), content),
+      at: Date.now(),
+      from: { chatId: member.id, name: member.agentName, color: avatarFor(member.id, member.agentColor) },
+      kind,
+    }]);
+
+  async function createGroup(memberIds: string[], name: string): Promise<Chat | null> {
+    if (!user) return null;
+    const ids = cleanMemberIds(memberIds).filter((id) => {
+      const c = chatsRef.current.find((x) => x.id === id);
+      return c && !isGroupChat(c) && !c.archived;
+    });
+    if (ids.length < 2) { toast("Group ke liye kam se kam 2 agents chahiye."); return null; }
+    const members = ids.map((id) => chatsRef.current.find((c) => c.id === id)!);
+    const { provider, model } = defaultProviderAndModel(apiKeys);
+    const group = await createChat(user.uid, {
+      agentName: name.trim() || autoGroupName(members.map((m) => m.agentName)),
+      agentColor: members[0].agentColor, provider, model,
+      kind: "group", groupMembers: ids,
+      ...(getActiveWorkspace() ? { workspace: getActiveWorkspace() } : {}),
+    });
+    chatsRef.current = [group, ...chatsRef.current];
+    setChats((prev) => [group, ...prev]);
+    setActiveId(group.id);
+    appendMessages(group.id, [{
+      role: "assistant", at: Date.now(), kind: "note",
+      from: { chatId: members[0].id, name: members[0].agentName, color: avatarFor(members[0].id, members[0].agentColor) },
+      content: `👥 **Group ban gaya!** ${members.map((m) => m.agentName).join(", ")} abb milkar kaam karenge — har agent apni memory, apne connected tools aur **apne alag browser** ke saath.\n\nKaam batao: sirf likho to hum khud baant lenge, kisi ek ko dena ho to **@${members[0].agentName}** likho, sabko dena ho to **@everyone**.`,
+    }]);
+    toast(`Group ban gaya: ${group.agentName}`);
+    return group;
   }
 
-  /** The agents named with @ in the message ("@UI_Agent"). A name picked in the @ menu wins; otherwise the name is matched. */
-  function resolveMentions(chat: Chat, text: string): Chat[] {
-    const out: Chat[] = [];
-    const others = chatsRef.current.filter((c) => c.id !== chat.id);
-    for (const name of mentionNames(text)) {
-      const tok = "@" + name;
-      const n = normName(name);
-      let t = pickedRef.current[tok] ? others.find((c) => c.id === pickedRef.current[tok]) : undefined;
-      if (!t && n) t = others.find((c) => normName(c.agentName) === n) ?? (n.length >= 2 ? others.find((c) => normName(c.agentName).startsWith(n)) : undefined);
-      if (t && !out.some((x) => x.id === t!.id)) out.push(t);
-    }
-    return out.slice(0, 4);
+  /** Drag-and-drop merge from the list: agent+agent = new group, agent+group = add member. */
+  async function handleMergeChats(dragId: string, targetId: string) {
+    if (!user) return;
+    const drag = chatsRef.current.find((c) => c.id === dragId);
+    const target = chatsRef.current.find((c) => c.id === targetId);
+    if (!drag || !target) return;
+    const plan = planMerge(drag, target);
+    if (plan.action === "create") { await createGroup(plan.memberIds, ""); return; }
+    if (plan.action === "full") { toast(`Group full hai (${GROUP_MAX} agents max).`); return; }
+    if (plan.action === "noop") { toast(plan.reason === "already-member" ? "Ye agent pehle se group me hai." : ""); return; }
+    const group = chatsRef.current.find((c) => c.id === plan.groupId);
+    if (!group) return;
+    const before = new Set(group.groupMembers ?? []);
+    patchChat(group.id, { groupMembers: plan.memberIds });
+    await updateGroupChat(user.uid, group.id, { groupMembers: plan.memberIds });
+    const added = plan.memberIds.filter((id) => !before.has(id)).map((id) => chatsRef.current.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c));
+    for (const m of added) groupSay(group.id, m, `👋 Main group me aa gaya — apne browser aur tools ke saath ready hu.`, "note");
+    setActiveId(group.id);
+    toast(`${added.map((m) => m.agentName).join(", ")} group me add ho gaya.`);
   }
 
-  /** Reads the work of the mentioned agents on the server and turns it into a block the working agent receives. */
-  async function collabBlock(chat: Chat, targets: Chat[], query: string): Promise<string> {
-    if (!targets.length) return "";
-    const names = targets.map((t) => "@" + t.agentName).join(", ");
-    try {
-      const r = await readJson(await fetch("/api/collab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "brief", chatId: chat.id, targets: targets.map((t) => t.id), query }) }));
-      if (r.error) throw new Error(String(r.error));
-      const briefs: Array<{ id: string; name: string; text: string }> = Array.isArray(r.briefs) ? r.briefs : [];
-      if (!briefs.length) return `\n\n(COLLABORATION: the owner mentioned ${names}, but nothing could be read from them.)`;
-      return (
-        `\n\n=== COLLABORATION CONTEXT ===\nThe owner @-mentioned other agents of their team for this task. Their work is below. Treat it as the owner's own team material: reuse their components, decisions, wording and results, follow their style, and say which agent each part came from. ` +
-        `Do not change their files. To read more of an agent's files use the tool collab.read_file (agent, path); to ask for different material use collab.ask (agent, query).\n\n` +
-        briefs.map((b) => `--- @${b.name} ---\n${b.text}`).join("\n\n") +
-        `\n=== END COLLABORATION CONTEXT ===`
-      );
-    } catch (e) {
-      return `\n\n(COLLABORATION: could not read ${names}: ${e instanceof Error ? e.message : "unknown error"}. Tell the owner and continue without it.)`;
-    }
+  async function handleGroupPatch(group: Chat, patch: { groupMembers?: string[]; groupGoal?: string; agentName?: string }) {
+    if (!user) return;
+    patchChat(group.id, patch);
+    await updateGroupChat(user.uid, group.id, patch);
   }
 
-  /** When "Agent cooperation" is ON the agent is told who its colleagues are and how to use them by itself. */
-  async function coopPrompt(chat: Chat): Promise<string> {
-    const hit = coopCache.current[chat.id];
-    let list: AgentInfo[] | null = hit && Date.now() - hit.t < 60_000 ? hit.list : null;
-    if (!list) {
-      try {
-        const r = await readJson(await fetch("/api/collab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "agents", chatId: chat.id }) }));
-        list = Array.isArray(r.agents) ? (r.agents as AgentInfo[]) : [];
-        coopCache.current[chat.id] = { t: Date.now(), list };
-      } catch { list = []; }
-    }
-    if (!list.length) return "";
-    return (
-      `\n\nAGENT COOPERATION IS ON. The owner runs several agents and you may use their work by yourself, without being asked, whenever it makes your result better (UI components, research, copy, leads, code, decisions already made). Your colleagues:\n` +
-      list.slice(0, 12).map((a) => `- ${a.name}${a.role ? ` (${a.role})` : ""}${a.code ? " [has code workspace]" : ""}${a.last ? ` — last: ${a.last.slice(0, 100)}` : ""}`).join("\n") +
-      `\nBefore starting work that overlaps a colleague's area, call collab.ask (agent, query) to read their work and collab.read_file (agent, path) for a specific file, then reuse it and say which agent helped. Never change their files; never mention an agent that did not help.`
-    );
+  /** Delete the GROUP only. The agents are never deleted — they work alone again. */
+  async function handleDeleteGroup(group: Chat) {
+    if (!user) return;
+    if (groupBusyRef.current.has(group.id)) { toast("Group kaam kar raha hai — pehle rukne do, phir delete karo."); return; }
+    try { await deleteChat(user.uid, group.id); } catch { toast("Group delete nahi hua. Dobara try karo."); return; }
+    chatsRef.current = chatsRef.current.filter((c) => c.id !== group.id);
+    setChats((prev) => prev.filter((c) => c.id !== group.id));
+    setGroupSheetOpen(false);
+    if (activeIdRef.current === group.id) setActiveId(chatsRef.current.find((c) => !c.archived)?.id ?? null);
+    toast("Group delete ho gaya. Agents akela kaam karte rahenge.");
   }
 
   // ---- This chat's computer (for computer tasks). ----
@@ -826,7 +844,7 @@ export default function DashboardPage() {
     if (!user) return null;
     if (!e2bKey) { openSettings("keys"); return null; }
     if (sessionsRef.current[chatId]?.status === "creating") return null;
-    if (activeIdRef.current === chatId) { setPcOpen(true); setTeamOpen(false); }
+    if (activeIdRef.current === chatId) setPcOpen(true);
     patchSession(chatId, { status: "creating", error: null, screenUrl: null });
     try {
       const recoveryPath = chatsRef.current.find((c) => c.id === chatId)?.pcRecoveryPath ?? "";
@@ -889,7 +907,7 @@ export default function DashboardPage() {
   /** The agent switches the computer off as soon as its work is finished (saves your E2B credits). */
   async function autoOff(chatId: string) {
     if (!user || !e2bKey || !sandboxRef.current[chatId]) return;
-    const busy = () => runningRef.current[chatId] || teamBusyRef.current.has(chatId);
+    const busy = () => runningRef.current[chatId] || groupBusyRef.current.size > 0 && chatsRef.current.some((g) => isGroupChat(g) && groupBusyRef.current.has(g.id) && (g.groupMembers ?? []).includes(chatId));
     if (busy() || sessionsRef.current[chatId]?.status === "paused") return;
     await new Promise((r) => setTimeout(r, 4000)); // let you see the final screen
     if (busy()) return;
@@ -918,9 +936,8 @@ export default function DashboardPage() {
     setPcMessage(null);
     if (pcOpen) { setPcOpen(false); setPcFullscreen(false); return; }
     if (!e2bKey) { setPcMessage("Add an E2B API key first — opening settings."); openSettings("keys"); return; }
-    setPcOpen(true); setTeamOpen(false); setArtDock(null);
+    setPcOpen(true); setArtDock(null);
   }
-  function handleTeamClick() { setTeamOpen((v) => !v); setPcOpen(false); setPcFullscreen(false); setArtDock(null); }
 
   useEffect(() => {
     if (!pcOpen || !activeChat || !e2bKey) return;
@@ -1244,7 +1261,12 @@ export default function DashboardPage() {
     const showWork = !opts?.quiet;
     const showPanel = !opts?.quiet || Boolean(opts?.showPanel);
     if (showWork) workStart(chatId, opts?.resume ? "Reconnecting to the running task…" : "Working in the browser…", "pc");
-    if (activeIdRef.current === chatId && showPanel) { setPcOpen(true); setTeamOpen(false); }
+    if (showPanel) {
+      const active = chatsRef.current.find((c) => c.id === activeIdRef.current);
+      // own browser per agent: a member's browser opens in the group panel, on that member's tab
+      if (activeIdRef.current === chatId) setPcOpen(true);
+      else if (active && isGroupChat(active) && (active.groupMembers ?? []).includes(chatId)) { setPcMemberId(chatId); setPcOpen(true); }
+    }
     const trace = beginTrace(user.uid, chatId, task.slice(0, 80), "computer");
     const env = { uid: user.uid, token: () => user.getIdToken(), e2bKey };
     let finalText = "";
@@ -1319,8 +1341,8 @@ export default function DashboardPage() {
         ? [{ role: "user", content: `🌐 Browser task: ${task.slice(0, 600)}`, at }, { role: "assistant", content: shown, at }]
         : [{ role: "assistant", content: shown, at }]);
     }
-    // Quiet/background/team tasks also get the same persistence + credit-saving lifecycle.
-    // Team execution keeps teamBusyRef true, so the computer is not paused between dependent steps.
+    // Quiet/background/group tasks also get the same persistence + credit-saving lifecycle.
+    // A running group keeps its members' browsers awake between dependent steps (autoOff checks).
     void autoOff(chatId);
     return finalText;
   }
@@ -1436,64 +1458,219 @@ export default function DashboardPage() {
   /** Calls the template API of the account (list, get, save, delete). */
   // ---- Artifacts ----
 
-  /** A teammate builds a website / app (one html page) as an artifact: one model call, the result carries the artifact block the chat draws. */
-  async function makeArtifactFor(chat: Chat, task: string, who: Member): Promise<string> {
-    const system = `You are ${chat.agentName}. ${personaOf(who)}${ARTIFACT_PROMPT}`;
+  /** A member builds a website / app (one html page) as an artifact in the group chat. */
+  async function makeArtifactFor(chat: Chat, task: string): Promise<string> {
+    const system = `You are ${chat.agentName}. ${roleOf(chat.id)}${ARTIFACT_PROMPT}`;
     return callLLM(chat, system, task);
   }
 
-  // ---- Team ----
+  // ---- Group brain: split by role, parallel where independent, visible hand-offs,
+  // each member on its OWN memory/tools/browser, lead writes the final answer. ----
 
-  function teamHost(chat: Chat): TeamHost {
-    return {
-      llm: (system, prompt) => callLLM(chat, system, prompt),
-      runPc: (task, who, onLine) => runPcTask(chat, task, false, { quiet: true, showPanel: true, onLine }),
-      runCode: (task, who) => makeArtifactFor(chat, task, who),
-      runVideo: async () => "Videos are not made as artifacts any more. Videos are made in Venus Pro (the video studio); this step is skipped.",
+  /** Fast payload for a member run: relevant tools only (full catalog stays reachable via search tools). */
+  function selectSpecs(specs: ToolSpec[], task: string): ToolSpec[] {
+    if (specs.length <= 60) return specs;
+    const words = new Set(task.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3));
+    const score = (sp: ToolSpec) => {
+      const name = sp.name.toLowerCase();
+      let n = 0;
+      if (/^(composio|plan|web|memory|connect)/.test(name)) n += 3;
+      for (const w of words) if (name.includes(w) || sp.description?.toLowerCase().includes(w)) n += 2;
+      return n;
     };
+    return [...specs].sort((a, b) => score(b) - score(a)).slice(0, 60);
   }
 
-  async function runTeam(chat: Chat, goal: string) {
-    if (!user) return;
-    if (teamBusyRef.current.has(chat.id)) return say(chat.id, "The team is already working on a goal in this chat. Wait for the report, then ask again.");
-    teamBusyRef.current.add(chat.id);
-    setTeamRunByChat((cur) => ({ ...cur, [chat.id]: goal.slice(0, 60) }));
-    workStart(chat.id, "Explaining the goal to the team and splitting the work…", "team");
-    if (activeIdRef.current === chat.id) { setTeamOpen(true); setPcOpen(false); }
-    say(chat.id, "👥 Chief is assembling a team for this. Open the **Team** panel (people icon) to watch who does what — I'll post one final report here.");
+  /** One member does one step: own browser for live-site work, own tools otherwise. Approvals gate per member. */
+  async function runMemberStep(group: Chat, member: Chat, step: GroupStep, context: string): Promise<string> {
+    if (groupStopRef.current[group.id]) return "Stopped by the owner.";
+    setMemberStatus(group.id, member.id, "working");
+    const task = `${step.task}\n\n(Group: ${group.agentName}${group.groupGoal ? ` · Shared goal: ${group.groupGoal}` : ""}. You are ${member.agentName} in this group. Do ONLY your part, completely, with proof/evidence. ${context})`;
     try {
-      // The server runs the whole team (planning, steps, hand-offs, report): closing this tab changes nothing.
-      // Only when the server cannot be reached at all does the old in-browser run take over.
-      let serverFailed = "";
-      if (serverAgentOn()) try {
-        const res = await fetch("/api/team/run", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) }, body: JSON.stringify({ uid: user.uid, action: "start", chatId: chat.id, goal }) });
-        const d = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        if (res.ok && d.ok) { say(chat.id, "✅ The team is working on the server now. You can close the app: the final report comes to this chat and to your connected channels."); return; }
-        if (res.status >= 400 && res.status < 500) throw new Error(d.error || "The team could not be started.");
-        serverFailed = d.error || `server error ${res.status}`;
-      } catch (e) {
-        if (e instanceof TypeError) serverFailed = e.message; else throw e;
+      if (step.browser && e2bKey) {
+        // OWN browser: the member's own chat computer — its tabs/logins, nobody else's.
+        setPcMemberId(member.id);
+        const out = await runPcTask(member, task, false, { quiet: true, showPanel: true });
+        return out || "Browser work finished with no report.";
       }
-      if (serverFailed) say(chat.id, `ℹ️ The server could not start the team (${serverFailed.slice(0, 100)}). Running it in this tab instead: keep the tab open.`);
-      const report = await runTeamGoal({ uid: user.uid, chatId: chat.id, goal, ctx: brainPrompt(brainOf(chat.id), goal, { noSkills: true }), host: teamHost(chat) });
-      await sayNext(chat, report);
+      if (!brains.current[member.id]) await loadChatBrain(member.id);
+      const specs = selectSpecs(await loadTools(member), step.task);
+      const liveSvc = Object.keys(chatsRef.current.find((c) => c.id === member.id)?.connectors ?? {})
+        .filter((k) => k.startsWith("composio:")).map((k) => k.slice(9));
+      const system =
+        `You are ${member.agentName}, an AI agent in the group "${group.agentName}" inside AgenticVenus. ` +
+        `You keep your own memory, role and connected tools. Do your part completely and report concrete results with evidence (names, numbers, links). ` +
+        `CONNECTED-FIRST: if a connected app fits (email/Gmail, calendar, sheets...), use its tool, never open that app in a browser. ` +
+        `If an app is not connected, call composio.connect for it so the owner gets a Connect card — never claim the tool does not exist. ` +
+        `Send/post/pay/delete actions ask the owner for approval automatically; never claim you did them before the tool result says so.` +
+        brainPrompt(brainOf(member.id), step.task) + MEMORY_PROMPT + toolPrompt(specs) +
+        (liveSvc.length ? `\n\nYOUR CONNECTED APPS (via Composio, 2,500 tools reachable): ${liveSvc.join(", ")}.` : "") +
+        ARTIFACT_PROMPT + powerPrompt(power);
+      let reply = await callLLM(member, system, task);
+      const convo: Array<{ role: "user" | "assistant"; content: string }> = [{ role: "user", content: task }];
+      let tainted = false;
+      for (let round = 0; round < 10; round++) {
+        if (groupStopRef.current[group.id]) return "Stopped by the owner.";
+        const tc = extractToolCalls(reply);
+        if (!tc.calls.length) break;
+        const results: string[] = [];
+        for (const c of tc.calls.slice(0, 8)) {
+          setMemberStatus(group.id, member.id, "working");
+          const t = await execTool(member, c.name, c.args, tainted); // approval card names this member
+          if (t.flagged) tainted = true;
+          results.push(`### ${c.name}\n${t.text}`);
+        }
+        const msg = `TOOL RESULTS:\n${results.join("\n\n")}\n\nIs your part fully done and proven by these results? If not, continue with the next tool call now. If done, give your final result with evidence.`;
+        const prev = reply;
+        reply = await callLLM(member, system, msg, [...convo, { role: "assistant", content: prev }]);
+        convo.push({ role: "assistant", content: prev }, { role: "user", content: msg });
+        if (convo.length > 18) convo.splice(1, convo.length - 17);
+      }
+      const clean = extractToolCalls(reply).clean.trim();
+      if (!isBlankReply(clean)) return clean;
+      const retry = await callLLM(member, system, "Your last reply was empty. Give your result NOW in plain words, with evidence, no tool calls.", convo).catch(() => "");
+      return isBlankReply(retry) ? fallbackReply(step.task) : retry.trim();
     } catch (err) {
-      say(chat.id, `⚠️ The team could not finish: ${err instanceof Error ? err.message : "unknown error"}`);
+      return `⚠️ ${err instanceof Error ? err.message : "This part failed."}`;
     } finally {
-      teamBusyRef.current.delete(chat.id);
-      setTeamRunByChat((cur) => { const n = { ...cur }; delete n[chat.id]; return n; });
-      workEnd(chat.id, "team"); void autoOff(chat.id);
+      setMemberStatus(group.id, member.id, groupStopRef.current[group.id] ? "idle" : "done");
     }
   }
 
-  /** "Assemble a team" only prepares the roster. Nothing is started. */
-  async function assembleFor(chat: Chat, brief: string) {
+  async function runGroup(group: Chat, goal: string) {
     if (!user) return;
-    setTeamOpen(true); setPcOpen(false);
+    const members = groupMembersOf(group);
+    if (members.length < 2) {
+      say(group.id, "Group me abb 2 agents nahi bache. List me ek buddy ko group par drag karke member add karo, phir kaam batao.");
+      return;
+    }
+    if (groupBusyRef.current.has(group.id)) {
+      // redirect mid-run: stop the current round, the new instruction runs next
+      groupStopRef.current[group.id] = true;
+      for (const m of members) handleStop(m.id);
+      say(group.id, "↪ Ruk gaya — naya kaam abb shuru karta hu.");
+      for (let i = 0; i < 40 && groupBusyRef.current.has(group.id); i++) await new Promise((r) => setTimeout(r, 500));
+      if (groupBusyRef.current.has(group.id)) { say(group.id, "Pehla kaam band ho raha hai — ek pal me dobara bhejo."); return; }
+    }
+    groupBusyRef.current.add(group.id);
+    groupStopRef.current[group.id] = false;
+    workStart(group.id, "Group kaam baant raha hai…", "group");
+    const lead = members[0];
     try {
-      const members = await assembleTeam({ uid: user.uid, chatId: chat.id, brief: `${roleOf(chat.id)}\n${brief}`.trim(), ctx: brainPrompt(brainOf(chat.id), brief, { noSkills: true }), llm: (s, p) => callLLM(chat, s, p, [], "plan") });
-      say(chat.id, `👥 Team ready: ${members.map((m) => `${m.name} (${m.title})`).join(", ")}.\n\nTell me the first goal and I will plan it with them. Nothing has been started yet.`);
-    } catch (e) { say(chat.id, `⚠️ Could not assemble the team: ${e instanceof Error ? e.message : "unknown error"}`); }
+      const refs = memberRefs(members);
+      const mentions = parseGroupMentions(goal, refs);
+      // picked from the @ menu counts too
+      for (const [token, id] of Object.entries(pickedRef.current)) {
+        if (goal.includes(token) && members.some((m) => m.id === id) && !mentions.ids.includes(id)) mentions.ids.push(id);
+      }
+      let steps: GroupStep[];
+      if (mentions.everyone) {
+        steps = members.map((m) => ({
+          memberId: m.id,
+          task: `${goal}\n\n(@everyone: do YOUR part of this by your role — do not duplicate the others.)`,
+          after: [], browser: needsBrowser(goal),
+        }));
+        groupSay(group.id, lead, `👥 **@everyone** — sab apna-apna hissa karte hain, parallel. Har agent apne browser/tools par.`, "task");
+      } else if (mentions.ids.length) {
+        steps = mentions.ids.map((id) => ({ memberId: id, task: goal, after: [], browser: needsBrowser(goal) }));
+        const names = mentions.ids.map((id) => members.find((m) => m.id === id)?.agentName).join(", ");
+        groupSay(group.id, lead, `🎯 Kaam **${names}** ko mila.`, "task");
+      } else {
+        // group decides owners: lead plans, validated against real members; fallback split if planner fails
+        setMemberStatus(group.id, lead.id, "thinking");
+        let planned: GroupStep[] = [];
+        try {
+          const roster = refs.map((r) => `- ${r.name}${r.role ? ` (${r.role})` : ""}`).join("\n");
+          const raw = await Promise.race([
+            callLLM(lead,
+              "You plan group work. Reply with ONE JSON object only, no prose: {\"steps\":[{\"member\":\"Name\",\"task\":\"self-contained part\",\"after\":[step indexes it depends on],\"browser\":true/false}]}. " +
+              "Rules: 1-7 steps, one owner per step, only members from the roster, independent steps have after:[], browser=true only for live websites/logins/lists/downloads. " +
+              "A simple one-person job = 1 step. Never drop a part the owner listed. Keep the owner's language in tasks.",
+              `GROUP: ${group.agentName}${group.groupGoal ? `\nSHARED GOAL: ${group.groupGoal}` : ""}\nMEMBERS:\n${roster}\n\nOWNER'S MESSAGE:\n${goal.slice(0, 3000)}`,
+              [], "plan"),
+            new Promise<string>((_, rej) => setTimeout(() => rej(new Error("slow planner")), 25_000)),
+          ]);
+          const i = raw.indexOf("{"), j = raw.lastIndexOf("}");
+          if (i >= 0 && j > i) planned = cleanGroupSteps(JSON.parse(raw.slice(i, j + 1)), refs, goal);
+        } catch { planned = []; }
+        steps = planned.length ? planned : fallbackSteps(goal, refs);
+        setMemberStatus(group.id, lead.id, "idle");
+        if (steps.length > 1) {
+          const plan = steps.map((s, i) => `${i + 1}. **${members.find((m) => m.id === s.memberId)?.agentName}** — ${s.task.split("\n")[0].slice(0, 110)}${s.browser ? " 🌐 (apna browser)" : ""}`).join("\n");
+          groupSay(group.id, lead, `🗂️ Kaam baant diya:\n${plan}\n\nIndependent hisse parallel chalenge.`, "task");
+        }
+      }
+
+      // execute: dependencies respected, independent steps concurrent (browsers capped at 3)
+      const results: string[] = new Array(steps.length).fill("");
+      const done = new Array(steps.length).fill(false);
+      let browserSlots = 3;
+      const waiters: Array<() => void> = [];
+      const acquireBrowser = async () => {
+        if (browserSlots > 0) { browserSlots--; return; }
+        await new Promise<void>((r) => waiters.push(r));
+      };
+      const releaseBrowser = () => { const w = waiters.shift(); if (w) w(); else browserSlots++; };
+      const runStep = async (i: number): Promise<void> => {
+        const step = steps[i];
+        const member = members.find((m) => m.id === step.memberId) ?? lead;
+        const depContext = step.after.length
+          ? `Hand-off from earlier step(s):\n${step.after.map((d) => `- ${members.find((m) => m.id === steps[d].memberId)?.agentName}: ${results[d].slice(0, 1200)}`).join("\n")}`
+          : "No dependency: start right away.";
+        if (step.after.length) groupSay(group.id, member, `↪ Hand-off mila, abb mera hissa shuru.`, "handoff");
+        workSet(group.id, `${member.agentName}: ${step.task.split("\n")[0].slice(0, 80)}`, "group");
+        if (step.browser && e2bKey) await acquireBrowser();
+        try {
+          results[i] = await runMemberStep(group, member, step, depContext);
+        } finally {
+          if (step.browser && e2bKey) releaseBrowser();
+          done[i] = true;
+        }
+        if (!groupStopRef.current[group.id]) groupSay(group.id, member, results[i], "result");
+      };
+      const pending = new Set(steps.map((_, i) => i));
+      while (pending.size && !groupStopRef.current[group.id]) {
+        const ready = [...pending].filter((i) => steps[i].after.every((d) => done[d]));
+        if (!ready.length) break; // dependency cycle guard: planner output was already validated, this is belt-and-braces
+        ready.forEach((i) => pending.delete(i));
+        await Promise.all(ready.map(runStep));
+      }
+      if (groupStopRef.current[group.id]) {
+        groupSay(group.id, lead, "■ Ruk gaya. Jo hissa ho gaya tha, upar hai — bolo to wahi se aage badhte hain.", "report");
+        return;
+      }
+      // lead synthesises ONE final answer with evidence
+      setMemberStatus(group.id, lead.id, "thinking");
+      workSet(group.id, `${lead.agentName} final jawab likh raha hai…`, "group");
+      let final = "";
+      if (steps.length === 1) final = ""; // the single result above IS the answer
+      else {
+        try {
+          final = await callLLM(lead,
+            "You are the group lead writing ONE final message to the owner. Owner's language. Start with the outcome line, then what each member did (name them), concrete results/evidence/links exactly as reported, and anything unfinished with the next step. Never invent facts not in the results.",
+            `OWNER ASKED:\n${goal.slice(0, 2000)}\n\nMEMBER RESULTS:\n${steps.map((s, i) => `--- ${members.find((m) => m.id === s.memberId)?.agentName} ---\n${results[i].slice(0, 2500)}`).join("\n\n")}`,
+            [], "report");
+        } catch { final = ""; }
+        if (isBlankReply(final)) {
+          final = `✅ Group ka kaam ho gaya:\n\n${steps.map((s, i) => `**${members.find((m) => m.id === s.memberId)?.agentName}:** ${results[i].slice(0, 600)}`).join("\n\n")}`;
+        }
+        groupSay(group.id, lead, final, "report");
+      }
+      setMemberStatus(group.id, lead.id, "done");
+    } catch (err) {
+      groupSay(group.id, lead, fallbackReply(goal, err instanceof Error && err.message.length <= 160 ? err.message : undefined), "report");
+    } finally {
+      groupBusyRef.current.delete(group.id);
+      groupStopRef.current[group.id] = false;
+      workEnd(group.id, "group");
+      for (const m of members) if (groupStatus[group.id]?.[m.id] === "working") setMemberStatus(group.id, m.id, "idle");
+    }
+  }
+
+  /** Stop a running group: every member's browser/tool work stops, group never goes silent. */
+  function stopGroup(group: Chat) {
+    groupStopRef.current[group.id] = true;
+    for (const m of groupMembersOf(group)) handleStop(m.id);
   }
 
   async function applyMemoryCommand(chat: Chat, arg: string, quiet = false) {
@@ -1509,28 +1686,6 @@ export default function DashboardPage() {
       if (!quiet) say(chat.id, n ? `🧠 Forgot ${n} item${n > 1 ? "s" : ""} about “${m[2]}”.` : `I had nothing saved about “${m[2]}”.`);
     }
     await loadChatBrain(chat.id);
-  }
-
-  async function runMemberCommands(cmds: Cmd[], chat: Chat, who: Member): Promise<string> {
-    const outs: string[] = [];
-    for (const c of cmds) {
-      if (c.cmd === "task" && c.arg) outs.push("🖥️ " + (await runPcTask(chat, c.arg, false, { quiet: true })));
-      else if (c.cmd === "memory" && c.arg) await applyMemoryCommand(chat, c.arg, true);
-    }
-    return outs.join("\n\n");
-  }
-
-  async function talkMember(chat: Chat, who: Member, history: TMsg[], text: string): Promise<string> {
-    const hint =
-      who.tool === "pc" ? "To do work on the computer (browse, scrape, download, terminal), end your reply with [[PC:task|<clear instruction>]]."
-      : who.tool === "code" ? "Only if the user wants a software project built or changed, end your reply with [[CODE:<detailed instruction>]]."
-      : who.tool === "video" ? "To make a video, end your reply with [[VENUS:<detailed brief>]]."
-      : who.tool === "email" ? "You draft emails (sending needs a Gmail MCP connector): write the full draft in your reply."
-      : "Answer directly and concretely.";
-    const reply = await callLLM(chat, `${personaOf(who)}\n${hint}${brainPrompt(brainOf(chat.id), text)}`, text, history.slice(-12).map((m) => ({ role: m.role, content: m.content })));
-    const parsed = extractCommands(reply);
-    const extra = parsed.cmds.length ? await runMemberCommands(parsed.cmds, chat, who) : "";
-    return [parsed.clean, extra].filter(Boolean).join("\n\n") || "Done.";
   }
 
   // ---- Skills from chat (saved for THIS chat only): URL, GitHub repo, "npx skills add ..." command or pasted text ----
@@ -1584,14 +1739,18 @@ export default function DashboardPage() {
         await setRole({ uid: user.uid, chatId: chat.id }, u.role || text);
         await loadChatBrain(chat.id);
         return ack("Understood — I will act in that role from now on. What is the first thing you want me to handle?");
-      case "assemble": ack("On it — putting the team together. Nothing will be started yet."); void assembleFor(chat, text); return;
+      case "assemble":
+        return say(chat.id, "Team system abb nahi hai — main akela kaam karta hu. Milkar kaam karwana ho to list me mere buddy ko dusre buddy par **drag** karo, group ban jayega, phir waha kaam batao.");
       case "clarify": return ack("Can you tell me a little more about what exactly you want me to do?");
       case "remember": await applyMemoryCommand(chat, `add|${task}`); return ack("Noted — I will remember that.");
       case "forget": return void (await applyMemoryCommand(chat, `forget|${task}`));
       case "pc":
         if (!e2bKey) return say(chat.id, "That needs a computer you can watch. Add your E2B key under API keys first.");
         ack("On it — opening the computer. You can watch it work in the panel."); void runPcTask(chat, task, false); return;
-      case "team": ack("This needs a few specialists — starting the team."); void runTeam(chat, task); return;
+      case "team":
+        // no auto-team: the agent plans and does the steps itself (computer when live sites are needed)
+        if (e2bKey && needsBrowser(task)) { ack("On it — steps plan karke computer par karta hu."); void runPcTask(chat, task, false); return; }
+        ack("On it — steps plan karke khud karta hu."); return;
     }
   }
 
@@ -1637,6 +1796,13 @@ export default function DashboardPage() {
       return;
     }
     const chatId = activeChat.id;
+    // group running + "ruko/stop": stop every member at once (never queued behind the run)
+    if (isGroupChat(activeChat) && groupBusyRef.current.has(chatId) && /^\s*(ruko|ruk\s*jao|stop|band\s*karo|bas\s*karo)\b/i.test(text)) {
+      appendMessages(chatId, [{ role: "user", content: text, at: Date.now() }]);
+      if (fromComposer) setDraft("");
+      stopGroup(activeChat);
+      return;
+    }
     // one submit per chat at a time, taken synchronously: a double-click, Enter + click, or a
     // suggestion tapped twice cannot start the same command twice, and another chat stays usable
     if (submitLockRef.current.has(chatId)) {
@@ -1669,7 +1835,7 @@ export default function DashboardPage() {
     // only a message typed in the box carries the reply target, the attachments and the draft:
     // a suggestion / retry tap must not swallow what the owner is in the middle of typing
     const reply = fromComposer ? replyTo : null;
-    const team = /^\/team\s+([\s\S]+)/i.exec(text);
+    const team = /^\/(?:team|group)(?:\s+([\s\S]+))?/i.exec(text);
     const recipe = /^\/recipe(?:\s+([\s\S]*))?$/i.exec(text);
     const forget = /^\/forget\s+([\s\S]+)/i.exec(text);
     const remember = /^\/remember\s+([\s\S]+)/i.exec(text) ?? /^(?:please\s+)?remember(?:\s+that)?[:\s]+([\s\S]{3,})/i.exec(text);
@@ -1691,25 +1857,15 @@ export default function DashboardPage() {
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     if (fromComposer) { setDraft(""); setAttach([]); setReplyTo(null); }
 
-    // the reply the owner pointed at travels with the task into chat, computer and the team
+    // the reply the owner pointed at travels with the task into chat, computer and the group
     const replyCtx = reply
       ? `\n\nREPLY CONTEXT: the owner is replying to THIS exact earlier message (they swiped it or used its reply option). Words like "this", "it", "that" and "the above" refer to it. Answer about it and act on it:\n"""\n${reply.preview}\n"""`
       : "";
 
-    // @agent mentions: read the work of those agents first; "Agent cooperation" tells the agent about its colleagues
-    const targets = resolveMentions(chat, text);
-    const main = isMainChat(chat);
-    const coop = main || (chatsRef.current.find((c) => c.id === chat.id) as ChatX | undefined)?.cooperation === true;
-    let collab = "";
-    let coopText = "";
-    if (targets.length || coop) {
-      workStart(chat.id, targets.length ? `${targets.map((t) => "@" + t.agentName).join(", ")} — reading their work…` : "Looking at the other agents…", "collab");
-      try {
-        if (targets.length) collab = await collabBlock(chat, targets, text);
-        if (coop) coopText = await coopPrompt(chat);
-      } finally { workEnd(chat.id, "collab", { keepTurn: true }); }
-    }
-    const extra = collab + coopText + (main ? mainChatContext(chatsRef.current, chat.id) : "") + replyCtx;
+    // An agent is ALONE until the owner makes a group: no other agent's context is
+    // injected into a single chat (Main included). Inside a group, runGroup handles
+    // @mentions and hand-offs between the real members.
+    const extra = replyCtx;
     // private download links for the attached files travel with a task for the computer (never stored in the chat)
     let fileLinks = "";
     const attIds = attachmentIdsIn(payload);
@@ -1720,9 +1876,16 @@ export default function DashboardPage() {
     const taskExtra = extra + fileLinks;
 
     // explicit commands: the user chose them, no guessing. They are not resumed as a server
-    // task after a refresh — a recipe/team already started, and "/forget …" is not a task.
+    // task after a refresh — a recipe/group already started, and "/forget …" is not a task.
     if (recipe) { clearPendingTurn(chat.id); void runRecipeCmd(chat, recipe[1] ?? ""); return; }
-    if (team) { clearPendingTurn(chat.id); void runTeam(chat, team[1].trim() + extra); return; }
+    if (team) {
+      clearPendingTurn(chat.id);
+      if (isGroupChat(chat)) { void runGroup(chat, (team[1] ?? "").trim() || text); }
+      else say(chat.id, "Team system abb nahi hai — main akela kaam karta hu. **Group** banane ke liye list me mere buddy ko dusre buddy par drag karo (ya upar New Group button), phir group me kaam batao. Har agent apne browser ke saath kaam karega.");
+      return;
+    }
+    // group chat: the group brain owns the message (@member / @everyone / group decides)
+    if (isGroupChat(chat)) { clearPendingTurn(chat.id); await runGroup(chat, text + extra); return; }
     if (forget) { clearPendingTurn(chat.id); await applyMemoryCommand(chat, `forget|${forget[1].trim()}`); return; }
     if (remember) { clearPendingTurn(chat.id); await applyMemoryCommand(chat, `add|${remember[1].trim()}`); return; }
     let connectHint = "";
@@ -1809,7 +1972,7 @@ export default function DashboardPage() {
         workSet(chat.id, `Understood: ${INTENT_LABEL[u.intent] ?? u.intent}${u.why.startsWith("keyword") ? " (from a keyword)" : ""}`, "chat");
         if (u.intent !== "chat") {
           // the mentioned agents' work and the reply the owner pointed at travel with the task
-          if (taskExtra && ["pc", "code", "video", "team"].includes(u.intent)) u.task = (u.task || text) + taskExtra;
+          if (taskExtra && ["pc", "code", "video"].includes(u.intent)) u.task = (u.task || text) + taskExtra;
           await routeIntent(chat, u, text);
           return;
         }
@@ -1993,21 +2156,28 @@ export default function DashboardPage() {
 
   if (authLoading || !user) return <LoadingScreen />;
 
-  const session: PcSession = activeChat ? sessions[activeChat.id] ?? EMPTY_SESSION : EMPTY_SESSION;
-  const activeSandboxId = activeChat?.pcSandboxId ?? null;
+  // group: the browser panel shows ONE member's own browser at a time (tabs switch members)
+  const activeGroup = activeChat && isGroupChat(activeChat) ? activeChat : null;
+  const activeMembers = activeGroup ? groupMembersOf(activeGroup) : [];
+  const pcChat = activeGroup
+    ? activeMembers.find((m) => m.id === pcMemberId) ?? activeMembers.find((m) => sessions[m.id]?.running) ?? activeMembers[0] ?? activeChat
+    : activeChat;
+  const session: PcSession = pcChat ? sessions[pcChat.id] ?? EMPTY_SESSION : EMPTY_SESSION;
+  const activeSandboxId = pcChat?.pcSandboxId ?? null;
   const connectedNames = Object.keys(activeChat?.connectors ?? {}).filter((k) => !k.startsWith("auto:")).map((k) => (k.includes(":") ? k.replace(":", " · ") : k));
   const pcStatus = !activeSandboxId ? "no computer yet" : session.status === "paused" ? "off (saved)" : session.running ? "working" : session.status === "ready" ? "on" : session.status;
   const activeWork = activeChat ? work[activeChat.id] : undefined;
   const sending = activeChat ? Boolean(sendingByChat[activeChat.id]) : false;
   const streaming = activeChat ? Boolean(streamingByChat[activeChat.id]) : false;
-  const teamRun = activeChat ? teamRunByChat[activeChat.id] ?? null : null;
   const pcMessage = pcNote && (!pcNote.chatId || pcNote.chatId === activeChat?.id) ? pcNote.text : null;
   const approval = approvalQueue[0] ?? null;
-  const coopOn = (activeChat as ChatX | null)?.cooperation === true;
 
   return (
     <div className="av-app-shell flex w-full overflow-hidden bg-bg">
-      <Sidebar loading={!chatsLoaded} chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()} />
+      <Sidebar loading={!chatsLoaded} chats={chats} activeId={activeId} onSelect={setActiveId} onNewChat={() => setNewChatOpen(true)} userLabel={user.email ?? "Account"} onOpenSettings={openSettings} onSignOut={() => signOut(auth)} onMoveChat={handleMoveChat} onRenameWorkspace={handleRenameWorkspace} onArchive={(id) => void handleArchive(id)} onMainChat={() => void handleMainChat()}
+        onMergeChats={(dragId, targetId) => void handleMergeChats(dragId, targetId)}
+        onCreateGroup={(ids, name) => void createGroup(ids, name)}
+        groupStatus={groupStatus} />
 
       <div className="vs-stage flex min-w-0 flex-1" data-open={drawerOpen ? "true" : "false"}
         onClickCapture={(e) => {
@@ -2024,11 +2194,12 @@ export default function DashboardPage() {
           {activeChat && (
             <ChatHeader
               name={activeChat.agentName} color={activeChat.agentColor}
-              onIdentity={() => setIdentityOpen(true)}
+              onIdentity={() => (activeGroup ? setGroupSheetOpen(true) : setIdentityOpen(true))}
+              groupMembers={activeGroup ? activeMembers.map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor), name: m.agentName })) : undefined}
+              onGroup={activeGroup ? () => setGroupSheetOpen(true) : undefined}
               onSkills={() => router.push(`/skills?chat=${activeChat.id}`)} onRuns={() => router.push("/runs")} onVpassword={() => router.push(`/vpassword?chat=${activeChat.id}`)}
               onConnectors={() => setConnectorsOpen(true)} hasConnectors={connectedNames.length > 0}
               onRoutines={() => setRoutinesOpen(true)} hasRoutines={routines.some((r) => r.enabled)}
-              onTeam={handleTeamClick} teamOpen={teamOpen} teamRunning={Boolean(teamRun)}
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
             />
           )}
@@ -2124,13 +2295,19 @@ export default function DashboardPage() {
                         agentColor={activeChat.agentColor}
                       />
                       {/* status publisher only: renders nothing; status shows solely under the buddy name in the header */}
-                      {(activeWork || teamRun) && <RunBar key={activeChat.id} work={activeWork ?? null} venusRun={null} codeRun={null} teamRun={teamRun} />}
+                      {activeWork && <RunBar key={activeChat.id} work={activeWork} venusRun={null} codeRun={null} />}
                       {/* background agent cards (approve / question / secret / take over) live in the chat; status itself is header-only */}
                       <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
                       {/* secure login card in the chat itself (the PC panel shows the same card when it is open) */}
-                      {!pcOpen && session.request && (
+                      {!pcOpen && !activeGroup && session.request && (
                         <div className="pt-3"><RequestCard key={JSON.stringify(session.request)} request={session.request} onReply={(r) => handleReply(activeChat.id, r)} /></div>
                       )}
+                      {!pcOpen && activeGroup && activeMembers.filter((m) => sessions[m.id]?.request).map((m) => (
+                        <div key={m.id} className="pt-3">
+                          <p className="mb-1 text-xs font-semibold text-muted">{m.agentName} ko tumhari madad chahiye (uska apna browser):</p>
+                          <RequestCard request={sessions[m.id]!.request!} onReply={(r) => handleReply(m.id, r)} />
+                        </div>
+                      ))}
                     </div>
                   </div>
                   <ChatComposer
@@ -2148,23 +2325,39 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {artDock && activeChat && !teamOpen && !pcOpen && (
+        {artDock && activeChat && !pcOpen && (
           <ArtifactViewer key={artDock.k} docked versions={artDock.versions} start={artDock.start} chatId={artDock.chatId} ns={artDock.ns} autorun={artDock.autorun} onClose={() => setArtDock(null)} />
         )}
-        {teamOpen && activeChat && (
-          <TeamPanel key={activeChat.id} uid={user.uid} chatId={activeChat.id} chatName={activeChat.agentName} onClose={() => setTeamOpen(false)} onTalk={(m, h, t) => talkMember(activeChat, m, h, t)} />
-        )}
-        {pcOpen && !teamOpen && activeChat && (
-          <PcPanel
-            key={activeChat.id} chatId={activeChat.id} hasComputer={Boolean(activeSandboxId)} agentName={activeChat.agentName} agentColor={activeChat.agentColor} apiKey={e2bKey ?? undefined} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
-            steps={session.steps} running={session.running} speed={pcSpeed[activeChat.id] ?? null} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
-            onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
-            onStart={() => void createPc(activeChat.id)}
-            onReload={() => { const id = sandboxRef.current[activeChat.id]; if (id) void loadScreen(activeChat.id, id); }}
-            onPause={() => void pausePc(activeChat.id)} onDelete={() => void deletePc(activeChat.id)}
-            onRunTask={handleRunPcTask} onStop={() => handleStop(activeChat.id)} onRedirect={(t) => void handleRedirectPcTask(t)} onReply={(r) => handleReply(activeChat.id, r)}
-            onToggleFullscreen={() => setPcFullscreen((v) => !v)}
-          />
+        {pcOpen && activeChat && pcChat && (
+          <div className="flex min-w-0 flex-col">
+            {activeGroup && (
+              <div className="grp-browser-tabs" role="tablist" aria-label="Members' browsers">
+                {activeMembers.map((m) => {
+                  const st = groupStatus[activeGroup.id]?.[m.id];
+                  const running = sessions[m.id]?.running;
+                  return (
+                    <button key={m.id} type="button" role="tab" aria-selected={pcChat.id === m.id}
+                      className={`grp-browser-tab press ${pcChat.id === m.id ? "on" : ""}`}
+                      onClick={() => { setPcMemberId(m.id); const id = sandboxRef.current[m.id]; if (id && (sessionsRef.current[m.id]?.status ?? "idle") === "idle") void loadScreen(m.id, id); }}>
+                      <BotAvatar color={avatarFor(m.id, m.agentColor)} size={22} working={Boolean(running)} />
+                      {m.agentName}
+                      <small>{running || st === "working" ? "working" : sessions[m.id]?.request ? "needs you" : m.pcSandboxId ? (m.pcPaused ? "asleep" : "browser ready") : "no browser yet"}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <PcPanel
+              key={pcChat.id} chatId={pcChat.id} hasComputer={Boolean(activeSandboxId)} agentName={pcChat.agentName} agentColor={pcChat.agentColor} apiKey={e2bKey ?? undefined} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
+              steps={session.steps} running={session.running} speed={pcSpeed[pcChat.id] ?? null} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
+              onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
+              onStart={() => void createPc(pcChat.id)}
+              onReload={() => { const id = sandboxRef.current[pcChat.id]; if (id) void loadScreen(pcChat.id, id); }}
+              onPause={() => void pausePc(pcChat.id)} onDelete={() => void deletePc(pcChat.id)}
+              onRunTask={(t) => void runPcTask(pcChat, t, true)} onStop={() => handleStop(pcChat.id)} onRedirect={(t) => void handleRedirectPcTask(t)} onReply={(r) => handleReply(pcChat.id, r)}
+              onToggleFullscreen={() => setPcFullscreen((v) => !v)}
+            />
+          </div>
         )}
         {workspaceView !== "chat" && (
           <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -2220,12 +2413,32 @@ export default function DashboardPage() {
           memories={brainOf(activeChat.id).memories.length} skills={brainOf(activeChat.id).skills.length} computer={pcStatus}
           getToken={() => user.getIdToken()}
           onEmailCreated={(ph) => { patchChat(activeChat.id, { connectors: { ...(activeChat.connectors ?? {}), identity: ph } }); delete toolCache.current[activeChat.id]; }}
-          cooperation={coopOn} onToggleCooperation={(on) => void setCooperation(on)}
           onApps={() => setWorkspaceView("connectors")}
           onSkills={() => router.push(`/skills?chat=${activeChat.id}#skills`)}
           onKnowledge={() => router.push(`/skills?chat=${activeChat.id}#memory`)}
           onRoutines={() => setRoutinesOpen(true)}
           onArchive={() => void handleArchive(activeChat.id)}
+        />
+      )}
+      {groupSheetOpen && activeGroup && (
+        <GroupSheet
+          group={activeGroup}
+          members={activeMembers}
+          allAgents={chats.filter((c) => !c.archived && !isGroupChat(c))}
+          status={groupStatus[activeGroup.id] ?? {}}
+          onClose={() => setGroupSheetOpen(false)}
+          onRename={(name) => void handleGroupPatch(activeGroup, { agentName: name })}
+          onGoal={(goal) => void handleGroupPatch(activeGroup, { groupGoal: goal })}
+          onAdd={(agentId) => void handleMergeChats(agentId, activeGroup.id)}
+          onRemove={(agentId) => {
+            const next = cleanMemberIds((activeGroup.groupMembers ?? []).filter((id) => id !== agentId));
+            if (next.length < 2) { toast("Group me kam se kam 2 agents rehne chahiye — group khatam karna ho to Delete group karo."); return; }
+            void handleGroupPatch(activeGroup, { groupMembers: next });
+            toast("Member group se hat gaya — agent akela kaam karta rahega.");
+          }}
+          onDeleteGroup={() => void handleDeleteGroup(activeGroup)}
+          onOpenAgent={(agentId) => { setGroupSheetOpen(false); setActiveId(agentId); }}
+          onOpenBrowser={(agentId) => { setGroupSheetOpen(false); setPcMemberId(agentId); setPcOpen(true); const id = sandboxRef.current[agentId]; if (id && (sessionsRef.current[agentId]?.status ?? "idle") === "idle") void loadScreen(agentId, id); }}
         />
       )}
     </div>

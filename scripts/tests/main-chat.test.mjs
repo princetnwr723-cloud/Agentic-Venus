@@ -3,20 +3,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 
-test('main chat: context carries every bot and their recent work', () => {
+// Prince, 21 Dec 2026: team system removed. Main is a personal agent that works
+// ALONE until the owner makes a group by dragging buddies together.
+test('main chat: no team context, no cooperation — agent alone until grouped', () => {
   const lib = read('lib/main-chat.ts');
-  assert.match(lib, /YOUR COWORKER BOTS/);
-  assert.match(lib, /collab\.ask/);
-  assert.match(lib, /Never invent a bot/);
+  assert.doesNotMatch(lib, /YOUR COWORKER BOTS/);
+  assert.doesNotMatch(lib, /collab\.ask/);
+  assert.match(lib, /works ALONE/);
+  const page = read('app/dashboard/page.tsx');
+  assert.doesNotMatch(page, /mainChatContext/);
+  assert.doesNotMatch(page, /coopPrompt|collabBlock/);
 });
 
-test('main chat: sidebar tab opens a real chat and every message gets the context', () => {
+test('main chat: sidebar tab opens a real chat', () => {
   const page = read('app/dashboard/page.tsx');
   assert.match(page, /handleMainChat/);
   assert.match(page, /main: true/);
-  assert.match(page, /mainChatContext\(chatsRef\.current, chat\.id\)/);
   const sidebar = read('components/dashboard/Sidebar.tsx');
-  assert.match(sidebar, /setWorkspaceView\("chat"\); onMainChat\(\)/);
+  assert.match(sidebar, /onMainChat\(\)/);
   assert.doesNotMatch(sidebar, /requestFullscreen/);
 });
 
