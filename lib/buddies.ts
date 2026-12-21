@@ -237,12 +237,17 @@ function faceSvg(def: BuddyDef, face: BuddyFace, hex: string): string {
   return `<g class="bd-face">${inner}</g>`;
 }
 
-/** Working: a ring of light circles the buddy and a few sparks fly off it (no more little laptop). */
+/** Working (Dots style, Prince final 21 Dec): the buddy itself comes alive - hops, squishes,
+ *  tilts and glances around while soft bubbles float up around it. */
 const ORBIT =
-  `<g class="bd-orbit"><g class="bd-orbit-spin">` +
-  `<circle cx="50" cy="50" r="47" fill="none" stroke="#7c6cff" stroke-width="2.2" stroke-dasharray="3 9" stroke-linecap="round" opacity=".8"/>` +
-  `<circle cx="50" cy="3" r="3.4" fill="#ffd23f"/><circle cx="97" cy="50" r="2.4" fill="#5ee6a8"/><circle cx="3" cy="50" r="2.4" fill="#7db7ff"/>` +
-  `</g></g>`;
+  `<g class="bd-orbit">` +
+  `<circle class="bd-bubble" cx="12" cy="82" r="4.5" fill="none" stroke="#ff96c8" stroke-width="2"/>` +
+  `<circle class="bd-bubble bd-b2" cx="88" cy="86" r="3.6" fill="none" stroke="#82c8ff" stroke-width="2"/>` +
+  `<circle class="bd-bubble bd-b3" cx="6" cy="52" r="3" fill="none" stroke="#aaffc8" stroke-width="1.8"/>` +
+  `<circle class="bd-bubble bd-b4" cx="94" cy="48" r="5" fill="none" stroke="#ffdc82" stroke-width="2"/>` +
+  `<circle class="bd-bubble bd-b5" cx="24" cy="94" r="2.6" fill="#ff96c8"/>` +
+  `<circle class="bd-bubble bd-b6" cx="78" cy="96" r="2.2" fill="#82c8ff"/>` +
+  `</g>`;
 
 const DOTS =
   `<g class="bd-dots" fill="#9aa0ad"><circle cx="76" cy="10" r="2.2"/><circle cx="83" cy="6" r="2.9" style="animation-delay:.2s"/><circle cx="91" cy="2" r="3.6" style="animation-delay:.4s"/></g>`;

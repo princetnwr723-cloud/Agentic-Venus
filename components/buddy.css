@@ -20,6 +20,7 @@
 .bd-zzz,
 .bd-smile,
 .bd-dots circle,
+.bd-bubble,
 .bd [class^="a-"],
 .bd [class*=" a-"] {
   transform-box: fill-box;
@@ -67,20 +68,23 @@
 .bd .a-tick { animation: bd-spin 6s linear infinite; }
 .bd .a-tock { animation: bd-spin 72s linear infinite; }
 
-/* ---------------- working: light ring + thought dots ---------------- */
+/* ---------------- working: Dots style - buddy alive + bubbles ---------------- */
 .bd-orbit {
   opacity: 0;
   transform: scale(0.85);
   transition: opacity 0.35s, transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25);
   pointer-events: none;
 }
-.bd-orbit-spin { animation: bd-spin 4.5s linear infinite; }
+.bd-bubble { animation: bd-bubble 2.6s ease-in infinite; }
+.bd-b2 { animation-delay: 0.5s; } .bd-b3 { animation-delay: 1.1s; }
+.bd-b4 { animation-delay: 0.8s; } .bd-b5 { animation-delay: 1.6s; } .bd-b6 { animation-delay: 2s; }
 .bd-working .bd-orbit { opacity: 1; transform: none; }
 .bd-dots { opacity: 0; }
 .bd-dots circle { animation: bd-dot 1.2s ease-in-out infinite; }
 .bd-working .bd-dots { opacity: 1; }
 
-.bd.bd-working .bd-body { animation: bd-nodwork 1.1s ease-in-out infinite; }
+.bd.bd-working .bd-body { animation: bd-dotsalive 1.8s ease-in-out infinite; }
+.bd.bd-working .bd-shadow { animation: bd-shadow-lift 1.8s ease-in-out infinite; }
 .bd.bd-working .bd-look { animation: bd-scan 1.4s ease-in-out infinite; }
 .bd.bd-working .bd-blink { animation: bd-blink 2.4s infinite; }
 .bd.bd-working .a-ear { animation-duration: 0.7s; }
@@ -103,7 +107,7 @@
 .bd:hover .a-petals { animation-duration: 3s; }
 .bd.bd-working:hover .bd-eyes-main { opacity: 1; }
 .bd.bd-working:hover .bd-eyes-joy { opacity: 0; }
-.bd.bd-working:hover .bd-body { animation: bd-nodwork 1.1s ease-in-out infinite; }
+.bd.bd-working:hover .bd-body { animation: bd-dotsalive 1.8s ease-in-out infinite; }
 
 /* ---------------- still / hover-only ---------------- */
 .bd-still,
@@ -173,9 +177,21 @@
   35% { transform: translateY(-13%) rotate(-6deg) scale(0.95, 1.08); }
   65% { transform: translateY(-13%) rotate(6deg) scale(0.95, 1.08); }
 }
-@keyframes bd-nodwork {
-  0%, 100% { transform: translateY(0) scale(1, 1); }
-  50% { transform: translateY(-2.5%) scale(1.02, 0.98); }
+/* Dots style: squash, hop, tilt one way glancing, hop, tilt the other way */
+@keyframes bd-dotsalive {
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1.1, 0.9); }
+  14% { transform: translate(-4%, -13%) rotate(-7deg) scale(0.94, 1.09); }
+  30% { transform: translate(-6%, 0) rotate(-5deg) scale(1.08, 0.93); }
+  46% { transform: translate(0, -4%) rotate(0deg) scale(0.98, 1.05); }
+  62% { transform: translate(4%, -13%) rotate(7deg) scale(0.94, 1.09); }
+  78% { transform: translate(6%, 0) rotate(5deg) scale(1.08, 0.93); }
+  90% { transform: translate(0, -3%) rotate(0deg) scale(1, 1.02); }
+}
+@keyframes bd-bubble {
+  0% { transform: translateY(6px) scale(0.7); opacity: 0; }
+  25% { opacity: 0.95; }
+  70% { opacity: 0.7; }
+  100% { transform: translateY(-46px) scale(1.15); opacity: 0; }
 }
 @keyframes bd-blink {
   0%, 92%, 100% { transform: scaleY(1); }
@@ -247,6 +263,7 @@
 
 /* Thinking = eyes dart + thought dots, no ring.  Working = light ring, no dots. */
 .bd.bd-s-thinking .bd-orbit { opacity: 0; transform: scale(0.85); }
+.bd.bd-s-thinking .bd-body { animation: bd-dotsalive 2.8s ease-in-out infinite; }
 .bd.bd-s-working .bd-dots { opacity: 0; }
 
 /* Waiting = slow breathing, eyes glance around, clock badge */
