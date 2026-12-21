@@ -7,7 +7,7 @@ import GroupCluster from "@/components/dashboard/GroupCluster";
 import type { Chat } from "@/lib/chats";
 import { GROUP_MAX } from "@/lib/agent-group-core";
 
-export type MemberStatus = "working" | "thinking" | "waiting" | "done" | "idle";
+export type MemberStatus = "working" | "thinking" | "waiting" | "queued" | "failed" | "done" | "idle";
 
 /** Group members sheet: rename, shared goal, add/remove member, delete group.
     Deleting a group never deletes the agents — they go back to working alone. */
@@ -52,7 +52,7 @@ export default function GroupSheet({
 
   const candidates = allAgents.filter((a) => !members.some((m) => m.id === a.id));
   const statusLabel = (s?: MemberStatus) =>
-    s === "working" ? "Working…" : s === "thinking" ? "Thinking…" : s === "waiting" ? "Needs you" : s === "done" ? "Done" : "Ready";
+    s === "working" ? "Working…" : s === "thinking" ? "Thinking…" : s === "waiting" ? "Needs you" : s === "queued" ? "In line for a browser…" : s === "failed" ? "Could not finish" : s === "done" ? "Done" : "Ready";
 
   return (
     <div className="grp-sheet-backdrop" onClick={onClose} role="presentation">

@@ -208,16 +208,17 @@ export default function Sidebar({
       setDrag({ chat, x: ev.clientX, y: ev.clientY, targetId });
     };
     const up = () => { cleanup(); if (state.active) endDrag(true); else { window.clearTimeout(state.timer); dragRef.current = null; } };
+    const cancel = () => { cleanup(); if (state.active) endDrag(false); else { window.clearTimeout(state.timer); dragRef.current = null; } }; // OS gesture takeover must never drop
     const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && state.active) { cleanup(); endDrag(false); } };
     const cleanup = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", key);
     };
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key);
   };
   const clickGuard = () => Date.now() < suppressClickUntil.current;
@@ -677,7 +678,7 @@ export default function Sidebar({
           {isGroupChat(drag.chat)
             ? <GroupCluster members={membersOf(drag.chat).map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={56} />
             : <BotAvatar color={avatarFor(drag.chat.id, drag.chat.agentColor)} size={56} working />}
-          <span>{drag.targetId ? "Drop to create a group" : drag.chat.agentName}</span>
+          <span>{drag.targetId ? (isGroupChat(allChats.find((c) => c.id === drag.targetId) ?? drag.chat) && !isGroupChat(drag.chat) ? "Drop to add to the group" : "Drop to create a group") : drag.chat.agentName}</span>
         </div>
       )}
 

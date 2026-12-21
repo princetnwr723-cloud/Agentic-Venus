@@ -32,8 +32,8 @@ test("create: drag agent onto agent makes a group of the two", () => {
 
 test("merge/add: drag agent onto group adds it, max 6, no duplicates", () => {
   const group = { id: "g1", kind: "group", groupMembers: ["a1", "a2"] };
-  assert.deepEqual(planMerge({ id: "a3" }, group), { action: "add", groupId: "g1", memberIds: ["a1", "a2", "a3"] });
-  assert.deepEqual(planMerge(group, { id: "a3" }), { action: "add", groupId: "g1", memberIds: ["a1", "a2", "a3"] });
+  assert.deepEqual(planMerge({ id: "a3" }, group), { action: "add", groupId: "g1", memberIds: ["a1", "a2", "a3"], dropped: [], fromGroup: false });
+  assert.deepEqual(planMerge(group, { id: "a3" }), { action: "add", groupId: "g1", memberIds: ["a1", "a2", "a3"], dropped: [], fromGroup: false });
   assert.equal(planMerge({ id: "a2" }, group).action, "noop"); // already member
   const full = { id: "g2", kind: "group", groupMembers: ["1", "2", "3", "4", "5", "6"] };
   assert.equal(planMerge({ id: "a9" }, full).action, "full");

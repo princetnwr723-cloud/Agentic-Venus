@@ -78,7 +78,7 @@ import { getPref } from "@/lib/prefs";
 import RoutinesPanel from "@/components/dashboard/RoutinesPanel";
 import FirstKeyGate from "@/components/dashboard/FirstKeyGate";
 import GroupSheet, { type MemberStatus } from "@/components/dashboard/GroupSheet";
-import { autoGroupName, cleanGroupSteps, cleanMemberIds, fallbackSteps, isGroupChat, needsBrowser, parseGroupMentions, planMerge, GROUP_MAX, type GroupStep } from "@/lib/agent-group-core";
+import { autoGroupName, cleanGroupSteps, cleanMemberIds, createBrowserGate, fallbackSteps, groupTranscript, isFailedResult, isGroupChat, isSimpleGroupMessage, needsBrowser, parseGroupMentions, planMerge, unknownMentions, GROUP_MAX, type GroupStep } from "@/lib/agent-group-core";
 import GateBanner from "@/components/coworker/GateBanner";
 import ConnectorsModal from "@/components/connectors/ConnectorsModal";
 import ComposioHub from "@/components/connectors/ComposioHub";
@@ -219,7 +219,7 @@ export default function DashboardPage() {
   const turnThread = useRef<Record<string, string>>({});
   const [, setBrainTick] = useState(0);
   // a queue, not one slot: a second approval must never overwrite (and hang) the first
-  const [approvalQueue, setApprovalQueue] = useState<Array<{ id: number; chatName: string; summary: string; warn: string; resolve: (ok: boolean) => void }>>([]);
+  const [approvalQueue, setApprovalQueue] = useState<Array<{ id: number; chatId: string; chatName: string; summary: string; warn: string; resolve: (ok: boolean) => void }>>([]);
   const approvalSeq = useRef(0);
   // the agent reply the owner clicked the reply icon on (the next message is about THAT reply)
   const [replyTo, setReplyTo] = useState<{ at: number; preview: string } | null>(null);
@@ -242,6 +242,8 @@ export default function DashboardPage() {
   // Locks are scoped per chat so one conversation cannot block unrelated work in another.
   const groupBusyRef = useRef<Set<string>>(new Set());
   const groupStopRef = useRef<Record<string, boolean>>({});
+  const groupGoalRef = useRef<Record<string, string>>({}); // running goal, for double-send dedupe
+  const creatingGroupRef = useRef(false);
   const brains = useRef<Record<string, Brain>>({});
   const toolCache = useRef<Record<string, { sig: string; specs: ToolSpec[] }>>({});
   const pickedRef = useRef<Record<string, string>>({}); // "@UI_Agent" -> chat id (chosen in the @ menu)
@@ -371,6 +373,20 @@ export default function DashboardPage() {
           setActiveId((loadedChats.find((c) => c.id === want) ?? open.find((c) => isMainChat(c)) ?? open[0]).id);
         }
         for (const c of loadedChats) if (c.pcSandboxId && c.pcPaused) patchSession(c.id, { status: "paused" });
+        // A group run lives in this tab: if the tab was closed/reloaded mid-run, say so
+        // in the group instead of leaving a half-finished silence.
+        try {
+          const rawMark = window.localStorage.getItem("venus.groupRun");
+          if (rawMark) {
+            window.localStorage.removeItem("venus.groupRun");
+            const mark = JSON.parse(rawMark) as { groupId?: string; at?: number };
+            const g = loadedChats.find((c) => c.id === mark.groupId && isGroupChat(c));
+            if (g && mark.at && Date.now() - mark.at > 3000) {
+              const lead = (g.groupMembers ?? []).map((id) => loadedChats.find((c) => c.id === id)).find(Boolean);
+              if (lead) setTimeout(() => groupSay(g.id, lead, "⚠️ The previous group task was interrupted (the app tab was closed or reloaded while we were working). What finished is above — send the task again and we will continue from there.", "report"), 600);
+            }
+          }
+        } catch { /* private mode */ }
       })
       .catch((err) => {
         if (loadGenRef.current !== gen) return;
@@ -723,6 +739,11 @@ export default function DashboardPage() {
     }]);
 
   async function createGroup(memberIds: string[], name: string): Promise<Chat | null> {
+    if (!user || creatingGroupRef.current) return null; // double drag/drop or double tap makes ONE group
+    creatingGroupRef.current = true;
+    try { return await createGroupInner(memberIds, name); } finally { creatingGroupRef.current = false; }
+  }
+  async function createGroupInner(memberIds: string[], name: string): Promise<Chat | null> {
     if (!user) return null;
     const ids = cleanMemberIds(memberIds).filter((id) => {
       const c = chatsRef.current.find((x) => x.id === id);
@@ -762,18 +783,26 @@ export default function DashboardPage() {
     const group = chatsRef.current.find((c) => c.id === plan.groupId);
     if (!group) return;
     const before = new Set(group.groupMembers ?? []);
+    const prevMembers = group.groupMembers;
     patchChat(group.id, { groupMembers: plan.memberIds });
-    await updateGroupChat(user.uid, group.id, { groupMembers: plan.memberIds });
+    try { await updateGroupChat(user.uid, group.id, { groupMembers: plan.memberIds }); }
+    catch { patchChat(group.id, { groupMembers: prevMembers }); toast("The group could not be updated — please try again."); return; }
     const added = plan.memberIds.filter((id) => !before.has(id)).map((id) => chatsRef.current.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c));
     for (const m of added) groupSay(group.id, m, `👋 I have joined the group — ready with my own browser and tools.`, "note");
     setActiveId(group.id);
-    toast(`${added.map((m) => m.agentName).join(", ")} added to the group.`);
+    const droppedNames = plan.dropped.map((id) => chatsRef.current.find((c) => c.id === id)?.agentName ?? "an agent");
+    toast(`${added.map((m) => m.agentName).join(", ")} added to the group.${droppedNames.length ? ` ${droppedNames.join(", ")} did not fit (${GROUP_MAX} max).` : ""}${plan.fromGroup ? " The other group still exists as it was." : ""}`);
   }
 
   async function handleGroupPatch(group: Chat, patch: { groupMembers?: string[]; groupGoal?: string; agentName?: string }) {
     if (!user) return;
+    const prev = chatsRef.current.find((c) => c.id === group.id);
     patchChat(group.id, patch);
-    await updateGroupChat(user.uid, group.id, patch);
+    try { await updateGroupChat(user.uid, group.id, patch); }
+    catch {
+      if (prev) patchChat(group.id, { groupMembers: prev.groupMembers, groupGoal: prev.groupGoal, agentName: prev.agentName });
+      toast("That change could not be saved — please try again.");
+    }
   }
 
   /** Delete the GROUP only. The agents are never deleted — they work alone again. */
@@ -1002,7 +1031,11 @@ export default function DashboardPage() {
     patchSession(chatId, { request: null });
     pending?.resolve(r);
   }
-  function handleStop(chatId: string) { stopRef.current[chatId] = true; handleReply(chatId, { type: "answer", text: "" }); }
+  function handleStop(chatId: string) {
+    stopRef.current[chatId] = true;
+    handleReply(chatId, { type: "answer", text: "" });
+    setApprovalQueue((q) => { q.filter((x) => x.chatId === chatId).forEach((x) => x.resolve(false)); return q.filter((x) => x.chatId !== chatId); });
+  }
   function findCredential(site: string): SavedLogin | null {
     // Exact site only, however it was named ("X" = "x.com") — the old substring match
     // offered a saved login to any look-alike name containing the saved name, and could
@@ -1172,8 +1205,11 @@ export default function DashboardPage() {
     if (r.needsApproval) {
       const why = force ? "\n\n⚠️ Something the agent just read tried to give it instructions, so even auto-approved actions need your OK." : "";
       const summary = String(r.needsApproval.summary);
+      const grp = chatsRef.current.find((c) => isGroupChat(c) && groupBusyRef.current.has(c.id) && (c.groupMembers ?? []).includes(chat.id));
+      if (grp) setMemberStatus(grp.id, chat.id, "waiting");
       const okay = await new Promise<boolean>((resolve) =>
-        setApprovalQueue((q) => [...q, { id: ++approvalSeq.current, chatName: chat.agentName, summary, warn: why.trim(), resolve }]));
+        setApprovalQueue((q) => [...q, { id: ++approvalSeq.current, chatId: chat.id, chatName: chat.agentName, summary, warn: why.trim(), resolve }]));
+      if (grp) setMemberStatus(grp.id, chat.id, "working");
       if (!okay) return { text: "The user declined this action. Do not retry it.", flagged: false };
       r = await post(true);
     }
@@ -1482,14 +1518,15 @@ export default function DashboardPage() {
   }
 
   /** One member does one step: own browser for live-site work, own tools otherwise. Approvals gate per member. */
-  async function runMemberStep(group: Chat, member: Chat, step: GroupStep, context: string): Promise<string> {
+  async function runMemberStep(group: Chat, member: Chat, step: GroupStep, context: string, history = ""): Promise<string> {
     if (groupStopRef.current[group.id]) return "Stopped by the owner.";
     setMemberStatus(group.id, member.id, "working");
-    const task = `${step.task}\n\n(Group: ${group.agentName}${group.groupGoal ? ` · Shared goal: ${group.groupGoal}` : ""}. You are ${member.agentName} in this group. Do ONLY your part, completely, with proof/evidence. ${context})`;
+    const task = `${step.task}\n\n(Group: ${group.agentName}${group.groupGoal ? ` · Shared goal: ${group.groupGoal}` : ""}. You are ${member.agentName} in this group. Do ONLY your part, completely, with proof/evidence. ${context})${history ? `\n\nRECENT GROUP CHAT (context — "the same / that / it" may refer to this):\n${history}` : ""}`;
     try {
       if (step.browser && e2bKey) {
         // OWN browser: the member's own chat computer — its tabs/logins, nobody else's.
-        setPcMemberId(member.id);
+        // Do not flip the panel away from another member who is mid-browser-work.
+        setPcMemberId((cur) => (cur && cur !== member.id && runningRef.current[cur] ? cur : member.id));
         const out = await runPcTask(member, task, false, { quiet: true, showPanel: true });
         return out || "Browser work finished with no report.";
       }
@@ -1504,7 +1541,9 @@ export default function DashboardPage() {
         `If an app is not connected, call composio.connect for it so the owner gets a Connect card — never claim the tool does not exist. ` +
         `Send/post/pay/delete actions ask the owner for approval automatically; never claim you did them before the tool result says so.` +
         brainPrompt(brainOf(member.id), step.task) + MEMORY_PROMPT + toolPrompt(specs) +
-        (liveSvc.length ? `\n\nYOUR CONNECTED APPS (via Composio, 2,500 tools reachable): ${liveSvc.join(", ")}.` : "") +
+        `\n\nYOUR CONNECTED APPS (via Composio, 2,500 tools reachable): ${liveSvc.length ? liveSvc.join(", ") : "none switched on for you yet"}. ` +
+        `Not connected for you: ${["gmail", "googlecalendar", "googlesheets", "googledrive", "github", "slack", "notion"].filter((a) => !liveSvc.includes(a)).join(", ")} — need one, CALL composio.connect for it.` +
+        (step.browser && !e2bKey ? `\nNOTE: the cloud browser is not set up on this account yet, so do this part with your tools/web search and say plainly in your result that the browser was not available.` : "") +
         ARTIFACT_PROMPT + powerPrompt(power);
       let reply = await callLLM(member, system, task);
       const convo: Array<{ role: "user" | "assistant"; content: string }> = [{ role: "user", content: task }];
@@ -1533,15 +1572,19 @@ export default function DashboardPage() {
     } catch (err) {
       return `⚠️ ${err instanceof Error ? err.message : "This part failed."}`;
     } finally {
-      setMemberStatus(group.id, member.id, groupStopRef.current[group.id] ? "idle" : "done");
+      // status is set by the caller from the actual result (done/failed/idle)
     }
   }
 
-  async function runGroup(group: Chat, goal: string) {
+  async function runGroup(group: Chat, goal: string, preferMemberId?: string) {
     if (!user) return;
     const members = groupMembersOf(group);
     if (members.length < 2) {
       say(group.id, "This group no longer has 2 agents. Drag a buddy onto the group in the list to add a member, then give us a task.");
+      return;
+    }
+    if (groupBusyRef.current.has(group.id) && groupGoalRef.current[group.id] === goal.trim()) {
+      say(group.id, "I am already working on exactly that — watch the status above, no need to send it twice.");
       return;
     }
     if (groupBusyRef.current.has(group.id)) {
@@ -1554,6 +1597,8 @@ export default function DashboardPage() {
     }
     groupBusyRef.current.add(group.id);
     groupStopRef.current[group.id] = false;
+    groupGoalRef.current[group.id] = goal.trim();
+    try { window.localStorage.setItem("venus.groupRun", JSON.stringify({ groupId: group.id, at: Date.now() })); } catch { /* private mode */ }
     workStart(group.id, "The group is splitting the work…", "group");
     const lead = members[0];
     try {
@@ -1563,8 +1608,20 @@ export default function DashboardPage() {
       for (const [token, id] of Object.entries(pickedRef.current)) {
         if (goal.includes(token) && members.some((m) => m.id === id) && !mentions.ids.includes(id)) mentions.ids.push(id);
       }
+      const history = groupTranscript((chatsRef.current.find((c) => c.id === group.id)?.messages ?? []).slice(0, -1));
+      const unknown = unknownMentions(goal, refs);
+      if (unknown.length && !mentions.everyone) {
+        groupSay(group.id, lead, `ℹ️ ${unknown.map((u) => "@" + u).join(", ")} ${unknown.length === 1 ? "is" : "are"} not in this group, so ${unknown.length === 1 ? "that name was" : "those names were"} ignored. Members: ${members.map((m) => "@" + m.agentName).join(", ")}, or @everyone.`, "note");
+      }
       let steps: GroupStep[];
-      if (mentions.everyone) {
+      if (isSimpleGroupMessage(goal) && !mentions.ids.length && !mentions.everyone) {
+        // greeting / tiny question: lead answers directly, no planner wait
+        steps = [{ memberId: lead.id, task: `${goal}\n\n(Reply warmly and briefly as the group lead. Mention who is in the group only if it fits.)`, after: [], browser: false }];
+      } else if (preferMemberId && members.some((m) => m.id === preferMemberId) && !mentions.ids.length && !mentions.everyone) {
+        const m = members.find((x) => x.id === preferMemberId)!;
+        steps = [{ memberId: m.id, task: goal, after: [], browser: needsBrowser(goal) }];
+        groupSay(group.id, lead, `🎯 Task assigned to **${m.agentName}** (you replied to their message).`, "task");
+      } else if (mentions.everyone) {
         steps = members.map((m) => ({
           memberId: m.id,
           task: `${goal}\n\n(@everyone: do YOUR part of this by your role — do not duplicate the others.)`,
@@ -1572,7 +1629,11 @@ export default function DashboardPage() {
         }));
         groupSay(group.id, lead, `👥 **@everyone** — everyone is doing their own part, in parallel. Each agent on its own browser and tools.`, "task");
       } else if (mentions.ids.length) {
-        steps = mentions.ids.map((id) => ({ memberId: id, task: goal, after: [], browser: needsBrowser(goal) }));
+        steps = mentions.ids.map((id) => ({
+          memberId: id,
+          task: mentions.ids.length > 1 ? `${goal}\n\n(You were mentioned together with ${mentions.ids.filter((x) => x !== id).map((x) => members.find((m) => m.id === x)?.agentName).join(", ")} — do YOUR role's part, do not duplicate theirs.)` : goal,
+          after: [], browser: needsBrowser(goal),
+        }));
         const names = mentions.ids.map((id) => members.find((m) => m.id === id)?.agentName).join(", ");
         groupSay(group.id, lead, `🎯 Task assigned to **${names}**.`, "task");
       } else {
@@ -1586,7 +1647,7 @@ export default function DashboardPage() {
               "You plan group work. Reply with ONE JSON object only, no prose: {\"steps\":[{\"member\":\"Name\",\"task\":\"self-contained part\",\"after\":[step indexes it depends on],\"browser\":true/false}]}. " +
               "Rules: 1-7 steps, one owner per step, only members from the roster, independent steps have after:[], browser=true only for live websites/logins/lists/downloads. " +
               "A simple one-person job = 1 step. Never drop a part the owner listed. Keep the owner's language in tasks.",
-              `GROUP: ${group.agentName}${group.groupGoal ? `\nSHARED GOAL: ${group.groupGoal}` : ""}\nMEMBERS:\n${roster}\n\nOWNER'S MESSAGE:\n${goal.slice(0, 3000)}`,
+              `GROUP: ${group.agentName}${group.groupGoal ? `\nSHARED GOAL: ${group.groupGoal}` : ""}\nMEMBERS:\n${roster}${history ? `\n\nRECENT GROUP CHAT:\n${history}` : ""}\n\nOWNER'S MESSAGE:\n${goal.slice(0, 3000)}`,
               [], "plan"),
             new Promise<string>((_, rej) => setTimeout(() => rej(new Error("slow planner")), 25_000)),
           ]);
@@ -1601,39 +1662,69 @@ export default function DashboardPage() {
         }
       }
 
-      // execute: dependencies respected, independent steps concurrent (browsers capped at 3)
+      // execute: dependencies respected, independent steps concurrent,
+      // one job per member at a time, browsers capped at 3 (FIFO, cancellable)
       const results: string[] = new Array(steps.length).fill("");
       const done = new Array(steps.length).fill(false);
-      let browserSlots = 3;
-      const waiters: Array<() => void> = [];
-      const acquireBrowser = async () => {
-        if (browserSlots > 0) { browserSlots--; return; }
-        await new Promise<void>((r) => waiters.push(r));
+      const gate = createBrowserGate(3);
+      const memberBusy = new Set<string>();
+      const stillMember = (id: string) => {
+        const g = chatsRef.current.find((c) => c.id === group.id);
+        const m = chatsRef.current.find((c) => c.id === id);
+        return Boolean(g && (g.groupMembers ?? []).includes(id) && m && !m.archived);
       };
-      const releaseBrowser = () => { const w = waiters.shift(); if (w) w(); else browserSlots++; };
       const runStep = async (i: number): Promise<void> => {
         const step = steps[i];
         const member = members.find((m) => m.id === step.memberId) ?? lead;
         const depContext = step.after.length
           ? `Hand-off from earlier step(s):\n${step.after.map((d) => `- ${members.find((m) => m.id === steps[d].memberId)?.agentName}: ${results[d].slice(0, 1200)}`).join("\n")}`
           : "No dependency: start right away.";
-        if (step.after.length) groupSay(group.id, member, `↪ Hand-off received — starting my part now.`, "handoff");
-        workSet(group.id, `${member.agentName}: ${step.task.split("\n")[0].slice(0, 80)}`, "group");
-        if (step.browser && e2bKey) await acquireBrowser();
-        try {
-          results[i] = await runMemberStep(group, member, step, depContext);
-        } finally {
-          if (step.browser && e2bKey) releaseBrowser();
+        if (!stillMember(member.id)) {
+          results[i] = `⚠️ ${member.agentName} is no longer in this group, so this part was skipped.`;
           done[i] = true;
+          groupSay(group.id, lead, results[i], "note");
+          return;
+        }
+        if (step.after.length) groupSay(group.id, member, `↪ Hand-off received — starting my part now.`, "handoff");
+        const activeNames = [...new Set(steps.filter((_, k) => !done[k]).map((x) => members.find((m) => m.id === x.memberId)?.agentName))].join(", ");
+        workSet(group.id, `Group working: ${activeNames}`, "group");
+        let gotBrowser = false;
+        if (step.browser && e2bKey) {
+          setMemberStatus(group.id, member.id, "queued");
+          gotBrowser = await gate.acquire(() => groupStopRef.current[group.id]);
+          if (!gotBrowser) { results[i] = "Stopped by the owner."; done[i] = true; setMemberStatus(group.id, member.id, "idle"); return; }
+        }
+        const timeoutMs = step.browser ? 10 * 60_000 : 5 * 60_000;
+        try {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const out = await Promise.race([
+              runMemberStep(group, member, step, depContext, history),
+              new Promise<string>((r) => setTimeout(() => r(`⚠️ ${member.agentName} took too long on this part (over ${Math.round(timeoutMs / 60000)} minutes) and was stopped so the group could finish. Ask again to retry this part.`), timeoutMs)),
+            ]);
+            results[i] = out;
+            const transient = isFailedResult(out) && !groupStopRef.current[group.id] && !/declined|too long|no longer in this group/i.test(out);
+            if (!transient || attempt === 1) break;
+            groupSay(group.id, member, "↻ That attempt hit a snag — trying once more.", "note");
+          }
+          if (/took too long/.test(results[i])) handleStop(member.id);
+        } finally {
+          if (gotBrowser) gate.release();
+          done[i] = true;
+          setMemberStatus(group.id, member.id, groupStopRef.current[group.id] ? "idle" : isFailedResult(results[i]) ? "failed" : "done");
         }
         if (!groupStopRef.current[group.id]) groupSay(group.id, member, results[i], "result");
       };
       const pending = new Set(steps.map((_, i) => i));
       while (pending.size && !groupStopRef.current[group.id]) {
-        const ready = [...pending].filter((i) => steps[i].after.every((d) => done[d]));
-        if (!ready.length) break; // dependency cycle guard: planner output was already validated, this is belt-and-braces
-        ready.forEach((i) => pending.delete(i));
-        await Promise.all(ready.map(runStep));
+        const ready = [...pending].filter((i) => steps[i].after.every((d) => done[d]) && !memberBusy.has(steps[i].memberId));
+        if (!ready.length) {
+          // everything left waits on a busy member or a dependency: wait a beat
+          if ([...pending].every((i) => !steps[i].after.every((d) => done[d]))) break; // cycle guard
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+        ready.forEach((i) => { pending.delete(i); memberBusy.add(steps[i].memberId); });
+        await Promise.all(ready.map(async (i) => { try { await runStep(i); } finally { memberBusy.delete(steps[i].memberId); } }));
       }
       if (groupStopRef.current[group.id]) {
         groupSay(group.id, lead, "■ Stopped. The part that was finished is above — say the word and we will continue from there.", "report");
@@ -1643,16 +1734,20 @@ export default function DashboardPage() {
       setMemberStatus(group.id, lead.id, "thinking");
       workSet(group.id, `${lead.agentName} is writing the final answer…`, "group");
       let final = "";
+      const failedIdx = steps.map((_, i) => i).filter((i) => isFailedResult(results[i]));
       if (steps.length === 1) final = ""; // the single result above IS the answer
-      else {
+      else if (failedIdx.length === steps.length) {
+        final = `⚠️ The group could not finish this task — every part hit a problem (details above). Nothing was sent or changed on your behalf. Send it again, or give it to one agent with @name, and we will retry.`;
+        groupSay(group.id, lead, final, "report");
+      } else {
         try {
           final = await callLLM(lead,
-            "You are the group lead writing ONE final message to the owner. Owner's language. Start with the outcome line, then what each member did (name them), concrete results/evidence/links exactly as reported, and anything unfinished with the next step. Never invent facts not in the results.",
+            "You are the group lead writing ONE SHORT final message to the owner (the full member results are already above — do not repeat them). Owner's language. Outcome line first, then one line per member (name + concrete result/evidence/link exactly as reported), then anything failed or unfinished with the next step. If a part failed, say so plainly — never present failed work as done. Never invent facts not in the results. Max 12 lines.",
             `OWNER ASKED:\n${goal.slice(0, 2000)}\n\nMEMBER RESULTS:\n${steps.map((s, i) => `--- ${members.find((m) => m.id === s.memberId)?.agentName} ---\n${results[i].slice(0, 2500)}`).join("\n\n")}`,
             [], "report");
         } catch { final = ""; }
         if (isBlankReply(final)) {
-          final = `✅ Group work complete:\n\n${steps.map((s, i) => `**${members.find((m) => m.id === s.memberId)?.agentName}:** ${results[i].slice(0, 600)}`).join("\n\n")}`;
+          final = `${failedIdx.length ? "⚠️ Group work finished with problems" : "✅ Group work complete"}:\n\n${steps.map((s, i) => `**${members.find((m) => m.id === s.memberId)?.agentName}:** ${isFailedResult(results[i]) ? "could not finish this part (see above)" : results[i].slice(0, 300)}`).join("\n\n")}`;
         }
         groupSay(group.id, lead, final, "report");
       }
@@ -1662,8 +1757,14 @@ export default function DashboardPage() {
     } finally {
       groupBusyRef.current.delete(group.id);
       groupStopRef.current[group.id] = false;
+      delete groupGoalRef.current[group.id];
+      try { window.localStorage.removeItem("venus.groupRun"); } catch { /* private mode */ }
       workEnd(group.id, "group");
-      for (const m of members) if (groupStatus[group.id]?.[m.id] === "working") setMemberStatus(group.id, m.id, "idle");
+      setGroupStatus((cur) => {
+        const mine = { ...(cur[group.id] ?? {}) };
+        for (const m of members) if (mine[m.id] === "working" || mine[m.id] === "thinking" || mine[m.id] === "queued" || mine[m.id] === "waiting") mine[m.id] = "idle";
+        return { ...cur, [group.id]: mine };
+      });
     }
   }
 
@@ -1803,6 +1904,14 @@ export default function DashboardPage() {
       stopGroup(activeChat);
       return;
     }
+    // group running + a new instruction: REDIRECT at once (stop old round, start new),
+    // never queue it behind a long run. runGroup dedupes an identical re-send.
+    if (isGroupChat(activeChat) && groupBusyRef.current.has(chatId)) {
+      appendMessages(chatId, [{ role: "user", content: text, at: Date.now() }]);
+      if (fromComposer) { setDraft(""); setAttach([]); setReplyTo(null); }
+      void runGroup(activeChat, text);
+      return;
+    }
     // one submit per chat at a time, taken synchronously: a double-click, Enter + click, or a
     // suggestion tapped twice cannot start the same command twice, and another chat stays usable
     if (submitLockRef.current.has(chatId)) {
@@ -1885,7 +1994,12 @@ export default function DashboardPage() {
       return;
     }
     // group chat: the group brain owns the message (@member / @everyone / group decides)
-    if (isGroupChat(chat)) { clearPendingTurn(chat.id); await runGroup(chat, text + extra); return; }
+    if (isGroupChat(chat)) {
+      clearPendingTurn(chat.id);
+      const repliedMsg = reply ? chat.messages.find((m) => m.at === reply.at) : undefined;
+      await runGroup(chat, text + taskExtra, repliedMsg?.from?.chatId);
+      return;
+    }
     if (forget) { clearPendingTurn(chat.id); await applyMemoryCommand(chat, `forget|${forget[1].trim()}`); return; }
     if (remember) { clearPendingTurn(chat.id); await applyMemoryCommand(chat, `add|${remember[1].trim()}`); return; }
     let connectHint = "";

@@ -45,7 +45,7 @@ export function cleanMemberIds(ids: unknown, selfId?: string): string[] {
  */
 export type MergePlan =
   | { action: "create"; memberIds: string[] }
-  | { action: "add"; groupId: string; memberIds: string[] }
+  | { action: "add"; groupId: string; memberIds: string[]; dropped: string[]; fromGroup: boolean }
   | { action: "full"; groupId: string }
   | { action: "noop"; reason: string };
 
@@ -65,7 +65,10 @@ export function planMerge(
   if (!fresh.length) return { action: "noop", reason: "already-member" };
   if (current.length >= GROUP_MAX) return { action: "full", groupId: group.id };
   const merged = cleanMemberIds([...current, ...incoming], group.id);
-  return { action: "add", groupId: group.id, memberIds: merged };
+  // Never silently drop people: a 5-member group + a 3-member group keeps 6 and
+  // REPORTS the 2 who did not fit, so the owner is told instead of guessing.
+  const dropped = fresh.filter((id) => !merged.includes(id));
+  return { action: "add", groupId: group.id, memberIds: merged, dropped, fromGroup: isGroupChat(other) };
 }
 
 /** Auto group name from member names: "Main + Marketing", "Main, Marketing +1". */
@@ -82,21 +85,20 @@ export function clusterLayout(count: number): Array<{ x: number; y: number; s: n
   // x/y/s are fractions of the icon box (centre + size)
   switch (Math.max(1, Math.min(GROUP_MAX, count))) {
     case 1: return [{ x: 0.5, y: 0.5, s: 1 }];
-    case 2: return [{ x: 0.32, y: 0.5, s: 0.68 }, { x: 0.68, y: 0.5, s: 0.68 }];
-    case 3: return [{ x: 0.5, y: 0.3, s: 0.62 }, { x: 0.3, y: 0.7, s: 0.62 }, { x: 0.7, y: 0.7, s: 0.62 }];
+    case 2: return [{ x: 0.34, y: 0.5, s: 0.64 }, { x: 0.66, y: 0.5, s: 0.64 }];
+    case 3: return [{ x: 0.5, y: 0.31, s: 0.58 }, { x: 0.31, y: 0.69, s: 0.58 }, { x: 0.69, y: 0.69, s: 0.58 }];
     case 4: return [
       { x: 0.3, y: 0.3, s: 0.58 }, { x: 0.7, y: 0.3, s: 0.58 },
       { x: 0.3, y: 0.7, s: 0.58 }, { x: 0.7, y: 0.7, s: 0.58 },
     ];
     case 5: return [
-      { x: 0.5, y: 0.26, s: 0.5 }, { x: 0.26, y: 0.52, s: 0.5 }, { x: 0.74, y: 0.52, s: 0.5 },
-      { x: 0.36, y: 0.78, s: 0.5 }, { x: 0.64, y: 0.78, s: 0.5 },
+      { x: 0.5, y: 0.25, s: 0.48 }, { x: 0.26, y: 0.5, s: 0.48 }, { x: 0.74, y: 0.5, s: 0.48 },
+      { x: 0.37, y: 0.76, s: 0.48 }, { x: 0.63, y: 0.76, s: 0.48 },
     ];
     default: return [
-      { x: 0.28, y: 0.28, s: 0.48 }, { x: 0.72, y: 0.28, s: 0.48 },
-      { x: 0.5, y: 0.52, s: 0.48 },
-      { x: 0.28, y: 0.76, s: 0.48 }, { x: 0.72, y: 0.76, s: 0.48 },
-      { x: 0.5, y: 0.9, s: 0.4 },
+      { x: 0.27, y: 0.23, s: 0.42 }, { x: 0.73, y: 0.23, s: 0.42 },
+      { x: 0.27, y: 0.5, s: 0.42 }, { x: 0.73, y: 0.5, s: 0.42 },
+      { x: 0.27, y: 0.77, s: 0.42 }, { x: 0.73, y: 0.77, s: 0.42 },
     ];
   }
 }
@@ -133,7 +135,7 @@ export function parseGroupMentions(text: string, members: GroupMemberRef[]): { i
 }
 
 // Work that needs the member's OWN browser: real websites, logins, lists, downloads.
-const BROWSER_WORK = /\b(website|web ?site|webpage|url|browser|login|log in|sign ?in|sign ?up|form|booking|book|download|upload|scrape|scraping|crawl|directory|directories|listing|listings|google maps|linkedin|verify|verified|contact details|leads?|prospects?|price|prices|stock|availability|open|visit|check (?:the )?site)\b/i;
+const BROWSER_WORK = /\b(website|web ?site|webpage|url|browser|login|log in|sign ?in|sign ?up|fill (?:the |a )?form|booking|book (?:a|the|my)|download|upload|scrape|scraping|crawl|directory|directories|listing|listings|google maps|linkedin|verify (?:on|the|each)|contact details|leads?|prospects?|prices? (?:on|from|check)|stock (?:check|availability)|availability (?:check|on)|open (?:the|this|that) (?:site|website|page|link|url)|visit (?:the|this|that)|check (?:the )?site|youtube|instagram\.com|https?:\/\/)\b/i;
 export const needsBrowser = (task: string): boolean => BROWSER_WORK.test(String(task ?? ""));
 
 /** Validate a planner's JSON steps against the real members. Never invents a member. */
@@ -143,22 +145,27 @@ export function cleanGroupSteps(raw: unknown, members: GroupMemberRef[], goal: s
   const list = Array.isArray((raw as { steps?: unknown })?.steps) ? (raw as { steps: unknown[] }).steps : Array.isArray(raw) ? raw : [];
   const perMember = new Map<string, number>();
   const steps: GroupStep[] = [];
-  for (const item of list) {
+  const indexMap = new Map<number, number>(); // planner index -> kept index
+  list.forEach((item, rawIndex) => {
+    if (steps.length >= GROUP_MAX_STEPS) return;
     const s = item as { member?: unknown; memberId?: unknown; task?: unknown; after?: unknown; browser?: unknown };
     const member = byKey.get(norm(String(s?.memberId ?? s?.member ?? "")));
     const task = String(s?.task ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
-    if (!member || !task) continue;
-    if ((perMember.get(member.id) ?? 0) >= GROUP_MAX_PER_MEMBER) continue;
+    if (!member || !task) return;
+    if ((perMember.get(member.id) ?? 0) >= GROUP_MAX_PER_MEMBER) return;
     perMember.set(member.id, (perMember.get(member.id) ?? 0) + 1);
     const i = steps.length;
-    steps.push({
-      memberId: member.id,
-      task,
-      after: (Array.isArray(s?.after) ? s.after : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < i),
-      browser: s?.browser === true || needsBrowser(task),
-    });
-    if (steps.length >= GROUP_MAX_STEPS) break;
-  }
+    indexMap.set(rawIndex, i);
+    // Dependencies point at PLANNER indexes; remap them to kept indexes so a
+    // dropped step never silently breaks (or shifts) a hand-off.
+    const after = (Array.isArray(s?.after) ? s.after : []).map(Number)
+      .filter((n) => Number.isInteger(n) && indexMap.has(n) && indexMap.get(n)! < i)
+      .map((n) => indexMap.get(n)!);
+    // One agent, one job at a time: a member's second step waits for its first,
+    // so the same browser/chat is never driven by two steps at once.
+    for (let k = i - 1; k >= 0; k--) if (steps[k].memberId === member.id) { if (!after.includes(k)) after.push(k); break; }
+    steps.push({ memberId: member.id, task, after, browser: s?.browser === true || needsBrowser(task) });
+  });
   if (steps.length) return steps;
   // Planner gave nothing usable: the best-fit single member owns the whole goal.
   const owner = pickOwner(goal, members);
@@ -209,11 +216,16 @@ export function fallbackSteps(goal: string, members: GroupMemberRef[]): GroupSte
     const owner = pickOwner(goal, members);
     return owner ? [{ memberId: owner.id, task: goal, after: [], browser: needsBrowser(goal) }] : [];
   }
-  return parts.slice(0, GROUP_MAX_STEPS).map((task, i) => {
+  const out: GroupStep[] = [];
+  for (const task of parts.slice(0, GROUP_MAX_STEPS)) {
     const owner = pickOwner(task, members) ?? members[0];
-    const depends = serial && i > 0;
-    return { memberId: owner.id, task: `${task}\n\n(Overall goal: ${goal.slice(0, 400)})`, after: depends ? [i - 1] : [], browser: needsBrowser(task) };
-  });
+    const after: number[] = [];
+    if (serial && out.length) after.push(out.length - 1);
+    // Same agent twice in a listed split: serial, never two jobs on one browser.
+    for (let k = out.length - 1; k >= 0; k--) if (out[k].memberId === owner.id) { if (!after.includes(k)) after.push(k); break; }
+    out.push({ memberId: owner.id, task: `${task}\n\n(Overall goal: ${goal.slice(0, 400)})`, after, browser: needsBrowser(task) });
+  }
+  return out;
 }
 
 /**
@@ -232,5 +244,96 @@ export function groupStatusLine(
   if (working.length) return `${working.map((m) => m.name).join(", ")} working…`;
   const waiting = members.filter((m) => status?.[m.id] === "waiting");
   if (waiting.length) return `${waiting.map((m) => m.name).join(", ")} needs you`;
+  const queued = members.filter((m) => status?.[m.id] === "queued");
+  if (queued.length) return `${queued.map((m) => m.name).join(", ")} in line for a browser…`;
+  const failed = members.filter((m) => status?.[m.id] === "failed");
+  if (failed.length) return `${failed.map((m) => m.name).join(", ")} could not finish — open to see why`;
   return `${members.length} agents · drag another buddy here to add`;
+}
+
+/** @tokens that match NO member (and are not @everyone / an email): the owner
+ *  probably meant someone — the group must say so instead of silently planning. */
+export function unknownMentions(text: string, members: GroupMemberRef[]): string[] {
+  const known = new Set<string>();
+  for (const m of members) {
+    known.add(m.name.trim().toLowerCase());
+    known.add(m.name.trim().toLowerCase().replace(/\s+/g, "_"));
+    known.add(m.name.trim().toLowerCase().replace(/\s+/g, ""));
+    known.add(m.id.toLowerCase());
+  }
+  const out: string[] = [];
+  for (const m of String(text ?? "").matchAll(/(?:^|[\s(,])@([A-Za-z][A-Za-z0-9_]{1,30})/g)) {
+    const w = m[1].toLowerCase();
+    if (w === "everyone" || w === "all") continue;
+    // a multiword member name starts with this token ("@Inbox Manager") — known
+    if ([...known].some((k) => k === w || k.startsWith(w + " "))) continue;
+    if (!out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+/** A greeting / tiny question needs no planner call: the lead answers directly.
+ *  Saves the planning wait (and a model call) on "hi", "thanks", "who is here?". */
+export function isSimpleGroupMessage(text: string): boolean {
+  const t = String(text ?? "").trim();
+  if (!t || t.length > 140) return false;
+  if (/@/.test(t)) return false;
+  if (/\b(check|find|search|research|send|write|make|create|book|buy|post|email|inbox|report|plan|list|compare|download|open|website|price|leads?|draft|fix|build|schedule|call|order|track|update|delete|pay)\b/i.test(t)) return false;
+  return /^(hi|hii+|hello|hey|yo|namaste|thanks|thank you|ok|okay|great|good|nice|bye|good (morning|afternoon|evening|night)|who (is|are) (here|in (this|the) group)|what can you (all )?do|kaise ho|kya haal|shukriya|dhanyavaad)[\s!.?]*$/i.test(t)
+    || (t.length <= 60 && /\?$/.test(t) && !/\b(how|why|when|where|which|kitne|kab|kahan)\b/i.test(t));
+}
+
+/** Recent group history for planner/members, trimmed so payloads stay light.
+ *  Without this a follow-up ("do the same for X") had no idea what "the same" was. */
+export function groupTranscript(
+  msgs: Array<{ role: string; content: string; from?: { name: string }; kind?: string }>,
+  maxMsgs = 12,
+  each = 500,
+): string {
+  return msgs
+    .filter((m) => m.kind !== "note" && String(m.content ?? "").trim())
+    .slice(-maxMsgs)
+    .map((m) => {
+      const who = m.role === "user" ? "Owner" : m.from?.name ?? "Agent";
+      const text = String(m.content).replace(/\s+/g, " ").trim();
+      return `${who}: ${text.length > each ? text.slice(0, each - 1) + "…" : text}`;
+    })
+    .join("\n");
+}
+
+/** A member result that is really a failure, so the final answer stays honest. */
+export function isFailedResult(text: string): boolean {
+  const t = String(text ?? "").trim();
+  return !t || /^⚠️/.test(t) || /^ERROR:/i.test(t) || /^(this part failed|browser work finished with no report|stopped by the owner)\.?$/i.test(t);
+}
+
+/**
+ * Browser gate: at most N member browsers at once (credits), FIFO queue,
+ * cancellable while waiting (stop must never leave a member hanging in line).
+ */
+export function createBrowserGate(max: number) {
+  let slots = Math.max(1, max);
+  const waiters: Array<{ resolve: (ok: boolean) => void; cancelled: boolean }> = [];
+  return {
+    get waiting() { return waiters.filter((w) => !w.cancelled).length; },
+    async acquire(isStopped: () => boolean): Promise<boolean> {
+      if (isStopped()) return false;
+      if (slots > 0) { slots--; return true; }
+      const w = { resolve: (_ok: boolean) => {}, cancelled: false };
+      const granted = new Promise<boolean>((r) => { w.resolve = r; });
+      waiters.push(w);
+      const timer = setInterval(() => {
+        if (isStopped() && !w.cancelled) { w.cancelled = true; w.resolve(false); }
+      }, 250);
+      const ok = await granted;
+      clearInterval(timer);
+      if (ok && isStopped()) { this.release(); return false; } // hand the slot on, never leak it
+      return ok;
+    },
+    release() {
+      const next = waiters.find((w) => !w.cancelled);
+      if (next) { next.cancelled = true; next.resolve(true); }
+      else slots++;
+    },
+  };
 }
