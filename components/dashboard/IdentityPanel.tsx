@@ -249,7 +249,7 @@ export default function IdentityPanel({
                 <h3 className="ip-h">Group</h3>
                 <div className={group}>
                   <div className="ip-line">
-                    <span className="min-w-0 flex-1"><b>Works alone</b><small>Ye agent akela kaam karta hai. List me iske buddy ko dusre buddy par drag karo to group ban jayega — phir sab apne browser ke saath milkar kaam karenge.</small></span>
+                    <span className="min-w-0 flex-1"><b>Works alone</b><small>This agent works on its own. Drag its buddy onto another buddy in the list to create a group — then they will work together, each with its own browser.</small></span>
                   </div>
                 </div>
               </section>

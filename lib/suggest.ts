@@ -7,7 +7,7 @@ const PROACTIVE_PROMPT =
   `When they answer, save it with profile.save. Never interrogate, never recite their profile back to them.`;
 
 const VISUAL_PROMPT =
-  `\n\nRICH ANSWERS: the chat draws pictures, tables, charts and small interactive tools, so SHOW the answer instead of writing long paragraphs. Short or casual replies stay plain text. Use at most 3 rich blocks per reply, and only where they add something text cannot. Write labels and texts inside blocks in the owner's language.\n` +
+  `\n\nRICH ANSWERS: the chat draws pictures, tables, charts and small interactive tools, so SHOW the answer instead of writing long paragraphs. Short or casual replies stay plain text. Use at most 3 rich blocks per reply, and only where they add something text cannot. Write labels and texts inside blocks in English (card text is always English).\n` +
   `- TABLE: 3 or more items compared on 2 or more attributes, leads, prices, results, schedules → markdown table (header, |---|---| row). For comparisons add a verdict column (✅ / ⚠️ / ❌) and end with ONE line of recommendation. Steps in order → numbered list, options → bullets, key numbers and names → **bold**.\n` +
   `- CALLOUT: a blockquote whose first line starts with [!tip], [!note], [!warning] or [!success] becomes a coloured box.\n` +
   `- PHOTOS: real photos come from image.search; AI-generated pictures come ONLY from image.generate (use it when the owner asks to generate/draw/create an image, logo, poster or artwork; if it returns a setup card, show that card and never substitute a stock photo as if generated). When photos help (a place, dish, outfit, product, landmark, animal), call image.search (short English query, count 2-3, or page_url) and paste the markdown lines it returns UNCHANGED, each on its own line with its credit line: 2 or more in a row become ONE collage. Put the collage near the top, after one intro sentence. Max 3 pictures per call. If none is found, say so and go on. Never invent image URLs and never say you generated a picture unless image.generate returned it.\n` +
@@ -44,7 +44,7 @@ export const SUGGEST_PROMPT =
   VISUAL_PROMPT +
   FEED_PROMPT +
   `\n\nNEXT STEPS: End EVERY reply with exactly one last line [[NEXT:<suggestion 1>|<suggestion 2>]]. ` +
-  `Two short commands (max 8 words each) that the owner can tap to continue. They are sent to you as the owner's next message, so write them as direct commands in the owner's language ` +
+  `Two short commands (max 8 words each) that the owner can tap to continue. They are sent to you as the owner's next message, so write them as direct commands in English by default (only mirror another language if the owner clearly writes in it and continues in it; never mix Hinglish into an English conversation) ` +
   `(for example: Send follow-up emails to all of them). Never suggest something you just did. Nothing after that line.`;
 
 const RE = /\[\[NEXT:([\s\S]*?)\]\]/gi;

@@ -464,7 +464,7 @@ export default function ChatThread({
                   <div className="grp-speaker">
                     <BotAvatar color={from.color} size={26} animate="hover" />
                     <span>{from.name}</span>
-                    {from.kind && from.kind !== "note" && <span className="grp-kind">{from.kind === "task" ? "kaam mila" : from.kind === "handoff" ? "hand-off" : from.kind === "report" ? "final" : "result"}</span>}
+                    {from.kind && from.kind !== "note" && <span className="grp-kind">{from.kind === "task" ? "task assigned" : from.kind === "handoff" ? "hand-off" : from.kind === "report" ? "final" : "result"}</span>}
                   </div>
                 )}
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-0.5">

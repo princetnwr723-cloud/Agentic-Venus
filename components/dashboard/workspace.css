@@ -457,12 +457,20 @@ button.grp-member-row:hover { background: rgb(var(--c-ink) / .06); }
 .grp-delete-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; flex-wrap: wrap; }
 .grp-speaker { display: flex; align-items: center; gap: 7px; margin: 14px 0 3px; font-size: 12.5px; font-weight: 700; color: rgb(var(--c-muted)); }
 .grp-speaker .grp-kind { font-weight: 600; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgb(63 201 174 / .15); color: #2aa88c; }
-.grp-browser-tabs { display: flex; gap: 6px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; }
+.grp-browser-tabs { display: flex; flex-wrap: nowrap; gap: 6px; min-width: 0; padding: 8px 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--vw-hair); }
 .grp-browser-tabs::-webkit-scrollbar { display: none; }
-.grp-browser-tab { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 6px; border-radius: 999px; font-size: 12.5px; font-weight: 650; background: rgb(var(--c-ink) / .07); color: rgb(var(--c-muted)); white-space: nowrap; transition: transform .15s ease, background .15s ease; }
+.grp-browser-tab { display: inline-flex; flex: 0 0 auto; max-width: 240px; align-items: center; gap: 7px; padding: 5px 12px 5px 6px; border-radius: 999px; font-size: 12.5px; font-weight: 650; background: rgb(var(--c-ink) / .07); color: rgb(var(--c-muted)); white-space: nowrap; transition: transform .15s ease, background .15s ease; }
+.grp-browser-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp-browser-tab small { flex: none; }
 .grp-browser-tab.on { background: rgb(63 201 174 / .18); color: rgb(var(--c-ink)); outline: 1.5px solid rgb(63 201 174 / .55); }
 .grp-browser-tab small { font-weight: 600; color: #2aa88c; }
 @media (prefers-reduced-motion: reduce) {
   .grp-cluster-buddy, .vs-chat, .vs-tile, .grp-btn, .grp-browser-tab { transition: none; }
   .grp-drag-clone, .grp-sheet, .grp-sheet-backdrop { animation: none; }
 }
+
+/* squeeze guard (21 Dec tablet photo): chat text must never collapse to
+   one letter per line when a side panel opens; panels overlay below 1280px. */
+.vw-scroll { min-width: 0; }
+.vw-scroll p, .vw-scroll li, .vw-scroll h1, .vw-scroll h2, .vw-scroll h3 { overflow-wrap: break-word; }
+@media (min-width: 1280px) { .vs-stage > .relative.flex.min-w-0.flex-1 { min-width: 420px; } }

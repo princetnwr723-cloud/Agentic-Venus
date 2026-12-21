@@ -83,7 +83,7 @@ export const SECTIONS_B: Group[] = [
       { t: "One number per agent", p: "Give each agent its own number, or let all agents share the default." },
       { t: "Your own number", p: "Save your number so the agent can phone you when work is done, and so it knows when you are the one calling." },
       { t: "Choose a voice", p: "Use the free built-in voice or a premium voice with your own key." },
-      { t: "Language", p: "The agent answers in the caller's language and follows if the caller switches. Hindi is spoken in correct script." },
+      { t: "Language", p: "The agent speaks English by default, follows an explicit call language setting, and only mirrors another language if the caller clearly speaks it and continues in it. Hindi is spoken in correct script." },
       { t: "Call button in chat", p: "A call button sits beside attach in the composer. Tap it to talk to the agent by voice right from the chat." },
       { t: "Outbound calls", steps: ["Ask in chat: \"call Rahul and confirm the meeting\".", "The agent states the goal and, by default, asks you to confirm.", "The number is checked and given a country code.", "The phone rings. While it rings, the agent's voice is made ready.", "The agent introduces itself as an AI and works toward the goal.", "A summary and follow-ups are posted in chat."] },
       { t: "Confirm before dialling", p: "By default the agent asks before every call. You can turn this off." },

@@ -173,7 +173,7 @@ export default function VenusDivePage() {
 
         <section className="vd-sec" id="how">
           <h2>How it works</h2>
-          <p className="vd-lead">No new workflow to learn. If you can say the instruction — English or Hinglish — Venus Dive can follow it on your PC screen, live — safe preparation even starts while you are still speaking.</p>
+          <p className="vd-lead">No new workflow to learn. If you can say the instruction out loud, Venus Dive can follow it on your PC screen, live — safe preparation even starts while you are still speaking.</p>
           <div className="vd-steps">
             {STEPS.map((s) => (
               <article key={s.title} className="vd-card">

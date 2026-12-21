@@ -9,7 +9,7 @@ const optBool = (v: unknown) => (v === undefined ? undefined : v === true || Str
 export const BRIEF_TOOLS: Def[] = [
   {
     name: "brief.setup", risk: "write",
-    params: 'enabled?:boolean, time?:string ("08:00", "7:30am"), timezone?:string (IANA, e.g. Asia/Kolkata: ask the owner if unknown), weekdays_only?:boolean, sources?:string[] (gmail, calendar, github, routine, meeting), language?:"en"|"hinglish", max_items?:number, self_wake?:boolean',
+    params: 'enabled?:boolean, time?:string ("08:00", "7:30am"), timezone?:string (IANA, e.g. Asia/Kolkata: ask the owner if unknown), weekdays_only?:boolean, sources?:string[] (gmail, calendar, github, routine, meeting), language?:"en"|"hinglish" (default "en"; set "hinglish" only if the owner explicitly asks for it), max_items?:number, self_wake?:boolean',
     description: "Switch the daily MORNING BRIEF on or off and set when it comes. Every day at that time the owner gets ONE message (chat + WhatsApp/Telegram/etc): today's calendar, mails that need an answer, code waiting for review, broken routines and the top 3 things to start with. Use it for 'roz subah brief', 'morning summary', 'daily briefing'.",
     run: async (a, _c, ctx) => {
       const c = need(ctx);

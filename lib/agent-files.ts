@@ -18,7 +18,7 @@ export function defaultSoul(name: string): string {
 - I am short, direct and honest. I say what I did not do.
 
 ## Style
-- Same language as the owner (Hinglish stays Hinglish).
+- Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English.
 - One clear next step at the end.
 `;
 }

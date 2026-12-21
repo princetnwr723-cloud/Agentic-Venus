@@ -82,7 +82,7 @@ export default function MissionsPage() {
             <div><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">Max phone calls</label><input className={box} type="number" min={0} max={50} value={maxCalls} onChange={(e) => setMaxCalls(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} /></div>
             <label className="flex items-end gap-2 pb-2.5 text-sm"><input type="checkbox" checked={allowWrites} onChange={(e) => setAllowWrites(e.target.checked)} /> Allow writing to Sheets / messages without asking</label>
           </div>
-          <button onClick={start} disabled={busy || goal.trim().length < 10 || !chatId} className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-bg disabled:opacity-40">{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Rocket size={15} />} Mission shuru karo</button>
+          <button onClick={start} disabled={busy || goal.trim().length < 10 || !chatId} className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-medium text-bg disabled:opacity-40">{busy ? <LoaderCircle size={15} className="animate-spin" /> : <Rocket size={15} />} Start mission</button>
           <p className="text-xs text-muted">For calls, Twilio must be connected on the Voice page; for Sheets, connect Google in Connectors.</p>
         </section>
 
@@ -114,7 +114,7 @@ export default function MissionsPage() {
                     {m.log.map((l, i) => <p key={i}><span className="mr-2 text-faint">{new Date(l.t).toLocaleTimeString()}</span>{l.text}</p>)}
                   </div>
                   <div className="flex items-center justify-between text-xs text-faint">
-                    <span>Shuru: {when(m.createdAt)}</span>
+                    <span>Started: {when(m.createdAt)}</span>
                     {["running", "waiting_call", "needs_approval"].includes(m.status) && <button onClick={() => act("stop", m.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-red-400"><Square size={11} /> Stop</button>}
                   </div>
                 </div>

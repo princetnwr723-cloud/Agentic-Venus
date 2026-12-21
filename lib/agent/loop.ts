@@ -473,7 +473,7 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     // through as silence just because earlier nudges were used up.
     if (isBlankReply(turn.text) && (s.emptyRetries ?? 0) < 2) {
       s.emptyRetries = (s.emptyRetries ?? 0) + 1;
-      s.messages.push({ role: "user", content: [{ type: "text", text: "Your last reply was empty. Answer the owner's latest message NOW in plain words, in the owner's language. If a tool is truly needed, call it; otherwise write the final answer directly. Do not reply with dots or nothing." }] });
+      s.messages.push({ role: "user", content: [{ type: "text", text: "Your last reply was empty. Answer the owner's latest message NOW in plain words. Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. If a tool is truly needed, call it; otherwise write the final answer directly. Do not reply with dots or nothing." }] });
       await deps.save(s);
       continue;
     }

@@ -20,9 +20,12 @@ test("cleanBrief: bad input becomes safe defaults, values are clamped", () => {
   assert.equal(c.tz, "UTC");
   assert.deepEqual(c.sources, ["gmail"]);
   assert.equal(c.maxItems, 12);
-  assert.equal(c.lang, "hinglish");
+  assert.equal(c.lang, "en", "English by default");
   assert.equal(cleanBrief(null).enabled, false);
   assert.equal(cleanBrief({ lang: "en" }).lang, "en");
+  assert.equal(cleanBrief({}).lang, "en");
+  assert.equal(cleanBrief({ lang: "hinglish" }).lang, "hinglish", "explicit Hinglish is kept");
+  assert.equal(D.lang, "en");
 });
 
 test("parseClock: understands the ways people write a time", () => {
@@ -124,8 +127,10 @@ test("renderBrief: readable in both languages, shows times in the owner's zone, 
 });
 
 test("briefPrompt: carries the facts, the language rule and the no-invention rule", () => {
-  const p = briefPrompt(buildBrief(SIGNALS, NOW, S), { name: "Venus", role: "chief of staff", profile: "- likes short messages", now: NOW, tz: "Asia/Kolkata", lang: "hinglish" });
-  assert.match(p, /English/);
+  const p = briefPrompt(buildBrief(SIGNALS, NOW, S), { name: "Venus", role: "chief of staff", profile: "- likes short messages", now: NOW, tz: "Asia/Kolkata", lang: "en" });
+  assert.match(p, /Language: English/);
+  const hi = briefPrompt(buildBrief(SIGNALS, NOW, S), { name: "Venus", now: NOW, tz: "Asia/Kolkata", lang: "hinglish" });
+  assert.match(hi, /explicitly set it/);
   assert.match(p, /Client review/);
   assert.match(p, /Never invent/);
   assert.match(p, /chief of staff/);

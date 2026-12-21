@@ -26,7 +26,7 @@ export const GOAL_TOOLS: Def[] = [
         const r = await startPulse(c.uid, g.id as string, "first work session", true);
         started = r.started ? "The first work session started now in the background." : `The first work session did not start (${r.why}); it will be retried automatically.`;
       }
-      return `Goal saved. ${started}\n${renderGoal(g, Date.now(), false)}\nTell the owner, in their own language: the finish line you will aim for, how often you work on it, that you only message when there is real progress or you need them, and that they can say "goal status", "pause the goal" or give new instructions any time. Do not wait for the session.`;
+      return `Goal saved. ${started}\n${renderGoal(g, Date.now(), false)}\nTell the owner (in English by default; only mirror another language if the owner clearly writes in it and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English): the finish line you will aim for, how often you work on it, that you only message when there is real progress or you need them, and that they can say "goal status", "pause the goal" or give new instructions any time. Do not wait for the session.`;
     },
   },
   {

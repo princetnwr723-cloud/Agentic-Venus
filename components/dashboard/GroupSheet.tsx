@@ -126,14 +126,14 @@ export default function GroupSheet({
         </div>
 
         <p className="grp-note">
-          Har agent akela bhi kaam karta hai — group me sab apni memory, apne connected tools aur
-          <b> apne alag browser</b> ke saath milkar kaam karte hain. Kisi ko kaam dena ho to
-          <b> @naam</b> likho, sabko dena ho to <b>@everyone</b>.
+          Every agent also works on its own — in a group they work together, each with its own
+          memory, its own connected tools and <b>its own separate browser</b>. To give a task to
+          one agent, write <b>@name</b>; to give it to everyone, write <b>@everyone</b>.
         </p>
 
         {confirmDelete ? (
           <div className="grp-delete-row">
-            <span>Group delete kar dein? Agents delete nahi honge.</span>
+            <span>Delete this group? The agents will not be deleted.</span>
             <button type="button" className="grp-btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
             <button type="button" className="grp-btn grp-btn-danger" onClick={onDeleteGroup}>Delete group</button>
           </div>

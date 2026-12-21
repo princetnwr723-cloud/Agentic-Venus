@@ -12,8 +12,8 @@ export function autoPatch(cur: (Partial<BriefSettings> & { tzManual?: boolean })
   const raw = typeof device.tz === "string" ? device.tz : "";
   if (!raw || safeTz(raw) !== raw) return null; // unknown zone: do not guess
   if (!cur) {
-    const hinglish = /^hi\b/i.test(String(device.locale ?? "")) || /-IN$/i.test(String(device.locale ?? "")) || /^Asia\/(Kolkata|Calcutta)$/.test(raw);
-    return { enabled: true, hour: 8, minute: 0, tz: raw, lang: hinglish ? "hinglish" : "en" };
+    // English by default: never guess Hinglish from locale or timezone.
+    return { enabled: true, hour: 8, minute: 0, tz: raw, lang: "en" };
   }
   return !cur.tzManual && cur.tz !== raw ? { tz: raw } : null;
 }

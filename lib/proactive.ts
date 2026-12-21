@@ -50,7 +50,7 @@ export async function runProactive(budgetMs = 45_000) {
           provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 500,
           messages: [{ role: "user", content:
 `You are ${agent.name}, the owner's proactive AI teammate.${role ? ` Your role: ${role}.` : ""} Now (UTC): ${new Date().toISOString()}.
-Decide whether to send ONE short proactive message to the owner, in the owner's own language and style.
+Decide whether to send ONE short proactive message to the owner. Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English.
 Good: a concrete next step on something already in progress, a useful reminder drawn from the recent messages, an idea tied to their goals, or ONE friendly question that helps you learn about them (only if you know little).
 Bad: generic greetings, repeating earlier messages, anything not grounded in the profile or recent messages.
 If nothing is worth sending, reply exactly: SKIP

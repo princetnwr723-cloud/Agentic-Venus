@@ -84,14 +84,15 @@ test("blank detection: empty, dots, tool markup; a connect card is a reply", () 
   assert.ok(!isBlankReply('```composio\n{"v":1,"app":"gmail","name":"Gmail","logo":"","chatId":"c"}\n```'));
 });
 
-test("fallback speaks the owner's language and gives a retry path", () => {
-  assert.equal(replyLanguage("Kya tum contact kr sakte ho kya unko"), "hinglish");
+test("fallback is always English (system text) and gives a retry path", () => {
+  assert.equal(replyLanguage("Kya tum contact kr sakte ho kya unko"), "hinglish"); // detection still works
   const hi = fallbackReply("Kya tum contact kr sakte ho kya unko");
-  assert.ok(/dobara bhej do/.test(hi) && /Ask again/.test(hi));
+  assert.ok(/send it once more/.test(hi) && /Ask again/.test(hi), hi);
+  assert.ok(!/dobara|bhej|Bhai/.test(hi), hi);
   const en = fallbackReply("Can you contact them please");
-  assert.ok(/send it once more/.test(en));
+  assert.equal(en, hi);
   assert.equal(ensureReply("Real answer", "q"), "Real answer");
-  assert.ok(ensureReply("…", "Kya hua bhai batao").length > 20);
+  assert.ok(/send it once more/.test(ensureReply("…", "Kya hua bhai batao")));
 });
 
 const U = () => ({ inTok: 10, outTok: 5, cacheRead: 0, cacheWrite: 0 });
@@ -120,11 +121,11 @@ test("loop: model answers empty twice, then a direct answer is forced through", 
   assert.ok(res.text.includes("contact kar sakta hu"));
 });
 
-test("loop: model stays empty forever -> honest Hinglish fallback, never silence/Done.", async () => {
+test("loop: model stays empty forever -> honest English fallback, never silence/Done.", async () => {
   const { deps, opts } = loopHarness([]);
   const res = await runLoop(newState("Kya tum contact kr sakte ho kya unko"), deps, opts);
   assert.equal(res.status, "done");
-  assert.ok(res.text.length > 30 && /dobara bhej do/.test(res.text), res.text);
+  assert.ok(res.text.length > 30 && /send it once more/.test(res.text) && !/dobara|bhej/.test(res.text), res.text);
 });
 
 test("slice: a failed run posts a visible reply to the chat", async () => {

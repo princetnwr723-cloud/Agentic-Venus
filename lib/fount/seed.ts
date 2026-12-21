@@ -144,7 +144,7 @@ const SPECS: Spec[] = [
     t: ["Explain {a} simply", "{a} kya hota hai, easy language me samjhao", "who is {a}?", "what is {a}, give an example"],
     a: ["blockchain", "inflation", "machine learning", "GST", "photosynthesis", "an API", "compound interest"],
     b: ["x"],
-    steps: ["For a stable concept use wiki.summary; for anything recent use web.search first.", "Explain in the user's language and level, with one concrete example.", "Offer to go deeper only if useful."],
+    steps: ["For a stable concept use wiki.summary; for anything recent use web.search first.", "Explain in English by default (only mirror another language if the user clearly writes in it and continues in it; never mix Hinglish into an English conversation), at the user's level, with one concrete example.", "Offer to go deeper only if useful."],
     pitfalls: ["jargon", "long lectures when a short answer was asked"],
     verify: ["One example is included", "No unexplained term"],
   },

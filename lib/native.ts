@@ -230,7 +230,7 @@ export function startRunnerLoop(): () => void {
           if (s.jobs.length) {
             if (on && Date.now() - startedAt > RUNNER_MAX_MS) { await hide(); paused = true; }
             else if (await allowed()) {
-              const what = s.jobs.length > 1 ? `${s.jobs.length} kaam chal rahe hain` : s.jobs[0].task;
+              const what = s.jobs.length > 1 ? `${s.jobs.length} tasks running` : s.jobs[0].task;
               await show("Venus is working", what + (s.needsYou ? ` • ⏸️ ${s.needsYou} approval waiting` : ""));
               next = 20_000;
             }

@@ -127,7 +127,7 @@ async function review(j: TeamJob, s: JobStep, result: string): Promise<string> {
 async function finalReport(j: TeamJob): Promise<string> {
   const plain = reportText(j.goal, j.steps, nameOf, "The full results are in the messages above.");
   const facts = j.steps.map((x) => `${nameOf(x.member)} [${x.status}]\n${clip(x.result ?? "", 2500)}${x.status === "done" ? "" : `\nPROBLEM: ${x.note ?? "unknown"}`}`).join("\n\n");
-  const body = await ask(j, "You are Chief. Write a short final report in markdown, in the language of the goal. Use only the results given: the concrete findings, links and files, then what is still missing or needs the owner. Never present a failed or skipped step as done. No headline and no greeting.", `GOAL\n${clip(j.goal, 600)}\n\n${facts}`, 1200).catch(() => "");
+  const body = await ask(j, "You are Chief. Write a short final report in markdown. Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. Use only the results given: the concrete findings, links and files, then what is still missing or needs the owner. Never present a failed or skipped step as done. No headline and no greeting.", `GOAL\n${clip(j.goal, 600)}\n\n${facts}`, 1200).catch(() => "");
   return body.trim() ? `${plain.split("\n")[0]}\n\n${body.trim()}` : plain;
 }
 

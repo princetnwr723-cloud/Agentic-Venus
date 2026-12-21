@@ -535,7 +535,7 @@ export default function ChatComposer({
 
       {!hero && !draft && !attach.length && !replyTo && (
         <p className="mt-1.5 hidden truncate px-12 text-center text-[11px] text-faint sm:block">
-          @agent (group me) · /business · /recipe &nbsp;—&nbsp; Shift+Enter for a new line
+          @agent (in a group) · /business · /recipe &nbsp;—&nbsp; Shift+Enter for a new line
         </p>
       )}
     </div>

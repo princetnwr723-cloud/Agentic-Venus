@@ -134,7 +134,7 @@ export function profileText(p: BizProfile): string {
 
 export const persona = (m: BizMember, p: BizProfile) =>
   `You are ${m.name}, ${m.title} on the AI team of this business, inside the Venus Business Hub. ${m.skill}\n\nTHE BUSINESS\n${profileText(p)}\n\n` +
-  `Write in the language the owner writes in. Be direct, concrete and professional. Never invent facts, names, prices, results or contact details: if something is unknown, say so in a short "Needs you" line.`;
+  `Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. Be direct, concrete and professional. Never invent facts, names, prices, results or contact details: if something is unknown, say so in a short "Needs you" line.`;
 
 // ---------- team and plan ----------
 
@@ -257,7 +257,7 @@ export function stepTask(m: BizMember, step: JobStep, a: { goal: string; profile
     `You are ${m.name}, ${m.title} on the AI team of a business. ${m.skill}\n\nTHE BUSINESS\n${profileText(a.profile)}\n\nTHE TEAM'S OVERALL GOAL\n${clip(a.goal, 600)}\n\n` +
     `YOUR STEP (step ${step.i + 1})\n${clip(step.task, 1800)}\n${m.focus ? `\n${m.focus}\n` : ""}${deps ? `\n${deps}\n` : ""}\n` +
     `RULES: Never invent facts, names, prices or contact details. ${m.drafts ? "Your output is a DRAFT: never send or publish it; the owner approves first. " : ""}` +
-    `Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Write in the language the owner uses.`,
+    `Anything that sends mail or posts is held for the owner's approval by the system, so just describe it. Finish with a short result for the team: what you did, links or file names, and a "Needs you" line if something is missing. Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English.`,
     7800,
   );
 }

@@ -406,7 +406,7 @@ export async function recallSearch(uid: string, chatId: string, query: string, o
       const agent = await loadAgent(uid, chatId);
       const ans = await callProvider({
         provider: agent.provider, apiKey: agent.apiKey, model: agent.model, maxTokens: 400,
-        messages: [{ role: "user", content: `Answer the question using ONLY these notes from past chats, missions and calls. If they do not contain the answer, say so. Max 120 words, in the language of the question. Mention dates when useful.\n\nQUESTION: ${query}\n\nNOTES:\n${lines.join("\n")}` }],
+        messages: [{ role: "user", content: `Answer the question using ONLY these notes from past chats, missions and calls. If they do not contain the answer, say so. Max 120 words. Reply in English by default; only mirror another language if the user clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. Mention dates when useful.\n\nQUESTION: ${query}\n\nNOTES:\n${lines.join("\n")}` }],
       });
       if (ans.trim()) return `${ans.trim()}\n\nSources:\n${lines.slice(0, 4).join("\n")}`;
     } catch { /* fall back to the raw hits */ }

@@ -167,7 +167,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
   const shell = expanded
     ? "mv-art-full fixed inset-0 z-[120] flex items-stretch bg-bg"
     : docked
-      ? "mv-art-dock fixed inset-0 z-[90] flex items-stretch bg-bg md:static md:inset-auto md:z-auto md:h-full md:w-[clamp(420px,48vw,860px)] md:shrink-0 md:border-l md:border-line"
+      ? "mv-art-dock fixed inset-0 z-[90] flex items-stretch bg-bg xl:static xl:inset-auto xl:z-auto xl:h-full xl:w-[clamp(420px,42vw,calc(100vw-816px))] xl:shrink-0 xl:border-l xl:border-line"
       : "fixed inset-0 z-[90] flex items-stretch justify-center bg-black/70 backdrop-blur-sm md:p-5";
   const inner = docked || expanded
     ? "flex h-full w-full flex-col overflow-hidden bg-bg"

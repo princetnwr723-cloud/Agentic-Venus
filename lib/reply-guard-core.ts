@@ -24,14 +24,12 @@ export function replyLanguage(userText: string): "hinglish" | "english" {
 }
 
 /**
- * Short, honest, in the owner's language, with the way forward. Never a raw technical error,
- * never silence. `reason` is an already-friendly line (provider/budget wording), optional.
+ * Short, honest, always in English (system text is always English), with the way forward.
+ * Never a raw technical error, never silence. `reason` is an already-friendly line
+ * (provider/budget wording), optional. The first argument is kept for call-site compatibility.
  */
-export function fallbackReply(userText: string, reason?: string): string {
+export function fallbackReply(_userText: string, reason?: string): string {
   const clean = String(reason ?? "").replace(/\s+/g, " ").trim().slice(0, 220);
-  if (replyLanguage(userText) === "hinglish") {
-    return `Bhai, iss message ka reply nahi ban paya${clean ? ` (${clean})` : ""}. Message ek baar dobara bhej do, ya iss reply ko hold karke "Ask again" dabao — mai turant phir try karunga.`;
-  }
   return `I could not finish a reply to that message${clean ? ` (${clean})` : ""}. Please send it once more, or hold this reply and tap "Ask again" — I will retry right away.`;
 }
 

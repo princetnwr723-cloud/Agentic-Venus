@@ -6,6 +6,10 @@ test("first visit enables 08:00 in the device zone", () => {
   const p = autoPatch(null, { tz: "America/New_York", locale: "en-US" });
   assert.equal(p.tz, "America/New_York"); assert.equal(p.hour, 8); assert.equal(p.lang, "en"); assert.equal(p.enabled, true);
 });
+test("first visit in India / Hindi locale still defaults to English (no locale guessing)", () => {
+  assert.equal(autoPatch(null, { tz: "Asia/Kolkata", locale: "hi-IN" }).lang, "en");
+  assert.equal(autoPatch(null, { tz: "Asia/Kolkata", locale: "en-IN" }).lang, "en");
+});
 test("never re-enables, keeps a manual zone, rejects junk", () => {
   assert.deepEqual(autoPatch({ enabled: false, tz: "Asia/Kolkata" }, { tz: "Europe/London" }), { tz: "Europe/London" });
   assert.equal(autoPatch({ tz: "Asia/Kolkata", tzManual: true }, { tz: "Europe/London" }), null);

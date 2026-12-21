@@ -453,9 +453,9 @@ export default function DashboardPage() {
       ...members.map((c) => ({
         id: c.id, name: c.agentName, color: c.agentColor,
         hint: PRESET_AGENTS.find((a) => a.name === c.agentName)?.role ?? "group member",
-        preview: "Kaam isko do",
+        preview: "Give the task to this agent",
       })),
-      { id: "__everyone", name: "everyone", color: members[0]?.agentColor ?? active.agentColor, hint: "poora group", preview: "Sab milkar kaam karenge" },
+      { id: "__everyone", name: "everyone", color: members[0]?.agentColor ?? active.agentColor, hint: "the whole group", preview: "Everyone works on it together" },
     ];
   }, [chats, activeId]);
 
@@ -728,7 +728,7 @@ export default function DashboardPage() {
       const c = chatsRef.current.find((x) => x.id === id);
       return c && !isGroupChat(c) && !c.archived;
     });
-    if (ids.length < 2) { toast("Group ke liye kam se kam 2 agents chahiye."); return null; }
+    if (ids.length < 2) { toast("A group needs at least 2 agents."); return null; }
     const members = ids.map((id) => chatsRef.current.find((c) => c.id === id)!);
     const { provider, model } = defaultProviderAndModel(apiKeys);
     const group = await createChat(user.uid, {
@@ -743,9 +743,9 @@ export default function DashboardPage() {
     appendMessages(group.id, [{
       role: "assistant", at: Date.now(), kind: "note",
       from: { chatId: members[0].id, name: members[0].agentName, color: avatarFor(members[0].id, members[0].agentColor) },
-      content: `👥 **Group ban gaya!** ${members.map((m) => m.agentName).join(", ")} abb milkar kaam karenge — har agent apni memory, apne connected tools aur **apne alag browser** ke saath.\n\nKaam batao: sirf likho to hum khud baant lenge, kisi ek ko dena ho to **@${members[0].agentName}** likho, sabko dena ho to **@everyone**.`,
+      content: `👥 **Group created!** ${members.map((m) => m.agentName).join(", ")} will now work together — each agent with its own memory, its own connected tools and **its own separate browser**.\n\nGive us a task: just write it and we will split it ourselves, write **@${members[0].agentName}** to give it to one agent, or **@everyone** to give it to all of them.`,
     }]);
-    toast(`Group ban gaya: ${group.agentName}`);
+    toast(`Group created: ${group.agentName}`);
     return group;
   }
 
@@ -757,17 +757,17 @@ export default function DashboardPage() {
     if (!drag || !target) return;
     const plan = planMerge(drag, target);
     if (plan.action === "create") { await createGroup(plan.memberIds, ""); return; }
-    if (plan.action === "full") { toast(`Group full hai (${GROUP_MAX} agents max).`); return; }
-    if (plan.action === "noop") { toast(plan.reason === "already-member" ? "Ye agent pehle se group me hai." : ""); return; }
+    if (plan.action === "full") { toast(`The group is full (${GROUP_MAX} agents max).`); return; }
+    if (plan.action === "noop") { toast(plan.reason === "already-member" ? "This agent is already in the group." : ""); return; }
     const group = chatsRef.current.find((c) => c.id === plan.groupId);
     if (!group) return;
     const before = new Set(group.groupMembers ?? []);
     patchChat(group.id, { groupMembers: plan.memberIds });
     await updateGroupChat(user.uid, group.id, { groupMembers: plan.memberIds });
     const added = plan.memberIds.filter((id) => !before.has(id)).map((id) => chatsRef.current.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c));
-    for (const m of added) groupSay(group.id, m, `👋 Main group me aa gaya — apne browser aur tools ke saath ready hu.`, "note");
+    for (const m of added) groupSay(group.id, m, `👋 I have joined the group — ready with my own browser and tools.`, "note");
     setActiveId(group.id);
-    toast(`${added.map((m) => m.agentName).join(", ")} group me add ho gaya.`);
+    toast(`${added.map((m) => m.agentName).join(", ")} added to the group.`);
   }
 
   async function handleGroupPatch(group: Chat, patch: { groupMembers?: string[]; groupGoal?: string; agentName?: string }) {
@@ -779,13 +779,13 @@ export default function DashboardPage() {
   /** Delete the GROUP only. The agents are never deleted — they work alone again. */
   async function handleDeleteGroup(group: Chat) {
     if (!user) return;
-    if (groupBusyRef.current.has(group.id)) { toast("Group kaam kar raha hai — pehle rukne do, phir delete karo."); return; }
-    try { await deleteChat(user.uid, group.id); } catch { toast("Group delete nahi hua. Dobara try karo."); return; }
+    if (groupBusyRef.current.has(group.id)) { toast("The group is working — let it stop first, then delete it."); return; }
+    try { await deleteChat(user.uid, group.id); } catch { toast("The group could not be deleted. Please try again."); return; }
     chatsRef.current = chatsRef.current.filter((c) => c.id !== group.id);
     setChats((prev) => prev.filter((c) => c.id !== group.id));
     setGroupSheetOpen(false);
     if (activeIdRef.current === group.id) setActiveId(chatsRef.current.find((c) => !c.archived)?.id ?? null);
-    toast("Group delete ho gaya. Agents akela kaam karte rahenge.");
+    toast("Group deleted. The agents will keep working on their own.");
   }
 
   // ---- This chat's computer (for computer tasks). ----
@@ -1541,20 +1541,20 @@ export default function DashboardPage() {
     if (!user) return;
     const members = groupMembersOf(group);
     if (members.length < 2) {
-      say(group.id, "Group me abb 2 agents nahi bache. List me ek buddy ko group par drag karke member add karo, phir kaam batao.");
+      say(group.id, "This group no longer has 2 agents. Drag a buddy onto the group in the list to add a member, then give us a task.");
       return;
     }
     if (groupBusyRef.current.has(group.id)) {
       // redirect mid-run: stop the current round, the new instruction runs next
       groupStopRef.current[group.id] = true;
       for (const m of members) handleStop(m.id);
-      say(group.id, "↪ Ruk gaya — naya kaam abb shuru karta hu.");
+      say(group.id, "↪ Stopped — starting the new task now.");
       for (let i = 0; i < 40 && groupBusyRef.current.has(group.id); i++) await new Promise((r) => setTimeout(r, 500));
-      if (groupBusyRef.current.has(group.id)) { say(group.id, "Pehla kaam band ho raha hai — ek pal me dobara bhejo."); return; }
+      if (groupBusyRef.current.has(group.id)) { say(group.id, "The previous task is stopping — please send that again in a moment."); return; }
     }
     groupBusyRef.current.add(group.id);
     groupStopRef.current[group.id] = false;
-    workStart(group.id, "Group kaam baant raha hai…", "group");
+    workStart(group.id, "The group is splitting the work…", "group");
     const lead = members[0];
     try {
       const refs = memberRefs(members);
@@ -1570,11 +1570,11 @@ export default function DashboardPage() {
           task: `${goal}\n\n(@everyone: do YOUR part of this by your role — do not duplicate the others.)`,
           after: [], browser: needsBrowser(goal),
         }));
-        groupSay(group.id, lead, `👥 **@everyone** — sab apna-apna hissa karte hain, parallel. Har agent apne browser/tools par.`, "task");
+        groupSay(group.id, lead, `👥 **@everyone** — everyone is doing their own part, in parallel. Each agent on its own browser and tools.`, "task");
       } else if (mentions.ids.length) {
         steps = mentions.ids.map((id) => ({ memberId: id, task: goal, after: [], browser: needsBrowser(goal) }));
         const names = mentions.ids.map((id) => members.find((m) => m.id === id)?.agentName).join(", ");
-        groupSay(group.id, lead, `🎯 Kaam **${names}** ko mila.`, "task");
+        groupSay(group.id, lead, `🎯 Task assigned to **${names}**.`, "task");
       } else {
         // group decides owners: lead plans, validated against real members; fallback split if planner fails
         setMemberStatus(group.id, lead.id, "thinking");
@@ -1596,8 +1596,8 @@ export default function DashboardPage() {
         steps = planned.length ? planned : fallbackSteps(goal, refs);
         setMemberStatus(group.id, lead.id, "idle");
         if (steps.length > 1) {
-          const plan = steps.map((s, i) => `${i + 1}. **${members.find((m) => m.id === s.memberId)?.agentName}** — ${s.task.split("\n")[0].slice(0, 110)}${s.browser ? " 🌐 (apna browser)" : ""}`).join("\n");
-          groupSay(group.id, lead, `🗂️ Kaam baant diya:\n${plan}\n\nIndependent hisse parallel chalenge.`, "task");
+          const plan = steps.map((s, i) => `${i + 1}. **${members.find((m) => m.id === s.memberId)?.agentName}** — ${s.task.split("\n")[0].slice(0, 110)}${s.browser ? " 🌐 (own browser)" : ""}`).join("\n");
+          groupSay(group.id, lead, `🗂️ Work split:\n${plan}\n\nIndependent parts will run in parallel.`, "task");
         }
       }
 
@@ -1617,7 +1617,7 @@ export default function DashboardPage() {
         const depContext = step.after.length
           ? `Hand-off from earlier step(s):\n${step.after.map((d) => `- ${members.find((m) => m.id === steps[d].memberId)?.agentName}: ${results[d].slice(0, 1200)}`).join("\n")}`
           : "No dependency: start right away.";
-        if (step.after.length) groupSay(group.id, member, `↪ Hand-off mila, abb mera hissa shuru.`, "handoff");
+        if (step.after.length) groupSay(group.id, member, `↪ Hand-off received — starting my part now.`, "handoff");
         workSet(group.id, `${member.agentName}: ${step.task.split("\n")[0].slice(0, 80)}`, "group");
         if (step.browser && e2bKey) await acquireBrowser();
         try {
@@ -1636,12 +1636,12 @@ export default function DashboardPage() {
         await Promise.all(ready.map(runStep));
       }
       if (groupStopRef.current[group.id]) {
-        groupSay(group.id, lead, "■ Ruk gaya. Jo hissa ho gaya tha, upar hai — bolo to wahi se aage badhte hain.", "report");
+        groupSay(group.id, lead, "■ Stopped. The part that was finished is above — say the word and we will continue from there.", "report");
         return;
       }
       // lead synthesises ONE final answer with evidence
       setMemberStatus(group.id, lead.id, "thinking");
-      workSet(group.id, `${lead.agentName} final jawab likh raha hai…`, "group");
+      workSet(group.id, `${lead.agentName} is writing the final answer…`, "group");
       let final = "";
       if (steps.length === 1) final = ""; // the single result above IS the answer
       else {
@@ -1652,7 +1652,7 @@ export default function DashboardPage() {
             [], "report");
         } catch { final = ""; }
         if (isBlankReply(final)) {
-          final = `✅ Group ka kaam ho gaya:\n\n${steps.map((s, i) => `**${members.find((m) => m.id === s.memberId)?.agentName}:** ${results[i].slice(0, 600)}`).join("\n\n")}`;
+          final = `✅ Group work complete:\n\n${steps.map((s, i) => `**${members.find((m) => m.id === s.memberId)?.agentName}:** ${results[i].slice(0, 600)}`).join("\n\n")}`;
         }
         groupSay(group.id, lead, final, "report");
       }
@@ -1740,7 +1740,7 @@ export default function DashboardPage() {
         await loadChatBrain(chat.id);
         return ack("Understood — I will act in that role from now on. What is the first thing you want me to handle?");
       case "assemble":
-        return say(chat.id, "Team system abb nahi hai — main akela kaam karta hu. Milkar kaam karwana ho to list me mere buddy ko dusre buddy par **drag** karo, group ban jayega, phir waha kaam batao.");
+        return say(chat.id, "There is no team system anymore — I work on my own. To have agents work together, **drag** my buddy onto another buddy in the list to create a group, then give the group a task.");
       case "clarify": return ack("Can you tell me a little more about what exactly you want me to do?");
       case "remember": await applyMemoryCommand(chat, `add|${task}`); return ack("Noted — I will remember that.");
       case "forget": return void (await applyMemoryCommand(chat, `forget|${task}`));
@@ -1749,8 +1749,8 @@ export default function DashboardPage() {
         ack("On it — opening the computer. You can watch it work in the panel."); void runPcTask(chat, task, false); return;
       case "team":
         // no auto-team: the agent plans and does the steps itself (computer when live sites are needed)
-        if (e2bKey && needsBrowser(task)) { ack("On it — steps plan karke computer par karta hu."); void runPcTask(chat, task, false); return; }
-        ack("On it — steps plan karke khud karta hu."); return;
+        if (e2bKey && needsBrowser(task)) { ack("On it — planning the steps and doing it on the computer."); void runPcTask(chat, task, false); return; }
+        ack("On it — planning the steps and doing it myself."); return;
     }
   }
 
@@ -1809,7 +1809,7 @@ export default function DashboardPage() {
       // a second message while the first is still being sent is QUEUED, never silently dropped
       const q = submitQueueRef.current.get(chatId) ?? [];
       q.push(text); submitQueueRef.current.set(chatId, q);
-      toast("Pehla message ja raha hai — ye bhi line me lag gaya, apne aap bhej diya jayega.");
+      toast("Your first message is on its way — this one is queued and will be sent automatically.");
       if (fromComposer) setDraft("");
       return;
     }
@@ -1881,7 +1881,7 @@ export default function DashboardPage() {
     if (team) {
       clearPendingTurn(chat.id);
       if (isGroupChat(chat)) { void runGroup(chat, (team[1] ?? "").trim() || text); }
-      else say(chat.id, "Team system abb nahi hai — main akela kaam karta hu. **Group** banane ke liye list me mere buddy ko dusre buddy par drag karo (ya upar New Group button), phir group me kaam batao. Har agent apne browser ke saath kaam karega.");
+      else say(chat.id, "There is no team system anymore — I work on my own. To create a **group**, drag my buddy onto another buddy in the list (or use the New Group button above), then give the group a task. Each agent works with its own browser.");
       return;
     }
     // group chat: the group brain owns the message (@member / @everyone / group decides)
@@ -2304,7 +2304,7 @@ export default function DashboardPage() {
                       )}
                       {!pcOpen && activeGroup && activeMembers.filter((m) => sessions[m.id]?.request).map((m) => (
                         <div key={m.id} className="pt-3">
-                          <p className="mb-1 text-xs font-semibold text-muted">{m.agentName} ko tumhari madad chahiye (uska apna browser):</p>
+                          <p className="mb-1 text-xs font-semibold text-muted">{m.agentName} needs your help (its own browser):</p>
                           <RequestCard request={sessions[m.id]!.request!} onReply={(r) => handleReply(m.id, r)} />
                         </div>
                       ))}
@@ -2329,8 +2329,9 @@ export default function DashboardPage() {
           <ArtifactViewer key={artDock.k} docked versions={artDock.versions} start={artDock.start} chatId={artDock.chatId} ns={artDock.ns} autorun={artDock.autorun} onClose={() => setArtDock(null)} />
         )}
         {pcOpen && activeChat && pcChat && (
-          <div className="flex min-w-0 flex-col">
-            {activeGroup && (
+          <>
+            <PcPanel
+              headerSlot={activeGroup ? (
               <div className="grp-browser-tabs" role="tablist" aria-label="Members' browsers">
                 {activeMembers.map((m) => {
                   const st = groupStatus[activeGroup.id]?.[m.id];
@@ -2340,14 +2341,13 @@ export default function DashboardPage() {
                       className={`grp-browser-tab press ${pcChat.id === m.id ? "on" : ""}`}
                       onClick={() => { setPcMemberId(m.id); const id = sandboxRef.current[m.id]; if (id && (sessionsRef.current[m.id]?.status ?? "idle") === "idle") void loadScreen(m.id, id); }}>
                       <BotAvatar color={avatarFor(m.id, m.agentColor)} size={22} working={Boolean(running)} />
-                      {m.agentName}
+                      <span className="grp-browser-tab-name">{m.agentName}</span>
                       <small>{running || st === "working" ? "working" : sessions[m.id]?.request ? "needs you" : m.pcSandboxId ? (m.pcPaused ? "asleep" : "browser ready") : "no browser yet"}</small>
                     </button>
                   );
                 })}
               </div>
-            )}
-            <PcPanel
+            ) : undefined}
               key={pcChat.id} chatId={pcChat.id} hasComputer={Boolean(activeSandboxId)} agentName={pcChat.agentName} agentColor={pcChat.agentColor} apiKey={e2bKey ?? undefined} sandboxId={activeSandboxId ?? undefined} status={session.status} error={session.error} screenUrl={session.screenUrl} viewKey={e2bKey}
               steps={session.steps} running={session.running} speed={pcSpeed[pcChat.id] ?? null} request={session.request} fullscreen={pcFullscreen} wide={focusMode}
               onClose={() => { setPcOpen(false); setPcFullscreen(false); }}
@@ -2357,7 +2357,7 @@ export default function DashboardPage() {
               onRunTask={(t) => void runPcTask(pcChat, t, true)} onStop={() => handleStop(pcChat.id)} onRedirect={(t) => void handleRedirectPcTask(t)} onReply={(r) => handleReply(pcChat.id, r)}
               onToggleFullscreen={() => setPcFullscreen((v) => !v)}
             />
-          </div>
+          </>
         )}
         {workspaceView !== "chat" && (
           <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -2432,9 +2432,9 @@ export default function DashboardPage() {
           onAdd={(agentId) => void handleMergeChats(agentId, activeGroup.id)}
           onRemove={(agentId) => {
             const next = cleanMemberIds((activeGroup.groupMembers ?? []).filter((id) => id !== agentId));
-            if (next.length < 2) { toast("Group me kam se kam 2 agents rehne chahiye — group khatam karna ho to Delete group karo."); return; }
+            if (next.length < 2) { toast("A group must keep at least 2 agents — use Delete group to end the group."); return; }
             void handleGroupPatch(activeGroup, { groupMembers: next });
-            toast("Member group se hat gaya — agent akela kaam karta rahega.");
+            toast("Member removed from the group — the agent will keep working on its own.");
           }}
           onDeleteGroup={() => void handleDeleteGroup(activeGroup)}
           onOpenAgent={(agentId) => { setGroupSheetOpen(false); setActiveId(agentId); }}

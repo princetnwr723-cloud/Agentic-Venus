@@ -16,13 +16,13 @@ type Tab = "ask" | "places" | "nearby" | "route" | "leads";
 type Result = { n: number; summary: string; details: string; block: Block | null };
 
 const TABS: Array<{ key: Tab; label: string; hint: string }> = [
-  { key: "ask", label: "Ask", hint: "Say it in your own words: \"dentists in Hisar\", \"Hisar se Delhi tak\", \"cafes near India Gate 2 km\"" },
+  { key: "ask", label: "Ask", hint: "Say it in your own words: \"dentists in Hisar\", \"Hisar to Delhi\", \"cafes near India Gate 2 km\"" },
   { key: "places", label: "Places", hint: "Find a place or address" },
   { key: "nearby", label: "Nearby", hint: "What is around a spot" },
   { key: "route", label: "Route", hint: "Directions between two places" },
   { key: "leads", label: "Leads", hint: "Local businesses with phone, WhatsApp, email and a 0-100 score, as CSV" },
 ];
-const ASK_CHIPS = ["dentists in Hisar", "agri shop leads in Hodal", "schools near Palwal 5 km", "cafes near India Gate", "Hisar se Delhi tak"];
+const ASK_CHIPS = ["dentists in Hisar", "agri shop leads in Hodal", "schools near Palwal 5 km", "cafes near India Gate", "Hisar to Delhi"];
 const NEARBY_CHIPS = ["cafe", "restaurant", "hospital", "pharmacy", "atm", "fuel", "hotel", "park", "bus stop", "police"];
 const LEAD_CHIPS = ["dentist", "clinic", "school", "coaching", "hotel", "gym", "lawyer", "accountant", "real estate", "company", "restaurant", "factory", "agri shop", "electrician", "builder", "sweet shop"];
 
@@ -137,7 +137,7 @@ export default function VmapsPage() {
         <form onSubmit={submit} className="mt-4 space-y-3">
           {tab === "ask" && (
             <>
-              {field("What do you want?", <input value={f.ask} onChange={(e) => set("ask", e.target.value)} placeholder="dentists in Hisar  ·  Hisar se Delhi tak  ·  cafes near India Gate" className={box} />)}
+              {field("What do you want?", <input value={f.ask} onChange={(e) => set("ask", e.target.value)} placeholder="dentists in Hisar  ·  Hisar to Delhi  ·  cafes near India Gate" className={box} />)}
               <div className="flex flex-wrap gap-1.5">{ASK_CHIPS.map((c) => <button key={c} type="button" onClick={() => set("ask", c)} className={chip}>{c}</button>)}</div>
             </>
           )}

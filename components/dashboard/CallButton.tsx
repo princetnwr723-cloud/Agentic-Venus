@@ -12,7 +12,7 @@ type Phase = "thinking" | "listening" | "speaking";
 
 const YES = /\b(yes|yeah|yep|ok|okay|sure|go ahead|do it|confirm|si|sí|claro|vale|adelante|hazlo|oui|d'accord|vas-y|ja|mach es|sim|pode|faça|da|давай|haan|han ji|kar do|bhej do|theek hai)\b|نعم|أجل|はい|お願い|好的|是的|确认|ठीक|हाँ|हां|कर दो|भेज दो/i;
 const NO = /\b(no|nope|cancel|stop|don'?t|cancela|non|annule|nein|abbrechen|não|nao|нет|отмена|nahi|nahin|mat karo|ruko)\b|لا|إلغاء|いいえ|やめて|不要|取消|नहीं|मत|रुको/i;
-const LANGS = [{ id: "", label: "Auto" }, { id: "hi-IN", label: "हिन्दी" }, { id: "en-IN", label: "English" }];
+const LANGS = [{ id: "", label: "Auto" }, { id: "hi-IN", label: "Hindi" }, { id: "en-IN", label: "English" }];
 const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, "");
 // a silent, valid WAV: playing it inside the click is what lets the browser play the agent's audio later
 const STR = {
@@ -37,7 +37,7 @@ const STR = {
     replay: "Speak again", replayTitle: "Speak the last answer again",
   },
 } as const;
-/** English everywhere; Hindi (Roman) when the browser language is Hindi. */
+/** UI strings in English everywhere. */
 function useStrings() {
   const [hi, setHi] = useState(false);
   useEffect(() => { if (typeof navigator !== "undefined" && /^hi\b/i.test(navigator.language)) setHi(true); }, []);

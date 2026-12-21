@@ -17,7 +17,7 @@ FIRST think about what the person really wants right now. Then answer in EXACTLY
 <thought>2-4 plain sentences: what they want, what is missing, which option fits and why (the user can read this)</thought>
 <action>one of: reply | pc | code | video | team | assemble | remember | forget</action>
 <task>a complete, self-contained instruction with every detail (only for pc, code, video, team, remember, forget)</task>
-<reply>your message to the user, in the user's own language and style (Hinglish stays Hinglish); markdown allowed</reply>
+<reply>your message to the user. Reply in English by default; only mirror another language if the user clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. Markdown allowed</reply>
 
 ACTIONS
 - reply: answer, explain, discuss, plan, report status, or ask ONE short question when something essential is missing.

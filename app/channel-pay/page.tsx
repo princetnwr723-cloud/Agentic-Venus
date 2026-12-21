@@ -58,7 +58,7 @@ export default function ChannelPayPage() {
       </p>
       <p className="rounded-lg border border-line p-3 text-sm text-ink">
         Status: <b>{st?.enabled ? "ON" : "OFF"}</b>{locked ? " (locked for now because of wrong PINs)" : ""}
-        {st?.enabled && st.maxPerPayment ? ` · chat se max ${st.maxPerPayment} per payment` : ""}
+        {st?.enabled && st.maxPerPayment ? ` · max ${st.maxPerPayment} per payment from chat` : ""}
       </p>
       <label className="block text-sm text-ink">PIN (4-8 digits, not like 1234 or 1111)
         <input className={input} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 8))} />

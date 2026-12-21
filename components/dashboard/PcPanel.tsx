@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   ArrowUp,
   ChevronDown,
+  ChevronLeft,
   ExternalLink,
   Eye,
   EyeOff,
@@ -370,6 +371,7 @@ export default function PcPanel({
   request,
   fullscreen,
   wide,
+  headerSlot,
   onClose,
   onStart,
   onReload,
@@ -397,6 +399,8 @@ export default function PcPanel({
   request: AgentRequest | null;
   fullscreen: boolean;
   wide: boolean;
+  /** Extra chrome inside the panel (group member browser tabs) — never in page flow, so it can never squeeze the chat. */
+  headerSlot?: React.ReactNode;
   onClose: () => void;
   onStart: () => void;
   onReload: () => void;
@@ -495,42 +499,43 @@ export default function PcPanel({
   const busy = status === "creating" || status === "loading";
   const ready = hasComputer && status === "ready" && Boolean(apiKey && sandboxId);
 
-  // Wide screens (laptop, iPad Pro landscape): the panel sits beside the chat, and the chat always keeps at least
-  // 460px, so the message box can never be squeezed out. Smaller screens (iPad, phone): the panel slides over the chat
-  // like a drawer, and the chat underneath stays untouched.
-  const sideWidth = wide ? "min(62%, calc(100% - 460px))" : "min(46%, calc(100% - 460px))";
+  // Split view ONLY at >=1280px, where sidebar (356px) + chat (>=460px) + panel
+  // truly fit. Below that (every tablet incl. landscape, and phone) the panel is a
+  // full-screen overlay layer with a clear "Chat" back button, so the chat column
+  // underneath is never squeezed (Prince's tablet photo, 21 Dec: chat crushed to a
+  // ~90px one-letter-per-line column). Widths are in vw, never % of an unsized
+  // wrapper — that indefinite percentage was the root cause of the crush.
+  const sideWidth = wide
+    ? "clamp(460px, 54vw, calc(100vw - 816px))"
+    : "clamp(420px, 42vw, calc(100vw - 816px))";
   const rootClass = fullscreen
-    ? "fixed inset-0 z-[60] flex flex-col bg-panel pb-[env(safe-area-inset-bottom)]"
-    : "flex shrink-0 flex-col border-l border-line bg-panel " +
-      "max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-[55] max-lg:w-[min(100vw,540px)] max-lg:shadow-2xl max-lg:pb-[env(safe-area-inset-bottom)] " +
-      "lg:h-full lg:w-[var(--pc-w)] lg:min-w-[340px]";
+    ? "fixed inset-0 z-[60] flex min-w-0 flex-col bg-panel pb-[env(safe-area-inset-bottom)]"
+    : "flex min-w-0 shrink-0 flex-col border-l border-line bg-panel " +
+      "max-xl:fixed max-xl:inset-0 max-xl:z-[55] max-xl:border-l-0 max-xl:pb-[env(safe-area-inset-bottom)] " +
+      "xl:h-full xl:w-[var(--pc-w)] xl:min-w-[420px]";
 
   const consoleProps = { steps, request, running, onReply, onRunTask, onStop, onRedirect };
 
   return (
     <>
-    {!fullscreen && (
-      <div
-        className="fixed inset-0 z-[54] bg-black/50 backdrop-blur-[1px] lg:hidden"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-    )}
     <aside className={rootClass} style={{ "--pc-w": sideWidth } as React.CSSProperties}>
-      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+      <div className="flex min-w-0 items-center justify-between gap-2 overflow-hidden border-b border-line px-3 py-3 sm:px-4">
+        <button onClick={onClose} className="flex shrink-0 items-center gap-0.5 rounded-full border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-panel2 xl:hidden" aria-label="Back to chat">
+          <ChevronLeft size={14} /> Chat
+        </button>
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-sm font-medium text-ink">
           <Globe size={15} className="shrink-0" />
-          <span className="truncate">{agentName ? `${agentName}'s computer` : "Computer"}</span>
+          <span className="min-w-0 truncate">{agentName ? `${agentName}'s computer` : "Computer"}</span>
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               status === "ready" ? "bg-avatar-teal" : busy ? "bg-gold" : "bg-faint"
             }`}
           />
-          {status === "paused" && <span className="shrink-0 text-[11px] text-muted" title="Logins, tabs and files are saved. A paused browser uses no credits.">Paused · saved · no credits used</span>}
-          {status === "ready" && <span className="shrink-0 text-[11px] text-muted" title="Credits are used only while the browser is awake. It pauses itself when idle.">Awake · credits in use</span>}
-          <span className="hidden shrink-0 text-[11px] text-faint md:inline" title={machinePlan === "free" ? "Free plan machine. Upgrade to Pro for a bigger, faster machine (4 vCPU · 4 GB RAM)." : machineNotSetUp ? `Your plan includes a ${machineLabel(machinePlan)} machine, but that bigger browser template is not set up on the server yet, so this browser runs at the standard size for now.` : "Your plan's cloud machine size. A saved browser keeps the size it was created with."}>{machineNotSetUp ? "Standard size for now" : machineLabel(machinePlan)}{machinePlan === "free" ? " · Upgrade for bigger" : ""}</span>
+          {status === "paused" && <span className="hidden min-w-0 truncate text-[11px] text-muted sm:block" title="Logins, tabs and files are saved. A paused browser uses no credits.">Paused · saved · no credits used</span>}
+          {status === "ready" && <span className="hidden min-w-0 truncate text-[11px] text-muted sm:block" title="Credits are used only while the browser is awake. It pauses itself when idle.">Awake · credits in use</span>}
+          <span className="hidden min-w-0 truncate text-[11px] text-faint lg:block" title={machinePlan === "free" ? "Free plan machine. Upgrade to Pro for a bigger, faster machine (4 vCPU · 4 GB RAM)." : machineNotSetUp ? `Your plan includes a ${machineLabel(machinePlan)} machine, but that bigger browser template is not set up on the server yet, so this browser runs at the standard size for now.` : "Your plan's cloud machine size. A saved browser keeps the size it was created with."}>{machineNotSetUp ? "Standard size for now" : machineLabel(machinePlan)}{machinePlan === "free" ? " · Upgrade for bigger" : ""}</span>
           {clock && (
-            <span className="ml-1 hidden shrink-0 text-[11px] tabular-nums text-faint sm:inline" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
+            <span className="ml-1 hidden shrink-0 text-[11px] tabular-nums text-faint md:block" title={Intl.DateTimeFormat().resolvedOptions().timeZone}>
               {clock.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
             </span>
           )}
@@ -544,13 +549,13 @@ export default function PcPanel({
                 className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:bg-panel2 hover:text-ink"
               >
                 {takeControl ? <Eye size={13} /> : <Hand size={13} />}
-                {takeControl ? "Watch" : "Take control"}
+                <span className="hidden sm:inline">{takeControl ? "Watch" : "Take control"}</span>
               </button>
               <button onClick={onReload} title="Reload the view" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
                 <RefreshCw size={14} />
               </button>
               {src && (
-                <a href={src} target="_blank" rel="noreferrer" title="Open the browser in its own tab" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
+                <a href={src} target="_blank" rel="noreferrer" title="Open the browser in its own tab" className="hidden rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink sm:block">
                   <ExternalLink size={14} />
                 </a>
               )}
@@ -574,7 +579,7 @@ export default function PcPanel({
               onClick={onDelete}
               disabled={busy || running}
               title="Delete this computer for good"
-              className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-red-400 disabled:opacity-40"
+              className="hidden rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-red-400 disabled:opacity-40 sm:block"
             >
               <Trash2 size={14} />
             </button>
@@ -584,6 +589,8 @@ export default function PcPanel({
           </button>
         </div>
       </div>
+
+      {headerSlot}
 
       {speed && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-2 text-[11px] text-muted">
@@ -718,14 +725,30 @@ export default function PcPanel({
                     onScreen={onScreen}
                   />
                 )}
+                <div className="mt-2 flex min-w-0 shrink-0 items-center justify-between gap-2">
+                  {running && !takeControl ? (
+                    <span className="flex min-w-0 items-center gap-2 rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
+                      {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
+                      <span className="truncate">{agentName ? `${agentName} is working` : "Working"}</span>
+                    </span>
+                  ) : (
+                    <span className="truncate text-[11px] text-muted">{takeControl ? "You have control" : "Watch only"}</span>
+                  )}
+                  <button
+                    onClick={() => setTakeControl((v) => !v)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium ${takeControl ? "bg-[#ff6b4a] text-white hover:opacity-90" : "bg-ink text-bg hover:opacity-90"}`}
+                  >
+                    {takeControl ? "Return control" : "Take control"}
+                  </button>
+                </div>
                 <div
                   ref={setBoxEl}
-                  className={`relative mt-2 flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border-[3px] bg-white shadow-lg transition-colors ${
+                  className={`relative mt-2 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border-[3px] bg-panel2 shadow-lg transition-colors ${
                     running ? "border-[#ff6b4a]" : takeControl ? "border-avatar-teal" : "border-line"
                   }`}
                 >
                   {crop ? (
-                    <div className="relative shrink-0 overflow-hidden" style={{ width: screen.w * scale, height: (screen.h - CHROME_BARS) * scale }}>
+                    <div className="relative shrink-0 overflow-hidden bg-white" style={{ width: screen.w * scale, height: (screen.h - CHROME_BARS) * scale }}>
                       <iframe
                         key={src}
                         src={src}
@@ -738,23 +761,6 @@ export default function PcPanel({
                   ) : (
                     <iframe key={src} src={src} title="Browser" allow="clipboard-read; clipboard-write" className="h-full w-full border-0" />
                   )}
-                  {running && !takeControl && (
-                    <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
-                      {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
-                      {agentName ? `${agentName} is working` : "Working"}
-                    </div>
-                  )}
-                </div>
-                <div className="mt-2 flex justify-center">
-                  <div className={`flex items-center gap-3 rounded-full px-4 py-1.5 text-xs ${takeControl ? "bg-[#ff6b4a] text-white" : "bg-panel2 text-muted"}`}>
-                    <span>{takeControl ? "You have control" : running ? "Watching the agent work" : "Watch only"}</span>
-                    <button
-                      onClick={() => setTakeControl((v) => !v)}
-                      className={`rounded-full px-2.5 py-0.5 font-medium ${takeControl ? "bg-white/90 text-[#c2410c] hover:bg-white" : "bg-ink text-bg hover:opacity-90"}`}
-                    >
-                      {takeControl ? "Return control" : "Take control"}
-                    </button>
-                  </div>
                 </div>
                 {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
               </div>

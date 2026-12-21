@@ -265,7 +265,7 @@ ${hist || "(none)"}
 
 Reply with JSON only:
 {"reply": string, "patch": {...}, "goal": string}
-- "reply": your answer to the owner, in THEIR language, short and professional (max 4 sentences). If the business is still unknown (name, or what it sells or does), ask for the single most useful missing detail. If you set "goal", say in one sentence which teammates you are bringing in.
+- "reply": your answer to the owner, short and professional (max 4 sentences). Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. If the business is still unknown (name, or what it sells or does), ask for the single most useful missing detail. If you set "goal", say in one sentence which teammates you are bringing in.
 - "patch": ONLY business facts the owner stated in this message, with these keys: name, category, offer, customers, location, website, languages, hours, policies, goals, tone, contact. Never guess, and never repeat facts you already know. {} if there are none.
 - "goal": a complete, self-contained instruction for the team, ONLY when the owner asks the team to DO work (find leads, write messages, research competitors, plan content, answer customers...) AND the business is known (name and what it sells or does are already known or are in this message's patch). Otherwise "".`;
   const raw = await llm(system, prompt, { plan: true });
@@ -434,7 +434,7 @@ export async function runBizGoal(a: { uid: string; goal: string; llm: Llm; profi
     try {
       report = await llm(
         persona(CHIEF, profile),
-        `Write the final report for the owner in clear markdown, in the owner's language. Start with ONE outcome line (✅ done, ⚠️ partly, or ❌ failed). Then one line per teammate on what they did, the concrete results (names, links, where the drafts are) and a short "Needs you" list (approvals, missing information). Never claim a skipped or failed step was done. Do not repeat long drafts: point to them.\n\nGOAL: ${a.goal}\n\n` +
+        `Write the final report for the owner in clear markdown. Reply in English by default; only mirror another language if the owner clearly writes in that language and continues in it; never mix Hinglish into an English conversation; system, status and card text is always English. Start with ONE outcome line (✅ done, ⚠️ partly, or ❌ failed). Then one line per teammate on what they did, the concrete results (names, links, where the drafts are) and a short "Needs you" list (approvals, missing information). Never claim a skipped or failed step was done. Do not repeat long drafts: point to them.\n\nGOAL: ${a.goal}\n\n` +
         steps.map((s, i) => `STEP ${i + 1} - ${nameOf(s.member)} [${ok[i] ? "done" : "NOT done"}]: ${oneLine(s.task, 160)}\nRESULT: ${clip(results[i], 1600)}`).join("\n\n"),
       );
     } catch { report = ""; }

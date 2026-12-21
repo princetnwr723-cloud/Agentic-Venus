@@ -547,7 +547,7 @@ export default function Sidebar({
               </button>
             </div>
 
-            {!needle && agentChats.length >= 2 && <p className="grp-hint">Buddy ko dusre buddy par drag karo = group ban jayega</p>}
+            {!needle && agentChats.length >= 2 && <p className="grp-hint">Drag a buddy onto another buddy to create a group</p>}
             <nav key={drawer ? "open" : "closed"} className="vs-chats" aria-label="Coworkers">
               {loading && chats.length === 0 && (
                 <div aria-label="Loading coworkers" role="status" className="space-y-2 px-1 pt-1">
@@ -677,7 +677,7 @@ export default function Sidebar({
           {isGroupChat(drag.chat)
             ? <GroupCluster members={membersOf(drag.chat).map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={56} />
             : <BotAvatar color={avatarFor(drag.chat.id, drag.chat.agentColor)} size={56} working />}
-          <span>{drag.targetId ? "Chhodo = group" : drag.chat.agentName}</span>
+          <span>{drag.targetId ? "Drop to create a group" : drag.chat.agentName}</span>
         </div>
       )}
 
@@ -688,7 +688,7 @@ export default function Sidebar({
               <span className="grp-picker-ic"><Users size={22} /></span>
               <div className="min-w-0 flex-1">
                 <div className="grp-sheet-title">New group</div>
-                <div className="grp-sheet-sub">{GROUP_MIN}-{GROUP_MAX} agents chuno — har agent apne browser ke saath kaam karega</div>
+                <div className="grp-sheet-sub">Choose {GROUP_MIN}-{GROUP_MAX} agents — each agent works with its own browser</div>
               </div>
               <button type="button" className="vw-orb press" onClick={() => setGroupPicker(false)} aria-label="Close">×</button>
             </div>
@@ -703,7 +703,7 @@ export default function Sidebar({
                   <button key={a.id} type="button" aria-pressed={on} className={`grp-member-row press ${on ? "grp-picked" : ""}`}
                     onClick={() => setPicked((prev) => on ? prev.filter((x) => x !== a.id) : prev.length >= GROUP_MAX ? prev : [...prev, a.id])}>
                     <BotAvatar color={avatarFor(a.id, a.agentColor)} size={38} />
-                    <span className="min-w-0 flex-1 text-left"><b>{a.agentName}</b><small>{on ? "Group me hai" : "Add karo"}</small></span>
+                    <span className="min-w-0 flex-1 text-left"><b>{a.agentName}</b><small>{on ? "In the group" : "Add to group"}</small></span>
                     <span className={`grp-check ${on ? "on" : ""}`}>{on ? "✓" : ""}</span>
                   </button>
                 );
@@ -711,7 +711,7 @@ export default function Sidebar({
             </div>
             <button type="button" className="grp-btn grp-btn-main" disabled={picked.length < GROUP_MIN}
               onClick={() => { onCreateGroup(picked, groupName.trim()); setGroupPicker(false); closeDrawer(); }}>
-              Group banao ({picked.length})
+              Create group ({picked.length})
             </button>
           </div>
         </div>
