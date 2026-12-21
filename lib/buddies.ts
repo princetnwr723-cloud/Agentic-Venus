@@ -237,20 +237,10 @@ function faceSvg(def: BuddyDef, face: BuddyFace, hex: string): string {
   return `<g class="bd-face">${inner}</g>`;
 }
 
-/** Working (Dots style, Prince final 21 Dec): the buddy itself comes alive - hops, squishes,
- *  tilts and glances around while soft bubbles float up around it. */
-const ORBIT =
-  `<g class="bd-orbit">` +
-  `<circle class="bd-bubble" cx="12" cy="82" r="4.5" fill="none" stroke="#ff96c8" stroke-width="2"/>` +
-  `<circle class="bd-bubble bd-b2" cx="88" cy="86" r="3.6" fill="none" stroke="#82c8ff" stroke-width="2"/>` +
-  `<circle class="bd-bubble bd-b3" cx="6" cy="52" r="3" fill="none" stroke="#aaffc8" stroke-width="1.8"/>` +
-  `<circle class="bd-bubble bd-b4" cx="94" cy="48" r="5" fill="none" stroke="#ffdc82" stroke-width="2"/>` +
-  `<circle class="bd-bubble bd-b5" cx="24" cy="94" r="2.6" fill="#ff96c8"/>` +
-  `<circle class="bd-bubble bd-b6" cx="78" cy="96" r="2.2" fill="#82c8ff"/>` +
-  `</g>`;
+/** Working (Dots style, Prince final 21 Dec): buddy alone comes alive - hops, squishes, tilts, glances. No dots/bubbles beside it (Prince removed them). */
+const ORBIT = "";
 
-const DOTS =
-  `<g class="bd-dots" fill="#9aa0ad"><circle cx="76" cy="10" r="2.2"/><circle cx="83" cy="6" r="2.9" style="animation-delay:.2s"/><circle cx="91" cy="2" r="3.6" style="animation-delay:.4s"/></g>`;
+const DOTS = "";
 
 // ---------------------------------------------------------------- picture buddies
 
