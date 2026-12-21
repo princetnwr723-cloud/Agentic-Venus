@@ -17,7 +17,7 @@ import {
   Archive, CalendarCheck2, ChevronRight, CircleHelp, CreditCard, FolderInput, Gauge,
   Inbox, LayoutDashboard, LayoutGrid, LibraryBig, LogOut, Menu, MessageCircle,
   MoreHorizontal, Pencil, Pin, Plug, Plus, PlusSquare, Search, Settings, Smartphone,
-  SquarePen, Store, Users, Workflow, Zap, type LucideIcon,
+  GripVertical, SquarePen, Store, Users, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import VenusDiveLogo from "@/components/VenusDiveLogo";
@@ -39,6 +39,7 @@ import { isMainChat } from "@/lib/main-chat";
 import { registerBackHandler } from "@/lib/back-stack";
 import GroupCluster from "@/components/dashboard/GroupCluster";
 import { GROUP_MAX, GROUP_MIN, groupStatusLine, isGroupChat } from "@/lib/agent-group-core";
+import { DRAG_HOLD_MS, dragCancel, dragMove, dragTick, dragUp, startDragSession, type DragSession } from "@/lib/group-drag-core";
 
 /* ---------------- the rail ---------------- */
 
@@ -158,69 +159,123 @@ export default function Sidebar({
   useDashFlag();
 
   /* ---- drag a buddy onto another buddy = group (Prince, 21 Dec) ----
-     Touch: hold ~0.4s, then drag. Mouse: click-drag. Esc / drag away cancels.
-     The dragged buddy lifts into a floating clone; the target row highlights. */
-  const [drag, setDrag] = useState<{ chat: Chat; x: number; y: number; targetId: string | null } | null>(null);
+     Rebuilt after it failed on every device. Killers found: touch scrolling
+     stole the gesture (pointercancel), the buddy picture started a native
+     image drag on PC, and the drop was read inside a state updater.
+     Now: rules live in lib/group-drag-core (tested with simulated pointer
+     sequences); PC click-drags directly, touch holds ~0.3s to lift (or drags
+     the grip handle at once); the clone moves by transform via ref (no
+     re-render per move); the drop is read from refs, never from an updater. */
+  const [drag, setDrag] = useState<{ chat: Chat; targetId: string | null } | null>(null);
   const [groupPicker, setGroupPicker] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [groupName, setGroupName] = useState("");
-  const dragRef = useRef<{ chat: Chat; startX: number; startY: number; active: boolean; timer: number; pointerId: number } | null>(null);
+  const dragRef = useRef<{ chat: Chat; session: DragSession; targetId: string | null; cleanup: () => void } | null>(null);
+  const cloneRef = useRef<HTMLDivElement | null>(null);
   const suppressClickUntil = useRef(0);
   const membersOf = (chat: Chat): Chat[] =>
     isGroupChat(chat) ? (chat.groupMembers ?? []).map((id) => allChats.find((c) => c.id === id)).filter((c): c is Chat => Boolean(c)) : [];
   const agentChats = useMemo(() => allChats.filter((c) => !c.archived && !isGroupChat(c)), [allChats]);
 
-  const endDrag = (drop: boolean) => {
+  const placeClone = (x: number, y: number) => {
+    const el = cloneRef.current;
+    if (el) el.style.transform = `translate(${x}px, ${y}px) translate(-50%,-72%) scale(1.06)`;
+  };
+  const finishDrag = (drop: boolean) => {
     const d = dragRef.current;
-    window.clearTimeout(d?.timer);
+    if (!d) return;
     dragRef.current = null;
-    setDrag((cur) => {
-      if (drop && cur?.targetId && cur.targetId !== cur.chat.id) {
-        suppressClickUntil.current = Date.now() + 350;
-        try { navigator.vibrate?.(18); } catch { /* no haptic here */ }
-        onMergeChats(cur.chat.id, cur.targetId);
-      } else if (cur) suppressClickUntil.current = Date.now() + 200;
-      return null;
-    });
+    d.cleanup();
+    document.body.classList.remove("grp-dragging");
+    const targetId = d.targetId;
+    setDrag(null);
+    if (drop && targetId && targetId !== d.chat.id) {
+      suppressClickUntil.current = Date.now() + 400;
+      try { navigator.vibrate?.(18); } catch { /* no haptic here */ }
+      onMergeChats(d.chat.id, targetId);
+    } else if (d.session.active) suppressClickUntil.current = Date.now() + 250;
   };
   const beginDrag = (e: React.PointerEvent, chat: Chat) => {
     if (e.button !== undefined && e.button !== 0) return;
-    const isTouch = e.pointerType !== "mouse";
-    const state = { chat, startX: e.clientX, startY: e.clientY, active: false, timer: 0, pointerId: e.pointerId };
+    if (dragRef.current) return;
+    const fromGrip = Boolean((e.target as HTMLElement).closest?.("[data-grip]"));
+    const session = startDragSession({ pointerType: e.pointerType, fromGrip, x: e.clientX, y: e.clientY, now: performance.now() });
+    const row = e.currentTarget as HTMLElement;
+    try { row.setPointerCapture(e.pointerId); } catch { /* capture is a bonus, window listeners still work */ }
+    let timer = 0;
+    const state: { chat: Chat; session: DragSession; targetId: string | null; cleanup: () => void } = { chat, session, targetId: null, cleanup: () => {} };
     dragRef.current = state;
     const activate = (x: number, y: number) => {
-      if (dragRef.current !== state || state.active) return;
-      state.active = true;
       try { navigator.vibrate?.(12); } catch { /* no haptic here */ }
-      setDrag({ chat, x, y, targetId: null });
+      document.body.classList.add("grp-dragging");
+      setDrag({ chat, targetId: null });
+      requestAnimationFrame(() => placeClone(x, y));
     };
-    if (isTouch) state.timer = window.setTimeout(() => activate(state.startX, state.startY), 380);
-    const move = (ev: PointerEvent) => {
-      if (dragRef.current !== state) return;
-      const dx = ev.clientX - state.startX, dy = ev.clientY - state.startY;
-      if (!state.active) {
-        if (isTouch) { if (Math.hypot(dx, dy) > 12) { cleanup(); dragRef.current = null; } return; }
-        if (Math.hypot(dx, dy) > 7) activate(ev.clientX, ev.clientY); else return;
-      }
-      ev.preventDefault();
-      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("[data-drop-id]") as HTMLElement | null;
+    const trackTarget = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y)?.closest?.("[data-drop-id]") as HTMLElement | null;
       const targetId = el?.dataset.dropId && el.dataset.dropId !== chat.id ? el.dataset.dropId : null;
-      setDrag({ chat, x: ev.clientX, y: ev.clientY, targetId });
+      if (targetId !== state.targetId) {
+        state.targetId = targetId;
+        setDrag({ chat, targetId });
+      }
+      // gentle auto-scroll so a buddy below the fold is reachable
+      const scroller = row.closest(".vs-panel-scroll") as HTMLElement | null;
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        if (y < r.top + 56) scroller.scrollTop -= 10;
+        else if (y > r.bottom - 56) scroller.scrollTop += 10;
+      }
     };
-    const up = () => { cleanup(); if (state.active) endDrag(true); else { window.clearTimeout(state.timer); dragRef.current = null; } };
-    const cancel = () => { cleanup(); if (state.active) endDrag(false); else { window.clearTimeout(state.timer); dragRef.current = null; } }; // OS gesture takeover must never drop
-    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && state.active) { cleanup(); endDrag(false); } };
-    const cleanup = () => {
+    const move = (ev: PointerEvent) => {
+      if (dragRef.current !== state || ev.pointerId !== e.pointerId) return;
+      const a = dragMove(session, ev.clientX, ev.clientY, performance.now());
+      if (a.type === "activate") { ev.preventDefault(); activate(a.x, a.y); trackTarget(a.x, a.y); }
+      else if (a.type === "move") { ev.preventDefault(); placeClone(a.x, a.y); trackTarget(a.x, a.y); }
+      else if (a.type === "cancel") finishDrag(false);
+    };
+    // Once lifted, the list must not scroll under the finger. Non-passive
+    // touchmove is the only reliable brake on iOS/Android webviews.
+    const touchMove = (ev: TouchEvent) => { if (session.active) ev.preventDefault(); };
+    const up = (ev: PointerEvent) => {
+      if (dragRef.current !== state || ev.pointerId !== e.pointerId) return;
+      const a = dragUp(session, ev.clientX, ev.clientY);
+      if (a.type === "drop") { trackTarget(a.x, a.y); finishDrag(true); }
+      else finishDrag(false);
+    };
+    const cancel = (ev: PointerEvent) => {
+      if (dragRef.current !== state || ev.pointerId !== e.pointerId) return;
+      dragCancel(session, "os");
+      finishDrag(false); // OS gesture takeover must never drop
+    };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && session.active) { dragCancel(session, "escape"); finishDrag(false); }
+    };
+    const noNativeDrag = (ev: Event) => ev.preventDefault();
+    state.cleanup = () => {
+      window.clearTimeout(timer);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", key);
+      window.removeEventListener("touchmove", touchMove);
+      window.removeEventListener("dragstart", noNativeDrag);
     };
+    if (e.pointerType !== "mouse" && !fromGrip) {
+      timer = window.setTimeout(() => {
+        if (dragRef.current !== state) return;
+        const a = dragTick(session, performance.now());
+        if (a.type === "activate") { activate(a.x, a.y); trackTarget(a.x, a.y); }
+      }, DRAG_HOLD_MS);
+    }
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key);
+    window.addEventListener("touchmove", touchMove, { passive: false });
+    window.addEventListener("dragstart", noNativeDrag);
   };
+  // never leave listeners or the dragging class behind
+  useEffect(() => () => { dragRef.current?.cleanup(); document.body.classList.remove("grp-dragging"); }, []);
   const clickGuard = () => Date.now() < suppressClickUntil.current;
 
   // pinned rail items, remembered on this device
@@ -384,7 +439,7 @@ export default function Sidebar({
         data-open={drawer ? "true" : "false"}
         onTouchStart={(e) => { touchX.current = e.touches[0].clientX; }}
         onTouchEnd={(e) => {
-          if (touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
+          if (!dragRef.current?.session.active && touchX.current !== null && touchX.current - e.changedTouches[0].clientX > 70) closeDrawer();
           touchX.current = null;
         }}
         className={`vs-shell ${sidebarHidden ? "md:hidden" : ""}`}
@@ -505,7 +560,7 @@ export default function Sidebar({
             {/* big buddy tiles: Main + the first coworkers */}
             {!needle && (
               <div className="vs-tiles" role="list" aria-label="Main and first coworkers">
-                <button type="button" data-drop-id={mainChat?.id} onPointerDown={mainChat ? (e) => beginDrag(e, mainChat) : undefined} onClick={() => { if (clickGuard()) return; go(() => { setWorkspaceView("chat"); onMainChat(); })(); }} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""} ${drag?.targetId && drag.targetId === mainChat?.id ? "grp-drop-on" : ""}`} title="Main — your personal agent. Drag a buddy onto Main to make a group">
+                <button type="button" data-drop-id={mainChat?.id} onPointerDown={mainChat ? (e) => beginDrag(e, mainChat) : undefined} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} draggable={false} onClick={() => { if (clickGuard()) return; go(() => { setWorkspaceView("chat"); onMainChat(); })(); }} aria-current={isMain ? "true" : undefined} className={`vs-tile press ${isMain ? "on" : ""} ${drag?.targetId && drag.targetId === mainChat?.id ? "grp-drop-on" : ""}`} title="Main — your personal agent. Drag a buddy onto Main to make a group">
                   <span className="vs-tile-buddy">
                     <BotAvatar color={avatarFor(mainChat?.id, mainChat?.agentColor ?? "bd.cw-orb:#7c6cff")} size={48} working={busy && isMain} animate={isMain ? true : "hover"} />
                     {inboxCount > 0 && !isMain && <i className="vs-tile-dot" />}
@@ -517,7 +572,7 @@ export default function Sidebar({
                   const live = busy && active;
                   const unread = !live && inbox.unread(chat.id);
                   return (
-                    <button key={chat.id} type="button" data-drop-id={chat.id} onPointerDown={(e) => beginDrag(e, chat)} onClick={() => { if (clickGuard()) return; setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""} ${drag?.targetId === chat.id ? "grp-drop-on" : ""} ${drag?.chat.id === chat.id ? "grp-drag-src" : ""}`} title={`${chat.agentName} — drag onto another buddy to make a group`}>
+                    <button key={chat.id} type="button" data-drop-id={chat.id} onPointerDown={(e) => beginDrag(e, chat)} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} draggable={false} onClick={() => { if (clickGuard()) return; setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-tile press ${active ? "on" : ""} ${drag?.targetId === chat.id ? "grp-drop-on" : ""} ${drag?.chat.id === chat.id ? "grp-drag-src" : ""}`} title={`${chat.agentName} — drag onto another buddy to make a group`}>
                       <span className="vs-tile-buddy">
                         {isGroupChat(chat)
                           ? <GroupCluster members={membersOf(chat).map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={48} />
@@ -548,7 +603,7 @@ export default function Sidebar({
               </button>
             </div>
 
-            {!needle && agentChats.length >= 2 && <p className="grp-hint">Drag a buddy onto another buddy to create a group</p>}
+            {!needle && agentChats.length >= 2 && <p className="grp-hint">Hold a buddy — or drag its grip — onto another buddy to create a group</p>}
             <nav key={drawer ? "open" : "closed"} className="vs-chats" aria-label="Coworkers">
               {loading && chats.length === 0 && (
                 <div aria-label="Loading coworkers" role="status" className="space-y-2 px-1 pt-1">
@@ -569,7 +624,7 @@ export default function Sidebar({
                 const anyWorking = group && members.some((m) => gStatus?.[m.id] === "working" || gStatus?.[m.id] === "thinking");
                 return (
                   <div key={chat.id} className="group relative">
-                    <button type="button" data-drop-id={chat.id} onPointerDown={(e) => beginDrag(e, chat)} onClick={() => { if (clickGuard()) return; setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""} ${drag?.targetId === chat.id ? "grp-drop-on" : ""} ${drag?.chat.id === chat.id ? "grp-drag-src" : ""}`} title={group ? `${chat.agentName} (group)` : `${chat.agentName} — hold and drag onto another buddy to make a group`}>
+                    <button type="button" data-drop-id={chat.id} onPointerDown={(e) => beginDrag(e, chat)} onDragStart={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()} draggable={false} onClick={() => { if (clickGuard()) return; setWorkspaceView("chat"); onSelect(chat.id); closeDrawer(); }} aria-current={active ? "true" : undefined} className={`vs-chat press ${active ? "on" : ""} ${drag?.targetId === chat.id ? "grp-drop-on" : ""} ${drag?.chat.id === chat.id ? "grp-drag-src" : ""}`} title={group ? `${chat.agentName} (group)` : `${chat.agentName} — hold and drag onto another buddy to make a group`}>
                       <span className="vs-buddy">{group
                         ? <GroupCluster members={members.map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={40} workingIds={new Set(members.filter((m) => gStatus?.[m.id] === "working").map((m) => m.id))} />
                         : <BotAvatar color={avatarFor(chat.id, chat.agentColor)} size={40} working={live} animate={active ? true : "hover"} />}</span>
@@ -579,6 +634,7 @@ export default function Sidebar({
                       </span>
                       {live && <i className="vs-dot live" />}
                       {unread && <i className="vs-dot" />}
+                      <span className="grp-grip" data-grip title="Drag onto another buddy to create a group" aria-hidden><GripVertical size={16} /></span>
                     </button>
                     {!group && <button
                       type="button"
@@ -674,7 +730,7 @@ export default function Sidebar({
       </div>
 
       {drag && (
-        <div className="grp-drag-clone" style={{ left: drag.x, top: drag.y }} aria-hidden>
+        <div ref={cloneRef} className="grp-drag-clone" aria-hidden>
           {isGroupChat(drag.chat)
             ? <GroupCluster members={membersOf(drag.chat).map((m) => ({ id: m.id, color: avatarFor(m.id, m.agentColor) }))} size={56} />
             : <BotAvatar color={avatarFor(drag.chat.id, drag.chat.agentColor)} size={56} working />}

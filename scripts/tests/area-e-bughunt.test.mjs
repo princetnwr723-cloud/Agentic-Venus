@@ -77,7 +77,7 @@ test("billing: Gumroad activation needs a verified sale of the right product; ol
   assert.match(read("app/api/billing/checkout/route.ts"), /checkoutBlockReason/);
   const checkout = read("app/checkout/page.tsx");
   assert.match(checkout, /payingRef\.current/, "double click cannot open two checkouts");
-  assert.match(checkout, /blocked the Gumroad tab/);
+  assert.match(checkout, /blocked the checkout tab/);
   assert.ok(!checkout.includes('if (!(await check())) setPhase("done")'), "license success is never faked");
 });
 

@@ -10,6 +10,9 @@ export type AccessInfo = {
   plan: PlanId;
   renewsAt: number | null;
   cancelled: boolean;
+  /** renewal payment failed; plan is in its grace window */
+  pastDue?: boolean;
+  provider?: string | null;
   /** real cloud-computer usage from the server summary (Settings plan card) */
   pc?: { usedSeconds: number; limitSeconds: number | null; pct: number; alwaysOn?: boolean };
   windowEndsAt?: number | null;
@@ -32,6 +35,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
     const v: AccessInfo = {
       access: d.access === "paid" ? "paid" : "free",
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
+      pastDue: Boolean(d.pastDue), provider: d.provider ?? null,
       pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed), machine: d.machine, machineConfigured: d.machineConfigured,
     };
     cache = { at: Date.now(), uid, v };

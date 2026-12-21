@@ -10,7 +10,8 @@ type Summary = {
   syncNote?: string;
   access?: "free" | "paid";
   managed?: boolean;
-  plan: PlanId; status: string; cancelled: boolean; renewsAt: number | null; rel: string; mult: number;
+  plan: PlanId; status: string; cancelled: boolean; pastDue?: boolean; provider?: string | null;
+  accessUntil?: number | null; renewsAt: number | null; rel: string; mult: number;
   windowHours: number; windowEndsAt: number;
   tokens: { pct: number };
   pc: { pct: number; alwaysOn: boolean; usedSeconds?: number; limitSeconds?: number | null };
@@ -91,9 +92,14 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           <div className="mb-3 flex items-center justify-between">
             <p className="text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
             <span className="text-[11px] text-faint">
-              {!isPaidNow ? "Free plan" : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
+              {!isPaidNow ? "Free plan" : s.pastDue ? `Payment failed · active until ${s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
             </span>
           </div>
+          {isPaidNow && s.pastDue && (
+            <p className="mb-3 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs leading-relaxed text-red-300">
+              Your last renewal payment failed, so your plan is in its grace period. Update your card in Manage subscription below to keep it running; access continues until {s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}.
+            </p>
+          )}
           {isPaidNow && limitSec ? (
             <>
               <Meter label="Cloud computing this month" pct={s.pc.pct} text={`${hrs(s.pc.usedSeconds ?? 0)} of ${hrs(limitSec)}`} />
@@ -102,7 +108,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           ) : isPaidNow ? (
             <p className="text-[11px] text-faint">Cloud computer included, no E2B key needed.</p>
           ) : (
-            <p className="text-[11px] leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B key. Add it in Settings → API keys → Computer. Paid plans include the cloud computer and are paid through Gumroad.</p>
+            <p className="text-[11px] leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B key. Add it in Settings → API keys → Computer. Paid plans include the cloud computer and are paid securely through Whop, inside the app.</p>
           )}
         </div>
       )}
@@ -119,7 +125,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
 
       {paidPlansOpen() && (
         <div className="mt-4 rounded-lg border border-line bg-bg p-3">
-          <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? Gumroad purchases switch on automatically once Gumroad confirms them.</p>
+          <p className="text-[11px] leading-relaxed text-muted">Paid but your plan does not show? Payments switch on automatically once Whop confirms them, usually within a minute.</p>
           {note && <p className="mt-2 text-[11px] leading-relaxed text-gold">{note}</p>}
           <button onClick={syncNow} disabled={syncing} className="mt-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{syncing ? "Checking…" : "Sync my purchase"}</button>
         </div>
@@ -127,7 +133,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
       {isPaidNow && s?.status !== "none" && (
         <div className="mt-4">
           <button onClick={openPortal} disabled={portal} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">{portal ? "Opening…" : "Manage subscription"}</button>
-          <p className="mt-2 text-[11px] leading-relaxed text-faint">Cancel, change your card or download receipts in your Gumroad library. If you move to a bigger plan, cancel the older one there too so you are not billed twice.</p>
+          <p className="mt-2 text-[11px] leading-relaxed text-faint">Cancel, change your card or download receipts from the manage page. Cancelling keeps your plan until the paid period ends. If you move to a bigger plan, the older subscription is set to stop renewing so you are not billed twice.</p>
         </div>
       )}
     </div>

@@ -6,10 +6,10 @@
 //   Plus  $59   cloud computer included: 60 hours / month, bring your own AI · 4 vCPU + 8 GiB RAM
 //   Max   $100  cloud computer included: 100 hours / month, bring your own AI · 8 vCPU + 8 GiB RAM
 //
-// Paid plans are sold through Gumroad (lib/gumroad-server.ts): the buy buttons are ON.
+// Paid plans are sold through Whop (lib/whop-server.ts; Gumroad kept dormant): the buy buttons are ON.
 // NEXT_PUBLIC_PAID_PLANS_OPEN=false closes them again (maintenance / pause).
 // The platform E2B key (E2B_API_KEY on the server) is used ONLY for people on a paid plan (and the owner); a Free account must save its own key.
-// If you change a price here, change the Gumroad product price too.
+// If you change a price here, change the Whop plan price too.
 
 export type PlanId = "free" | "pro" | "plus" | "max";
 

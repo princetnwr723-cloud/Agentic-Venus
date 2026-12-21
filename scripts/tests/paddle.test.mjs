@@ -39,8 +39,9 @@ test("the Paddle webhook route checks the signature before anything else and ign
   assert.match(route, /isFreeTransaction\(d\)/);
 });
 
-test("Gumroad is the payment provider (checkout, ping, license)", () => {
-  assert.match(readFileSync(new URL("../../app/api/billing/checkout/route.ts", import.meta.url), "utf8"), /gumroadCheckoutUrl/);
+test("Whop is primary, Gumroad dormant fallback (checkout, ping, license kept)", () => {
+  const route = readFileSync(new URL("../../app/api/billing/checkout/route.ts", import.meta.url), "utf8");
+  assert.ok(route.indexOf("await createWhopCheckout") < route.indexOf("gumroadCheckoutUrl(uid"));
   assert.match(readFileSync(new URL("../../lib/gumroad-server.ts", import.meta.url), "utf8"), /handleGumroadPing/);
 });
 

@@ -29,7 +29,7 @@ export default function PricingSection({ current, cancelled, loading, onFree, on
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-[12px] leading-relaxed text-faint">
         Every plan is bring your own AI: provider fees and limits apply on your own account.
-        {open ? " Payments are processed securely by Gumroad." : " Paid plans are paused for a short while, the Free plan works today."}
+        {open ? " Payments are processed securely by Whop, inside the app." : " Paid plans are paused for a short while, the Free plan works today."}
       </p>
     </section>
   );

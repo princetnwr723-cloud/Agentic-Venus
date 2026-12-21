@@ -37,10 +37,17 @@ export type PlanDoc = {
   status?: "active" | "ended";
   cancelled?: boolean;
   renewsAt?: number;
-  accessUntil?: number;
   subscriptionId?: string;
   saleId?: string;
   email?: string;
+  /** Which payment service powers this plan: "whop" (primary), "gumroad" or "paddle" (older). */
+  provider?: string;
+  /** Whop membership manage page (cancel / card / receipts), when Whop sent one. */
+  manageUrl?: string;
+  /** A renewal payment failed and Whop is retrying: access continues for the grace window. */
+  pastDue?: boolean;
+  /** When access really stops (period end + grace). Shown to the user as "active until". */
+  accessUntil?: number;
   updatedAt?: number;
   /** LEGACY: old accounts may still carry trial fields from the removed free trial. A trial doc never gives access any more. */
   trial?: boolean;
@@ -316,6 +323,10 @@ export async function billingSummary(uid: string) {
       machineConfigured: (unlimited ? "max" : c.plan.id) === "free" || Boolean(String(process.env[`E2B_TEMPLATE_${(unlimited ? "max" : c.plan.id).toUpperCase()}`] ?? "").trim()),
       status: c.doc?.status ?? "none",
       cancelled: Boolean(c.doc?.cancelled),
+      pastDue: Boolean(c.doc?.pastDue) && c.access === "paid",
+      provider: c.doc?.provider ?? null,
+      manageUrl: c.doc?.manageUrl ?? null,
+      accessUntil: c.doc?.accessUntil ?? null,
       renewsAt: c.doc?.renewsAt ?? null,
       mult: c.plan.mult,
       rel: c.plan.rel,
@@ -509,7 +520,7 @@ export function isFreeTransaction(tx: Obj): boolean {
 export async function activatePlan(
   uid: string,
   plan: PlanId,
-  o: { subscriptionId?: string; saleId?: string; email?: string; periodMs: number; at: number }
+  o: { subscriptionId?: string; saleId?: string; email?: string; periodMs: number; at: number; provider?: string; manageUrl?: string }
 ): Promise<boolean> {
   // always remember which subscription / sale belongs to this user, so later events find them
   for (const k of [o.subscriptionId, o.saleId]) if (k) await db().collection("billingIndex").doc(k).set({ uid, plan, at: Date.now() });
@@ -534,10 +545,14 @@ export async function activatePlan(
     }
     // A replay of an older sale of the same plan must not shorten the period already paid for.
     if (curId === plan && Number(cur?.renewsAt || 0) >= renewsAt && cur?.status === "active") {
+      // A duplicate / replayed success still proves the renewal recovered: clear any past-due flag.
+      if (cur?.pastDue) t.set(planRef(uid), { pastDue: false, ...(o.manageUrl ? { manageUrl: o.manageUrl } : {}), updatedAt: Date.now() }, { merge: true });
       return { done: false, curId, trial: Boolean(cur?.trial) };
     }
     const doc: Record<string, unknown> = {
-      plan, status: "active", cancelled: false, renewsAt, accessUntil: renewsAt + GRACE_MS,
+      plan, status: "active", cancelled: false, pastDue: false, renewsAt, accessUntil: renewsAt + GRACE_MS,
+      ...(o.provider ? { provider: o.provider } : {}),
+      ...(o.manageUrl ? { manageUrl: o.manageUrl } : {}),
       trial: FieldValue.delete(), trialEndsAt: FieldValue.delete(), trialUsedAt: FieldValue.delete(), // clean old trial records
       subscriptionId: o.subscriptionId ?? FieldValue.delete(),
       ...(o.saleId ? { saleId: o.saleId } : {}),
@@ -590,9 +605,22 @@ export async function markCancelled(uid: string) {
   await logEvent("cancelled", { uid });
 }
 
+/**
+ * A renewal payment failed and the provider is retrying it. Access does NOT stop at once:
+ * the paid period plus the normal grace window stays usable, and the UI shows a clear
+ * "payment failed, update your card" state instead of silently dropping to Free.
+ */
+export async function markPastDue(uid: string) {
+  const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
+  if (!cur || cur.status !== "active") return;
+  const until = Math.max(Number(cur.accessUntil || 0), Number(cur.renewsAt || 0) + GRACE_MS); // capped: repeated failures never extend access further
+  await planRef(uid).set({ pastDue: true, accessUntil: until, updatedAt: Date.now() }, { merge: true });
+  await logEvent("past_due", { uid, accessUntil: until });
+}
+
 export async function endPlan(uid: string, why: string) {
   managedCache.delete(uid);
-  await planRef(uid).set({ status: "ended", accessUntil: 0, updatedAt: Date.now() }, { merge: true });
+  await planRef(uid).set({ status: "ended", pastDue: false, accessUntil: 0, updatedAt: Date.now() }, { merge: true });
   await logEvent("ended", { uid, why });
 }
 
@@ -611,7 +639,7 @@ export async function saveUnclaimed(saleId: string, data: Record<string, unknown
 export async function markResumed(uid: string) {
   const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
   if (!cur?.cancelled) return;
-  await planRef(uid).set({ cancelled: false, accessUntil: Number(cur.renewsAt || 0) + GRACE_MS, updatedAt: Date.now() }, { merge: true });
+  await planRef(uid).set({ cancelled: false, pastDue: false, accessUntil: Number(cur.renewsAt || 0) + GRACE_MS, updatedAt: Date.now() }, { merge: true });
   await logEvent("resumed", { uid });
 }
 

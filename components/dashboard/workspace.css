@@ -474,3 +474,15 @@ button.grp-member-row:hover { background: rgb(var(--c-ink) / .06); }
 .vw-scroll { min-width: 0; }
 .vw-scroll p, .vw-scroll li, .vw-scroll h1, .vw-scroll h2, .vw-scroll h3 { overflow-wrap: break-word; }
 @media (min-width: 1280px) { .vs-stage > .relative.flex.min-w-0.flex-1 { min-width: 420px; } }
+
+/* drag-a-buddy that actually works (21 Dec night): the grip never scrolls,
+   buddy pictures never start a native image drag, the clone is transform-only. */
+.grp-grip { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 40px; margin-right: -6px; border-radius: 10px; color: rgb(var(--c-muted)); opacity: .55; cursor: grab; touch-action: none; -webkit-touch-callout: none; }
+.grp-grip:hover { opacity: 1; background: rgb(var(--c-ink) / .07); }
+.vs-chat, .vs-tile { -webkit-user-drag: none; }
+.vs-chat img, .vs-tile img, .vs-chat svg, .vs-tile svg { -webkit-user-drag: none; -webkit-touch-callout: none; pointer-events: none; }
+.grp-drag-clone { left: 0; top: 0; will-change: transform; }
+body.grp-dragging { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+body.grp-dragging .grp-grip { cursor: grabbing; }
+.grp-drag-clone { animation: none; }
+@media (prefers-reduced-motion: reduce) { .grp-drop-on { transform: none; } }

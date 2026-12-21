@@ -75,7 +75,7 @@ export default function ChoosePlan() {
             </p>
             {paidPlansOpen() && (
               <>
-                <p className="mt-3 text-[12px] leading-relaxed text-muted">Already paid? Gumroad purchases switch on automatically once Gumroad confirms them.</p>
+                <p className="mt-3 text-[12px] leading-relaxed text-muted">Already paid? Payments switch on automatically once Whop confirms them, usually within a minute.</p>
                 {note && <p className="mt-2 text-[12px] leading-relaxed text-gold">{note}</p>}
                 <button onClick={checkPurchase} disabled={checking} className="mx-auto mt-2 flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60">
                   {checking && <Loader2 size={12} className="animate-spin" />} I already paid, check again
