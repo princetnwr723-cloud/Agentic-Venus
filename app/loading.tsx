@@ -1,4 +1,4 @@
-// Loading screen: a plush buddy that blinks, bobs and swaps for the next one. No name, no text.
+// Loading screen: our plush square buddy that blinks, looks around and hops. No name, no text.
 // Used by every route transition and by the dashboard while auth resolves (app/dashboard/page.tsx).
 import BuddyLoader from "@/components/BuddyLoader";
 
