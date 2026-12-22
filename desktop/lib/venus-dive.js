@@ -550,7 +550,7 @@ function streamingPrep(text, doneKeys) {
 // prepHistory lists what streaming prep already opened while the person was speaking, so the
 // model continues from there instead of repeating it (and follows the final command if the
 // finished sentence contradicts the prep).
-function buildStepRequest({ command, model, speed, step, frame, display, history, stream, redirect, prepHistory }) {
+function buildStepRequest({ command, model, speed, step, frame, display, history, stream, redirect, prepHistory, bucket, sessionId, context, agentName, elements, crop }) {
   return {
     command: String(command || "").slice(0, 2000),
     model: modelById(model).id,
@@ -569,6 +569,13 @@ function buildStepRequest({ command, model, speed, step, frame, display, history
       changedRatio: Number.isFinite(stream.changedRatio) ? stream.changedRatio : null,
     } : null,
     redirect: redirect ? String(redirect).slice(0, 500) : null,
+    // In-chat dive: same agent/context, metered in the in-chat bucket.
+    bucket: bucket === "in-chat" ? "in-chat" : "standalone",
+    sessionId: String(sessionId || "default").slice(0, 80),
+    context: context ? String(context).slice(0, 3000) : null,
+    agentName: agentName ? String(agentName).slice(0, 80) : null,
+    elements: normaliseElements(elements),
+    crop: crop && crop.w > 0 && crop.h > 0 ? crop : null,
     prepHistory: (Array.isArray(prepHistory) ? prepHistory : []).slice(-6).map((p) => (typeof p === "string"
       ? { label: p.slice(0, 160) }
       : {
@@ -578,7 +585,35 @@ function buildStepRequest({ command, model, speed, step, frame, display, history
   };
 }
 
+// Screen element map: accessibility tree (macOS AX / Windows UIA via the main
+// process hook) or OCR text, normalised to 0..1000. Never invents elements.
+function normaliseElements(raw, max = 60) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const e of raw) {
+    if (!e || typeof e !== "object") continue;
+    const label = String(e.label || e.name || e.text || "").trim().slice(0, 120);
+    const x = Math.round(Number(e.x)), y = Math.round(Number(e.y));
+    if (!label || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1000 || y < 0 || y > 1000) continue;
+    out.push({ label, role: String(e.role || "").slice(0, 40), x, y });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+// Changed-region crop in 0..1000 space from a frameDiff box (sample pixels).
+function cropFromDiff(box, sampleWidth, sampleHeight, pad = 60) {
+  if (!box || !sampleWidth || !sampleHeight) return null;
+  const x0 = Math.max(0, Math.round((box.x / sampleWidth) * 1000) - pad);
+  const y0 = Math.max(0, Math.round((box.y / sampleHeight) * 1000) - pad);
+  const w = Math.min(1000 - x0, Math.round((box.w / sampleWidth) * 1000) + pad * 2);
+  const h = Math.min(1000 - y0, Math.round((box.h / sampleHeight) * 1000) + pad * 2);
+  if (w * h >= 0.8 * 1000 * 1000) return null; // basically the whole screen: send full frame
+  return { x: x0, y: y0, w, h };
+}
+
 module.exports = {
+  normaliseElements, cropFromDiff,
   MODEL_NOTE, MODELS, modelById, SPEED_PROFILES, speedProfile,
   ACTION_TYPES, MAX_ACTIONS, KEY_ALLOWLIST, normaliseKey, isSafeKey,
   clampCoord, toScreenPoint, parseActions, safetyGate, RISKY_WORDS,

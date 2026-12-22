@@ -3,6 +3,16 @@
 import type { ProviderId } from "./providers";
 
 export type ChatImage = { mediaType: string; data: string };
+/** Provider-reported token usage for one call; null = provider did not report it (caller estimates, marked estimated). */
+export type ProviderUsage = { inputTokens: number; outputTokens: number; totalTokens: number } | null;
+type Metered = { text: string; usage: ProviderUsage };
+const usageOf = (input: unknown, output: unknown): ProviderUsage => {
+  const i = Number(input), o = Number(output);
+  if (!Number.isFinite(i) && !Number.isFinite(o)) return null;
+  const inputTokens = Math.max(0, Math.round(Number.isFinite(i) ? i : 0));
+  const outputTokens = Math.max(0, Math.round(Number.isFinite(o) ? o : 0));
+  return inputTokens + outputTokens > 0 ? { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens } : null;
+};
 export type ChatMsg = { role: "system" | "user" | "assistant"; content: string; image?: ChatImage };
 
 const OPENAI_COMPATIBLE_URLS: Partial<Record<ProviderId, string>> = {
@@ -35,7 +45,7 @@ async function callOpenAICompatible(provider: ProviderId, apiKey: string, model:
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message || data?.error || `${provider} request failed`);
-  return data?.choices?.[0]?.message?.content ?? "";
+  return { text: data?.choices?.[0]?.message?.content ?? "", usage: usageOf(data?.usage?.prompt_tokens, data?.usage?.completion_tokens) } as Metered;
 }
 
 function anthropicMessages(messages: ChatMsg[]) {
@@ -76,7 +86,8 @@ async function callAnthropic(apiKey: string, model: string, messages: ChatMsg[],
   if (!res.ok && /cache_control/i.test(data?.error?.message ?? "")) { res = await send(system); data = await res.json().catch(() => ({})); }
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${data?.error?.message || "request failed"}`);
   const text = (Array.isArray(data?.content) ? data.content : []).map((b: { type?: string; text?: string }) => (b?.type === "text" ? b.text ?? "" : "")).join("");
-  return text;
+  const u = data?.usage ?? {};
+  return { text, usage: usageOf((Number(u.input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0), u.output_tokens) } as Metered;
 }
 
 async function callGemini(apiKey: string, model: string, messages: ChatMsg[], maxTokens: number, power = false) {
@@ -106,7 +117,11 @@ async function callGemini(apiKey: string, model: string, messages: ChatMsg[], ma
   let r = await call(false);
   if (!r.res.ok && /developer instruction|system instruction/i.test(r.data?.error?.message ?? "")) r = await call(true);
   if (!r.res.ok) throw new Error(r.data?.error?.message || "Gemini request failed");
-  return (r.data?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
+  const um = r.data?.usageMetadata ?? {};
+  return {
+    text: (r.data?.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join(""),
+    usage: usageOf(um.promptTokenCount, (Number(um.candidatesTokenCount) || 0) + (Number(um.thoughtsTokenCount) || 0)),
+  } as Metered;
 }
 
 async function callCohere(apiKey: string, model: string, messages: ChatMsg[]) {
@@ -118,7 +133,11 @@ async function callCohere(apiKey: string, model: string, messages: ChatMsg[]) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.message || "Cohere request failed");
   const parts = data?.message?.content;
-  return Array.isArray(parts) ? parts.map((p: { text?: string }) => p.text ?? "").join("") : "";
+  const u = data?.usage?.tokens ?? data?.usage ?? {};
+  return {
+    text: Array.isArray(parts) ? parts.map((p: { text?: string }) => p.text ?? "").join("") : "",
+    usage: usageOf(u.input_tokens ?? u.prompt_tokens, u.output_tokens ?? u.completion_tokens),
+  } as Metered;
 }
 
 // ---------------------------------------------------------------------------
@@ -161,10 +180,11 @@ async function streamResponses(accessToken: string, model: string, messages: Cha
   }
   let done = false;
   let failure = "";
+  let usage: ProviderUsage = null;
   await readSSE(res, (j) => {
     switch (j?.type) {
       case "response.output_text.delta": if (typeof j.delta === "string" && j.delta) push(j.delta); break;
-      case "response.completed": done = true; break;
+      case "response.completed": done = true; usage = usageOf(j?.response?.usage?.input_tokens, j?.response?.usage?.output_tokens); break;
       case "response.failed": {
         const code = String(j?.response?.error?.code ?? "");
         const msg = String(j?.response?.error?.message ?? "the model could not answer");
@@ -179,25 +199,25 @@ async function streamResponses(accessToken: string, model: string, messages: Cha
   });
   if (failure) throw new Error(failure);
   if (!done) throw new Error("ChatGPT plan: the connection ended before the answer was complete (unavailable, try again).");
+  return usage;
 }
 
-async function callChatGPT(accessToken: string, model: string, messages: ChatMsg[]) {
+async function callChatGPT(accessToken: string, model: string, messages: ChatMsg[]): Promise<Metered> {
   let out = "";
-  await streamResponses(accessToken, model, messages, (t) => { out += t; });
-  return out;
+  const usage = await streamResponses(accessToken, model, messages, (t) => { out += t; });
+  return { text: out, usage };
 }
 
 /** Short outages (rate limit, overloaded, 5xx, network blips) are retried with a growing pause before giving up. */
 const TRANSIENT = /(\b429\b|rate.?limit|overloaded|timeout|timed out|fetch failed|ECONN|socket|\b50[0234]\b|unavailable|capacity)/i;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function callProvider({
+export async function callProviderMetered({
   provider, apiKey, model, messages, maxTokens = 8192, power = false,
 }: {
   provider: ProviderId; apiKey: string; model: string; messages: ChatMsg[]; maxTokens?: number;
-  /** Let the model think before it answers (extended thinking / reasoning). Models that do not support it answer normally. */
   power?: boolean;
-}): Promise<string> {
+}): Promise<Metered> {
   const run = (pw: boolean) => {
     switch (provider) {
       case "anthropic": return callAnthropic(apiKey, model, messages, maxTokens, pw);
@@ -227,6 +247,10 @@ export async function callProvider({
   }
 }
 
+export async function callProvider(a: Parameters<typeof callProviderMetered>[0]): Promise<string> {
+  return (await callProviderMetered(a)).text;
+}
+
 // ---------------------------------------------------------------------------
 // Fallback chain: rate-limited / overloaded / down -> try the next provider.
 // Bad keys and bad requests are NOT retried (that would hide a real problem).
@@ -237,13 +261,13 @@ const RETRYABLE = /(\b429\b|rate.?limit|overloaded|timeout|timed out|fetch faile
 export async function callWithFallback(
   primary: { provider: ProviderId; apiKey: string; model: string; messages: ChatMsg[]; maxTokens?: number },
   fallbacks: Fallback[] = []
-): Promise<{ reply: string; used: string }> {
+): Promise<{ reply: string; used: string; usage: ProviderUsage }> {
   const chain: Fallback[] = [{ provider: primary.provider, apiKey: primary.apiKey, model: primary.model }, ...fallbacks];
   let lastErr: unknown;
   for (const c of chain) {
     try {
-      const reply = await callProvider({ ...c, messages: primary.messages, maxTokens: primary.maxTokens });
-      return { reply, used: `${c.provider}:${c.model}` };
+      const { text: reply, usage } = await callProviderMetered({ ...c, messages: primary.messages, maxTokens: primary.maxTokens });
+      return { reply, used: `${c.provider}:${c.model}`, usage };
     } catch (e) {
       lastErr = e;
       if (!RETRYABLE.test(e instanceof Error ? e.message : String(e))) throw e;

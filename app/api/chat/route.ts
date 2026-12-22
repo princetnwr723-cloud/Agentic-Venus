@@ -30,10 +30,12 @@ export async function POST(req: Request) {
       .slice(0, 2);
 
     const full: ChatMsg[] = systemPrompt ? [{ role: "system", content: systemPrompt }, ...messages] : messages;
-    const { reply: raw, used } = await callWithFallback({ provider, apiKey, model, messages: full }, fallbacks);
+    const { reply: raw, used, usage } = await callWithFallback({ provider, apiKey, model, messages: full }, fallbacks);
 
     const inChars = full.reduce((n, m) => n + String(m.content ?? "").length, 0);
-    await addTokens(String(body.uid), estTokens(inChars + raw.length));
+    // Actual provider usage when reported; honest chars/4 estimate (marked) otherwise.
+    if (usage) await addTokens(String(body.uid), usage.totalTokens, { surface: "chat" });
+    else await addTokens(String(body.uid), estTokens(inChars + raw.length), { estimated: true, surface: "chat" });
 
     // honesty guard: never let the agent claim "email sent" without a real receipt
     const reply = appendNote(raw, mailGuardNote(full, raw));

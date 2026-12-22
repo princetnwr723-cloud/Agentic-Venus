@@ -141,7 +141,7 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
         </div>
         <Link href="/venus-dive" className="l2-dive-hero">
           <VenusDiveLogo size={30} />
-          <span><b>Venus Dive</b><small>Give a command. Watch it work on your PC.</small></span>
+          <span><b>Venus Dive</b><small>Tap it in any chat. Your agent works on your live screen.</small></span>
           <em aria-hidden="true">&rarr;</em>
         </Link>
         <p className="l2-works">Works with the AI you already pay for</p>

@@ -37,6 +37,8 @@ const dive = {
   // repeat what already opened. Cleared on STOP/close, consumed by the final command, and
   // expires after 30s so an abandoned half-sentence never attaches to a later command.
   prepHistory: [], prepKeys: new Set(), prepExecutor: null, prepChain: null, prepGeneration: 0,
+  // In-chat dive context (same agent/task/memory from the chat) + metering session.
+  inChat: null, sessionId: null, startedAt: 0,
 };
 const PREP_TTL_MS = 30000;
 const dir = () => app.getPath("userData");
@@ -116,9 +118,21 @@ function divePermissionNote() {
   return null;
 }
 
-function openDive() {
-  if (win && !win.isDestroyed() && win.isVisible()) win.minimize(); // get AgenticVenus out of the way
-  if (diveWin && !diveWin.isDestroyed()) { diveWin.show(); diveWin.focus(); return { ok: true, shortcut: dive.shortcut }; }
+function openDive(ctx) {
+  if (ctx && ctx.bucket === "in-chat") {
+    dive.inChat = {
+      chatId: String(ctx.chatId || "").slice(0, 120),
+      agentName: String(ctx.agentName || "").slice(0, 80),
+      context: String(ctx.context || "").slice(0, 3000),
+      command: String(ctx.command || "").slice(0, 2000),
+    };
+  }
+  if (win && !win.isDestroyed() && win.isVisible()) win.minimize(); // chat minimises, pill takes the screen
+  if (diveWin && !diveWin.isDestroyed()) {
+    diveWin.show(); diveWin.focus();
+    if (dive.inChat) sendDive({ type: "in-chat", ...dive.inChat });
+    return { ok: true, shortcut: dive.shortcut };
+  }
   const wa = screen.getPrimaryDisplay().workArea;
   const width = Math.min(700, wa.width - 24);
   diveWin = new BrowserWindow({
@@ -139,6 +153,9 @@ function openDive() {
     }
   });
   diveWin.on("closed", () => { stopDive(); diveWin = null; });
+  diveWin.webContents.once("did-finish-load", () => {
+    if (dive.inChat) sendDive({ type: "in-chat", ...dive.inChat });
+  });
   void diveWin.loadFile(path.join(__dirname, "renderer", "dive.html"));
   return { ok: true, shortcut: dive.shortcut };
 }
@@ -149,6 +166,34 @@ function clearPrep() {
   dive.prepGeneration += 1; // queued prep from before the stop must not run after it
   if (dive.prepExecutor) { dive.prepExecutor.stop(); dive.prepExecutor = null; }
 }
+// In-chat dive ended: post the short summary back into the chat and restore it.
+function diveSummaryToChat(outcome, detail) {
+  if (!dive.inChat) return;
+  const mins = dive.startedAt ? Math.max(1, Math.round((Date.now() - dive.startedAt) / 60000)) : 0;
+  const text = outcome === "done"
+    ? `Venus Dive finished${mins ? ` (${mins} dive minute${mins === 1 ? "" : "s"} used)` : ""}. ${detail || "Done."}`
+    : `Venus Dive stopped${mins ? ` (${mins} dive minute${mins === 1 ? "" : "s"} used)` : ""}. ${detail || "Nothing else was changed."} Tell me here if you want me to continue.`;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("venus:diveSummary", { chatId: dive.inChat.chatId, text });
+    win.show(); win.focus();
+  }
+  dive.inChat = null;
+}
+
+async function endDiveSessionServer() {
+  if (!dive.sessionId) return;
+  const sessionId = dive.sessionId;
+  dive.sessionId = null;
+  try {
+    const token = await sess.idToken();
+    await fetch(APP_URL + "/api/venus-dive/end", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ sessionId }),
+    });
+  } catch { /* server session expires on its own */ }
+}
+
 function stopDive() {
   dive.stopFlag = true;
   dive.generation += 1;
@@ -234,6 +279,73 @@ function askDiveConfirm(reasons) {
   });
 }
 
+// Screen element map hook: accessibility tree where the OS offers one
+// (macOS AX via System Events, Windows UI Automation), best-effort with a
+// hard timeout and a 3s cache. Failure = empty map; the vision frame still
+// drives the dive. Coordinates are normalised to 0..1000. Untested on real
+// Windows/Mac hardware in this build — see the release notes.
+const { execFile } = require("child_process");
+let elementCache = { at: 0, elements: [] };
+function collectElementMap(display) {
+  if (Date.now() - elementCache.at < 3000) return Promise.resolve(elementCache.elements);
+  const finish = (elements) => {
+    elementCache = { at: Date.now(), elements: diveCore.normaliseElements(elements) };
+    return elementCache.elements;
+  };
+  const parse = (out) => {
+    const els = [];
+    for (const line of String(out || "").split("\n")) {
+      const parts = line.split("\t");
+      if (parts.length < 3) continue;
+      const x = Number(parts[1]), y = Number(parts[2]);
+      if (!parts[0] || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+      els.push({
+        label: parts[0], role: parts[3] || "",
+        x: Math.round(((x - display.bounds.x) / Math.max(1, display.bounds.width)) * 1000),
+        y: Math.round(((y - display.bounds.y) / Math.max(1, display.bounds.height)) * 1000),
+      });
+    }
+    return els;
+  };
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(finish(elementCache.elements)), 900);
+    const done = (err, stdout) => { clearTimeout(timer); resolve(finish(err ? [] : parse(stdout))); };
+    try {
+      if (process.platform === "darwin") {
+        const script = [
+          'tell application "System Events"',
+          'set p to first process whose frontmost is true',
+          'set out to ""',
+          'repeat with w in windows of p',
+          'repeat with e in UI elements of w',
+          'try',
+          'set out to out & (name of e as text) & "\t" & (item 1 of position of e) & "\t" & (item 2 of position of e) & "\t" & (role of e as text) & "\n"',
+          'end try',
+          'end repeat',
+          'end repeat',
+          'return out',
+          'end tell',
+        ].join("\n");
+        execFile("osascript", ["-e", script], { timeout: 850 }, done);
+      } else if (process.platform === "win32") {
+        const ps = [
+          'Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes;',
+          '$root = [System.Windows.Automation.AutomationElement]::RootElement;',
+          '$cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsControlElementProperty, $true);',
+          'foreach ($e in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)) {',
+          '  $r = $e.Current.BoundingRectangle;',
+          '  if ($e.Current.Name) { "{0}`t{1}`t{2}`t{3}" -f $e.Current.Name, [int]($r.X + $r.Width/2), [int]($r.Y + $r.Height/2), $e.Current.ControlType.ProgrammaticName }',
+          '}',
+        ].join(" ");
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { timeout: 850, windowsHide: true }, done);
+      } else {
+        clearTimeout(timer);
+        resolve(finish([]));
+      }
+    } catch { clearTimeout(timer); resolve(finish([])); }
+  });
+}
+
 async function captureDiveFrame(profile, display) {
   const aspect = display.size.height / Math.max(1, display.size.width);
   let sources;
@@ -258,7 +370,7 @@ async function captureDiveFrame(profile, display) {
   const sampleSize = sample.getSize();
   return {
     jpegBase64: img.toJPEG(profile.jpegQuality).toString("base64"),
-    width: size.width, height: size.height,
+    width: size.width, height: size.height, img,
     sampleBitmap: sample.toBitmap(), sampleWidth: sampleSize.width, sampleHeight: sampleSize.height,
   };
 }
@@ -283,6 +395,9 @@ async function runDive({ command, model, speed, prepHistory }) {
   const bounds = { x: Math.round(display.bounds.x * sf), y: Math.round(display.bounds.y * sf), width: Math.round(display.bounds.width * sf), height: Math.round(display.bounds.height * sf) };
   dive.running = true;
   dive.stopFlag = false;
+  dive.sessionId = "dive-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  dive.startedAt = Date.now();
+  const bucket = dive.inChat ? "in-chat" : "standalone";
   dive.redirectText = null;
   dive.executor = createExecutor({ platform: process.platform, bounds, shell });
   const prep = Array.isArray(prepHistory) ? prepHistory.slice(-6) : [];
@@ -313,8 +428,26 @@ async function runDive({ command, model, speed, prepHistory }) {
         const frame = await captureDiveFrame(profile, display);
         captureFailures = 0;
         let ratio = null;
-        if (prevSample) ratio = diveCore.frameDiff(prevSample, frame.sampleBitmap, frame.sampleWidth, frame.sampleHeight, { threshold: profile.diffThreshold }).ratio;
+        let crop = null;
+        if (prevSample) {
+          const diff = diveCore.frameDiff(prevSample, frame.sampleBitmap, frame.sampleWidth, frame.sampleHeight, { threshold: profile.diffThreshold });
+          ratio = diff.ratio;
+          crop = diveCore.cropFromDiff(diff.box, frame.sampleWidth, frame.sampleHeight);
+        }
         prevSample = frame.sampleBitmap;
+        // Changed-region crop: send only the part that moved (full-screen
+        // coordinates are restored by the prompt), never the whole screen
+        // again for a small change.
+        if (crop && frame.img) {
+          try {
+            const cx = Math.round((crop.x / 1000) * frame.width);
+            const cy = Math.round((crop.y / 1000) * frame.height);
+            const cw = Math.max(1, Math.round((crop.w / 1000) * frame.width));
+            const ch = Math.max(1, Math.round((crop.h / 1000) * frame.height));
+            frame.jpegBase64 = frame.img.crop({ x: cx, y: cy, width: cw, height: ch }).toJPEG(profile.jpegQuality).toString("base64");
+            frame.crop = crop;
+          } catch { frame.crop = null; }
+        }
         const force = Boolean(dive.redirectText);
         if (!captureAlive || dive.stopFlag) break;
         const offered = pipeline.offer(started, ratio, force);
@@ -392,6 +525,11 @@ async function runDive({ command, model, speed, prepHistory }) {
               frame: { width: got.frame.width, height: got.frame.height, data: got.frame.jpegBase64 },
               display: { width: display.size.width, height: display.size.height, scaleFactor: display.scaleFactor },
               stream: { frameSeq: got.meta.seq, capturedAt: got.meta.capturedAt, changedRatio: got.meta.changedRatio },
+              bucket, sessionId: dive.sessionId,
+              context: dive.inChat ? dive.inChat.context : null,
+              agentName: dive.inChat ? dive.inChat.agentName : null,
+              elements: await collectElementMap(display).catch(() => []),
+              crop: got.frame.crop || null,
             })),
             signal: ctrl.signal,
           }).finally(() => clearTimeout(timer));
@@ -400,6 +538,7 @@ async function runDive({ command, model, speed, prepHistory }) {
           const j = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(j.error || ("Venus Dive step failed (" + r.status + "). Try the other model."));
           reply = j;
+          if (j.dive) sendDive({ type: "telemetry", minutesLeft: j.dive.minutesLeft, warn1Min: j.dive.warn1Min, sessionCapMinutes: j.dive.sessionCapMinutes });
         } catch (err) {
           if (dive.stopFlag) { sendDive({ type: "stopped" }); return { ok: true }; }
           if (generation !== dive.generation) break; // redirected: discard, loop re-looks fresh
@@ -418,7 +557,7 @@ async function runDive({ command, model, speed, prepHistory }) {
       if (!reply) continue; // redirected mid-request: next loop uses the new instruction
       if (generation !== dive.generation) continue; // stale reply after redirect: never act on it
       const parsed = diveCore.parseActions(reply);
-      if (parsed.done) { sendDive({ type: "done", text: parsed.summary || parsed.say || "Done." }); return { ok: true }; }
+      if (parsed.done) { sendDive({ type: "done", text: parsed.summary || parsed.say || "Done." }); diveSummaryToChat("done", parsed.summary || parsed.say || "Done."); return { ok: true }; }
       if (parsed.status === "blocked" || parsed.status === "stuck") {
         sendDive({ type: "error", text: parsed.say || "Venus Dive is stuck. Try the other model." });
         return { ok: true };
@@ -474,6 +613,8 @@ async function runDive({ command, model, speed, prepHistory }) {
   } finally {
     captureAlive = false;
     dive.running = false;
+    void endDiveSessionServer();
+    if (dive.stopFlag) diveSummaryToChat("stopped");
     dive.executor = null;
     dive.abortCtrl = null;
     void captureLoop.catch(() => {});
@@ -591,7 +732,7 @@ ipcMain.handle("agents:help", (e, id) => { if (fromAgents(e) && okId(id)) void s
 ipcMain.handle("venus:openAgents", (e) => { if (fromApp(e)) openAgents(); });
 // Venus Dive: the website sidebar button (preload startDive) may only OPEN the overlay — it
 // cannot send commands. Commands/confirm/stop are accepted only from the local overlay window.
-ipcMain.handle("venus:startDive", (e) => { if (!fromApp(e)) return { ok: false, error: "Not allowed." }; return openDive(); });
+ipcMain.handle("venus:startDive", (e, ctx) => { if (!fromApp(e)) return { ok: false, error: "Not allowed." }; return openDive(ctx && typeof ctx === "object" ? ctx : null); });
 const fromDive = (e) => Boolean(diveWin && !diveWin.isDestroyed() && e.sender === diveWin.webContents);
 ipcMain.handle("dive:command", (e, o) => {
   if (!fromDive(e)) return { ok: false, error: "Not allowed." };

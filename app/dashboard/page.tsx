@@ -11,7 +11,9 @@ import { FieldPath, deleteField, doc, getDoc, onSnapshot, updateDoc } from "fire
 import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { useKeys, type SavedLogin } from "@/lib/keys-context";
-import { announce } from "@/lib/billing-client";
+import { announce, fetchAccess } from "@/lib/billing-client";
+import { groupFullMessage, groupMaxFor } from "@/lib/plan-limits";
+import { diveContextFromChat } from "@/lib/in-chat-dive-core";
 import { lastActivity, listChats, createChat, appendChatMessages, deleteChatThread, reactToMessage, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, updateGroupChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
@@ -750,6 +752,8 @@ export default function DashboardPage() {
       return c && !isGroupChat(c) && !c.archived;
     });
     if (ids.length < 2) { toast("A group needs at least 2 agents."); return null; }
+    const planId = (await fetchAccess(user.uid).catch(() => null))?.plan ?? "free";
+    if (ids.length > groupMaxFor(planId)) { toast(groupFullMessage(planId)); return null; }
     const members = ids.map((id) => chatsRef.current.find((c) => c.id === id)!);
     const { provider, model } = defaultProviderAndModel(apiKeys);
     const group = await createChat(user.uid, {
@@ -782,6 +786,8 @@ export default function DashboardPage() {
     if (plan.action === "noop") { toast(plan.reason === "already-member" ? "This agent is already in the group." : ""); return; }
     const group = chatsRef.current.find((c) => c.id === plan.groupId);
     if (!group) return;
+    const mergePlanId = (await fetchAccess(user.uid).catch(() => null))?.plan ?? "free";
+    if (plan.memberIds.length > groupMaxFor(mergePlanId)) { toast(groupFullMessage(mergePlanId)); return; }
     const before = new Set(group.groupMembers ?? []);
     const prevMembers = group.groupMembers;
     patchChat(group.id, { groupMembers: plan.memberIds });
@@ -796,6 +802,10 @@ export default function DashboardPage() {
 
   async function handleGroupPatch(group: Chat, patch: { groupMembers?: string[]; groupGoal?: string; agentName?: string }) {
     if (!user) return;
+    if (patch.groupMembers) {
+      const planId = (await fetchAccess(user.uid).catch(() => null))?.plan ?? "free";
+      if (patch.groupMembers.length > groupMaxFor(planId)) { toast(groupFullMessage(planId)); return; }
+    }
     const prev = chatsRef.current.find((c) => c.id === group.id);
     patchChat(group.id, patch);
     try { await updateGroupChat(user.uid, group.id, patch); }
@@ -1860,8 +1870,9 @@ export default function DashboardPage() {
     const chatId = activeChat.id;
     const picked = files.slice(0, Math.max(0, MAX_ATTACH_FILES - attach.length));
     if (files.length > picked.length) setPcMessage(`You can attach up to ${MAX_ATTACH_FILES} files in one message.`, chatId);
+    const attachPlan = user ? (await fetchAccess(user.uid).catch(() => null))?.plan ?? "free" : "free";
     for (const f of picked) {
-      const a = await localAttachment(f);
+      const a = await localAttachment(f, attachPlan);
       setAttach((cur) => [...cur, a]);
       if (a.status !== "uploading") continue;
       const patch = (p: Partial<Attachment>) => setAttach((cur) => cur.map((x) => (x.id === a.id ? { ...x, ...p } : x)));
@@ -2359,6 +2370,9 @@ export default function DashboardPage() {
                       mentionables={mentionables} onMention={(token, id) => { pickedRef.current[token] = id; }}
                       replyTo={replyTo} onClearReply={() => setReplyTo(null)}
                       chatId={activeChat.id} autoMode={autoMode} onToggleAuto={toggleAuto}
+                      diveContext={diveContextFromChat({ agentName: activeChat.agentName, messages: activeChat.messages, draft })}
+                      diveMembers={activeGroup ? activeMembers.map((m) => ({ id: m.id, name: m.agentName })) : undefined}
+                      onDiveSummary={(text) => appendMessages(activeChat.id, [{ role: "assistant", content: text, at: Date.now() }])}
                       modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} power={power} onPowerChange={handlePowerChange} />}
                     />
                   </NewChatScreen>
@@ -2431,6 +2445,9 @@ export default function DashboardPage() {
                     mentionables={mentionables} onMention={(token, id) => { pickedRef.current[token] = id; }}
                     replyTo={replyTo} onClearReply={() => setReplyTo(null)}
                     chatId={activeChat.id} autoMode={autoMode} onToggleAuto={toggleAuto}
+                    diveContext={diveContextFromChat({ agentName: activeChat.agentName, messages: activeChat.messages, draft })}
+                    diveMembers={activeGroup ? activeMembers.map((m) => ({ id: m.id, name: m.agentName })) : undefined}
+                    onDiveSummary={(text) => appendMessages(activeChat.id, [{ role: "assistant", content: text, at: Date.now() }])}
                     modelSlot={<ModelPicker variant="pill" provider={activeChat.provider} model={activeChat.model} apiKeys={apiKeys} onChange={handleModelChange} power={power} onPowerChange={handlePowerChange} />}
                   />
                 </>

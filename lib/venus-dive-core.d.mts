@@ -26,6 +26,12 @@ export type DiveStepValue = {
   redirect: string | null;
   platform: string;
   provisional: boolean;
+  bucket: "in-chat" | "standalone";
+  sessionId: string;
+  context: string | null;
+  agentName: string | null;
+  elements: Array<{ label: string; role: string; x: number; y: number }>;
+  crop: { x: number; y: number; w: number; h: number } | null;
 };
 export type DiveStepResult = {
   status: DiveStatus;
@@ -59,6 +65,10 @@ export function buildDivePrompt(input: {
   redirect?: string | null;
   platform?: string;
   provisional?: boolean;
+  context?: string | null;
+  agentName?: string | null;
+  elements?: Array<{ label: string; role?: string; x: number; y: number }>;
+  crop?: { x: number; y: number; w: number; h: number } | null;
 }): { system: string; user: string };
 export function parseDiveReply(text: string): DiveStepResult;
 export function applyDiveSafetyGate(result: DiveStepResult, opts?: { provisional?: boolean }): DiveStepResult;

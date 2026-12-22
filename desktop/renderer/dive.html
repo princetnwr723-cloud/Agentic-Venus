@@ -96,6 +96,7 @@
     <span class="metaChip">▶ <b id="mPrep">prep — ms</b> while you speak</span>
     <span class="metaChip">🧠 <b id="mModel">GPT-6.3 Astra</b></span>
     <span class="metaChip">🎙 <b id="mMic">mic off</b></span>
+    <span class="metaChip">⏱ <b id="mMins">— min left</b></span>
   </div>
   <div id="note"></div>
   <div id="status"><span id="dot"></span><span id="statusText">Ready. Tap the mic and speak, or type. Press Esc twice to stop.</span></div>
@@ -290,6 +291,7 @@ $("helpBtn").onclick = () => { $("help").style.display = $("help").style.display
 D.onEvent((ev) => {
   if (!ev) return;
   if (ev.type === "telemetry") {
+    if (ev.minutesLeft != null) $("mMins").textContent = Math.max(0, Math.round(ev.minutesLeft)) + " min left" + (ev.warn1Min ? " — finishing this step, then stopping" : "");
     if (ev.fps) $("mFps").textContent = ev.fps + " fps";
     if (ev.latencyMs != null) $("mLat").textContent = ev.latencyMs + " ms";
     if (ev.prepMs != null) $("mPrep").textContent = "prep " + ev.prepMs + " ms";
@@ -307,6 +309,13 @@ D.onEvent((ev) => {
     setRunning(true);
     const st = ev.state || "working";
     setStatus(ev.text || "Working…", st === "listening" ? "listen" : st === "approval" ? "approve" : "work", st);
+  }
+  else if (ev.type === "in-chat") {
+    // Same agent from the chat: name in the pill, command prefilled, summary returns to chat.
+    document.querySelector("h1").textContent = (ev.agentName || "Agent") + " · Venus Dive";
+    if (ev.command) $("cmd").value = ev.command;
+    setStatus("In-chat dive — same agent, same task. Press Dive, or speak. Finish/STOP returns to your chat with a summary.", "", "ready");
+    $("cmd").focus();
   }
   else if (ev.type === "done") { prepStarted = false; setRunning(false); setStatus(ev.text || "Done.", "ok", micLive ? "listening" : "ready"); }
   else if (ev.type === "error") { prepStarted = false; setRunning(false); setStatus(ev.text || "Something went wrong. Try the other model.", "err", micLive ? "listening" : "ready"); if (ev.permission) $("help").style.display = "block"; }

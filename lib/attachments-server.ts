@@ -1,7 +1,10 @@
 // Server-only. Where attachments live: private Supabase Storage (the file) + Firestore (the note about it).
 import { getAdminDb } from "@/lib/firebase-admin";
 import { createSignedDownload, createSignedUpload, supabaseConfigured } from "@/lib/supabase-server";
-import { ATTACH_ID, kindOf, MAX_ATTACH_BYTES, safeFileName, type AttachKind } from "@/lib/attachments";
+import { ATTACH_ID, kindOf, safeFileName, type AttachKind } from "@/lib/attachments";
+import { assertStorage, planIdFor } from "@/lib/billing-server";
+import { uploadMaxBytes, uploadTooBigMessage } from "@/lib/plan-limits";
+import { RequestError } from "@/lib/request";
 
 export type AttachDoc = { id: string; name: string; size: number; mime: string; kind: AttachKind; path: string; createdAt: number; status: "pending" | "ready" };
 
@@ -16,7 +19,9 @@ export async function signAttachment(uid: string, chatIdRaw: string, input: { na
   if (!chatId) throw new Error("chatId is missing.");
   const size = Math.floor(Number(input.size));
   if (!Number.isFinite(size) || size <= 0) throw new Error("This file is empty.");
-  if (size > MAX_ATTACH_BYTES) throw new Error(`This file is too big (limit ${Math.round(MAX_ATTACH_BYTES / 1024 / 1024)} MB).`);
+  const planId = await planIdFor(uid);
+  if (size > uploadMaxBytes(planId)) throw new RequestError(uploadTooBigMessage(planId), 402);
+  await assertStorage(uid, size); // reserves storage bytes; refuses when the plan storage is full
   const name = safeFileName(String(input.name ?? ""));
   const mime = String(input.mime ?? "").slice(0, 100) || "application/octet-stream";
   const id = `att_${rand()}`;

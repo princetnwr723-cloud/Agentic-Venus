@@ -146,13 +146,17 @@ test("events, steps, latch and run list", async () => {
 // ---------- strict billing ----------
 const plan = (tokens, windowHours = 5) => () => ({ tokens, windowHours, name: "Free" });
 
-test("reserve counts tokens and refuses when the window is used up, with the reset time", async () => {
+test("reserve counts weekly tokens; running work finishes, new work refused at 100%", async () => {
   const { db, data } = fakeDb();
   const b = createStrictBilling(db, plan(1000));
   await b.reserve("u1", 600);
-  assert.equal(data.get("users/u1/billing/usage").tokens, 600);
-  await assert.rejects(b.reserve("u1", 500), (e) => e instanceof PlanLimitError && e.code === "plan_limit" && e.status === 402 && e.resetAt > Date.now() && /Free plan/.test(e.message));
-  assert.equal(data.get("users/u1/billing/usage").tokens, 600);
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 600);
+  // Crossing the line mid-run is allowed (running work finishes)...
+  await b.reserve("u1", 500, { allowOver: true });
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 1100);
+  // ...but the next NEW run is refused, with the Monday reset time.
+  await assert.rejects(b.reserve("u1", 1), (e) => e instanceof PlanLimitError && e.code === "plan_limit" && e.status === 402 && e.resetAt > Date.now() && /Free plan/.test(e.message));
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 1100);
 });
 
 test("settle replaces the estimate with the real count", async () => {
@@ -160,18 +164,18 @@ test("settle replaces the estimate with the real count", async () => {
   const b = createStrictBilling(db, plan(10_000));
   await b.reserve("u1", 4000);
   await b.settle("u1", 4000, 1200);
-  assert.equal(data.get("users/u1/billing/usage").tokens, 1200);
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 1200);
   await b.settle("u1", 500, 0);
-  assert.equal(data.get("users/u1/billing/usage").tokens, 700);
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 700);
   await b.settle("u1", 100_000, 0);
-  assert.equal(data.get("users/u1/billing/usage").tokens, 0);
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 0);
 });
 
-test("an old window starts again from zero", async () => {
+test("a new week (Monday UTC) starts the token pool again from zero", async () => {
   const { db, data } = fakeDb();
-  data.set("users/u1/billing/usage", { windowStart: Date.now() - 6 * 3600_000, tokens: 999_999 });
+  data.set("users/u1/billing/usage", { tokenWeekStart: Date.now() - 8 * 86_400_000, tokensWeek: 999_999, tokens: 999_999 });
   await createStrictBilling(db, plan(1000)).reserve("u1", 100);
-  assert.equal(data.get("users/u1/billing/usage").tokens, 100);
+  assert.equal(data.get("users/u1/billing/usage").tokensWeek, 100);
 });
 
 test("unlimited plans never refuse", async () => {

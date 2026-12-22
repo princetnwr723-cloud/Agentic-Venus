@@ -1,5 +1,6 @@
 // Browser only. Prepares and uploads attached files.
-import { kindOf, MAX_ATTACH_BYTES, MAX_INLINE_TEXT, type Attachment } from "@/lib/attachments";
+import { kindOf, MAX_INLINE_TEXT, type Attachment } from "@/lib/attachments";
+import { uploadMaxBytes, uploadTooBigMessage } from "@/lib/plan-limits";
 
 const post = async (body: Record<string, unknown>) => {
   const res = await fetch("/api/attachments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -37,10 +38,10 @@ let counter = 0;
 const tmpId = () => `tmp_${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 /** The first step for one picked file: checks it and decides how it travels (inline text, or upload). */
-export async function localAttachment(file: File): Promise<Attachment> {
+export async function localAttachment(file: File, planId = "free"): Promise<Attachment> {
   const base = { id: tmpId(), name: file.name || "file", size: file.size, mime: file.type || "application/octet-stream", kind: kindOf(file.name, file.type), progress: 0 };
   if (file.size <= 0) return { ...base, status: "error", error: "This file is empty." };
-  if (file.size > MAX_ATTACH_BYTES) return { ...base, status: "error", error: `Too big (limit ${Math.round(MAX_ATTACH_BYTES / 1024 / 1024)} MB).` };
+  if (file.size > uploadMaxBytes(planId)) return { ...base, status: "error", error: uploadTooBigMessage(planId) };
   if (base.kind === "text" && file.size <= MAX_INLINE_TEXT) {
     const text = await file.text();
     if (!/[\u0000-\u0008]/.test(text.slice(0, 2000))) return { ...base, text, status: "ready", progress: 1 };

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
+import { callProviderMetered, type ChatMsg } from "@/lib/ai-providers-server";
 import { readBody, requestStatus } from "@/lib/request";
-import { addTokens, assertTokens, estTokens } from "@/lib/billing-server";
+import { addTokens, assertTokens, estTokens, meterDiveStep } from "@/lib/billing-server";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { loadAgent } from "@/lib/voice-calls";
 import {
@@ -41,7 +41,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     endpoint: "POST /api/venus-dive/step",
-    accepts: { platform: "windows|mac|desktop", provisional: "optional true while command still being spoken (safe prep only)", command: "string", frame: "base64 JPEG (newest frame of the live screen stream)", stream: "optional {live, frameSeq}", redirect: "optional spoken mid-task instruction", model: "string", history: "array", provider: "optional", apiKey: "optional, vault reference ok", screen: "optional {width,height}" },
+    accepts: { platform: "windows|mac|desktop", provisional: "optional true while command still being spoken (safe prep only)", command: "string", frame: "base64 JPEG (newest frame of the live screen stream)", stream: "optional {live, frameSeq}", redirect: "optional spoken mid-task instruction", model: "string", history: "array", provider: "optional", apiKey: "optional, vault reference ok", screen: "optional {width,height}", bucket: "in-chat|standalone (dive minutes bucket)", sessionId: "string", context: "optional chat transcript for in-chat dive", agentName: "optional", elements: "optional screen element map [{label,role,x,y}]", crop: "optional changed-region crop {x,y,w,h} in 0..1000" },
     returns: { status: "working|needs_approval|done|stuck|blocked", annotation: "string", actions: "array, coords 0..1000" },
     frameStored: false,
   });
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     if (!checked.ok) {
       return NextResponse.json({ error: checked.error, code: checked.code }, { status: checked.status });
     }
-    const { command, frame, mediaType, history, screen, step, redirect, platform, provisional } = checked.value;
+    const { command, frame, mediaType, history, screen, step, redirect, platform, provisional, bucket, sessionId, context, agentName, elements, crop } = checked.value;
     let { model, provider, apiKey } = checked.value;
 
     // The desktop overlay never holds an API key: it sends only the model it picked.
@@ -94,16 +94,33 @@ export async function POST(req: Request) {
     }
 
     await assertTokens(String(body.uid));
+    // Dive minutes: correct bucket (in-chat vs standalone; combined on paid),
+    // session cap, 1-minute warning. A new session with an empty bucket is
+    // refused here; a running session that crosses the line finishes its
+    // current action, then stops cleanly with this message.
+    const dive = await meterDiveStep(String(body.uid), bucket, sessionId);
+    if (dive.exhausted && !dive.isNewSession) {
+      return NextResponse.json({
+        status: "done",
+        annotation: dive.sessionMinutesLeft !== null && dive.sessionMinutesLeft <= 0
+          ? "This dive session reached its time limit. Start a new dive to continue."
+          : "Your Venus Dive minutes are used up, so I finished here. Upgrade in Settings → Plans for more.",
+        actions: [], requiresApproval: false, model, provider, platform, provisional, dive,
+      });
+    }
 
-    const { system, user } = buildDivePrompt({ command, history, screen, step, redirect, platform, provisional });
+    const { system, user } = buildDivePrompt({ command, history, screen, step, redirect, platform, provisional, context, agentName, elements, crop });
     const messages: ChatMsg[] = [
       { role: "system", content: system },
       { role: "user", content: user, image: { mediaType, data: frame } },
     ];
 
     let raw: string;
+    let usage: { totalTokens: number } | null = null;
     try {
-      raw = await callProvider({ provider: provider as ProviderId, apiKey, model, messages, maxTokens: 700 });
+      const metered = await callProviderMetered({ provider: provider as ProviderId, apiKey, model, messages, maxTokens: 700 });
+      raw = metered.text;
+      usage = metered.usage;
     } catch (err) {
       const message = err instanceof Error ? err.message : "The model request failed.";
       return NextResponse.json(
@@ -112,11 +129,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // meter text + a flat allowance for the image; the frame itself is not kept
-    await addTokens(String(body.uid), estTokens(system.length + user.length + raw.length) + 1500);
+    // Actual provider usage when reported; otherwise text estimate + image
+    // allowance, marked estimated. The frame itself is never kept.
+    if (usage) await addTokens(String(body.uid), usage.totalTokens, { surface: "venus-dive" });
+    else await addTokens(String(body.uid), estTokens(system.length + user.length + raw.length) + 1500, { estimated: true, surface: "venus-dive" });
 
     const gated = applyDiveSafetyGate(parseDiveReply(raw), { provisional });
-    return NextResponse.json({ ...gated, model, provider, platform, provisional });
+    return NextResponse.json({ ...gated, model, provider, platform, provisional, dive });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Something went wrong." },

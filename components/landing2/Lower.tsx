@@ -113,7 +113,7 @@ export function Download() {
     <section className="l2-sec" id="download">
       <div className="l2-wrap">
         <h2 className="l2-h2">Get AgenticVenus.</h2>
-        <p className="l2-lead">Use it in the browser, or install the desktop app for Mac, Windows or Linux — Venus Dive lives in the desktop app.</p>
+        <p className="l2-lead">Use it in the browser, or install the desktop app — tap Venus Dive in any chat and your agent works on your live screen.</p>
         <div className="l2-dl">
           {DOWNLOADS.map((d) => (
             <article key={d.id} className="l2-os" style={{ ["--g" as string]: d.glow }}>

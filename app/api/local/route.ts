@@ -4,6 +4,7 @@ import { claimJobs, completeJob, ensureComputerSlot, registerDevice, touchDevice
 import { isDeviceId, isOnline, makeLocalKey } from "@/lib/local-relay-core";
 import { listLocalDevices, readPref, setPref } from "@/lib/computer-pref";
 import { normPref } from "@/lib/computer-pref-core";
+import { assertPcDevice, endPcAgent, meterPcAgent } from "@/lib/billing-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +26,10 @@ export async function POST(req: Request) {
 
     if (action === "register") {
       const deviceId = await registerDevice(uid, String(b.name ?? ""), String(b.platform ?? ""), b.deviceId);
+      // Connected-PC cap by plan (1/2/3/5). Phones do not count as PCs.
+      if (!/ios|android/i.test(String(b.platform ?? ""))) {
+        await assertPcDevice(uid, deviceId, String(b.name ?? ""));
+      }
       return NextResponse.json({ deviceId, key: makeLocalKey(deviceId) });
     }
 
@@ -52,12 +57,20 @@ export async function POST(req: Request) {
       const until = Date.now() + 20_000;
       for (;;) {
         const jobs = await claimJobs(uid, deviceId);
-        if (jobs.length || Date.now() > until) return NextResponse.json({ jobs });
+        if (jobs.length) {
+          // Own-PC agent hours/week + parallel PC agents, metered per job.
+          for (const j of jobs as Array<{ id?: string; jobId?: string }>) {
+            await meterPcAgent(uid, String(j.id ?? j.jobId ?? deviceId));
+          }
+          return NextResponse.json({ jobs });
+        }
+        if (Date.now() > until) return NextResponse.json({ jobs });
         await new Promise((r) => setTimeout(r, 1_200));
       }
     }
 
     if (action === "result") {
+      await endPcAgent(uid, String(b.jobId ?? deviceId)).catch(() => {});
       await completeJob(uid, deviceId, String(b.jobId ?? ""), b.result);
       return NextResponse.json({ ok: true });
     }
@@ -65,6 +78,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (e) {
     const m = e instanceof Error ? e.message : "Request failed.";
-    return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : /belong|Bad /.test(m) ? 403 : 500 });
+    const st = (e as { status?: number })?.status;
+    return NextResponse.json({ error: m }, { status: st === 402 ? 402 : /session|sign in|token|auth/i.test(m) ? 401 : /belong|Bad /.test(m) ? 403 : 500 });
   }
 }

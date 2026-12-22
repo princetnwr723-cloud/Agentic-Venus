@@ -1,10 +1,12 @@
 // Single source of truth for plans. Safe to import from client AND server code.
 //
-// FOUR plans:
-//   Free  $0    you bring your own AI key AND your own E2B key (the cloud computer runs on YOUR E2B account) · 2 vCPU + 2 GiB RAM
-//   Pro   $29   cloud computer included: 30 hours / month, bring your own AI · 4 vCPU + 4 GiB RAM
-//   Plus  $59   cloud computer included: 60 hours / month, bring your own AI · 4 vCPU + 8 GiB RAM
-//   Max   $100  cloud computer included: 100 hours / month, bring your own AI · 8 vCPU + 8 GiB RAM
+// FOUR plans (limits table: lib/plan-limits.ts — tokens/week across all surfaces,
+// cloud hours, dive minutes, parallel agents, group size, uploads, storage):
+//   Free  $0    5M tokens/week · own AI key AND own E2B key · 2 vCPU + 2 GiB RAM · 5 in-chat + 10 dive minutes/month
+//   Pro   $29   20M tokens/week · 30 cloud hours/month · 4 vCPU + 4 GiB RAM · 200 dive minutes/month
+//   Plus  $59   50M tokens/week · 60 cloud hours/month · 4 vCPU + 8 GiB RAM · 600 dive minutes/month
+//   Max   $100  100M tokens/week · 100 cloud hours/month · 8 vCPU + 8 GiB RAM · 1800 dive minutes/month
+// Coworkers are UNLIMITED on every plan including Free (Prince, 22 Dec 2026).
 //
 // Paid plans are sold through Whop (lib/whop-server.ts; Gumroad kept dormant): the buy buttons are ON.
 // NEXT_PUBLIC_PAID_PLANS_OPEN=false closes them again (maintenance / pause).
@@ -30,7 +32,7 @@ export type PlanDef = {
   ownE2bKey: boolean;
   mult: number; // kept for older code: relative size of the plan (cloud hours / 30, Free = 1)
   rel: string; // short hint shown to people, e.g. "30 hours / month"
-  tokens: number | null; // AI is always the person's own key, so we never meter AI tokens (null = not limited by us)
+  tokens: number; // AI tokens per WEEK across all surfaces (lib/plan-limits.ts); resets Monday UTC
   pcSeconds: number | null; // cloud computer seconds per window (null = not limited by us)
   alwaysOn: boolean;
   windowHours: number; // paid plans: one monthly window (30 days). Free: nothing to count.
@@ -71,9 +73,12 @@ function featuresFor(s: Step): PlanFeature[] {
   const cloud: PlanFeature = s.hours === null
     ? { label: "Cloud computer", included: true, note: "on your own E2B key" }
     : { label: "Cloud computing", included: true, note: hoursText(s.hours) };
+  const TOKENS: Record<PlanId, string> = { free: "5M / week", pro: "20M / week", plus: "50M / week", max: "100M / week" };
+  const DIVE: Record<PlanId, string> = { free: "5 in-chat + 10 / month", pro: "200 min / month", plus: "600 min / month", max: "1800 min / month" };
   return [
-    { label: "Unlimited teammates", included: true },
-    { label: "Invite your whole team for free", included: true },
+    { label: "Unlimited coworkers", included: true },
+    { label: "AI tokens", included: true, note: TOKENS[s.id] },
+    { label: "Venus Dive", included: true, note: DIVE[s.id] },
     { label: "Bring your own AI", included: true },
     cloud,
     { label: "Cloud machine size", included: true, note: `${s.vCpu} vCPU · ${s.ramGiB} GB RAM` },
@@ -102,7 +107,7 @@ export const PLANS: PlanDef[] = STEPS.map((s) => {
     ownE2bKey: s.hours === null,
     mult,
     rel: s.hours === null ? "your own E2B key" : hoursText(s.hours),
-    tokens: null,
+    tokens: ({ free: 5_000_000, pro: 20_000_000, plus: 50_000_000, max: 100_000_000 } as Record<PlanId, number>)[s.id],
     pcSeconds: s.hours === null ? null : Math.min(s.hours * 3600, windowSeconds),
     alwaysOn: false,
     windowHours: MONTH_HOURS,
@@ -110,8 +115,8 @@ export const PLANS: PlanDef[] = STEPS.map((s) => {
     sitesPerDay: SAFETY_PER_DAY,
     earlyLevel: s.early,
     perks: s.hours === null
-      ? ["Bring your own AI key", "Cloud computer on your own E2B key", `${s.vCpu} vCPU · ${s.ramGiB} GB RAM machine`, "Unlimited teammates", "Chat, memory and skills"]
-      : [`Cloud computing: ${hoursText(s.hours)}`, `${s.vCpu} vCPU · ${s.ramGiB} GB RAM machine`, "Bring your own AI", "No E2B key needed", "Unlimited teammates"],
+      ? ["Bring your own AI key", "Cloud computer on your own E2B key", `${s.vCpu} vCPU · ${s.ramGiB} GB RAM machine`, "Unlimited coworkers", "5M tokens / week", "Chat, memory and skills"]
+      : [`Cloud computing: ${hoursText(s.hours)}`, `${s.vCpu} vCPU · ${s.ramGiB} GB RAM machine`, "Bring your own AI", "No E2B key needed", "Unlimited coworkers"],
     features: featuresFor(s),
   };
 });

@@ -29,6 +29,26 @@ export type AccessInfo = {
   } | null;
   /** first-time buyer: show the trial offer on pricing/checkout */
   trialEligible?: boolean;
+  /** Full limits picture from the server (lib/plan-limits.ts). Coworkers are unlimited. */
+  limits?: LimitsInfo;
+  tokens?: { used: number; limit: number | null; pct: number; pctLeft?: number; warn80?: boolean; exhausted?: boolean; resetsAt?: number; estimated?: boolean };
+};
+
+export type LimitsInfo = {
+  coworkers: "unlimited";
+  parallelAgents: number;
+  groupMax: number;
+  parallelCloudBrowsers: number;
+  uploadMaxMB: number;
+  tokens: { used: number; limit: number | null; pctUsed: number; pctLeft: number; warn80: boolean; exhausted: boolean; resetsAt: number; estimated: boolean };
+  cloud: { usedHours: number; limitHours: number | null; ownE2bKey: boolean; pctUsed: number; pctLeft: number; warn80: boolean; exhausted: boolean };
+  dive: {
+    combined: boolean; sessionCapMinutes: number; resetsAt: number;
+    inChat: { usedMinutes: number; limitMinutes: number | null; minutesLeft: number | null; pctLeft: number };
+    standalone: { usedMinutes: number; limitMinutes: number | null; minutesLeft: number | null; pctLeft: number };
+  };
+  pcAgent: { usedHours: number; limitHours: number | null; pcsConnected: number; parallelPcAgents: number; pctUsed: number; pctLeft: number; warn80: boolean; exhausted: boolean };
+  storage: { usedGB: number; limitGB: number | null; pctUsed: number; pctLeft: number; warn80: boolean; exhausted: boolean };
 };
 
 let cache: { at: number; uid: string; v: AccessInfo } | null = null;
@@ -45,7 +65,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
       pastDue: Boolean(d.pastDue), provider: d.provider ?? null,
       pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed), machine: d.machine, machineConfigured: d.machineConfigured,
-      trial: d.trial ?? null, trialEligible: Boolean(d.trialEligible),
+      trial: d.trial ?? null, trialEligible: Boolean(d.trialEligible), limits: d.limits, tokens: d.tokens,
     };
     cache = { at: Date.now(), uid, v };
     return v;

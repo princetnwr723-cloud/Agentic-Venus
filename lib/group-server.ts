@@ -11,6 +11,8 @@ import type { ProviderId } from "@/lib/providers";
 import { startRun, store } from "@/lib/agent/worker";
 import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
+import { planIdFor } from "@/lib/billing-server";
+import { groupMaxFor } from "@/lib/plan-limits";
 import { notifyOwner, runAfter } from "@/lib/channels";
 import { resolveValue, vaultDelete } from "@/lib/vault";
 import { signJob } from "@/lib/job-token";
@@ -125,7 +127,10 @@ export async function postGroupMessage(uid: string, a: { chatId: string; text: s
   if (l) throw Object.assign(new Error(l.text), { status: 429 });
 
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  const members = await loadMembers(uid, a.chatId);
+  // Group size cap by plan (Free 2, paid 6), enforced server-side: extra members
+  // in an over-size group simply do not work until the plan allows them.
+  const allMembers = await loadMembers(uid, a.chatId);
+  const members = allMembers.slice(0, groupMaxFor(await planIdFor(uid)));
   const m = await loadChatModel(uid, a.chatId, "grp" + id);
   const history = await recent(uid, a.chatId, 12);
   const mentioned = parseMentions(text, members);

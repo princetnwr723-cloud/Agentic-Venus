@@ -20,6 +20,12 @@ import {
   pcLimitSeconds, trialActivationDecision, trialEligibility, trialStatus,
   TRIAL_HOURS, type TrialPlan,
 } from "@/lib/trial-core";
+import {
+  barState, cloudBrowserMessage, diveExhaustedMessage, diveState, limitsForPlan,
+  monthStartUtc, pcConnectedMessage, pcHoursMessage, storageFullMessage, storageMaxBytes,
+  tokenExhaustedMessage, tokenState, weekStartUtc,
+  type DiveBucket, type DiveState,
+} from "@/lib/plan-limits";
 
 const db = () => getAdminDb();
 const base = (uid: string) => db().collection("users").doc(uid).collection("billing");
@@ -66,11 +72,36 @@ export type PlanDoc = {
 export type Access = "free" | "paid";
 type Open = { sandboxId: string; since: number; seen: number };
 type FeatDoc = { since?: number; count?: number; recent?: string[]; reuse?: Record<string, number> };
-type UsageDoc = { windowStart?: number; tokens?: number; pcSeconds?: number; pcOpen?: Record<string, Open>; feat?: Record<string, FeatDoc> };
-type Norm = { windowStart: number; tokens: number; pcSeconds: number; pcOpen: Record<string, Open> };
+type DiveSession = { bucket: DiveBucket; startedAt: number; lastSeen: number };
+type UsageDoc = {
+  windowStart?: number; tokens?: number; pcSeconds?: number; pcOpen?: Record<string, Open>; feat?: Record<string, FeatDoc>;
+  /** Weekly token pool (all surfaces), resets Monday UTC. */
+  tokenWeekStart?: number; tokensWeek?: number; tokensEstimated?: boolean;
+  /** Trial totals (never reset by week/month rolls; cleared on conversion/upgrade). */
+  trialTokens?: number; trialDiveSec?: number;
+  /** Dive minutes this month, per bucket (paid plans draw from one combined bucket). */
+  diveMonthStart?: number; diveInChatSec?: number; diveStandaloneSec?: number;
+  diveSessions?: Record<string, DiveSession>;
+  /** Own-PC agent hours this week + currently open PC agents. */
+  pcWeekStart?: number; pcAgentSec?: number; pcAgentOpen?: Record<string, Open>;
+  /** Reserved storage bytes (counted at upload sign time). */
+  storageBytes?: number;
+  /** Connected own computers (device ids seen). */
+  pcDevices?: Record<string, { name?: string; lastSeen: number }>;
+};
+type Norm = {
+  windowStart: number; tokens: number; pcSeconds: number; pcOpen: Record<string, Open>;
+  tokenWeekStart: number; tokensWeek: number; tokensEstimated: boolean;
+  trialTokens: number; trialDiveSec: number;
+  diveMonthStart: number; diveInChatSec: number; diveStandaloneSec: number;
+  diveSessions: Record<string, DiveSession>;
+  pcWeekStart: number; pcAgentSec: number; pcAgentOpen: Record<string, Open>;
+  storageBytes: number; pcDevices: Record<string, { name?: string; lastSeen: number }>;
+};
 type Ctx = { plan: PlanDef; access: Access; n: Norm; now: number; patch: Record<string, unknown>; doc: PlanDoc | undefined; dirty: boolean; feat: Record<string, FeatDoc> | undefined;
   /** Cloud seconds allowed: the trial cap while trialing, else the plan's monthly hours. */
-  pcLimit: number | null };
+  pcLimit: number | null;
+  trialing: boolean };
 type Obj = Record<string, any>;
 
 export const estTokens = (chars: number) => Math.ceil(Math.max(0, chars) / 4);
@@ -93,9 +124,46 @@ const limitsFor = (_access: Access, doc: PlanDoc | undefined, now: number): Plan
 function norm(u: UsageDoc | undefined, p: PlanDef, now: number): Norm {
   const ms = p.windowHours * 3600_000;
   const ws = Number(u?.windowStart) || 0;
-  if (!ws || now - ws >= ms) return { windowStart: now, tokens: 0, pcSeconds: 0, pcOpen: u?.pcOpen ?? {} };
-  return { windowStart: ws, tokens: Number(u?.tokens) || 0, pcSeconds: Number(u?.pcSeconds) || 0, pcOpen: u?.pcOpen ?? {} };
+  const rolled = !ws || now - ws >= ms;
+  const week = weekStartUtc(now);
+  const month = monthStartUtc(now);
+  const sameWeek = Number(u?.tokenWeekStart) === week;
+  const sameMonth = Number(u?.diveMonthStart) === month;
+  const samePcWeek = Number(u?.pcWeekStart) === week;
+  // Dive sessions older than 2h are dead (overlay closed without a goodbye).
+  const sessions: Record<string, DiveSession> = {};
+  for (const [id, sess] of Object.entries(u?.diveSessions ?? {})) {
+    if (sess && now - Number(sess.lastSeen || 0) < 2 * 3600_000) sessions[id] = sess;
+  }
+  return {
+    windowStart: rolled ? now : ws,
+    tokens: rolled ? 0 : Number(u?.tokens) || 0,
+    pcSeconds: rolled ? 0 : Number(u?.pcSeconds) || 0,
+    pcOpen: u?.pcOpen ?? {},
+    tokenWeekStart: week,
+    tokensWeek: sameWeek ? Number(u?.tokensWeek) || 0 : 0,
+    tokensEstimated: sameWeek ? Boolean(u?.tokensEstimated) : false,
+    trialTokens: Number(u?.trialTokens) || 0,
+    trialDiveSec: Number(u?.trialDiveSec) || 0,
+    diveMonthStart: month,
+    diveInChatSec: sameMonth ? Number(u?.diveInChatSec) || 0 : 0,
+    diveStandaloneSec: sameMonth ? Number(u?.diveStandaloneSec) || 0 : 0,
+    diveSessions: sessions,
+    pcWeekStart: week,
+    pcAgentSec: samePcWeek ? Number(u?.pcAgentSec) || 0 : 0,
+    pcAgentOpen: u?.pcAgentOpen ?? {},
+    storageBytes: Math.max(0, Number(u?.storageBytes) || 0),
+    pcDevices: u?.pcDevices ?? {},
+  };
 }
+
+const normPatch = (n: Norm): Record<string, unknown> => ({
+  windowStart: n.windowStart, tokens: n.tokens, pcSeconds: n.pcSeconds,
+  tokenWeekStart: n.tokenWeekStart, tokensWeek: n.tokensWeek, tokensEstimated: n.tokensEstimated,
+  trialTokens: n.trialTokens, trialDiveSec: n.trialDiveSec,
+  diveMonthStart: n.diveMonthStart, diveInChatSec: n.diveInChatSec, diveStandaloneSec: n.diveStandaloneSec,
+  pcWeekStart: n.pcWeekStart, pcAgentSec: n.pcAgentSec, storageBytes: n.storageBytes,
+});
 
 function liveSeconds(open: Record<string, Open>, ws: number, now: number): number {
   let s = 0;
@@ -117,12 +185,15 @@ async function tx<T>(uid: string, fn: (c: Ctx) => T): Promise<T> {
     const plan = limitsFor(access, doc, now);
     const stored = us.data() as UsageDoc | undefined;
     const n = norm(stored, plan, now);
-    const c: Ctx = { plan, access, n, now, patch: {}, doc, dirty: false, feat: stored?.feat,
-      pcLimit: pcLimitSeconds({ trialing: Boolean(doc?.trialing) && access === "paid", plan: plan.id, planPcSeconds: plan.pcSeconds }) };
+    const trialing = Boolean(doc?.trialing) && access === "paid";
+    const c: Ctx = { plan, access, n, now, patch: {}, doc, dirty: false, feat: stored?.feat, trialing,
+      pcLimit: pcLimitSeconds({ trialing, plan: plan.id, planPcSeconds: plan.pcSeconds }) };
     const out = fn(c);
-    const rolled = !stored || n.windowStart !== Number(stored.windowStart);
+    const rolled = !stored || n.windowStart !== Number(stored.windowStart)
+      || n.tokenWeekStart !== Number(stored.tokenWeekStart) || n.diveMonthStart !== Number(stored.diveMonthStart)
+      || n.pcWeekStart !== Number(stored.pcWeekStart);
     if (rolled || c.dirty || Object.keys(c.patch).length > 0) {
-      t.set(usageRef(uid), { windowStart: n.windowStart, tokens: n.tokens, pcSeconds: n.pcSeconds, ...c.patch }, { merge: true });
+      t.set(usageRef(uid), { ...normPatch(n), ...c.patch }, { merge: true });
     }
     return out;
   });
@@ -153,26 +224,184 @@ function limitError(what: string, c: Ctx) {
   );
 }
 
-// ---------------- tokens ----------------
+// ---------------- tokens: one weekly pool, every surface ----------------
+// Chat, cloud agent, own PC, own API key, plan engine and Venus Dive all draw
+// from the same tokens/week (lib/plan-limits.ts). 80% = banner state (summary),
+// 100% = NEW agent work blocked here; work already running finishes (the agent
+// loop meters but does not re-gate mid-run), plain chat/history/files still work.
+const tokensOf = (c: Ctx) => tokenState({
+  plan: c.plan.id, usedThisWeek: c.n.tokensWeek, now: c.now,
+  trialing: c.trialing, trialUsed: c.n.trialTokens, estimated: c.n.tokensEstimated,
+});
+
 export const assertTokens = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
   await guard("gate", "assertTokens", uid, () =>
     tx(uid, (c) => {
-      if (c.plan.tokens !== null && c.n.tokens >= c.plan.tokens) throw limitError("AI token", c);
+      if (tokensOf(c).exhausted) throw new RequestError(tokenExhaustedMessage(c.plan.id, c.trialing), 402);
     }),
     undefined
   );
 };
 
-export const addTokens = (uid: string, tokens: number) =>
+/** Meter tokens. `estimated` marks chars/4 counts (provider did not report usage). */
+export const addTokens = (uid: string, tokens: number, opts: { estimated?: boolean; surface?: string } = {}) =>
   guard("meter", "addTokens", uid, () =>
     tx(uid, (c) => {
-      c.n.tokens += Math.max(0, Math.round(tokens));
+      const n = Math.max(0, Math.round(tokens));
+      c.n.tokens += n;
+      c.n.tokensWeek += n;
+      if (c.trialing) c.n.trialTokens += n;
+      if (opts.estimated) c.n.tokensEstimated = true;
       c.dirty = true;
     }),
     undefined,
-    { tokens: Math.max(0, Math.round(tokens)) }
+    { tokens: Math.max(0, Math.round(tokens)), surface: opts.surface ?? "chat" }
   );
+
+// ---------------- Venus Dive minutes ----------------
+const diveOf = (c: Ctx, bucket: DiveBucket, sessionElapsedMinutes?: number): DiveState => diveState({
+  plan: c.plan.id, bucket,
+  usedInChatMinutes: c.n.diveInChatSec / 60,
+  usedStandaloneMinutes: c.n.diveStandaloneSec / 60,
+  now: c.now, trialing: c.trialing, trialUsedMinutes: c.n.trialDiveSec / 60,
+  sessionElapsedMinutes,
+});
+
+/**
+ * Meter one dive step and return the bucket state (minutes left, 1-min warning).
+ * A NEW session is refused when the bucket is empty; a running session that
+ * crosses the line gets `exhausted: true` so the caller finishes the current
+ * action and stops cleanly instead of being cut mid-click.
+ */
+export async function meterDiveStep(uid: string, bucket: DiveBucket, sessionId: string): Promise<DiveState & { isNewSession: boolean }> {
+  if (await unlimitedUser(uid)) {
+    const st = diveState({ plan: "max", bucket, usedInChatMinutes: 0, usedStandaloneMinutes: 0 });
+    return { ...st, limitMinutes: 0, minutesLeft: 9999, pctLeft: 100, warn1Min: false, exhausted: false, isNewSession: false };
+  }
+  const id = String(sessionId || "default").slice(0, 80);
+  return guard("gate", "meterDiveStep", uid, () =>
+    tx(uid, (c) => {
+      const existing = c.n.diveSessions[id];
+      const isNew = !existing;
+      if (isNew) {
+        const before = diveOf(c, bucket, 0);
+        if (before.minutesLeft <= 0) throw new RequestError(diveExhaustedMessage(c.plan.id, bucket, c.trialing), 402);
+        c.patch.diveSessions = { [id]: { bucket, startedAt: c.now, lastSeen: c.now } };
+        return { ...before, isNewSession: true };
+      }
+      const elapsedSec = Math.max(0, Math.min(600, (c.now - existing.lastSeen) / 1000));
+      if (existing.bucket === "in-chat") c.n.diveInChatSec += elapsedSec; else c.n.diveStandaloneSec += elapsedSec;
+      if (c.trialing) c.n.trialDiveSec += elapsedSec;
+      c.patch.diveSessions = { [id]: { ...existing, lastSeen: c.now } };
+      c.dirty = true;
+      const sessionMin = (c.now - existing.startedAt) / 60000;
+      return { ...diveOf(c, existing.bucket, sessionMin), isNewSession: false };
+    }),
+    diveState({ plan: "free", bucket, usedInChatMinutes: 0, usedStandaloneMinutes: 0 }) as DiveState & { isNewSession: boolean }
+  );
+}
+
+/** End a dive session (STOP/Finish): final seconds are metered, session forgotten. */
+export const endDiveSession = (uid: string, sessionId: string) =>
+  guard("meter", "endDiveSession", uid, () =>
+    tx(uid, (c) => {
+      const id = String(sessionId || "default").slice(0, 80);
+      const existing = c.n.diveSessions[id];
+      if (!existing) return;
+      const elapsedSec = Math.max(0, Math.min(600, (c.now - existing.lastSeen) / 1000));
+      if (existing.bucket === "in-chat") c.n.diveInChatSec += elapsedSec; else c.n.diveStandaloneSec += elapsedSec;
+      if (c.trialing) c.n.trialDiveSec += elapsedSec;
+      c.patch.diveSessions = { [id]: FieldValue.delete() };
+      c.dirty = true;
+    }),
+    undefined, { sessionId }
+  );
+
+// ---------------- parallel cloud browsers / storage / own PC ----------------
+const freshOpen = (open: Record<string, Open>, now: number) =>
+  Object.values(open).filter((o) => now - Number(o.seen || o.since || 0) < MAX_JOB_MS).length;
+
+/** Refuse a new cloud browser when the plan's parallel-browser cap is already running. */
+export const assertCloudBrowserSlot = async (uid: string): Promise<void> => {
+  if (await unlimitedUser(uid)) return;
+  await guard("gate", "assertCloudBrowserSlot", uid, () =>
+    tx(uid, (c) => {
+      if (freshOpen(c.n.pcOpen, c.now) >= limitsForPlan(c.plan.id).parallelCloudBrowsers) {
+        throw new RequestError(cloudBrowserMessage(c.plan.id), 402);
+      }
+    }), undefined);
+};
+
+export const assertStorage = async (uid: string, addBytes: number): Promise<void> => {
+  if (await unlimitedUser(uid)) return;
+  await guard("gate", "assertStorage", uid, () =>
+    tx(uid, (c) => {
+      if (c.n.storageBytes + Math.max(0, addBytes) > storageMaxBytes(c.plan.id)) {
+        throw new RequestError(storageFullMessage(c.plan.id), 402);
+      }
+      c.n.storageBytes += Math.max(0, Math.round(addBytes));
+      c.dirty = true;
+    }), undefined);
+};
+
+export const releaseStorage = (uid: string, bytes: number) =>
+  guard("meter", "releaseStorage", uid, () =>
+    tx(uid, (c) => { c.n.storageBytes = Math.max(0, c.n.storageBytes - Math.max(0, Math.round(bytes))); c.dirty = true; }),
+    undefined, { bytes });
+
+/** Register an own computer; refuses beyond the plan's connected-PC cap. */
+export const assertPcDevice = async (uid: string, deviceId: string, name?: string): Promise<void> => {
+  if (await unlimitedUser(uid)) return;
+  const id = String(deviceId || "").slice(0, 120);
+  if (!id) return;
+  await guard("gate", "assertPcDevice", uid, () =>
+    tx(uid, (c) => {
+      const devices = { ...c.n.pcDevices };
+      for (const [k, v] of Object.entries(devices)) if (c.now - Number(v.lastSeen || 0) > 30 * DAY) delete devices[k];
+      if (!devices[id] && Object.keys(devices).length >= limitsForPlan(c.plan.id).pcsConnected) {
+        throw new RequestError(pcConnectedMessage(c.plan.id), 402);
+      }
+      devices[id] = { name: String(name || devices[id]?.name || "").slice(0, 80), lastSeen: c.now };
+      c.patch.pcDevices = devices;
+    }), undefined);
+};
+
+/** Own-PC agent work: weekly hours + parallel PC agents, metered like dive sessions. */
+export async function meterPcAgent(uid: string, jobId: string): Promise<{ hoursLeft: number; warn: boolean }> {
+  if (await unlimitedUser(uid)) return { hoursLeft: 9999, warn: false };
+  const id = String(jobId || "default").slice(0, 80);
+  return guard("gate", "meterPcAgent", uid, () =>
+    tx(uid, (c) => {
+      const lim = limitsForPlan(c.plan.id);
+      const existing = c.n.pcAgentOpen[id];
+      if (!existing) {
+        if (c.n.pcAgentSec >= lim.pcAgentHoursPerWeek * 3600) throw new RequestError(pcHoursMessage(c.plan.id), 402);
+        if (freshOpen(c.n.pcAgentOpen, c.now) >= lim.parallelPcAgents) {
+          throw new RequestError(`Your plan runs ${lim.parallelPcAgents} agent${lim.parallelPcAgents === 1 ? "" : "s"} on your own PC at a time. Wait for one to finish, or upgrade in Settings → Plans.`, 402);
+        }
+        c.patch.pcAgentOpen = { [id]: { sandboxId: id, since: c.now, seen: c.now } };
+      } else {
+        const elapsed = Math.max(0, Math.min(3600, (c.now - existing.seen) / 1000));
+        c.n.pcAgentSec += elapsed;
+        c.patch.pcAgentOpen = { [id]: { ...existing, seen: c.now } };
+        c.dirty = true;
+      }
+      const left = Math.max(0, lim.pcAgentHoursPerWeek - c.n.pcAgentSec / 3600);
+      return { hoursLeft: Math.round(left * 10) / 10, warn: left <= 1 };
+    }), { hoursLeft: 0, warn: true });
+}
+
+export const endPcAgent = (uid: string, jobId: string) =>
+  guard("meter", "endPcAgent", uid, () =>
+    tx(uid, (c) => {
+      const id = String(jobId || "default").slice(0, 80);
+      const existing = c.n.pcAgentOpen[id];
+      if (!existing) return;
+      c.n.pcAgentSec += Math.max(0, Math.min(3600, (c.now - existing.seen) / 1000));
+      c.patch.pcAgentOpen = { [id]: FieldValue.delete() };
+      c.dirty = true;
+    }), undefined, { jobId });
 
 // ---------------- computer time ----------------
 export const assertPcAllowed = async (uid: string): Promise<void> => {
@@ -328,8 +557,15 @@ const pct = (used: number, limit: number | null) => (limit ? Math.min(100, Math.
 export async function billingSummary(uid: string) {
   const unlimited = await unlimitedUser(uid);
   return tx(uid, (c) => {
-    const tokenLimit = unlimited ? null : c.plan.tokens;
+    const tok = tokensOf(c);
+    const tokenLimit = unlimited ? null : tok.limit;
     const pcLimit = unlimited ? null : c.pcLimit;
+    const lim = limitsForPlan(unlimited ? "max" : c.plan.id);
+    const diveIn = diveOf(c, "in-chat");
+    const diveOut = diveOf(c, "standalone");
+    const cloudBar = barState(pcUsed(c) / 3600, unlimited ? null : (c.pcLimit === null ? null : c.pcLimit / 3600));
+    const pcAgentBar = barState(c.n.pcAgentSec / 3600, unlimited ? null : lim.pcAgentHoursPerWeek);
+    const storageBar = barState(c.n.storageBytes, unlimited ? null : storageMaxBytes(c.plan.id));
     const trial = unlimited ? null : trialStatus(c.doc, c.now);
     return {
       plan: c.plan.id,
@@ -361,8 +597,47 @@ export async function billingSummary(uid: string) {
       rel: c.plan.rel,
       windowHours: c.plan.windowHours,
       windowEndsAt: c.n.windowStart + c.plan.windowHours * 3600_000,
-      tokens: { used: Math.round(c.n.tokens), limit: tokenLimit, pct: pct(c.n.tokens, tokenLimit) },
+      tokens: {
+        used: Math.round(c.n.tokensWeek), limit: tokenLimit, pct: unlimited ? 0 : tok.pctUsed,
+        pctLeft: unlimited ? 100 : tok.pctLeft, warn80: !unlimited && tok.warn80,
+        exhausted: !unlimited && tok.exhausted, resetsAt: tok.resetsAt, estimated: tok.estimated,
+      },
       pc: { usedSeconds: Math.round(pcUsed(c)), limitSeconds: pcLimit, pct: pct(pcUsed(c), pcLimit), alwaysOn: c.plan.alwaysOn },
+      /** Full limits picture for Usage/Settings bars (lib/plan-limits.ts). Coworkers: unlimited, always. */
+      limits: {
+        coworkers: "unlimited" as const,
+        parallelAgents: lim.parallelAgents,
+        groupMax: lim.groupMax,
+        parallelCloudBrowsers: lim.parallelCloudBrowsers,
+        uploadMaxMB: lim.uploadMaxMB,
+        tokens: {
+          used: Math.round(c.n.tokensWeek), limit: tokenLimit,
+          pctUsed: unlimited ? 0 : tok.pctUsed, pctLeft: unlimited ? 100 : tok.pctLeft,
+          warn80: !unlimited && tok.warn80, exhausted: !unlimited && tok.exhausted,
+          resetsAt: tok.resetsAt, estimated: tok.estimated,
+        },
+        cloud: {
+          usedHours: Math.round((pcUsed(c) / 3600) * 10) / 10,
+          limitHours: unlimited || c.pcLimit === null ? null : Math.round((c.pcLimit / 3600) * 10) / 10,
+          ownE2bKey: c.plan.ownE2bKey, ...cloudBar,
+        },
+        dive: {
+          combined: lim.diveMinutesPerMonth.combined,
+          sessionCapMinutes: lim.diveSessionCapMinutes,
+          inChat: { usedMinutes: diveIn.usedMinutes, limitMinutes: unlimited ? null : diveIn.limitMinutes, minutesLeft: unlimited ? null : diveIn.minutesLeft, pctLeft: diveIn.pctLeft },
+          standalone: { usedMinutes: diveOut.usedMinutes, limitMinutes: unlimited ? null : diveOut.limitMinutes, minutesLeft: unlimited ? null : diveOut.minutesLeft, pctLeft: diveOut.pctLeft },
+          resetsAt: diveIn.resetsAt,
+        },
+        pcAgent: {
+          usedHours: Math.round((c.n.pcAgentSec / 3600) * 10) / 10,
+          limitHours: unlimited ? null : lim.pcAgentHoursPerWeek,
+          pcsConnected: lim.pcsConnected, parallelPcAgents: lim.parallelPcAgents, ...pcAgentBar,
+        },
+        storage: {
+          usedGB: Math.round((c.n.storageBytes / 1024 ** 3) * 100) / 100,
+          limitGB: unlimited ? null : lim.storageGB, ...storageBar,
+        },
+      },
       video: featureState(c, "video", unlimited),
       site: featureState(c, "site", unlimited),
       label: unlimited ? "Owner · unlimited" : c.plan.rel,
@@ -388,11 +663,15 @@ export async function accessFor(uid: string): Promise<Access | null> {
 
 /**
  * Called before ANY agent run starts (start button, routines, missions, channels all go through startRun).
- * Every account (Free included) may run: the Free plan runs on the person's own AI key and own E2B key, so there is nothing to refuse here.
+ * Every account (Free included) may run on its own keys; the one refusal is the weekly token
+ * pool at 100% (new work only — running work finishes, chats/files stay open).
  * What a Free account may NOT do is use the platform's E2B key: that is checked where the key is chosen (managedCloudAllowed).
  */
 export async function assertCanRun(uid: string, _chatId?: string): Promise<void> {
   if (!uid) return;
+  // New agent work draws from the weekly token pool: at 100% it is refused here,
+  // before the run starts. A run already going finishes (no mid-run re-gate).
+  await assertTokens(uid);
 }
 
 // ---------------- who may use the platform's cloud computer (the server's E2B key) ----------------
@@ -420,7 +699,7 @@ export async function managedCloudAllowed(uid: string): Promise<boolean> {
 async function releaseAfterUpgrade(uid: string, resetUsage: boolean): Promise<void> {
   managedCache.delete(uid);
   try { await base(uid).doc("latch").delete(); } catch { /* none */ }
-  if (resetUsage) { try { await usageRef(uid).set({ windowStart: Date.now(), tokens: 0, pcSeconds: 0 }, { merge: true }); } catch { /* the window rolls by itself */ } }
+  if (resetUsage) { try { await usageRef(uid).set({ windowStart: Date.now(), tokens: 0, pcSeconds: 0, trialTokens: 0, trialDiveSec: 0 }, { merge: true }); } catch { /* the window rolls by itself */ } }
   try {
     const S = createStore(db() as unknown as DbLike);
     for (const r of await S.listRuns(uid, 30)) if (r.status === "budget") await S.setQueue(uid, r.id, "run", Date.now() - 1);

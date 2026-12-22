@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { MAX_ATTACH_FILES, badgeOf, humanSize, shortName, type Attachment, type AttachKind } from "@/lib/attachments";
 import CallButton from "@/components/dashboard/CallButton";
+import InChatDive from "@/components/dashboard/InChatDive";
 import BotAvatar from "@/components/BotAvatar";
 import type { AvatarColor } from "@/lib/bots";
 import { useAuth } from "@/lib/auth-context";
@@ -137,6 +138,7 @@ function SendButton({ canSend, uploading, overall, sending }: { canSend: boolean
 export default function ChatComposer({
   draft, setDraft, onSubmit, sending, agentName, attach, onPickFiles, onRemoveAttach,
   mentionables, onMention, replyTo, onClearReply, chatId, autoMode, onToggleAuto, modelSlot, variant = "dock",
+  diveContext, diveMembers, onDiveSummary,
 }: {
   draft: string; setDraft: (v: string) => void; onSubmit: (e: React.FormEvent) => void; sending: boolean; agentName: string;
   attach: Attachment[]; onPickFiles: (f: File[]) => void; onRemoveAttach: (id: string) => void;
@@ -151,6 +153,12 @@ export default function ChatComposer({
   modelSlot?: React.ReactNode;
   /** "hero" = the big box of a brand-new chat, "dock" = the box under a running conversation. */
   variant?: "hero" | "dock";
+  /** In-chat Venus Dive: recent transcript context for the same agent. */
+  diveContext?: string;
+  /** Group chat members the dive can run as. */
+  diveMembers?: Array<{ id: string; name: string }>;
+  /** Called with the short English summary when a dive finishes/stops. */
+  onDiveSummary?: (text: string) => void;
   /** @deprecated The computer and template buttons no longer live beside the message box. Kept so older callers still compile. */
   hasComputerKey?: boolean;
   /** @deprecated see hasComputerKey */
@@ -510,6 +518,14 @@ export default function ChatComposer({
             )}
 
             <span className="min-w-2 flex-1" />
+
+            {chatId && onDiveSummary && (
+              <InChatDive
+                agentName={agentName} chatId={chatId}
+                context={diveContext ?? ""} draft={draft}
+                members={diveMembers} onSummary={onDiveSummary}
+              />
+            )}
 
             {canDictate && (
               <button

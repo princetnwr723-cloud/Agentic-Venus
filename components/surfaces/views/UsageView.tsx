@@ -13,6 +13,7 @@ import { estimateCost } from "@/lib/trace";
 import { fetchAccess, type AccessInfo } from "@/lib/billing-client";
 import { useAuth } from "@/lib/auth-context";
 import { money, usageByBot, usageByDay } from "@/lib/surfaces-core";
+import LimitsBars from "@/components/usage/LimitsBars";
 
 type Metric = "messages" | "cost";
 const RANGES = [7, 30, 90] as const;
@@ -60,7 +61,8 @@ export default function UsageView() {
   );
 
   return (
-    <SurfaceShell title="Usage" sub="How much your team worked. Cost is an estimate.">
+    <SurfaceShell title="Usage" sub="Your plan limits, and how much your team worked.">
+      <LimitsBars />
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <select value={bot} onChange={(e) => setBot(e.target.value)} aria-label="Coworker"
           className="rounded-full border border-line bg-panel px-4 py-2 text-sm text-ink focus:border-gold focus:outline-none">

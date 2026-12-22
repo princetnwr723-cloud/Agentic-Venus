@@ -16,8 +16,16 @@ contextBridge.exposeInMainWorld("venusDesktop", {
   chatgptCancel: () => ipcRenderer.invoke("venus:chatgptCancel"),
   // Opens the app's own local "Coding agents" window. It takes no input: the page cannot start any tool itself.
   openAgents: () => ipcRenderer.invoke("venus:openAgents"),
-  // Venus Dive sidebar button: minimises this window and drops the Venus Dive pill at the
-  // top-centre of the screen. It takes no input — the page cannot send commands, only open it.
-  // Resolves { ok:true, shortcut } where shortcut is the registered global shortcut label.
-  startDive: () => ipcRenderer.invoke("venus:startDive"),
+  // Venus Dive: minimises this window and drops the pill at the top-centre.
+  // In-chat dive passes the same agent + recent chat context so the pill is the
+  // same agent with the same task; main re-validates and caps every field.
+  startDive: (ctx) => ipcRenderer.invoke("venus:startDive", ctx && typeof ctx === "object" ? {
+    bucket: ctx.bucket === "in-chat" ? "in-chat" : "standalone",
+    chatId: String(ctx.chatId || "").slice(0, 120),
+    agentName: String(ctx.agentName || "").slice(0, 80),
+    context: String(ctx.context || "").slice(0, 3000),
+    command: String(ctx.command || "").slice(0, 2000),
+  } : null),
+  // In-chat dive finished/stopped: { chatId, text } summary for the chat.
+  onDiveSummary: (cb) => ipcRenderer.on("venus:diveSummary", (_e, ev) => cb(ev)),
 });

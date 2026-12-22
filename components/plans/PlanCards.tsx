@@ -4,12 +4,14 @@
 // and Settings → Plans, so every place (website and PC / desktop app) looks the same: Free is the light card, the paid plans are dark.
 // Paid plans are bought through Gumroad (see lib/gumroad-server.ts).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Check, ChevronLeft, ChevronRight, Cloud, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, X } from "lucide-react";
+import { Bot, Check, ChevronLeft, ChevronRight, Cloud, Coins, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, Waves, X } from "lucide-react";
 import { PLANS, paidPlansOpen, type PlanDef, type PlanFeature, type PlanId } from "@/lib/plans";
 import { isTrialPlan, trialOfferCopy } from "@/lib/trial-core";
 
 const ICON: Record<string, ReactNode> = {
-  "Unlimited teammates": <Bot size={16} />,
+  "Unlimited coworkers": <Bot size={16} />,
+  "AI tokens": <Coins size={16} />,
+  "Venus Dive": <Waves size={16} />,
   "Invite your whole team for free": <Users size={16} />,
   "Bring your own AI": <Cpu size={16} />,
   "Cloud computer": <Cloud size={16} />,

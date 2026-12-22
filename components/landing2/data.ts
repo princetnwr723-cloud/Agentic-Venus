@@ -56,7 +56,7 @@ export const FAQ: { q: string; a: string }[] = [
 ];
 
 export const INCLUDED = [
-  "Unlimited teammates", "A live desktop to watch or take over", "Gmail, Slack, GitHub, Notion and more",
+  "Unlimited coworkers", "Venus Dive in chat, on your live screen", "Gmail, Slack, GitHub, Notion and more",
   "Routines that run day and night", "Venus Call, Venus Code and V Password", "Cancel any time",
 ];
 

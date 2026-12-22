@@ -19,6 +19,7 @@ import { ACCENTS, UI_SIZES, setAccent, setPreset, setUiSize, useAccent, usePrese
 import { PRESETS, css } from "@/lib/theme-presets";
 import { DEFAULT_HEADER, HEADER_BUTTONS, MAX_HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
 import { usageStats } from "@/lib/usage-stats";
+import LimitsBars from "@/components/usage/LimitsBars";
 import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
 import type { Chat } from "@/lib/chats";
 
@@ -210,6 +211,8 @@ export function UsageSection({ chats }: { chats: Chat[] }) {
       <Card>
         <Row label={access?.access === "paid" ? `${planById(access.plan).name} plan` : "Free plan"} hint={access?.access === "paid" ? (access.renewsAt ? `${access.cancelled ? "Ends" : "Renews"} on ${new Date(access.renewsAt).toLocaleDateString()}` : undefined) : "You use your own AI keys. Paid plans add a managed cloud computer."} />
       </Card>
+
+      <div className="mt-6"><LimitsBars /></div>
 
       <SectionTitle icon={<Activity size={18} />}>Activity</SectionTitle>
       <Card>

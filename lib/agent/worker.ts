@@ -11,6 +11,8 @@ import { safeId } from "@/lib/tools/catalog";
 import { brainContext, readMem } from "@/lib/learning";
 import { hybrid } from "@/lib/bm25";
 import { accessOf, assertCanRun, effectivePlan, type PlanDoc } from "@/lib/billing-server";
+import { TRIAL_TOKEN_CAP, limitsForPlan, parallelMessage } from "@/lib/plan-limits";
+import { RequestError } from "@/lib/request";
 import { isOwner } from "@/lib/owner";
 import { planById } from "@/lib/plans";
 import { signJob } from "@/lib/job-token";
@@ -58,9 +60,13 @@ export const store = (): Store => (cached ??= createStore(getAdminDb() as unknow
 const billing = () =>
   createStrictBilling(getAdminDb() as unknown as DbLike, (doc, now) => {
     const access = accessOf(doc as PlanDoc | undefined, now);
-    // every plan runs (Free on its own keys); AI is always the person's own key, so there is no token allowance to hold back
-    const p = planById(access === "paid" ? effectivePlan(doc as PlanDoc | undefined, now) : "free");
-    return { tokens: p.tokens, windowHours: p.windowHours, name: p.name };
+    const planId = access === "paid" ? effectivePlan(doc as PlanDoc | undefined, now) : "free";
+    const p = planById(planId);
+    const trialing = Boolean((doc as PlanDoc | undefined)?.trialing) && access === "paid" && planId !== "free";
+    return {
+      tokens: limitsForPlan(planId).tokensPerWeek, windowHours: p.windowHours, name: p.name,
+      trialCap: trialing ? TRIAL_TOKEN_CAP[planId as "pro" | "plus" | "max"] : null,
+    };
   }, process.env.AGENT_BILLING_FAIL_OPEN === "true", isOwner); // the owner of the deployment is never metered or refused (lib/owner.ts)
 
 /** The plan the user is on right now (a lapsed or cancelled plan counts as free). */
@@ -136,8 +142,22 @@ async function taskWithHistory(uid: string, chatId: string, task: string): Promi
 }
 
 export async function startRun(uid: string, a: StartInput): Promise<string> {
-  await assertCanRun(uid, a.chatId); // every plan may run (Free runs on its own keys; the platform computer is checked where the key is chosen)
+  await assertCanRun(uid, a.chatId); // weekly token pool gate (100% blocks new work; running work finishes)
   const S = store();
+  // Parallel-running cap (1/3/6/10 by plan). Coworkers themselves are unlimited —
+  // this only limits how many work at the same moment. A retry of the same
+  // client request is not new work and is never refused here.
+  if (!(await isOwner(uid).catch(() => false))) {
+    const existing = a.clientRequestId ? await S.getRun(uid, runIdForRequest(uid, a.clientRequestId)).catch(() => null) : null;
+    if (!existing || (existing.status !== "queued" && existing.status !== "running")) {
+      const planId = await planIdOf(uid);
+      const running = (await S.listRuns(uid, 50).catch(() => []))
+        .filter((r) => (r.status === "queued" || r.status === "running") && Date.now() - r.updatedAt < 30 * 60_000).length;
+      if (running >= limitsForPlan(planId).parallelAgents) {
+        throw new RequestError(parallelMessage(planId), 402);
+      }
+    }
+  }
   const id = a.clientRequestId ? runIdForRequest(uid, a.clientRequestId) : newRunId();
   const now = Date.now();
   const task = (await taskWithHistory(uid, a.chatId, a.task)).slice(0, 24_000);
@@ -391,7 +411,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
         stopAsked = Boolean((await S.getRun(uid, runId))?.stopRequested);
         return stopAsked;
       },
-      reserve: (n) => billing().reserve(uid, n),
+      reserve: (n) => billing().reserve(uid, n, { allowOver: run.calls > 0 }), // running work finishes; 100% blocks new runs at startRun
       settle: (r, a) => billing().settle(uid, r, a),
       step: (row) => { void S.addStep(uid, runId, row).catch(() => {}); },
       gate: async (s) => planGate(s.messages),

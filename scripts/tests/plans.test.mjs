@@ -26,9 +26,10 @@ test("exactly four plans with the right prices and cloud hours", () => {
   assert.equal(planById("free").pcSeconds, null);
 });
 
-test("every plan is bring your own AI: no AI tokens are metered", () => {
-  for (const p of PLANS) assert.equal(p.tokens, null, p.id);
+test("every plan is bring your own AI, with a weekly token pool (22 Dec limits)", () => {
+  assert.deepEqual(PLANS.map((p) => p.tokens), [5_000_000, 20_000_000, 50_000_000, 100_000_000]);
   for (const p of PLANS) assert.ok(p.features.some((f) => f.label === "Bring your own AI" && f.included), p.id);
+  for (const p of PLANS) assert.ok(p.features.some((f) => f.label === "Unlimited coworkers" && f.included), p.id);
 });
 
 test("Free needs its own E2B key, paid plans do not", () => {

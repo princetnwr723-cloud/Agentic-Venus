@@ -46,7 +46,7 @@ export async function POST(req: Request) {
             controller.enqueue(new TextEncoder().encode(extra));
           }
         }
-        const job = addTokens(uid, estTokens(inChars + outBytes)).catch(() => {});
+        const job = addTokens(uid, estTokens(inChars + outBytes), { estimated: true, surface: "chat-stream" }).catch(() => {});
         try { waitUntil(job); } catch { /* not on Vercel */ }
       },
     })
