@@ -73,6 +73,7 @@ export type WhopCheckout = {
 
 /** Creates a Whop checkout for one signed-in user + plan, bound by signed metadata. */
 export async function createWhopCheckout(uid: string, plan: PaidPlan, origin: string): Promise<WhopCheckout> {
+  ensureWalletsAuto(); // Apple/Google Pay domain registration, automatic + invisible; never blocks checkout
   const planId = whopPlanId(plan);
   if (!planId) throw new RequestError(whopSetupError(plan), 503);
   const metadata = { venus_uid: uid, venus_plan: plan, venus_sig: signCheckout(uid, plan) };
@@ -237,4 +238,152 @@ export async function whopManageUrl(uid: string): Promise<string> {
   const url = String(doc.data()?.manageUrl ?? "");
   if (/^https:\/\/(www\.)?whop\.com\//.test(url)) return url;
   return "https://whop.com/@me/settings/orders";
+}
+
+// --- Apple Pay & Google Pay on our own domain (fully automatic) ---
+// No button and no owner account: the server registers www +
+// apex with Whop's Domains API by itself (apple_pay capability only; never
+// registration/website/DNS, so the live site is untouched). Whop fetches
+// public/.well-known/apple-developer-merchantid-domain-association from the
+// deployed site and registers the domain with Apple. One ready domain clears
+// both wallets in the embedded checkout's express row. Triggers:
+// createWhopCheckout and /api/status, fire-and-forget via waitUntil, throttled
+// to one attempt an hour until ready, then never again. State persists in
+// Firestore ops/whopWallets and is exposed read-only in /api/status.
+import { waitUntil } from "@vercel/functions";
+import {
+  findWalletDomain, walletAutoDue, walletCreateBody, walletDomainOf, walletDomains,
+  walletEnrollBody, walletFileUrl, walletSummary, type WalletAutoRecord, type WalletDomain,
+} from "@/lib/whop-wallet-core";
+
+export type WalletStatus = {
+  configured: boolean;
+  state: string;
+  message: string;
+  domains: WalletDomain[];
+  fileLive: boolean | null;
+};
+
+async function walletFileLive(domain: string): Promise<boolean> {
+  try {
+    const r = await fetch(walletFileUrl(domain), { signal: AbortSignal.timeout(8_000), cache: "no-store" });
+    return r.ok && (await r.text()).trim().length > 20;
+  } catch { return false; }
+}
+
+async function listWalletDomains(): Promise<unknown> {
+  const companyId = String(process.env.WHOP_COMPANY_ID ?? "").trim();
+  return whop(`/domains${companyId ? `?account_id=${encodeURIComponent(companyId)}` : ""}`);
+}
+
+/** Current wallet state per domain. Throws a clear error when WHOP_API_KEY is missing. */
+export async function walletStatus(): Promise<WalletStatus> {
+  const domains = walletDomains();
+  if (!apiKey()) return {
+    configured: false, state: "not_set_up", domains: domains.map((d) => walletDomainOf(d, null)),
+    message: "WHOP_API_KEY is not set in Vercel (Settings -> Environment Variables). Registration starts automatically once it is set and the site redeploys.",
+    fileLive: null,
+  };
+  const list = await listWalletDomains().catch(() => null);
+  const rows = domains.map((d) => walletDomainOf(d, findWalletDomain(list, d)));
+  const s = walletSummary(rows);
+  return { configured: true, state: s.state, message: s.message, domains: rows, fileLive: await walletFileLive(domains[0]) };
+}
+
+/** Register / re-check every domain. Idempotent; called only by ensureWalletsAuto. */
+export async function enableWallets(): Promise<WalletStatus> {
+  if (!apiKey()) return walletStatus();
+  const domains = walletDomains();
+  const fileLive = await walletFileLive(domains[0]);
+  const list = await listWalletDomains().catch(() => null);
+  const rows: WalletDomain[] = [];
+  for (const domain of domains) {
+    try {
+      const existing = findWalletDomain(list, domain);
+      let row: any = existing;
+      if (!existing) {
+        row = await whop("/domains", { method: "POST", body: walletCreateBody(domain) });
+      } else if (!existing.apple_pay) {
+        row = await whop(`/domains/${encodeURIComponent(String(existing.id))}`, { method: "PATCH", body: walletEnrollBody() });
+      } else if (String(existing.apple_pay.state) !== "ready") {
+        // pending / action_required: ask Whop to check the file again.
+        row = await whop(`/domains/${encodeURIComponent(String(existing.id))}/check`, { method: "POST", body: {} })
+          .catch(() => existing);
+      }
+      rows.push(walletDomainOf(domain, row?.data ?? row));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Whop rejected the request.";
+      rows.push({ domain, state: "action_required", message: msg.slice(0, 240) });
+    }
+  }
+  const s = walletSummary(rows);
+  await logEvent("whop_wallet_domains", { state: s.state, fileLive, domains: rows.map((r) => `${r.domain}:${r.state}`) });
+  return {
+    configured: true, state: s.state, domains: rows, fileLive,
+    message: !fileLive && s.state !== "ready"
+      ? "The verification file is not live on the website yet. Registration retries automatically after the deploy."
+      : s.message,
+  };
+}
+
+// --- Automatic wallet registration driver ---
+const walletDoc = () => getAdminDb().collection("ops").doc("whopWallets");
+
+type WalletAutoCache = { record: WalletAutoRecord | null; inflight: Promise<void> | null };
+const walletCache: WalletAutoCache =
+  ((globalThis as any).__venusWalletAuto ??= { record: null, inflight: null }) as WalletAutoCache;
+
+async function loadWalletRecord(): Promise<WalletAutoRecord | null> {
+  if (walletCache.record) return walletCache.record;
+  try {
+    const snap = await walletDoc().get();
+    if (snap.exists) walletCache.record = snap.data() as WalletAutoRecord;
+  } catch { /* persisted state is best effort; in-process cache still throttles */ }
+  return walletCache.record;
+}
+
+async function saveWalletRecord(record: WalletAutoRecord): Promise<void> {
+  walletCache.record = record;
+  try { await walletDoc().set(JSON.parse(JSON.stringify(record))); } catch { /* best effort */ }
+}
+
+/** Last known wallet state for /api/status. Never throws, never calls Whop. */
+export async function walletAutoState(): Promise<{ state: string; domains: WalletDomain[]; checkedAt: number | null }> {
+  if (!apiKey()) return { state: "not_set_up", domains: walletDomains().map((d) => walletDomainOf(d, null)), checkedAt: null };
+  const record = await loadWalletRecord().catch(() => null);
+  return {
+    state: record?.state ?? "not_set_up",
+    domains: record?.domains ?? walletDomains().map((d) => walletDomainOf(d, null)),
+    checkedAt: record?.checkedAt ?? null,
+  };
+}
+
+/**
+ * Fire-and-forget: make sure Apple Pay / Google Pay domain registration has
+ * happened. Safe to call on every checkout/status request — ready stops all
+ * calls, pending retries at most hourly, failures only log. Never throws and
+ * never delays the caller.
+ */
+export function ensureWalletsAuto(): void {
+  try {
+    if (!apiKey() || walletCache.inflight) return;
+    if (walletCache.record && !walletAutoDue(walletCache.record)) return;
+    const job = (async () => {
+      try {
+        const record = await loadWalletRecord();
+        if (!walletAutoDue(record)) return;
+        // Claim the attempt first so other instances/requests throttle too.
+        await saveWalletRecord({ state: record?.state ?? "pending", domains: record?.domains, lastAttemptAt: Date.now(), checkedAt: record?.checkedAt });
+        const status = await enableWallets();
+        await saveWalletRecord({ state: status.state as WalletAutoRecord["state"], domains: status.domains, lastAttemptAt: Date.now(), checkedAt: Date.now() });
+        console.log(`[whop-wallets] automatic registration: ${status.state} (${status.domains.map((d) => `${d.domain}:${d.state}`).join(", ")})`);
+      } catch (e) {
+        console.log(`[whop-wallets] automatic registration failed, will retry later: ${e instanceof Error ? e.message.slice(0, 200) : "failed"}`);
+      } finally {
+        walletCache.inflight = null;
+      }
+    })();
+    walletCache.inflight = job;
+    try { waitUntil(job); } catch { /* not on Vercel; the promise still runs in-process */ }
+  } catch { /* wallets must never break checkout or status */ }
 }

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { jobTokenReady } from "@/lib/job-token-core";
+import { ensureWalletsAuto, walletAutoState } from "@/lib/whop-server";
+import { walletStatusWord } from "@/lib/whop-wallet-core";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -41,5 +43,16 @@ export async function GET() {
   // Honest overall: "operational" only when EVERY row is OK (a green banner over a red row is a lie).
   const dbDown = checks.some((c) => c.id === "database" && !c.ok);
   const status = checks.every((c) => c.ok) ? "operational" : dbDown ? "outage" : "degraded";
-  return NextResponse.json({ status, at: Date.now(), checks }, { headers: { "Cache-Control": "no-store" } });
+
+  // Apple Pay & Google Pay: registration is automatic (no button, no owner
+  // account). Checking status also nudges it along; state is read-only here.
+  ensureWalletsAuto();
+  let wallets: { state: string; domains: { domain: string; state: string }[]; checkedAt: number | null } =
+    { state: "not set up", domains: [], checkedAt: null };
+  try {
+    const w = await withTimeout(walletAutoState(), 2500);
+    wallets = { state: walletStatusWord(w.state), domains: w.domains.map((d) => ({ domain: d.domain, state: d.state })), checkedAt: w.checkedAt };
+  } catch { /* status must answer even if wallet state cannot be read */ }
+
+  return NextResponse.json({ status, at: Date.now(), checks, wallets }, { headers: { "Cache-Control": "no-store" } });
 }

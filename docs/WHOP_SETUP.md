@@ -138,3 +138,13 @@ money reaches your bank.
   tax collection (step 1) and keep your own records for income tax.
 - Payouts can be held for review. Withdraw early and often at first; do
   not let a large balance sit in Whop.
+
+## Apple Pay & Google Pay (automatic)
+
+No button and no dashboard step. The verification file ships at
+`public/.well-known/apple-developer-merchantid-domain-association`, and the
+server registers `www.agenticvnus.xyz` + `agenticvnus.xyz` with Whop by
+itself (when a checkout is created or `/api/status` is checked), retrying at
+most once an hour until Whop reports ready, then never again. Check the
+state any time, no login needed: `https://www.agenticvnus.xyz/api/status`
+-> `wallets.state` is `ready`, `pending`, or `not set up`.
