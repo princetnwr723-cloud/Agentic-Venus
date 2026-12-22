@@ -6,6 +6,8 @@ import { auth } from "@/lib/firebase";
 import { installSecureFetch } from "@/lib/secure-fetch";
 import { track } from "@/lib/analytics";
 
+export const SIGNED_IN_HINT = "av:signed-in";
+
 type AuthState = {
   user: User | null;
   loading: boolean;
@@ -28,6 +30,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(giveUp);
       setUser(u);
       setLoading(false);
+      // a hint for the next start: "this device was signed in", so the login page never flashes (see LoginScreen)
+      try { if (u) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch { /* private mode */ }
       if (u) { try { const k = `av:login-tracked:${u.uid}`; if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, "1"); track("login"); } } catch { /* ignore */ } }
     });
     return () => { clearTimeout(giveUp); unsubscribe(); };

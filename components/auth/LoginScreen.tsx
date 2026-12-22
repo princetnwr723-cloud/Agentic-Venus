@@ -12,7 +12,8 @@ import Logo from "@/components/Logo";
 import AuthShell from "@/components/auth/AuthShell";
 import SocialSignInButtons from "@/components/auth/SocialSignInButtons";
 import { auth } from "@/lib/firebase";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, SIGNED_IN_HINT } from "@/lib/auth-context";
+import BuddyLoader from "@/components/BuddyLoader";
 import {
   SOCIAL_PROVIDER_LABELS, createSocialAuthProvider, type SocialProviderId,
 } from "@/lib/auth-providers";
@@ -56,6 +57,13 @@ export default function LoginScreen() {
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   // State alone cannot stop a double tap: both submits read busy=false in the same tick.
   const inFlight = useRef(false);
+  // null = not checked yet. Until we know whether this device was signed in, show the buddy, never the form.
+  const [wasSignedIn, setWasSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let h = false;
+    try { h = localStorage.getItem(SIGNED_IN_HINT) === "1"; } catch { /* private mode */ }
+    setWasSignedIn(h || isNativeApp());
+  }, []);
 
   useEffect(() => { setSignup(new URLSearchParams(window.location.search).get("mode") === "signup"); }, []);
   useEffect(() => {
@@ -137,6 +145,9 @@ export default function LoginScreen() {
       inFlight.current = false;
     }
   }
+
+  // Signed in before (or signed in right now): the buddy stays until the app opens, the login form never shows.
+  if (wasSignedIn === null || user || (loading && wasSignedIn)) return <BuddyLoader />;
 
   return (
     <AuthShell>

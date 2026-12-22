@@ -297,6 +297,20 @@
   75% { transform: translateX(2.2%) scale(1.02, 0.98); }
 }
 
+/* ---------------- blinking: the eyes-shut picture flashes over the open eyes ---------------- */
+.bd-lid {
+  opacity: 0;
+  pointer-events: none;
+  animation: bd-lid 5.6s infinite;
+  animation-delay: var(--d, 0s);
+}
+.bd.bd-working .bd-lid { animation-duration: 3.4s; }
+@keyframes bd-lid {
+  0%, 90% { opacity: 0; }
+  91%, 94% { opacity: 1; }
+  95.5%, 100% { opacity: 0; }
+}
+
 /* the fur picture fades in when it is ready */
 .bd-furimg { animation: bd-furin 0.35s ease-out both; }
 @keyframes bd-furin { from { opacity: 0; } to { opacity: 1; } }

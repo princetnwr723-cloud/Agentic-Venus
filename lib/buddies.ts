@@ -10,6 +10,7 @@ import {
   type BuddyValue,
 } from "@/lib/buddy-kit";
 import { CUBES, SHAPES, VARIANTS } from "@/lib/buddy-cubes";
+import { BLINK } from "@/lib/buddy-blink";
 import { stateOverlays } from "@/lib/buddy-fluffy";
 
 export type { BuddyFace, BuddyGroup, BuddyValue, BuddyDef } from "@/lib/buddy-kit";
@@ -286,6 +287,13 @@ function pictureFor(key: string, hex: string): { file: string; style: string } {
   return { file: best[0], style: parts.length ? `filter:${parts.join(" ")}` : "" };
 }
 
+/** the same picture with its eyes shut, laid over the open eyes for a moment now and then (see .bd-lid in buddy.css) */
+function lid(key: string, pic: { file: string; style: string }): string {
+  const bx = BLINK[key];
+  if (!bx) return "";
+  return `<image class="bd-lid" href="/buddies/${pic.file}-b.webp" x="${bx[0]}" y="${bx[1]}" width="${bx[2]}" height="${bx[3]}"${pic.style ? ` style="${pic.style}"` : ""}/>`;
+}
+
 /** the inside of the <svg> (viewBox 0 0 100 100) for one buddy. */
 export function buddyInner(def: BuddyDef, hexIn: string, face: BuddyFace): string {
   const hex = normHex(hexIn) ?? def.hex;
@@ -293,7 +301,7 @@ export function buddyInner(def: BuddyDef, hexIn: string, face: BuddyFace): strin
     const pic = pictureFor(def.img, hex);
     return (
       `<ellipse class="bd-shadow" cx="50" cy="93" rx="30" ry="3.6" fill="#000" opacity=".18"/>` +
-      `<g class="bd-body"><image href="/buddies/${pic.file}.webp" x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid meet"${pic.style ? ` style="${pic.style}"` : ""}/></g>` +
+      `<g class="bd-body"><image href="/buddies/${pic.file}.webp" x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid meet"${pic.style ? ` style="${pic.style}"` : ""}/>${lid(def.img, pic)}</g>` +
       ORBIT +
       DOTS +
       stateOverlays(def.eyes)
