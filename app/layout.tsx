@@ -30,6 +30,23 @@ export const metadata: Metadata = {
   keywords: SITE_KEYWORDS,
   applicationName: SITE_NAME,
   authors: [{ name: SITE_NAME }],
+  // Installed app (PWA): manifest + iOS home-screen behaviour. iOS ignores the
+  // manifest for these, so appleWebApp emits apple-mobile-web-app-capable,
+  // apple-mobile-web-app-status-bar-style and the home-screen title.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: SITE_NAME,
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  other: { "mobile-web-app-capable": "yes" },
   alternates: { canonical: SITE_URL },
   robots: {
     index: true,

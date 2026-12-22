@@ -5,6 +5,7 @@ import { ExternalLink } from "lucide-react";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { useKeys } from "@/lib/keys-context";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
+import PlanConnect from "@/components/dashboard/PlanConnect";
 import { providerKeyError } from "@/lib/onboarding-core";
 
 export default function FirstKeyGate() {
@@ -13,6 +14,7 @@ export default function FirstKeyGate() {
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+  const [plan, setPlan] = useState<"claude-plan" | "chatgpt-plan" | null>(null);
   const savingRef = useRef(false);
   const meta = PROVIDERS.find((p) => p.id === provider)!;
 
@@ -37,15 +39,30 @@ export default function FirstKeyGate() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6">
-      <div className="w-full max-w-sm rounded-xl2 border border-line bg-panel p-6">
+    <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 py-8">
+      <div className="my-auto w-full max-w-sm rounded-xl2 border border-line bg-panel p-6">
         <h2 className="text-sm font-medium text-ink">
-          Connect one AI provider to start
+          Connect your AI to start
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          Pick any one you already have a key for — Claude, ChatGPT,
-          whichever. You can add the other 9 anytime from Settings.
+          Use the Claude or ChatGPT plan you already pay for, sign in, or
+          paste an API key. You can change this anytime from Settings.
         </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          {([["claude-plan", "Claude plan"], ["chatgpt-plan", "ChatGPT plan"]] as const).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={plan === id}
+              onClick={() => setPlan((p) => (p === id ? null : id))}
+              className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${plan === id ? "border-gold bg-panel2 text-ink" : "border-line text-muted hover:text-ink"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {plan && <div className="mt-3"><PlanConnect engine={plan} /></div>}
+
+        <div className="my-4 flex items-center gap-3 text-[11px] text-faint">
+          <span className="h-px flex-1 bg-line" /> or use an API key <span className="h-px flex-1 bg-line" />
+        </div>
 
         <form onSubmit={handleSave} className="mt-4 space-y-3">
           <select

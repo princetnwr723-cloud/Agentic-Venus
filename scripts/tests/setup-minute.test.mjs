@@ -107,8 +107,9 @@ test("wiring: one-click tools, instant card, resume and marketplace recipe are r
   assert.match(onb, /<SetupTools /);
   assert.match(onb, /About a minute of setup/);
   assert.match(onb, /setupProgress\(/);
-  assert.match(onb, /shouldResumeSetup\(/);
-  assert.match(onb, /const pause = /); // X / Finish later keeps the saved step
+  assert.doesNotMatch(onb, /shouldResumeSetup\(/); // shown once only: no auto-resume on next open
+  assert.match(onb, /fetchOnboardingState/); // durable per-account state checked before showing
+  assert.match(onb, /const pause = /); // X / Finish later records skipped, Settings carries on
   assert.match(onb, /bestFirstTask\(connectedTools\)/);
   assert.match(onb, /Don(&apos;|')t show setup again/); // resume by default, never trapped // done step names the prepared first job
   assert.doesNotMatch(onb, /href="\/connectors" target="_blank" className="press flex items-center gap-3\.5/);

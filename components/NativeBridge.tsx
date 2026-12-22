@@ -6,10 +6,13 @@ import { useAuth } from "@/lib/auth-context";
 import { collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { disableThisDevice, enablePush, initNativeBack, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
-import { nativeBounce } from "@/lib/app-home";
+import { isStandalonePwa, nativeBounce, pwaBounce } from "@/lib/app-home";
 import { decideBack, runBackHandlers } from "@/lib/back-stack";
 import { clearScheduler, resyncScheduler, setupScheduler } from "@/lib/native-scheduler";
-import { enableWebPush } from "@/lib/web-notifications";
+import {
+  clearAppBadge, enableWebPush, listenForSubscriptionChanges, registerServiceWorker,
+} from "@/lib/web-notifications";
+import NotificationPrompt from "@/components/pwa/NotificationPrompt";
 
 const OPEN = ["/app-login", "/native-login", "/terms", "/privacy"];
 
@@ -36,6 +39,14 @@ export default function NativeBridge() {
     if (bounce && bounce !== path) { router.replace(bounce); return; }
     const open = OPEN.some((p) => path.startsWith(p));
     if (!user && !open) router.replace("/app-login");
+  }, [user, loading, path, router]);
+
+  // The installed PWA is an app too: website-only pages (landing, pricing…)
+  // bounce to the chat or the plain login screen, never the landing page.
+  useEffect(() => {
+    if (isNativeApp() || loading || !isStandalonePwa()) return;
+    const bounce = pwaBounce(path, !!user);
+    if (bounce && bounce !== path) router.replace(bounce);
   }, [user, loading, path, router]);
 
   // App-style back button: close the open sheet/drawer first, then the
@@ -91,10 +102,20 @@ export default function NativeBridge() {
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", tick); };
   }, [user]);
 
-  // website/PWA: buddy notifications in the browser (inert until VAPID keys are set)
+  // website/PWA: register the service worker on every open (offline shell +
+  // updates; asks for no permission). Buddy notifications are only silently
+  // re-subscribed when permission was already granted earlier — permission is
+  // requested solely from an explicit tap (Settings, or the gentle prompt),
+  // never on app open.
+  useEffect(() => {
+    if (isNativeApp()) return;
+    void registerServiceWorker();
+    void clearAppBadge();
+  }, []);
   useEffect(() => {
     if (isNativeApp() || !user) return;
-    void enableWebPush();
+    void enableWebPush(user); // requestPermission defaults to false: silent only
+    return listenForSubscriptionChanges(user);
   }, [user]);
 
   // website: while the site is open, start this user's due routines on time (the cloud scheduler alone can be minutes late)
@@ -131,5 +152,7 @@ export default function NativeBridge() {
     return () => { off(); window.clearTimeout(timer); };
   }, [user]);
 
+  // The one-time gentle notifications prompt lives in the dashboard only.
+  if (!isNativeApp() && path.startsWith("/dashboard")) return <NotificationPrompt />;
   return null;
 }

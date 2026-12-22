@@ -24,14 +24,26 @@ export function isNativeShell(): boolean {
   }
 }
 
-/** Chat home: /m in the app, the landing page on the website. */
-export function appHomePath(): string {
-  return isNativeShell() ? "/m" : "/";
+/** Running as the installed home-screen app (PWA), not a browser tab. */
+export function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.matchMedia?.("(display-mode: standalone)").matches)
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-/** Sign-in: the app's own login in the app, the website home (with its sign-in) on the web. */
+/** Chat home: /m in the app, the dashboard in the installed PWA, landing on the website. */
+export function appHomePath(): string {
+  if (isNativeShell()) return "/m";
+  return isStandalonePwa() ? "/dashboard" : "/";
+}
+
+/**
+ * Sign-in: the app's own login in the native app, the plain login screen in the
+ * installed PWA (never the landing page), the website home on the web.
+ */
 export function signInPath(): string {
-  return isNativeShell() ? "/app-login" : "/";
+  if (isNativeShell()) return "/app-login";
+  return isStandalonePwa() ? "/login" : "/";
 }
 
 // Website-only pages. Inside the app these must bounce to the chat (signed
@@ -44,5 +56,19 @@ export function nativeBounce(path: string, signedIn: boolean): string | null {
   const websiteOnly = WEBSITE_ONLY_PATHS.some((p) => clean === p || (p !== "/" && clean.startsWith(p + "/")));
   if (websiteOnly) return signedIn ? "/m" : "/app-login";
   if (signedIn && clean.startsWith("/app-login")) return "/m";
+  return null;
+}
+
+/**
+ * Same idea for the installed PWA: website-only pages bounce to the chat
+ * (signed in) or the plain login screen (signed out) — the landing page never
+ * appears inside the installed app. /login itself stays when signed out.
+ * Pure, for tests.
+ */
+export function pwaBounce(path: string, signedIn: boolean): string | null {
+  const clean = path.split(/[?#]/)[0] || "/";
+  if (clean === "/login" || clean.startsWith("/login/")) return signedIn ? "/dashboard" : null;
+  const websiteOnly = WEBSITE_ONLY_PATHS.some((p) => clean === p || (p !== "/" && clean.startsWith(p + "/")));
+  if (websiteOnly) return signedIn ? "/dashboard" : "/login";
   return null;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { HEADER_COMPACT_QUERY } from "@/lib/header-compact-core";
 
 type Fn = () => void;
 
@@ -47,6 +48,31 @@ const subMobile = (cb: Fn) => {
 };
 export function useIsMobile(): boolean {
   return useSyncExternalStore(subMobile, () => mq().matches, () => false);
+}
+
+// ---- compact chat header: phone + tablet (iPad) + narrow windows get ONE
+// header orb; only a wide, fine-pointer PC keeps the saved header buttons.
+// The exact rule lives in lib/header-compact-core.ts (pure, tested). ----
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(query);
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+/** True where the header collapses to the single orb (phone and tablet). SSR: false, like useIsMobile. */
+export function useHeaderCompact(): boolean {
+  return useMediaQuery(HEADER_COMPACT_QUERY);
+}
+/** True on tablet widths only (iPad portrait/landscape, incl. 1366px touch): compact but not phone. */
+export function useIsTablet(): boolean {
+  const compact = useHeaderCompact();
+  const mobile = useIsMobile();
+  return compact && !mobile;
 }
 // ---- full-screen chat (PC/tablet): the sidebar hides, only the chat page shows ----
 // The header's two-lines button toggles it. On phone the drawer above does this job.

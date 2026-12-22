@@ -3,12 +3,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (p) => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 
-test("phone header: one Browser button only, like the website", () => {
+test("phone + iPad header: one Browser button only, opening Browser directly", () => {
   const h = read("components/dashboard/ChatHeader.tsx");
-  // mobile forces the single browser ("pc") orb, whatever was saved
-  assert.match(h, /const headerKeys = isMobile \? \["pc"\] : savedHeaderKeys;/);
+  // phone (and now tablet) forces the single browser ("pc") orb, whatever was saved
+  assert.match(h, /headerKeysForCompact\(isMobile \|\| isTablet, savedHeaderKeys\)/);
   // it is the same orb, same place, toggling the same browser panel
   assert.match(h, /\{ key: "pc", label: pcLabel, icon: <Globe size=\{22\} \/>, dot: hasComputer && !pcPaused \? "bg-emerald-400" : undefined, pressed: pcOpen, onClick: onPc \}/);
+  // no menu / chevron behind that orb on any compact viewport
+  for (const dead of ["vw-header-menu", "vw-orb-chev", "menuOpen", "compactMenuKeys"]) {
+    assert.ok(!h.includes(dead), `dead menu code gone: ${dead}`);
+  }
   assert.match(h, /headerKeys\.map/);
   // routines / connectors are not lost: every tool still answers venus:tool
   assert.match(h, /\{ key: "routines", label: "Routines"/);
@@ -16,7 +20,7 @@ test("phone header: one Browser button only, like the website", () => {
   assert.match(h, /window\.addEventListener\("venus:tool", on\)/);
 });
 
-test("tablet/PC header unchanged: saved buttons, default three", () => {
+test("PC header unchanged: saved buttons, default three (compact is browser-only, see header-tablet)", () => {
   const prefs = read("lib/header-prefs.ts");
   assert.match(prefs, /DEFAULT_HEADER = \["pc", "routines", "connectors"\]/);
   assert.match(prefs, /MAX_HEADER_BUTTONS = 3/);

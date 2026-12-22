@@ -9,7 +9,11 @@ import { Card, Row, SectionTitle, Segmented, Toggle } from "@/components/setting
 import { useAuth } from "@/lib/auth-context";
 import { avatarFor } from "@/lib/avatar-activity";
 import { lastActivity, type Chat } from "@/lib/chats";
-import { askNotifyPermission, notifyPermission, notifySupported, playPing } from "@/lib/notify";
+import { playPing } from "@/lib/notify";
+import {
+  disableWebPush, enableWebPush, isIOS, isStandaloneApp, needsHomeScreenForPush,
+  webPushStatus, type WebPushStatus,
+} from "@/lib/web-notifications";
 import { setPref, usePref } from "@/lib/prefs";
 import { SHORTCUTS, isMac, keysOf } from "@/lib/shortcuts";
 import { cleanWsName, useWorkspaces, wsOf } from "@/lib/workspaces";
@@ -29,9 +33,18 @@ export function NotificationsSection() {
   const on = usePref("notify.on");
   const away = usePref("notify.away");
   const sound = usePref("notify.sound");
-  const [perm, setPerm] = useState<NotificationPermission | "unsupported">("default");
+  const [push, setPush] = useState<WebPushStatus | "loading">("loading");
+  const [pushBusy, setPushBusy] = useState(false);
   const [phones, setPhones] = useState<Phone[] | null>(null);
-  useEffect(() => { setPerm(notifyPermission()); }, []);
+  const refreshPush = useCallback(async () => { setPush(await webPushStatus()); }, []);
+  useEffect(() => { void refreshPush(); }, [refreshPush]);
+  // Opening Settings repairs a granted-but-unsaved subscription silently
+  // (mount only, so "Turn off" below is never undone by this).
+  useEffect(() => {
+    if (!user) return;
+    void enableWebPush(user).then(refreshPush);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
   const loadPhones = useCallback(async () => {
     if (!user) return;
@@ -43,7 +56,25 @@ export function NotificationsSection() {
   }, [user]);
   useEffect(() => { void loadPhones(); }, [loadPhones]);
 
-  async function allow() { setPerm(await askNotifyPermission()); }
+  // The one place permission is asked for: this explicit tap.
+  async function turnOnPush() {
+    if (!user) return;
+    setPushBusy(true);
+    const ok = await enableWebPush(user, { requestPermission: true });
+    setPushBusy(false);
+    await refreshPush();
+    toast(ok
+      ? "Notifications are on for this device."
+      : "Could not turn notifications on. Check the browser permission and try again.");
+  }
+  async function turnOffPush() {
+    if (!user) return;
+    setPushBusy(true);
+    await disableWebPush(user);
+    setPushBusy(false);
+    await refreshPush();
+    toast("Notifications are off for this device.");
+  }
 
   return (
     <div>
@@ -59,16 +90,35 @@ export function NotificationsSection() {
         </Row>
       </Card>
 
-      <SectionTitle icon={<BellRing size={18} />}>This browser</SectionTitle>
+      <SectionTitle icon={<BellRing size={18} />}>This device</SectionTitle>
       <Card>
-        {perm === "unsupported" && <p className="text-sm text-muted">This browser cannot show notifications. The sound still works.</p>}
-        {perm === "granted" && <p className="flex items-center gap-2 text-sm text-ink"><Check size={16} className="text-avatar-teal" /> Browser notifications are allowed.</p>}
-        {perm === "denied" && <p className="text-sm leading-relaxed text-muted">Notifications are blocked for this site. Allow them in your browser&apos;s site settings (the lock icon next to the address), then come back.</p>}
-        {perm === "default" && notifySupported() && (
+        {push === "loading" && <p className="text-sm text-muted">Checking…</p>}
+        {push === "on" && (
           <div className="flex items-center justify-between gap-4">
-            <p className="text-sm text-muted">Allow this browser to show a notification when a coworker writes back.</p>
-            <button type="button" onClick={allow} className="press shrink-0 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white shadow-[0_4px_14px_rgba(91,76,245,0.3)]">Allow</button>
+            <p className="flex items-center gap-2 text-sm text-ink"><Check size={16} className="shrink-0 text-avatar-teal" /> Notifications are on. A coworker&apos;s reply reaches this device even when AgenticVenus is closed.</p>
+            <button type="button" onClick={turnOffPush} disabled={pushBusy} className="press shrink-0 rounded-xl border border-line px-4 py-2 text-sm text-muted hover:text-ink disabled:opacity-60">{pushBusy ? "Turning off…" : "Turn off"}</button>
           </div>
+        )}
+        {push === "off" && (
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-sm leading-relaxed text-muted">Notifications are off on this device. Turn them on so a reply, a finished task or something needing your OK reaches you when AgenticVenus is closed.</p>
+            <button type="button" onClick={turnOnPush} disabled={pushBusy || !user} className="press shrink-0 rounded-xl bg-accent px-4 py-2 text-sm font-medium text-white shadow-[0_4px_14px_rgba(91,76,245,0.3)] disabled:opacity-60">{pushBusy ? "Turning on…" : "Turn on notifications"}</button>
+          </div>
+        )}
+        {push === "blocked" && (
+          <p className="text-sm leading-relaxed text-muted">
+            Notifications are blocked for AgenticVenus on this device.{" "}
+            {isIOS() && isStandaloneApp()
+              ? "Allow them in iPhone Settings → Notifications → AgenticVenus, then come back."
+              : "Allow them in your browser's site settings (the lock icon next to the address), then come back."}
+          </p>
+        )}
+        {push === "unsupported" && (
+          <p className="text-sm leading-relaxed text-muted">
+            {needsHomeScreenForPush()
+              ? "On iPhone and iPad, notifications work only from the installed app (iOS 16.4 or newer). Add AgenticVenus to your Home Screen first — Share, then “Add to Home Screen” — open it from there, and turn notifications on here."
+              : "This browser cannot show notifications. The sound still works, and the installed app can notify you."}
+          </p>
         )}
       </Card>
 

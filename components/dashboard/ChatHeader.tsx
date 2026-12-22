@@ -9,7 +9,8 @@ import PaymentApprovals from "@/components/dashboard/PaymentApprovals";
 import ArtifactsPanel from "@/components/artifacts/ArtifactsPanel";
 import { avatarFor, getActiveChat, useAnyActivity, useAvatarStore } from "@/lib/avatar-activity";
 import type { AvatarColor } from "@/lib/bots";
-import { openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useSidebarHidden } from "@/lib/mobile-ui";
+import { openDrawer, toggleSidebar, useBuddySize, useDashFlag, useIsMobile, useIsTablet, useSidebarHidden } from "@/lib/mobile-ui";
+import { headerKeysForCompact } from "@/lib/header-compact-core";
 import "@/components/dashboard/workspace.css";
 import { useHeaderButtons } from "@/lib/header-prefs";
 
@@ -54,16 +55,23 @@ export default function ChatHeader({
 }) {
   const busy = useAnyActivity();
   const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
   const sidebarHidden = useSidebarHidden();
   // the buddy lives inside the dynamic-island pill now: the Buddy size
   // setting still applies, scaled to the pill (small / medium / large)
   const buddyPx = { small: 34, medium: 40, large: 46 }[useBuddySize()];
   const savedHeaderKeys = useHeaderButtons();
-  // Phone: one clean Browser button only, like the website. Routines,
-  // connectors and the rest stay reachable from the rail / profile tools
-  // (the "venus:tool" listener below still serves every key). Tablet and
-  // PC keep the saved header buttons exactly as they were.
-  const headerKeys = isMobile ? ["pc"] : savedHeaderKeys;
+  // Phone AND tablet (iPad): ONE button only — the Browser orb, opening
+  // the Browser directly (onPc) exactly like phone. No menu behind it,
+  // no chevron; routines/connectors are NOT in the header or inside
+  // that button (Prince, 22 Dec). They stay reachable outside the
+  // header: sidebar "Connect apps", island profile -> Routines tab /
+  // Access -> Connectors, all via the "venus:tool" listener below,
+  // which still serves every key. Group members: tapping the island
+  // cluster opens the group sheet (onIdentity in the dashboard page),
+  // so no extra header orb is needed. Only a wide, fine-pointer PC
+  // keeps the saved header buttons.
+  const headerKeys = headerKeysForCompact(isMobile || isTablet, savedHeaderKeys);
   useAvatarStore();
   useDashFlag();
   const router = useRouter();

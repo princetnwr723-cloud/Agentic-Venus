@@ -369,7 +369,7 @@ html[data-theme="light"] .vs-menu-danger { color: #d92d20; }
 /* focus rings */
 .vs-rail-btn:focus-visible, .vs-rail-logo:focus-visible, .vs-tile:focus-visible, .vs-panel .vs-chat:focus-visible,
 .vs-menu-item:focus-visible, .vs-pin:focus-visible, .vs-profile:focus-visible, .vs-connect:focus-visible,
-.vs-newchat:focus-visible, .vw-island:focus-visible { outline: 2px solid rgb(var(--c-gold) / 0.8); outline-offset: 2px; }
+.vs-newchat:focus-visible, .vw-island:focus-visible, .vw-orb:focus-visible { outline: 2px solid rgb(var(--c-gold) / 0.8); outline-offset: 2px; }
 
 /* ---- phone: rail + list in the drawer, chat full width ---- */
 @media (max-width: 767px) {
@@ -397,9 +397,16 @@ html[data-theme="light"] .vw-island { color: #1c1c22; background: rgb(255 255 25
 .vw-island-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .vw-island-dot { width: 8px; height: 8px; flex: none; border-radius: 999px; background: #3fc9ae; box-shadow: 0 0 8px rgb(63 201 174 / 0.9); animation: vs-island-pulse 1.6s ease-in-out infinite; }
 @keyframes vs-island-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
-/* phone header is menu orb + island + ONE browser orb, so the island
-   only reserves room for those two orbs and the name gets the rest */
+/* phone AND tablet header is menu orb + island + ONE browser orb, so the island
+   only reserves room for those two orbs and the name gets the rest.
+   (Tablet = compact header: <=1279px, or touch-first <=1366px iPad Pro;
+   keep in step with lib/header-compact-core.ts.) Long names truncate. */
+.vw-island-name small { overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 768px) and (max-width: 1279px) { .vw-island { max-width: min(420px, calc(100% - 160px)); } }
+@media (min-width: 1280px) and (max-width: 1366px) and (pointer: coarse) { .vw-island { max-width: min(420px, calc(100% - 160px)); } }
+@media (min-width: 1280px) and (max-width: 1366px) and (hover: none) { .vw-island { max-width: min(420px, calc(100% - 160px)); } }
 @media (max-width: 767px) { .vw-island { max-width: calc(100% - 140px); } }
+
 @media (max-width: 430px) { .vw-island { max-width: calc(100% - 128px); padding: 6px 13px 6px 7px; font-size: 15px; } }
 @media (max-width: 400px) { .vw-island { max-width: calc(100% - 120px); gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .vw-island-dot { animation: none; } }

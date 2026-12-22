@@ -7,8 +7,10 @@ import { useKeys } from "@/lib/keys-context";
 import { useAccess } from "@/lib/billing-client";
 import { isOwnE2bKey } from "@/lib/e2b-key";
 import VaultHealth from "@/components/dashboard/VaultHealth";
+import Link from "next/link";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 import ClaudeConnect from "@/components/dashboard/ClaudeConnect";
+import PlanConnect from "@/components/dashboard/PlanConnect";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
 import { Card } from "@/components/settings/ui";
 
@@ -77,8 +79,8 @@ export default function KeysSection() {
   );
 
   const items: Array<{ id: typeof pane; name: string; sub: string; on: boolean; icon: React.ReactNode }> = [
-    { id: "claude", name: "Claude", sub: "Sign in with your Claude plan", on: Boolean(apiKeys.anthropic), icon: <Sparkles size={18} /> },
-    { id: "chatgpt", name: "ChatGPT / Codex", sub: "Sign in, or use an OpenAI key", on: Boolean(apiKeys.chatgpt || apiKeys.openai), icon: <Bot size={18} /> },
+    { id: "claude", name: "Claude", sub: "Connect your Claude plan, or an API key", on: Boolean(apiKeys.anthropic || apiKeys.claudeplan), icon: <Sparkles size={18} /> },
+    { id: "chatgpt", name: "ChatGPT / Codex", sub: "Connect your ChatGPT plan, sign in, or a key", on: Boolean(apiKeys.chatgpt || apiKeys.openai || apiKeys.chatgptplan), icon: <Bot size={18} /> },
     { id: "api", name: "API providers", sub: `${others.filter((p) => apiKeys[p.id]).length} of ${others.length} connected`, on: others.some((p) => apiKeys[p.id]), icon: <KeyRound size={18} /> },
     { id: "computer", name: "Cloud computer", sub: managed ? "Included in your plan" : "E2B key", on: managed || hasOwnE2b, icon: <Monitor size={18} /> },
   ];
@@ -87,7 +89,8 @@ export default function KeysSection() {
   return (
     <div>
       <p className="mb-4 max-w-2xl text-sm leading-relaxed text-muted">
-        Add at least one AI provider to start chatting. Keys are encrypted on the server — your browser only keeps a masked reference, so a key can&apos;t be read back, only replaced.
+        Connect the AI plan you already pay for, or add an API key — change it here any time. Keys are encrypted on the server — your browser only keeps a masked reference, so a key can&apos;t be read back, only replaced.{" "}
+        <Link href="/connectors" className="font-medium text-gold hover:underline">Connect tools like Gmail and Calendar →</Link>
       </p>
       {connected === 0 && <p className="mb-4 rounded-2xl border border-gold/40 bg-goldSoft px-4 py-3 text-sm text-ink">No provider connected yet. Sign in or paste one key to start.</p>}
       <VaultHealth />
@@ -115,8 +118,31 @@ export default function KeysSection() {
         </div>
 
         <div role="tabpanel" className="min-w-0">
-          {pane === "claude" && (<><ClaudeConnect /><LocalAgentsLink /></>)}
-          {pane === "chatgpt" && (<><ChatGptSignIn />{openai && keyCard(openai)}</>)}
+          {pane === "claude" && (
+            <div className="space-y-3">
+              <Card className="!p-4">
+                <h3 className="mb-1 text-[15px] font-medium text-ink">Connect AI plan</h3>
+                <p className="mb-3 text-xs leading-relaxed text-muted">Your coworkers run on your Claude Pro/Max plan — no API key bill.</p>
+                <PlanConnect engine="claude-plan" />
+              </Card>
+              <div>
+                <h3 className="mb-2 text-[15px] font-medium text-ink">Claude API key (for chat)</h3>
+                <ClaudeConnect />
+              </div>
+              <LocalAgentsLink />
+            </div>
+          )}
+          {pane === "chatgpt" && (
+            <div className="space-y-3">
+              <Card className="!p-4">
+                <h3 className="mb-1 text-[15px] font-medium text-ink">Connect AI plan</h3>
+                <p className="mb-3 text-xs leading-relaxed text-muted">Your coworkers run on your ChatGPT Plus/Pro plan — no API key bill.</p>
+                <PlanConnect engine="chatgpt-plan" />
+              </Card>
+              <ChatGptSignIn />
+              {openai && keyCard(openai)}
+            </div>
+          )}
           {pane === "api" && <div className="space-y-3">{others.map(keyCard)}</div>}
           {pane === "computer" && (
             managed ? (

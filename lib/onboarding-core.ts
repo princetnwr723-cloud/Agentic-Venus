@@ -8,20 +8,64 @@ export function hasAiConnected(apiKeys: Record<string, string | undefined> | nul
   return Boolean(apiKeys && Object.values(apiKeys).some((v) => typeof v === "string" && v.trim().length > 0));
 }
 /**
- * Show only to a signed-in user with no AI yet who never dismissed/finished. Existing users
- * are never trapped. Two exceptions keep a started setup alive: a step saved before a
- * refresh / a trip to /connectors resumes even though the AI key now exists (otherwise
- * steps 2-3 silently vanish), and a failed keys load never pops onboarding over an
- * existing account just because its keys could not be read.
+ * Durable per-account onboarding state, stored server-side at users/{uid}.onboarding
+ * (see app/api/onboarding). localStorage alone was the bug: iOS home-screen apps get
+ * separate, evictable storage, so the panel came back on every open. Any recorded
+ * state — seen, skipped or done — means the panel never auto-shows again; connecting
+ * a plan or tools afterwards happens in Settings, whenever the user chooses.
+ */
+export type OnboardingServerState = "seen" | "skipped" | "done";
+export function parseOnboardingServerState(v: unknown): OnboardingServerState | null {
+  const s = v && typeof v === "object" ? (v as { state?: unknown }).state : v;
+  return s === "seen" || s === "skipped" || s === "done" ? s : null;
+}
+const STATE_RANK: Record<OnboardingServerState, number> = { seen: 1, skipped: 2, done: 3 };
+/** State only ever moves forward: a late "seen" write must not undo a skip or a finish. */
+export function nextOnboardingState(
+  current: OnboardingServerState | null, incoming: OnboardingServerState,
+): OnboardingServerState {
+  return current && STATE_RANK[current] > STATE_RANK[incoming] ? current : incoming;
+}
+/** Accounts older than this with no recorded state predate first-run: never pop the panel. */
+export const FIRST_RUN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export function isPastFirstRun(accountCreatedAt?: number | null, now: number = Date.now()): boolean {
+  return Boolean(accountCreatedAt && Number.isFinite(accountCreatedAt) && now - accountCreatedAt > FIRST_RUN_WINDOW_MS);
+}
+
+/**
+ * Auto-show exactly once: a signed-in, brand-new account with no AI yet and no
+ * recorded state anywhere (server state wins over a cleared local cache, and a
+ * local dismissal wins over a missing server record). Closing, skipping or
+ * finishing all record state, so a saved mid-setup step no longer resurrects the
+ * panel on the next open — resume lives in Settings. A failed keys load never
+ * pops onboarding over an existing account just because its keys could not be read.
  */
 export function shouldShowOnboarding(o: {
   signedIn: boolean; keysLoading: boolean; keysError?: boolean;
-  apiKeys?: Record<string, string | undefined> | null; dismissed: boolean; resumedStep?: OnboardStep | null;
+  apiKeys?: Record<string, string | undefined> | null; dismissed: boolean;
+  resumedStep?: OnboardStep | null;
+  serverState?: OnboardingServerState | null;
+  accountCreatedAt?: number | null; now?: number;
 }): boolean {
-  if (!o.signedIn || o.keysLoading || o.dismissed) return false;
-  if (o.resumedStep && o.resumedStep !== "ai") return true;
+  if (!o.signedIn || o.keysLoading || o.dismissed || o.serverState) return false;
+  if (isPastFirstRun(o.accountCreatedAt, o.now)) return false;
   if (o.keysError) return false;
   return !hasAiConnected(o.apiKeys);
+}
+
+/**
+ * When the panel is not shown and the server has no record yet, the state to
+ * backfill so every other device stays quiet too. Null = decide again next open
+ * (keys failed to load, or this really is a first run about to show).
+ */
+export function onboardingBackfillState(o: {
+  keysError?: boolean;
+  apiKeys?: Record<string, string | undefined> | null; dismissed: boolean;
+  accountCreatedAt?: number | null; now?: number;
+}): OnboardingServerState | null {
+  if (hasAiConnected(o.apiKeys)) return "done";
+  if (o.dismissed || isPastFirstRun(o.accountCreatedAt, o.now)) return "skipped";
+  return null;
 }
 export function nextStep(step: OnboardStep): OnboardStep {
   return step === "ai" ? "tools" : step === "tools" ? "computer" : "done";

@@ -1,6 +1,8 @@
 "use client";
 
-// First-run onboarding: shown once, only when no AI is connected yet. Skip is always there.
+// First-run onboarding: auto-shown once ever (durable per-account server state, see
+// lib/onboarding-core), only for a brand-new account with no AI yet. Skip is always
+// there, and every exit is final — Settings carries the same connect routes after.
 // Step 1 connect AI (ChatGPT plan / Claude / own key) -> Step 2 connect tools -> Step 3 give it a computer.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -12,8 +14,9 @@ import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 import PlanConnect from "@/components/dashboard/PlanConnect";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
-import { E2B_SIGNUP_URL, ONBOARD_STEPS, hasAiConnected, looksLikeE2bKey, nextStep, parseOnboardStep, prevStep, providerKeyError, shouldShowOnboarding, type OnboardStep } from "@/lib/onboarding-core";
-import { SETUP_STATE_KEY, bestFirstTask, parseSetupState, serializeSetupState, setupProgress, shouldResumeSetup } from "@/lib/setup-minute-core";
+import { E2B_SIGNUP_URL, ONBOARD_STEPS, hasAiConnected, looksLikeE2bKey, nextStep, onboardingBackfillState, prevStep, providerKeyError, shouldShowOnboarding, type OnboardStep, type OnboardingServerState } from "@/lib/onboarding-core";
+import { fetchOnboardingState, saveOnboardingState } from "@/lib/onboarding-client";
+import { SETUP_STATE_KEY, bestFirstTask, serializeSetupState, setupProgress } from "@/lib/setup-minute-core";
 import SetupTools from "@/components/onboarding/SetupTools";
 import { track } from "@/lib/analytics";
 import BrandLogo from "@/components/rich/BrandLogo";
@@ -75,21 +78,57 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
   const advance = () => goTo(nextStep(stepRef.current));
   const back = () => { if (!busyRef.current) goTo(prevStep(stepRef.current)); };
 
+  // Auto-show exactly once, ever. Nothing renders until the per-account server
+  // state resolves (no flash), and any recorded state — seen, skipped or done —
+  // keeps it closed on every device. localStorage is only a fast cache: iOS
+  // home-screen storage is separate and evictable, which is why this panel used
+  // to come back on every open. A saved mid-setup step counts as seen, not as a
+  // reason to reopen; connecting later happens in Settings.
+  const checkedFor = useRef("");
+  const checkingFor = useRef("");
   useEffect(() => {
-    if (forceStep || started.current || !user) return;
-    const dismissed = (() => { try { return Boolean(localStorage.getItem(flag)); } catch { return false; } })();
-    // A refresh or a trip to /connectors mid-setup resumes where it left off, even
-    // though the AI key now exists (that used to make steps 2-3 vanish for good).
-    const saved = (() => { try { return parseSetupState(localStorage.getItem(setupFlag)); } catch { return null; } })();
-    const legacy = (() => { try { return parseOnboardStep(localStorage.getItem(stepFlag)); } catch { return null; } })();
-    const resumed = saved?.step ?? legacy;
-    if (shouldResumeSetup({ signedIn: true, keysLoading, keysError, dismissed, saved })
-      || shouldShowOnboarding({ signedIn: true, keysLoading, keysError, apiKeys, dismissed, resumedStep: resumed })) {
-      started.current = true;
-      if (saved?.connectedTools.length) { connectedRef.current = saved.connectedTools; setConnectedTools(saved.connectedTools); }
-      if (resumed && resumed !== "ai") { stepRef.current = resumed; setStep(resumed); }
-      setOpen(true);
-    }
+    if (forceStep || !user || keysLoading || checkedFor.current === user.uid || checkingFor.current === user.uid) return;
+    checkingFor.current = user.uid;
+    const uid = user.uid;
+    const created = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : null;
+    const dismissed = (() => {
+      try { return Boolean(localStorage.getItem(flag) || localStorage.getItem(setupFlag) || localStorage.getItem(stepFlag)); }
+      catch { return false; }
+    })();
+    void (async () => {
+      const server = await fetchOnboardingState(uid);
+      checkingFor.current = "";
+      if (checkedFor.current === uid) return; // a parallel check already decided
+      // Unknown server state: stay closed this open rather than nag; the next
+      // open retries. (A brand-new user is delayed, never trapped — Settings
+      // and the connect gate carry the same routes.)
+      if (!server.ok) return;
+      const accountCreatedAt = Number.isFinite(created) ? created : null;
+      if (shouldShowOnboarding({ signedIn: true, keysLoading: false, keysError, apiKeys, dismissed, serverState: server.state, accountCreatedAt })) {
+        checkedFor.current = uid;
+        started.current = true;
+        // Record "seen" the moment it shows, before any tap: closing the app
+        // mid-setup must not bring it back next open.
+        try { localStorage.setItem(flag, "seen"); } catch { /* private mode */ }
+        void saveOnboardingState(uid, "seen");
+        setOpen(true);
+        return;
+      }
+      if (server.state) {
+        checkedFor.current = uid;
+        try { localStorage.setItem(flag, server.state); } catch { /* private mode */ }
+        return;
+      }
+      // No server record and not showing (existing account, AI already
+      // connected, or dismissed on this device): backfill once so other
+      // devices stay quiet too. Null while keys failed to load — retry then.
+      const backfill = onboardingBackfillState({ keysError, apiKeys, dismissed, accountCreatedAt });
+      if (backfill) {
+        checkedFor.current = uid;
+        try { localStorage.setItem(flag, backfill); } catch { /* private mode */ }
+        void saveOnboardingState(uid, backfill);
+      }
+    })();
   }, [user, keysLoading, keysError, apiKeys, flag, stepFlag, setupFlag, forceStep]);
 
   // ChatGPT sign-in connected (it sets the provider ref): move on by itself. Only on
@@ -105,20 +144,28 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
   useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); }, []);
 
   if (!open) return null;
+  // Every exit records durable per-account state, so the panel never auto-shows
+  // again. The local flag is just this device's cache of the same fact.
+  const record = (state: OnboardingServerState) => {
+    try { if (flag) localStorage.setItem(flag, state); } catch { /* private mode */ }
+    if (user) void saveOnboardingState(user.uid, state);
+  };
   const finish = () => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    record("done");
     try {
-      if (flag) localStorage.setItem(flag, "1");
       if (stepFlag) localStorage.removeItem(stepFlag);
       if (setupFlag) localStorage.removeItem(setupFlag);
     } catch { /* private mode */ }
     setClaudeKey(""); setOwnKey(""); setE2b("");
     setOpen(false);
   };
-  // Left midway: keep the saved step + connected tools, so next visit resumes exactly here.
+  // Closed midway (X / Finish later / Don't show again): skipped for good.
+  // Plans and tools stay connectable any time in Settings — no auto-resume.
   const pause = () => {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     saveSetup(stepRef.current, connectedRef.current);
+    record("skipped");
     setClaudeKey(""); setOwnKey(""); setE2b("");
     setOpen(false);
   };
@@ -167,7 +214,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
               <div className="text-[16px] font-semibold tracking-tight">Welcome to AgenticVenus</div>
               <div className="text-[12.5px] text-muted">About a minute of setup, then I start working for you.</div>
             </div>
-            <button onClick={pause} aria-label="Close setup and resume later" className="ml-auto flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted"><X size={17} /></button>
+            <button onClick={pause} aria-label="Close setup" className="ml-auto flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted"><X size={17} /></button>
           </div>
 
           <ol className="mt-5 flex gap-1.5" aria-label="Setup progress">
@@ -334,7 +381,8 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
           )}
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[12px] text-muted"><ShieldCheck size={14} className="text-emerald-500" /> Nothing sends, posts or pays without your approval.</p>
-          <button type="button" onClick={finish} className="mx-auto mt-2 block text-[12px] font-medium text-muted underline-offset-2 hover:underline">Don&apos;t show setup again</button>
+          <p className="mt-2 text-center text-[12px] text-muted">Shown once — connect your AI plan and tools any time in Settings.</p>
+          <button type="button" onClick={pause} className="mx-auto mt-2 block text-[12px] font-medium text-muted underline-offset-2 hover:underline">Don&apos;t show setup again</button>
         </div>
       </div>
     </div>
