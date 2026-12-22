@@ -21,6 +21,14 @@ export type AccessInfo = {
   machine?: { vCpu: number; ramGiB: number };
   /** false = the plan's bigger browser template is not set up yet; browsers run at the standard size for now */
   machineConfigured?: boolean;
+  /** $1/$5 trial running now (null/absent otherwise) */
+  trial?: {
+    active: boolean; plan: PlanId; endsAt: number; daysLeft: number;
+    chargeAmount: number; chargeDate: string; hoursCap: number;
+    cancelled: boolean; reminder: boolean;
+  } | null;
+  /** first-time buyer: show the trial offer on pricing/checkout */
+  trialEligible?: boolean;
 };
 
 let cache: { at: number; uid: string; v: AccessInfo } | null = null;
@@ -37,6 +45,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
       pastDue: Boolean(d.pastDue), provider: d.provider ?? null,
       pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed), machine: d.machine, machineConfigured: d.machineConfigured,
+      trial: d.trial ?? null, trialEligible: Boolean(d.trialEligible),
     };
     cache = { at: Date.now(), uid, v };
     return v;

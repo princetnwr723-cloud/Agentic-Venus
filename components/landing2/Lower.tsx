@@ -10,11 +10,12 @@ import { DOWNLOADS, FAQ, FOOTER, INCLUDED } from "@/components/landing2/data";
 import { PLANS, paidPlansOpen, COMING_SOON_TEXT } from "@/lib/plans";
 import type { PlanId } from "@/lib/plans";
 import type { AvatarColor } from "@/lib/bots";
+import { isTrialPlan, trialOfferCopy } from "@/lib/trial-core";
 
 const av = (c: string) => c as AvatarColor;
 
 /* ---------- pricing (data comes from lib/plans.ts, read only) ---------- */
-export function Pricing({ current, cancelled, onFree, onPaid }: { current: PlanId | null; cancelled?: boolean; onFree: () => void; onPaid: (id: PlanId) => void }) {
+export function Pricing({ current, cancelled, onFree, onPaid, trialOffer }: { current: PlanId | null; cancelled?: boolean; onFree: () => void; onPaid: (id: PlanId) => void; trialOffer?: "eligible" | "new" | "none" }) {
   const open = paidPlansOpen();
   return (
     <section className="l2-sec" id="pricing">
@@ -30,10 +31,14 @@ export function Pricing({ current, cancelled, onFree, onPaid }: { current: PlanI
             const currentPrice = current ? PLANS.find((x) => x.id === current)?.price ?? 0 : 0;
             const lower = current !== null && p.price < currentPrice;
             const locked = (!free && !open) || lower;
+            const trial = !free && open && !here && !lower && isTrialPlan(p.id) &&
+              (trialOffer === "eligible" || trialOffer === "new") && !(current && current !== "free")
+              ? trialOfferCopy(p.id) : null;
             return (
               <article key={p.id} className={`l2-plan${hot ? " hot" : ""}`}>
                 <header><h3>{p.name}</h3>{p.badge && <span className="badge">{p.badge}</span>}</header>
-                <div className="l2-price">{free ? "Free" : `$${p.price}`}{!free && <small>/ month</small>}</div>
+                <div className="l2-price">{free ? "Free" : trial ? trial.headline.split(" for ")[0] : `$${p.price}`}{trial ? <small>for 3 days, then ${p.price}/month{trialOffer === "new" ? " · new accounts" : ""}</small> : !free && <small>/ month</small>}</div>
+                {trial && <p className="l2-ptag">First full charge of ${p.price} on {trial.chargeDate}. {trial.cancelLine} {trial.hoursLine}</p>}
                 <p className="l2-ptag">{p.tagline}</p>
                 <button
                   type="button"
@@ -42,7 +47,7 @@ export function Pricing({ current, cancelled, onFree, onPaid }: { current: PlanI
                   title={locked ? COMING_SOON_TEXT : undefined}
                   onClick={() => { if (locked || here) return; free ? onFree() : onPaid(p.id); }}
                 >
-                  {here ? "Your plan" : lower ? "Included in your plan" : locked ? "Paused" : free ? "Start free" : current === p.id && cancelled ? `Renew ${p.name}` : `Get ${p.name}`}
+                  {here ? "Your plan" : lower ? "Included in your plan" : locked ? "Paused" : free ? "Start free" : trial ? `Start ${p.name} trial` : current === p.id && cancelled ? `Renew ${p.name}` : `Get ${p.name}`}
                 </button>
                 <div className="l2-big">{p.cloudHours === null ? "Own key" : `${p.cloudHours}h`}<small>{p.cloudHours === null ? "cloud computer on your own E2B key" : "cloud computer every month"}</small></div>
                 <ul className="l2-feat">

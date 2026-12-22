@@ -77,7 +77,8 @@ test("a Free account can never carry the marker: request.ts strips it, every ser
 test("billing: Free is a real plan, gates no longer say 'choose a plan'", () => {
   assert.match(billing, /export type Access = "free" \| "paid";/);
   assert.equal(billing.includes("noAccess"), false);
-  assert.match(billing, /if \(d\.trial\) return "free";/);
+  // legacy removed-free-trial records still count as Free; a paid $1/$5 trial (trialing) gives access
+  assert.match(billing, /if \(d\.trial && !d\.trialing\) return "free";/);
   assert.match(read("lib/billing-client.ts"), /"free" \| "paid"/);
 });
 

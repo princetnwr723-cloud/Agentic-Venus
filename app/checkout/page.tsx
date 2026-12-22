@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import { fullName, isPaid, paidPlansOpen, planById, sellablePlans, type PlanId } from "@/lib/plans";
 import { track } from "@/lib/analytics";
 import { signInPath } from "@/lib/app-home";
+import { isTrialPlan, trialOfferCopy, TRIAL_PRICE } from "@/lib/trial-core";
 
 type Phase = "loading" | "paying" | "confirming" | "done" | "error";
 
@@ -40,6 +41,11 @@ export default function CheckoutPage() {
   const [embedFailed, setEmbedFailed] = useState(false);
   const [hostedUrl, setHostedUrl] = useState("");
   const [slowConfirm, setSlowConfirm] = useState(false);
+  // Trial truth: from billing state first, then confirmed by the checkout
+  // response (the server decides). The payment form only mounts after the
+  // response, so the summary always matches what will really be charged.
+  const [trialEligible, setTrialEligible] = useState<boolean | null>(null);
+  const [trialActive, setTrialActive] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedRef = useRef(false);
@@ -84,6 +90,7 @@ export default function CheckoutPage() {
       try {
         const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
         const d = await r.json().catch(() => ({}));
+        if (typeof d.trialEligible === "boolean") setTrialEligible(d.trialEligible);
         const order = ["free", "pro", "plus", "max"];
         if (d.access === "paid" && !d.cancelled && order.indexOf(String(d.plan)) >= order.indexOf(forPlan)) {
           setAlready(d.plan === forPlan ? "This plan is already active on your account." : `You already have the bigger ${String(d.plan)} plan, so there is nothing to buy here.`);
@@ -95,6 +102,10 @@ export default function CheckoutPage() {
       const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: forPlan }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || (!d.url && !d.checkoutConfiguration)) throw new Error(d?.error || "Could not start the checkout.");
+      if (d.trial && typeof d.trial.active === "boolean") {
+        setTrialActive(d.trial.active);
+        setTrialEligible(Boolean(d.trial.eligible));
+      }
       track("checkout_started", { plan: forPlan });
       if (d.provider === "whop" && d.checkoutConfiguration) {
         setEmbed({
@@ -155,17 +166,29 @@ export default function CheckoutPage() {
     setChecking(false);
   }
 
+  const showTrial = isTrialPlan(plan.id) && (trialActive ?? trialEligible) === true;
+  const offer = isTrialPlan(plan.id) ? trialOfferCopy(plan.id) : null;
+
   const summary = (
     <section aria-label="Order summary" className="rounded-2xl border border-line bg-panel p-5 sm:p-6">
       <div className="flex items-center gap-3">
         <Logo size={26} />
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold leading-tight text-ink">{fullName(plan)}</h1>
-          <p className="text-xs text-muted">{plan.cloudHours} cloud hours every month · cancel anytime</p>
+          <p className="text-xs text-muted">{showTrial && offer ? `${offer.hoursLine}` : `${plan.cloudHours} cloud hours every month · cancel anytime`}</p>
         </div>
         <p className="ml-auto shrink-0 text-right">
-          <span className="text-xl font-semibold text-ink">${plan.price}</span>
-          <span className="text-xs text-muted"> / month</span>
+          {showTrial && offer ? (
+            <>
+              <span className="text-xl font-semibold text-ink">{offer.headline.split(" for ")[0]}</span>
+              <span className="text-xs text-muted"> for 3 days, then ${plan.price}/month</span>
+            </>
+          ) : (
+            <>
+              <span className="text-xl font-semibold text-ink">${plan.price}</span>
+              <span className="text-xs text-muted"> / month</span>
+            </>
+          )}
         </p>
       </div>
 
@@ -178,10 +201,25 @@ export default function CheckoutPage() {
       </ul>
 
       <div className="mt-5 space-y-1.5 border-t border-line pt-4 text-sm">
-        <div className="flex items-center justify-between"><span className="text-muted">{fullName(plan)} · monthly</span><span className="text-ink">${plan.price}</span></div>
-        <div className="flex items-center justify-between text-xs text-faint"><span>Taxes</span><span>calculated at checkout</span></div>
-        <div className="flex items-center justify-between pt-1.5"><span className="font-medium text-ink">Total today</span><span className="text-base font-semibold text-ink">${plan.price}</span></div>
-        <p className="text-[11px] text-faint">Renews every month until you cancel. The payment form shows the exact amount in your currency.</p>
+        {showTrial && offer ? (
+          <>
+            <div className="flex items-center justify-between"><span className="text-muted">{fullName(plan)} · 3-day trial</span><span className="text-ink">{offer.headline.split(" for ")[0]}</span></div>
+            <div className="flex items-center justify-between"><span className="text-muted">Then {fullName(plan)} · monthly from {offer.chargeDate}</span><span className="text-ink">${plan.price}/month</span></div>
+            <div className="flex items-center justify-between text-xs text-faint"><span>Taxes</span><span>calculated at checkout</span></div>
+            <div className="flex items-center justify-between pt-1.5"><span className="font-medium text-ink">Total today</span><span className="text-base font-semibold text-ink">{offer.headline.split(" for ")[0]}</span></div>
+            <p className="text-[11px] leading-relaxed text-faint">
+              Your card is charged ${plan.price} automatically on {offer.chargeDate}, then every month until you cancel.{" "}
+              {offer.cancelLine} The payment form shows the exact amount in your currency.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between"><span className="text-muted">{fullName(plan)} · monthly</span><span className="text-ink">${plan.price}</span></div>
+            <div className="flex items-center justify-between text-xs text-faint"><span>Taxes</span><span>calculated at checkout</span></div>
+            <div className="flex items-center justify-between pt-1.5"><span className="font-medium text-ink">Total today</span><span className="text-base font-semibold text-ink">${plan.price}</span></div>
+            <p className="text-[11px] text-faint">Renews every month until you cancel. The payment form shows the exact amount in your currency.</p>
+          </>
+        )}
       </div>
 
       {phase !== "confirming" && (
@@ -195,7 +233,7 @@ export default function CheckoutPage() {
                 aria-pressed={p.id === planId}
                 className={`rounded-lg border px-2 py-2 text-center text-xs ${p.id === planId ? "border-gold bg-bg font-semibold text-ink" : "border-line text-muted hover:text-ink"}`}
               >
-                {p.name}<span className="block text-[11px] font-normal text-faint">${p.price}/mo</span>
+                {p.name}<span className="block text-[11px] font-normal text-faint">{trialEligible && isTrialPlan(p.id) ? `$${TRIAL_PRICE[p.id]} trial, then $${p.price}/mo` : `$${p.price}/mo`}</span>
               </button>
             ))}
           </div>
@@ -214,9 +252,11 @@ export default function CheckoutPage() {
         {phase === "done" ? (
           <div className="mx-auto max-w-md rounded-2xl border border-avatar-teal/50 bg-panel p-8 text-center">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-avatar-teal/20 text-avatar-teal"><Check size={24} /></div>
-            <h1 className="text-xl font-semibold text-ink">{already || `${fullName(plan)} is active`}</h1>
+            <h1 className="text-xl font-semibold text-ink">{already || (showTrial ? `Your ${fullName(plan)} trial is active` : `${fullName(plan)} is active`)}</h1>
             <p className="mt-2 text-sm text-muted">
-              {plan.cloudHours} cloud hours every month, cloud computer included, no E2B key needed. Thank you!
+              {showTrial && offer
+                ? `${offer.hoursLine} Your card is charged $${plan.price} on ${offer.chargeDate} unless you cancel before then in Settings → Plans.`
+                : `${plan.cloudHours} cloud hours every month, cloud computer included, no E2B key needed. Thank you!`}
             </p>
             <button onClick={() => router.push("/dashboard")} className="mt-6 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">Open AgenticVenus</button>
           </div>

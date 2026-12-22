@@ -7,6 +7,7 @@
 // HMAC-SHA256 keyed with the UTF-8 bytes of the WHOLE "ws_..." secret (prefix included,
 // never base64-decoded). Reject timestamps more than 5 minutes from now (replay window).
 import { createHmac, timingSafeEqual } from "crypto";
+import { planOfTrialVariantId, TRIAL_DAYS, TRIAL_FULL_PRICE, type TrialPlan } from "./trial-core.ts";
 
 export type WhopHeaders = { id: string; timestamp: string; signature: string };
 
@@ -52,6 +53,23 @@ export function planOfWhopId(id: string, env: Env = process.env): PaidPlan | nul
   return null;
 }
 
+/**
+ * Which of our plans a Whop variant id belongs to, and whether it is the
+ * $1/$5 trial variant. Trial ids come from env (WHOP_PLAN_*_TRIAL) or the
+ * persisted auto-created ids the server passes in.
+ */
+export function whopVariantKind(
+  id: string,
+  env: Env = process.env,
+  persistedTrialIds?: Partial<Record<TrialPlan, string>> | null
+): { plan: PaidPlan; trial: boolean } | null {
+  const normal = planOfWhopId(id, env);
+  if (normal) return { plan: normal, trial: false };
+  const trial = planOfTrialVariantId(id, env, persistedTrialIds);
+  if (trial) return { plan: trial, trial: true };
+  return null;
+}
+
 export const whopEnvironment = (env: Env = process.env): "sandbox" | "production" =>
   String(env.WHOP_ENVIRONMENT ?? "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production";
 
@@ -79,7 +97,9 @@ const time = (v: unknown): number => {
 };
 
 export type WhopAction =
-  | { kind: "activate"; uid: string; plan: PaidPlan; membershipId: string; paymentId: string; at: number; periodMs: number; manageUrl: string; email: string; cancelAtPeriodEnd: boolean }
+  | { kind: "activate"; uid: string; plan: PaidPlan; membershipId: string; paymentId: string; at: number; periodMs: number; manageUrl: string; email: string; cancelAtPeriodEnd: boolean;
+      /** true = $1/$5 trial start (capped hours); false = full plan (incl. trial conversion). */
+      trial: boolean; trialEndsAt: number }
   | { kind: "cancel_scheduled"; uid: string; membershipId: string }
   | { kind: "resumed"; uid: string; membershipId: string }
   | { kind: "end"; uid: string; membershipId: string; paymentId: string; why: string }
@@ -103,7 +123,13 @@ const DAY = 86_400_000;
  */
 export function classifyWhopEvent(
   event: Obj,
-  o: { env?: Env; verifySig: (uid: string, plan: string, sig: string) => boolean; now?: number }
+  o: {
+    env?: Env;
+    verifySig: (uid: string, plan: string, sig: string, trial?: boolean) => boolean;
+    now?: number;
+    /** Persisted auto-created trial variant ids (ops/whopTrialVariants). */
+    trialPlanIds?: Partial<Record<TrialPlan, string>> | null;
+  }
 ): WhopAction {
   const env = o.env ?? process.env;
   const now = o.now ?? Date.now();
@@ -119,14 +145,20 @@ export function classifyWhopEvent(
   const metaUid = str(ownMeta.venus_uid);
   const metaPlan = str(ownMeta.venus_plan);
   const metaSig = str(ownMeta.venus_sig);
-  const signed = Boolean(metaUid && isPaidPlan(metaPlan) && o.verifySig(metaUid, metaPlan, metaSig));
+  // The trial flag is inside the signed metadata, so it cannot be flipped.
+  const metaTrial = str(ownMeta.venus_trial) === "1";
+  const signed = Boolean(metaUid && isPaidPlan(metaPlan) && o.verifySig(metaUid, metaPlan, metaSig, metaTrial));
 
   // Which of OUR plans does the payload's Whop plan/variant id belong to?
   const whopIds = [str(d.plan_id), str(d.variant_id), str(obj(d.plan).id), str(obj(d.variant).id),
     str(obj(d.membership).plan_id), str(obj(d.membership).variant_id),
     str(obj(obj(d.membership).plan).id), str(obj(obj(d.membership).variant).id)].filter(Boolean);
   let mapped: PaidPlan | null = null;
-  for (const id of whopIds) { mapped = planOfWhopId(id, env); if (mapped) break; }
+  let mappedTrialVariant = false;
+  for (const id of whopIds) {
+    const hit = whopVariantKind(id, env, o.trialPlanIds);
+    if (hit) { mapped = hit.plan; mappedTrialVariant = hit.trial; break; }
+  }
   const unknownPlanId = whopIds.length > 0 && !mapped;
 
   const period = (): { at: number; periodMs: number } => {
@@ -139,16 +171,69 @@ export function classifyWhopEvent(
     return { at, periodMs: 31 * DAY };
   };
 
+  // Trial or full plan? A trialing membership is a trial start. On a trial
+  // variant, a payment is the conversion only with positive evidence (renewal
+  // billing reason, a full-price USD amount, or an active membership with a
+  // monthly period); without evidence it stays a capped trial — the safe side,
+  // so $1 can never unlock full hours. Normal variants are always full plan.
+  const membershipObj = type.startsWith("membership.") ? d : obj(d.membership);
+  const membershipStatus = str(membershipObj.status).toLowerCase();
+  const amountUsd = (): number | null => {
+    const charged = obj(d.amount_charged);
+    if (charged.amount !== undefined) {
+      if (str(charged.currency).toLowerCase() && str(charged.currency).toLowerCase() !== "usd") return null;
+      const n = Number(charged.amount);
+      return Number.isFinite(n) ? n : null;
+    }
+    for (const v of [d.usd_total, d.subtotal, d.amount, d.total]) {
+      const n = typeof v === "number" ? v : Number(str(v));
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return null;
+  };
+  const trialEndsAtOf = (at: number): number => {
+    const direct = time(membershipObj.trial_ends_at) || time(d.trial_ends_at);
+    if (direct) return direct;
+    if (str(membershipObj.most_recent_action) === "trial_ends_at") {
+      const t = time(membershipObj.most_recent_action_at);
+      if (t) return t;
+    }
+    const end = time(membershipObj.current_period_end) || time(membershipObj.renewal_period_end);
+    // During a trial the current period ends when the trial does.
+    if (end && end > at && end - at <= (TRIAL_DAYS + 2) * DAY) return end;
+    return at + TRIAL_DAYS * DAY;
+  };
+
   const activate = (): WhopAction => {
-    if (unknownPlanId) return { kind: "unclaimed", membershipId, paymentId, email, note: "payment for an unknown Whop plan id" };
+    // A trial variant created in a race may not be persisted yet. Our signed
+    // trial metadata (uid + plan + trial, HMAC-bound) plus a trialing
+    // membership or a payment is enough: the grant stays capped either way.
+    const signedTrial = signed && metaTrial && (membershipStatus === "trialing" || type === "payment.succeeded");
+    if (unknownPlanId && !signedTrial) return { kind: "unclaimed", membershipId, paymentId, email, note: "payment for an unknown Whop plan id" };
+    if (unknownPlanId && signedTrial) mappedTrialVariant = true;
     if (signed && mapped && mapped !== metaPlan)
       return { kind: "unclaimed", membershipId, paymentId, email, note: "metadata plan does not match the Whop plan paid for" };
     const plan = (signed ? (metaPlan as PaidPlan) : mapped) as PaidPlan | null;
     if (!plan) return { kind: "unclaimed", membershipId, paymentId, email, note: "no signed metadata and no known Whop plan id" };
     const { at, periodMs } = period();
+    let trial = false;
+    if (membershipStatus === "trialing") trial = true;
+    else if (mappedTrialVariant || (signed && metaTrial)) {
+      const reason = str(d.billing_reason).toLowerCase();
+      const amt = amountUsd();
+      const conversion =
+        type === "payment.succeeded" &&
+        (reason === "subscription_cycle" ||
+          (amt !== null && amt >= TRIAL_FULL_PRICE[plan] * 0.8) ||
+          (membershipStatus === "active" && periodMs >= 20 * DAY));
+      const membershipConverted =
+        type.startsWith("membership.") && membershipStatus === "active" && periodMs >= 20 * DAY;
+      trial = !conversion && !membershipConverted;
+    }
     return {
       kind: "activate", uid: signed ? metaUid : "", plan, membershipId, paymentId, at, periodMs,
       manageUrl, email, cancelAtPeriodEnd: Boolean(d.cancel_at_period_end ?? obj(d.membership).cancel_at_period_end),
+      trial, trialEndsAt: trial ? trialEndsAtOf(at) : 0,
     };
   };
 
@@ -174,6 +259,9 @@ export function classifyWhopEvent(
       if (d.cancel_at_period_end) return { kind: "cancel_scheduled", uid: signed ? metaUid : "", membershipId };
       return { kind: "ignore", note: `membership.updated status=${status || "unknown"}` };
     }
+    case "membership.trial_ending_soon":
+      // Reminder only; the in-app banner already shows days left + charge date.
+      return { kind: "ignore", note: "trial ending soon (reminder only)" };
     case "payment.failed":
     case "payment.requires_action":
       return { kind: "past_due", uid: signed ? metaUid : "", membershipId, paymentId, recoveryUrl: str(d.recovery_url) };

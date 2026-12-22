@@ -43,7 +43,9 @@ For each product:
    copy the **plan ID** (starts with `plan_`). You need all three:
    Pro, Plus, Max. Do not mix them up — the app checks that the plan paid
    for matches the plan bought.
-3. No free trial. Quantity 1 if the option appears.
+3. No trial on these normal plans (the $1/$5 trial variants are created
+   automatically by the server — see the trial section below). Quantity 1
+   if the option appears.
 
 ## 3. API key
 
@@ -68,6 +70,7 @@ Dashboard → **Developer** → **Webhooks** → **Create webhook**:
   - `refund.updated`
   - `dispute.created`
   - `dispute.updated`
+  - `membership.trial_ending_soon` (optional; reminder only)
 
 After creating it, copy the signing secret from the **Secret** column
 (starts with `ws_`). Keep the whole value, prefix included.
@@ -148,3 +151,95 @@ itself (when a checkout is created or `/api/status` is checked), retrying at
 most once an hour until Whop reports ready, then never again. Check the
 state any time, no login needed: `https://www.agenticvnus.xyz/api/status`
 -> `wallets.state` is `ready`, `pending`, or `not set up`.
+
+## $1/$5 trial + autopay (automatic — nothing for you to set up)
+
+First-time buyers only:
+
+| Plan | Today | Trial | Then (autopay) | Trial cloud hours | Full hours |
+|---|---|---|---|---|---|
+| Pro | $1 | 3 days | $29/month | 3 | 30/month |
+| Plus | $1 | 3 days | $59/month | 3 | 60/month |
+| Max | $5 | 3 days | $100/month | 5 | 100/month |
+
+How it works, with **no dashboard step and no new env vars**:
+
+1. The server creates one hidden trial variant per plan by itself, on the
+   same product as the normal plan, using your existing `WHOP_API_KEY`
+   (`POST /variants`: `initial_price` $1/$1/$5, `trial_period_days` 3,
+   `renewal_price` $29/$59/$100, `billing_period` 30). The product is
+   derived from your existing plan id (`GET /variants/{id}`). Created ids
+   are saved in Firestore `ops/whopTrialVariants`, so it happens once.
+   It triggers lazily from checkout, the billing-state/pricing path and
+   `/api/status`, retries at most hourly on failure, and never blocks a
+   checkout — if creation has not succeeded yet, buyers simply see normal
+   pricing. Check state any time: `https://www.agenticvnus.xyz/api/status`
+   -> `trials.state` is `ready` or `pending`.
+2. Eligibility is checked on the server before checkout: an account that
+   ever had a paid plan or any trial (or whose email did, under another
+   account) gets normal pricing with no trial copy. The checkout also sets
+   Whop's `trial_eligibility: once_per_variant`, so Whop itself skips a
+   repeat trial for the same variant.
+3. Pricing and checkout show the exact terms before payment: "$1 for
+   3 days, then $29/month", the exact first full-charge date (today + 3
+   days), and "Cancel anytime before [date] and pay nothing more."
+   Apple Pay / Google Pay express buttons work on trial checkout exactly
+   as on normal checkout.
+4. The trial webhook grants the plan with capped cloud hours (3/3/5).
+   Conversion (`payment.succeeded` for the full price) grants the full
+   plan and full hours fresh; unused trial hours do not carry over.
+   Cancelling during the trial keeps access until the trial ends, then
+   Free, with no charge. A failed conversion charge gets the normal
+   past-due grace window, then Free. Refunding the $1/$5 ends the trial.
+   Duplicate webhooks never grant hours twice.
+5. In the app, a banner + Settings → Plans show days left, the charge
+   date and amount, a day-2 reminder, and the cancel route (Manage
+   subscription). After conversion it shows the normal plan status.
+
+### Only if automatic creation cannot work (manual fallback)
+
+If `trials.state` stays `pending` after a deploy + one checkout attempt
+(for example your API key lacks the `plan:create` scope), create the three
+trial variants by hand and set three env vars. Direct links:
+
+- Whop dashboard: https://whop.com/dashboard
+- Developer / API keys: https://whop.com/dashboard/developer
+
+For each plan product (AgenticVenus Pro / Plus / Max), add a second
+recurring price / checkout link on the **same product** with exactly:
+
+| Product | Initial price (today) | Free trial days | Renewal price | Billing period |
+|---|---|---|---|---|
+| AgenticVenus Pro | $1 | 3 | $29 | 30 days (monthly) |
+| AgenticVenus Plus | $1 | 3 | $59 | 30 days (monthly) |
+| AgenticVenus Max | $5 | 3 | $100 | 30 days (monthly) |
+
+Copy each new plan ID (`plan_...`, ⋯ menu → Details, same as step 2) into
+Vercel → Settings → Environment Variables, then redeploy:
+
+```
+WHOP_PLAN_PRO_TRIAL=plan_...
+WHOP_PLAN_PLUS_TRIAL=plan_...
+WHOP_PLAN_MAX_TRIAL=plan_...
+```
+
+These env ids override the automatic ones. Do not mix them up: Pro trial
+renews at $29, Plus at $59, Max at $100.
+
+### Trial test purchase (after deploy)
+
+Use a **brand-new account with a new email** (your own account has already
+paid / tested, so it correctly gets no trial offer; a second trial on the
+same account is refused by design). Buy Pro: checkout must say "$1 for
+3 days, then $29/month" with the charge date 3 days out, charge $1 today,
+show the trial banner + 3 trial hours in Settings → Plans, and Manage
+subscription must open the Whop page where cancelling keeps access until
+the trial end date with no further charge. To prove conversion, let one
+trial run past day 3 (or test in the Whop sandbox) and confirm the $29
+charge, full 30 hours, and normal plan status.
+
+Honest limits: one-card-one-trial cannot be enforced from the data Whop
+sends us (no card fingerprint in webhooks) — the locks are per-account,
+per-email, and Whop's once-per-variant. UPI autopay depends on Whop's
+payment methods for the buyer; card/Apple Pay/Google Pay are the reliable
+autopay routes.

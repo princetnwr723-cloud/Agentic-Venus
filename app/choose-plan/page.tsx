@@ -66,6 +66,7 @@ export default function ChoosePlan() {
           onFree={home}
           onPaid={(id) => router.push(`/checkout?plan=${id}`)}
           freeLabel="Continue with Free"
+          trialOffer={access?.trialEligible ? "eligible" : access ? "none" : undefined}
         />
 
         <div className="mx-auto max-w-7xl px-6">

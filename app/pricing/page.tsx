@@ -37,6 +37,7 @@ export default function PricingPage() {
         loading={Boolean(user) && !access}
         onFree={go}
         onPaid={(id) => (user ? router.push(`/checkout?plan=${id}`) : setAuthOpen(true))}
+        trialOffer={!user ? "new" : access?.trialEligible ? "eligible" : access ? "none" : undefined}
       />
       <AuthModal open={authOpen} initialTab="signup" onClose={() => setAuthOpen(false)} />
     </main>

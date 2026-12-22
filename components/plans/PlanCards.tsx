@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, Check, ChevronLeft, ChevronRight, Cloud, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, X } from "lucide-react";
 import { PLANS, paidPlansOpen, type PlanDef, type PlanFeature, type PlanId } from "@/lib/plans";
+import { isTrialPlan, trialOfferCopy } from "@/lib/trial-core";
 
 const ICON: Record<string, ReactNode> = {
   "Unlimited teammates": <Bot size={16} />,
@@ -35,6 +36,12 @@ type Props = {
   onFree: () => void;
   onPaid: (id: PlanId) => void;
   freeLabel?: string;
+  /**
+   * $1/$5 trial offer: "eligible" = this signed-in first-time buyer,
+   * "new" = signed-out visitor (offer is for new accounts, said plainly),
+   * "none"/undefined = normal pricing only, no trial copy.
+   */
+  trialOffer?: "eligible" | "new" | "none";
 };
 
 function Row({ f, dark, compact }: { f: PlanFeature; dark: boolean; compact: boolean }) {
@@ -71,6 +78,11 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
     ? "border-white/10 bg-[#09090c] text-white shadow-[0_30px_80px_-40px_rgba(91,69,240,0.55)]"
     : "border-black/10 bg-white text-[#0b0b10] shadow-[0_24px_60px_-40px_rgba(0,0,0,0.5)]";
   const muted = dark ? "text-white/55" : "text-black/50";
+  const trial = dark && open && !isCurrent && !lower && isTrialPlan(p.id) &&
+    (props.trialOffer === "eligible" || props.trialOffer === "new") &&
+    !(current && current !== "free")
+    ? trialOfferCopy(p.id)
+    : null;
 
   let cta: ReactNode;
   if (props.loading && dark) {
@@ -88,7 +100,7 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   } else if (lower) {
     cta = <div className="w-full rounded-2xl border border-white/10 py-3.5 text-center text-[15px] text-white/40">Lower than your plan</div>;
   } else {
-    cta = <button onClick={() => props.onPaid(p.id)} className="w-full rounded-2xl bg-gradient-to-b from-[#7a68ff] to-[#4630e6] py-3.5 text-[15px] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(91,69,240,0.9)] transition hover:brightness-110">{current && current !== "free" ? `Upgrade to ${p.name}` : "Get started"}</button>;
+    cta = <button onClick={() => props.onPaid(p.id)} className="w-full rounded-2xl bg-gradient-to-b from-[#7a68ff] to-[#4630e6] py-3.5 text-[15px] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(91,69,240,0.9)] transition hover:brightness-110">{trial ? `Start ${p.name} trial` : current && current !== "free" ? `Upgrade to ${p.name}` : "Get started"}</button>;
   }
 
   return (
@@ -101,8 +113,23 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
       </div>
       <p className={`mt-2 leading-snug ${muted} ${compact ? "min-h-[2.6rem] text-[13px]" : "min-h-[3rem] text-[14px] xl:text-[15px]"}`}>{p.tagline}</p>
 
-      <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>${p.price}</p>
-      <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>{p.price === 0 ? "forever, on your own keys" : "per month, billed monthly"}</p>
+      {trial ? (
+        <>
+          <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>
+            {trial.headline.split(" for ")[0]}
+            <span className={`ml-2 align-middle font-normal ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>for 3 days</span>
+          </p>
+          <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>then ${p.price}/month{props.trialOffer === "new" ? " · new accounts" : ""}</p>
+          <p className={`mt-2 leading-snug ${compact ? "text-[12px]" : "text-[13px]"} text-[#a9a3ff]`}>
+            First full charge of ${p.price} on {trial.chargeDate}. {trial.cancelLine} {trial.hoursLine}
+          </p>
+        </>
+      ) : (
+        <>
+          <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>${p.price}</p>
+          <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>{p.price === 0 ? "forever, on your own keys" : "per month, billed monthly"}</p>
+        </>
+      )}
 
       <div className="mt-6">{cta}</div>
       <div className={`my-6 border-t border-dashed ${dark ? "border-white/15" : "border-black/15"}`} />

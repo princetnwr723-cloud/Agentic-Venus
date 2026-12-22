@@ -17,6 +17,12 @@ type Summary = {
   pc: { pct: number; alwaysOn: boolean; usedSeconds?: number; limitSeconds?: number | null };
   video: Feat;
   site: Feat;
+  trial?: {
+    active: boolean; plan: PlanId; endsAt: number; daysLeft: number;
+    chargeAmount: number; chargeDate: string; hoursCap: number;
+    cancelled: boolean; reminder: boolean;
+  } | null;
+  trialEligible?: boolean;
 };
 
 function Meter({ label, pct, text }: { label: string; pct: number; text: string }) {
@@ -92,9 +98,16 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           <div className="mb-3 flex items-center justify-between">
             <p className="text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
             <span className="text-[11px] text-faint">
-              {!isPaidNow ? "Free plan" : s.pastDue ? `Payment failed · active until ${s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
+              {!isPaidNow ? "Free plan" : s.trial?.active ? (s.trial.cancelled ? `Trial cancelled · ends ${s.trial.chargeDate}, no charge` : `Trial · ${s.trial.daysLeft} day${s.trial.daysLeft === 1 ? "" : "s"} left`) : s.pastDue ? `Payment failed · active until ${s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
             </span>
           </div>
+          {isPaidNow && s.trial?.active && (
+            <p className={`mb-3 rounded-lg border px-3 py-2 text-xs leading-relaxed ${s.trial.reminder ? "border-gold/60 bg-gold/10 text-ink" : "border-line bg-panel text-muted"}`}>
+              {s.trial.cancelled
+                ? <>Your {current.name} trial is cancelled. You keep it until {s.trial.chargeDate}, then you return to Free and pay nothing more.</>
+                : <>{s.trial.reminder ? "Reminder: " : ""}Your {current.name} trial includes {s.trial.hoursCap} cloud hours. On {s.trial.chargeDate} your card is charged ${s.trial.chargeAmount} automatically, then ${s.trial.chargeAmount}/month. Cancel anytime before {s.trial.chargeDate} in Manage subscription below and pay nothing more.</>}
+            </p>
+          )}
           {isPaidNow && s.pastDue && (
             <p className="mb-3 rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs leading-relaxed text-red-300">
               Your last renewal payment failed, so your plan is in its grace period. Update your card in Manage subscription below to keep it running; access continues until {s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}.
@@ -102,8 +115,8 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           )}
           {isPaidNow && limitSec ? (
             <>
-              <Meter label="Cloud computing this month" pct={s.pc.pct} text={`${hrs(s.pc.usedSeconds ?? 0)} of ${hrs(limitSec)}`} />
-              <p className="mt-3 text-[11px] text-faint">The cloud computer is included, no E2B key needed. Your hours refresh in {left(s.windowEndsAt - Date.now())}.</p>
+              <Meter label={s.trial?.active ? "Cloud computing in your trial" : "Cloud computing this month"} pct={s.pc.pct} text={`${hrs(s.pc.usedSeconds ?? 0)} of ${hrs(limitSec)}`} />
+              <p className="mt-3 text-[11px] text-faint">{s.trial?.active ? "Trial hours do not carry over. Your full monthly hours start when the trial converts." : `The cloud computer is included, no E2B key needed. Your hours refresh in ${left(s.windowEndsAt - Date.now())}.`}</p>
             </>
           ) : isPaidNow ? (
             <p className="text-[11px] text-faint">Cloud computer included, no E2B key needed.</p>
@@ -121,6 +134,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
         onFree={() => onNavigate?.()}
         onPaid={(id) => { onNavigate?.(); router.push(`/checkout?plan=${id}`); }}
         freeLabel="Use Free"
+        trialOffer={s?.trialEligible ? "eligible" : s ? "none" : undefined}
       />
 
       {paidPlansOpen() && (

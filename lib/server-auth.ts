@@ -1,7 +1,7 @@
 // Server-only. Confirms who is calling. No more "trust the uid the browser sent".
 // Local development without Firebase Admin env vars: set ALLOW_INSECURE_DEV=1 (never in production).
 
-export async function verifyUser(req: Request, fallbackUid?: unknown): Promise<{ uid: string; verified: boolean }> {
+export async function verifyUser(req: Request, fallbackUid?: unknown): Promise<{ uid: string; verified: boolean; email?: string }> {
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
   const privateKey = (process.env.FIREBASE_PRIVATE_KEY || "").replace(/\\n/g, "\n");
@@ -13,7 +13,7 @@ export async function verifyUser(req: Request, fallbackUid?: unknown): Promise<{
     const { getAuth } = await import("firebase-admin/auth");
     const app = getApps().length ? getApps()[0] : initializeApp({ credential: cert({ projectId, clientEmail, privateKey }) });
     const decoded = await getAuth(app).verifyIdToken(token);
-    return { uid: decoded.uid, verified: true };
+    return { uid: decoded.uid, verified: true, email: decoded.email };
   }
 
   if (process.env.ALLOW_INSECURE_DEV === "1") {

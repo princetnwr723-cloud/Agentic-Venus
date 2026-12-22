@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requestStatus } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import { billingSummary, logEvent, syncFromPaddle } from "@/lib/billing-server";
+import { ensureTrialVariantsAuto } from "@/lib/whop-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -13,6 +14,7 @@ export async function POST(req: Request) {
     // Resolve the actual signed-in user from the
     // verified Firebase ID token.
     const { uid } = await authFromRequest(req);
+    ensureTrialVariantsAuto(); // pricing path: trial variants ready before checkout, never blocks
 
     // { "sync": true } = "I paid, please look at Paddle now". It rescues payments whose ping was missed.
     const body = (await req.json().catch(() => ({}))) as { sync?: unknown };

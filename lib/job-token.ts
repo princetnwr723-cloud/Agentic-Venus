@@ -19,13 +19,13 @@ export function verifyJobToken(token: string): { uid: string; chatId: string; jo
   return verifyJobTokenCore(token);
 }
 
-export async function authFromRequest(req: Request, fallbackUid?: unknown): Promise<{ uid: string; chatId?: string; job: boolean }> {
+export async function authFromRequest(req: Request, fallbackUid?: unknown): Promise<{ uid: string; chatId?: string; job: boolean; email?: string }> {
   const bearer = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (bearer.startsWith("job:")) {
     const c = verifyJobToken(bearer);
     if (!c) throw new Error("Job token is invalid or expired.");
     return { uid: c.uid, chatId: c.chatId, job: true };
   }
-  const { uid } = await verifyUser(req, fallbackUid);
-  return { uid, job: false };
+  const { uid, email } = await verifyUser(req, fallbackUid);
+  return { uid, job: false, email };
 }

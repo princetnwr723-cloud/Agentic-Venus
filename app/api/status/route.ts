@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { jobTokenReady } from "@/lib/job-token-core";
-import { ensureWalletsAuto, walletAutoState } from "@/lib/whop-server";
+import { ensureTrialVariantsAuto, ensureWalletsAuto, trialVariantsState, walletAutoState } from "@/lib/whop-server";
 import { walletStatusWord } from "@/lib/whop-wallet-core";
 
 export const runtime = "nodejs";
@@ -54,5 +54,10 @@ export async function GET() {
     wallets = { state: walletStatusWord(w.state), domains: w.domains.map((d) => ({ domain: d.domain, state: d.state })), checkedAt: w.checkedAt };
   } catch { /* status must answer even if wallet state cannot be read */ }
 
-  return NextResponse.json({ status, at: Date.now(), checks, wallets }, { headers: { "Cache-Control": "no-store" } });
+  // $1/$5 trial variants: created automatically by the server; state is read-only here.
+  ensureTrialVariantsAuto();
+  let trials: { state: string; checkedAt: number | null } = { state: "pending", checkedAt: null };
+  try { trials = await withTimeout(trialVariantsState(), 2500); } catch { /* status must answer anyway */ }
+
+  return NextResponse.json({ status, at: Date.now(), checks, wallets, trials }, { headers: { "Cache-Control": "no-store" } });
 }

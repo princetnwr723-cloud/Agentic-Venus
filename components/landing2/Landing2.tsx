@@ -84,6 +84,7 @@ export default function Landing2() {
         cancelled={Boolean(access?.cancelled)}
         onFree={primary}
         onPaid={(id) => (user ? router.push(`/checkout?plan=${id}`) : signup())}
+        trialOffer={!user ? "new" : access?.trialEligible ? "eligible" : access ? "none" : undefined}
       />
       <Faq />
       <Download />

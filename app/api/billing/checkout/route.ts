@@ -18,7 +18,7 @@ export const maxDuration = 20;
 export async function POST(req: Request) {
   try {
     const b = await readBody(req, { maxBytes: 4 * 1024 });
-    const { uid } = await authFromRequest(req);
+    const { uid, email } = await authFromRequest(req);
     const plan = String(b.plan || "");
     if (!isPaid(plan)) return NextResponse.json({ error: "Pick a paid plan." }, { status: 400 });
     const blocked = await checkoutBlockReason(uid, plan as PlanId);
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
 
     if (whopReady(plan as PaidPlan)) {
       const origin = new URL(req.url).origin;
-      const checkout = await createWhopCheckout(uid, plan as PaidPlan, origin);
+      const checkout = await createWhopCheckout(uid, plan as PaidPlan, origin, email);
       return NextResponse.json(checkout, { headers: { "Cache-Control": "no-store" } });
     }
     if (gumroadReady(plan as PlanId)) {

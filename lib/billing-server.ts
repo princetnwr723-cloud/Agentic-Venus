@@ -16,6 +16,10 @@ import { createStore, type DbLike } from "@/lib/agent/store";
 import { envFailOpen, guarded, type Lost, type Mode } from "@/lib/billing-policy";
 import { isOwner } from "@/lib/owner";
 import { verifyPaddleSignature as verifyBySecret } from "@/lib/paddle-signature";
+import {
+  pcLimitSeconds, trialActivationDecision, trialEligibility, trialStatus,
+  TRIAL_HOURS, type TrialPlan,
+} from "@/lib/trial-core";
 
 const db = () => getAdminDb();
 const base = (uid: string) => db().collection("users").doc(uid).collection("billing");
@@ -49,15 +53,24 @@ export type PlanDoc = {
   /** When access really stops (period end + grace). Shown to the user as "active until". */
   accessUntil?: number;
   updatedAt?: number;
-  /** LEGACY: old accounts may still carry trial fields from the removed free trial. A trial doc never gives access any more. */
+  /** LEGACY: old accounts may still carry trial fields from the removed free trial. A legacy trial doc never gives access. */
   trial?: boolean;
+  /** $1/$5 trial running now (lib/trial-core.ts): plan access with capped cloud hours until trialEndsAt. */
+  trialing?: boolean;
+  trialEndsAt?: number;
+  /** First trial ever granted. Never cleared: one trial per account, ever. */
+  trialUsedAt?: number;
+  /** First full-price plan payment. Never cleared: past buyers get no trial offer. */
+  everPaidAt?: number;
 };
 export type Access = "free" | "paid";
 type Open = { sandboxId: string; since: number; seen: number };
 type FeatDoc = { since?: number; count?: number; recent?: string[]; reuse?: Record<string, number> };
 type UsageDoc = { windowStart?: number; tokens?: number; pcSeconds?: number; pcOpen?: Record<string, Open>; feat?: Record<string, FeatDoc> };
 type Norm = { windowStart: number; tokens: number; pcSeconds: number; pcOpen: Record<string, Open> };
-type Ctx = { plan: PlanDef; access: Access; n: Norm; now: number; patch: Record<string, unknown>; doc: PlanDoc | undefined; dirty: boolean; feat: Record<string, FeatDoc> | undefined };
+type Ctx = { plan: PlanDef; access: Access; n: Norm; now: number; patch: Record<string, unknown>; doc: PlanDoc | undefined; dirty: boolean; feat: Record<string, FeatDoc> | undefined;
+  /** Cloud seconds allowed: the trial cap while trialing, else the plan's monthly hours. */
+  pcLimit: number | null };
 type Obj = Record<string, any>;
 
 export const estTokens = (chars: number) => Math.ceil(Math.max(0, chars) / 4);
@@ -65,7 +78,7 @@ export const estTokens = (chars: number) => Math.ceil(Math.max(0, chars) / 4);
 // ---------------- which plan applies right now ----------------
 export function effectivePlan(d?: PlanDoc | null, now = Date.now()): PlanId {
   if (!d || !d.plan || d.plan === "free") return "free";
-  if (d.trial) return "free"; // the free trial was removed: an old trial record counts as the Free plan
+  if (d.trial && !d.trialing) return "free"; // legacy removed-free-trial record counts as Free; a paid $1/$5 trial (trialing) gives access
   return d.status === "active" && Number(d.accessUntil || 0) > now ? planById(d.plan).id : "free";
 }
 
@@ -104,7 +117,8 @@ async function tx<T>(uid: string, fn: (c: Ctx) => T): Promise<T> {
     const plan = limitsFor(access, doc, now);
     const stored = us.data() as UsageDoc | undefined;
     const n = norm(stored, plan, now);
-    const c: Ctx = { plan, access, n, now, patch: {}, doc, dirty: false, feat: stored?.feat };
+    const c: Ctx = { plan, access, n, now, patch: {}, doc, dirty: false, feat: stored?.feat,
+      pcLimit: pcLimitSeconds({ trialing: Boolean(doc?.trialing) && access === "paid", plan: plan.id, planPcSeconds: plan.pcSeconds }) };
     const out = fn(c);
     const rolled = !stored || n.windowStart !== Number(stored.windowStart);
     if (rolled || c.dirty || Object.keys(c.patch).length > 0) {
@@ -126,6 +140,13 @@ function guard<T>(mode: Mode, kind: string, uid: string, run: () => Promise<T>, 
 function limitError(what: string, c: Ctx) {
   const left = Math.max(60, (c.n.windowStart + c.plan.windowHours * 3600_000 - c.now) / 1000);
   const nx = nextPlan(c.plan.id);
+  if (c.doc?.trialing && c.access === "paid") {
+    const cap = TRIAL_HOURS[c.plan.id as TrialPlan] ?? 0;
+    return new RequestError(
+      `${what} limit reached on your ${c.plan.name} trial (${cap} cloud hours included). Your full ${c.plan.cloudHours ?? ""} hours start when the trial converts, or upgrade in Settings → Plans.`,
+      402
+    );
+  }
   return new RequestError(
     `${what} limit reached on the ${c.plan.name} plan. It refreshes in ${fmtDuration(left)}.${nx ? ` Upgrade to ${nx.name} in Settings → Plans.` : ""}`,
     402
@@ -158,7 +179,7 @@ export const assertPcAllowed = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
   await guard("gate", "assertPcAllowed", uid, () =>
     tx(uid, (c) => {
-      if (c.plan.pcSeconds !== null && pcUsed(c) >= c.plan.pcSeconds) throw limitError("Computer agent time", c);
+      if (c.pcLimit !== null && pcUsed(c) >= c.pcLimit) throw limitError("Computer agent time", c);
     }),
     undefined
   );
@@ -171,7 +192,7 @@ export const pcExhausted = async (uid: string): Promise<boolean> => {
   const hit = notExhaustedAt.get(uid);
   if (hit && Date.now() - hit < 20_000) return false;
   // a poll that can end a job that is already running: a database blip must not kill it (starting a job is gated by assertPcAllowed)
-  const r = await guard("meter", "pcExhausted", uid, () => tx(uid, (c) => c.plan.pcSeconds !== null && pcUsed(c) >= c.plan.pcSeconds), false);
+  const r = await guard("meter", "pcExhausted", uid, () => tx(uid, (c) => c.pcLimit !== null && pcUsed(c) >= c.pcLimit), false);
   if (!r) {
     if (notExhaustedAt.size > 500) notExhaustedAt.clear();
     notExhaustedAt.set(uid, Date.now());
@@ -308,14 +329,22 @@ export async function billingSummary(uid: string) {
   const unlimited = await unlimitedUser(uid);
   return tx(uid, (c) => {
     const tokenLimit = unlimited ? null : c.plan.tokens;
-    const pcLimit = unlimited ? null : c.plan.pcSeconds;
+    const pcLimit = unlimited ? null : c.pcLimit;
+    const trial = unlimited ? null : trialStatus(c.doc, c.now);
     return {
       plan: c.plan.id,
       /** free = the Free plan (own keys) · paid = a paid plan (the owner is always paid) */
       access: (unlimited ? "paid" : c.access) as Access,
       /** true = the platform's cloud computer is included (paid plan or owner) */
       managed: unlimited || c.access === "paid",
-      cloudHours: unlimited ? null : c.plan.cloudHours,
+      cloudHours: unlimited ? null : trial?.active ? trial.hoursCap : c.plan.cloudHours,
+      /** $1/$5 trial state for the banner + Settings → Plans (null when not trialing). */
+      trial,
+      /** First-time buyer: pricing/checkout may show the trial offer. The checkout re-checks email history server-side. */
+      trialEligible: !unlimited && trialEligibility({
+        trialUsedAt: c.doc?.trialUsedAt, everPaidAt: c.doc?.everPaidAt,
+        legacyTrial: Boolean(c.doc?.trial), hadPaidPlan: Boolean(c.doc?.plan && c.doc.plan !== "free"),
+      }).eligible,
       machine: machineForPlan(unlimited ? "max" : c.plan.id),
       // false = this plan's bigger browser template is not set up on the server yet, so a
       // new browser really runs at the standard size — the UI must say so, not claim the
@@ -404,15 +433,15 @@ function secret() {
   if (!s || s.length < 32) throw new Error("ROUTINE_RUNNER_SECRET must be set (32+ characters).");
   return s;
 }
-export const signCheckout = (uid: string, plan: string) =>
-  createHmac("sha256", secret()).update(`checkout:${uid}:${plan}`).digest("base64url").slice(0, 32);
+export const signCheckout = (uid: string, plan: string, trial = false) =>
+  createHmac("sha256", secret()).update(`checkout:${uid}:${plan}${trial ? ":trial" : ""}`).digest("base64url").slice(0, 32);
 
 export function safeEq(a: string, b: string): boolean {
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
-export const verifyCheckout = (uid: string, plan: string, sig: string) =>
-  Boolean(uid && plan && sig) && safeEq(sig, signCheckout(uid, plan));
+export const verifyCheckout = (uid: string, plan: string, sig: string, trial = false) =>
+  Boolean(uid && plan && sig) && safeEq(sig, signCheckout(uid, plan, trial));
 
 // ---------------- Paddle ----------------
 /** NEXT_PUBLIC_PADDLE_ENV=production uses the live Paddle. Anything else is the Sandbox (safe default: no real money moves). */
@@ -540,27 +569,30 @@ export async function activatePlan(
     const cur = (await t.get(planRef(uid))).data() as PlanDoc | undefined;
     const curId = effectivePlan(cur);
     const sameSub = Boolean(o.subscriptionId) && cur?.subscriptionId === o.subscriptionId;
-    if (!sameSub && curId !== "free" && planById(plan).price < planById(curId).price) {
-      return { done: false, curId, trial: Boolean(cur?.trial) };
+    if (!sameSub && curId !== "free" && !cur?.trialing && planById(plan).price < planById(curId).price) {
+      return { done: false, curId, trial: Boolean(cur?.trial), trialing: Boolean(cur?.trialing) };
     }
     // A replay of an older sale of the same plan must not shorten the period already paid for.
     if (curId === plan && Number(cur?.renewsAt || 0) >= renewsAt && cur?.status === "active") {
       // A duplicate / replayed success still proves the renewal recovered: clear any past-due flag.
       if (cur?.pastDue) t.set(planRef(uid), { pastDue: false, ...(o.manageUrl ? { manageUrl: o.manageUrl } : {}), updatedAt: Date.now() }, { merge: true });
-      return { done: false, curId, trial: Boolean(cur?.trial) };
+      return { done: false, curId, trial: Boolean(cur?.trial), trialing: Boolean(cur?.trialing) };
     }
     const doc: Record<string, unknown> = {
       plan, status: "active", cancelled: false, pastDue: false, renewsAt, accessUntil: renewsAt + GRACE_MS,
       ...(o.provider ? { provider: o.provider } : {}),
       ...(o.manageUrl ? { manageUrl: o.manageUrl } : {}),
-      trial: FieldValue.delete(), trialEndsAt: FieldValue.delete(), trialUsedAt: FieldValue.delete(), // clean old trial records
+      trial: FieldValue.delete(), // clean legacy free-trial record
+      trialing: FieldValue.delete(), trialEndsAt: FieldValue.delete(), // conversion / full purchase ends any trial
+      everPaidAt: Number(cur?.everPaidAt || 0) || Date.now(), // never cleared: past buyers get no trial offer
+      // trialUsedAt is kept on purpose: one trial per account, ever
       subscriptionId: o.subscriptionId ?? FieldValue.delete(),
       ...(o.saleId ? { saleId: o.saleId } : {}),
       ...(o.email ? { email: o.email } : {}),
       updatedAt: Date.now(),
     };
     t.set(planRef(uid), doc, { merge: true });
-    return { done: true, curId, trial: Boolean(cur?.trial) };
+    return { done: true, curId, trial: Boolean(cur?.trial), trialing: Boolean(cur?.trialing) };
   });
   if (!outcome.done) {
     await logEvent("ignored_lower_plan", { uid, plan, current: outcome.curId, saleId: o.saleId, subscriptionId: o.subscriptionId });
@@ -568,8 +600,106 @@ export async function activatePlan(
   }
   await logEvent("activated", { uid, plan, saleId: o.saleId, subscriptionId: o.subscriptionId });
   // a new plan must work AT ONCE: lift the old limit hold and give a fresh window
-  await releaseAfterUpgrade(uid, outcome.curId !== plan || outcome.trial);
+  // Conversion from a trial grants the FULL hours fresh: unused trial hours do not carry over, and trial usage does not eat the month.
+  await releaseAfterUpgrade(uid, outcome.curId !== plan || outcome.trial || outcome.trialing);
   return true;
+}
+
+// ---------------- $1/$5 trial (lib/trial-core.ts) ----------------
+const emailKey = (email: string) =>
+  createHmac("sha256", "venus-trial-email").update(email.trim().toLowerCase()).digest("hex");
+
+/** Remember that this email used a trial / paid plan, so a fresh account with the same email gets no second trial. */
+export async function recordBillingEmail(email: string | undefined, uid: string): Promise<void> {
+  const e = String(email ?? "").trim().toLowerCase();
+  if (!e.includes("@")) return;
+  try {
+    await db().collection("trialEmailIndex").doc(emailKey(e)).set({ uid, at: Date.now() }, { merge: true });
+  } catch { /* best effort; account-level flags still apply */ }
+}
+
+async function emailUsedBefore(email: string | undefined, uid: string): Promise<boolean> {
+  const e = String(email ?? "").trim().toLowerCase();
+  if (!e.includes("@")) return false;
+  try {
+    const d = (await db().collection("trialEmailIndex").doc(emailKey(e)).get()).data();
+    return Boolean(d && String(d.uid ?? "") !== uid);
+  } catch { return false; }
+}
+
+/**
+ * First-time-buyer check for the trial offer, from our own records only:
+ * account flags (trialUsedAt / everPaidAt), any past paid plan doc, any
+ * billingIndex activation, and the per-email index. Whop's
+ * trial_eligibility: once_per_variant is the second lock at checkout.
+ */
+export async function trialEligibilityFor(uid: string, email?: string): Promise<{ eligible: boolean; reason: string }> {
+  if (await unlimitedUser(uid)) return { eligible: false, reason: "owner account already has full access" };
+  const cur = (await planRef(uid).get()).data() as PlanDoc | undefined;
+  let hasBillingRecord = false;
+  try {
+    hasBillingRecord = !(await db().collection("billingIndex").where("uid", "==", uid).limit(1).get()).empty;
+  } catch { /* flags below still decide */ }
+  return trialEligibility({
+    trialUsedAt: cur?.trialUsedAt,
+    everPaidAt: cur?.everPaidAt,
+    legacyTrial: Boolean(cur?.trial),
+    hadPaidPlan: Boolean(cur?.plan && cur.plan !== "free"),
+    hasBillingRecord,
+    emailUsed: await emailUsedBefore(email, uid),
+  });
+}
+
+/**
+ * Grant the $1/$5 trial: plan access until trialEndsAt with capped cloud
+ * hours (pcLimitSeconds), fresh usage window, trialUsedAt set forever.
+ * Duplicate deliveries of the same trial membership never re-grant hours.
+ * Returns the decision so the webhook can log / save unclaimed payments.
+ */
+export async function activateTrialPlan(
+  uid: string,
+  plan: PlanId,
+  o: { subscriptionId?: string; saleId?: string; email?: string; trialEndsAt: number; provider?: string; manageUrl?: string }
+): Promise<"grant" | "duplicate" | "blocked_trial_used" | "blocked_paid_plan"> {
+  for (const k of [o.subscriptionId, o.saleId]) if (k) await db().collection("billingIndex").doc(k).set({ uid, plan, at: Date.now() });
+  const decision = await db().runTransaction(async (t) => {
+    const cur = (await t.get(planRef(uid))).data() as PlanDoc | undefined;
+    const d = trialActivationDecision(cur, o.subscriptionId ?? "");
+    if (d === "duplicate") {
+      // Same trial seen again (activated + payment.succeeded, or a retry, or a
+      // cancellation undone): keep access, clear flags, NEVER reset usage.
+      t.set(planRef(uid), {
+        cancelled: false, pastDue: false,
+        ...(o.manageUrl ? { manageUrl: o.manageUrl } : {}),
+        ...(o.email ? { email: o.email } : {}),
+        updatedAt: Date.now(),
+      }, { merge: true });
+      return d;
+    }
+    if (d !== "grant") return d;
+    t.set(planRef(uid), {
+      plan, status: "active", cancelled: false, pastDue: false,
+      trialing: true, trialEndsAt: o.trialEndsAt,
+      renewsAt: o.trialEndsAt, accessUntil: o.trialEndsAt, // no grace past trial end; a failed conversion adds it via markPastDue
+      trialUsedAt: Date.now(),
+      trial: FieldValue.delete(),
+      ...(o.provider ? { provider: o.provider } : {}),
+      ...(o.manageUrl ? { manageUrl: o.manageUrl } : {}),
+      subscriptionId: o.subscriptionId ?? FieldValue.delete(),
+      ...(o.saleId ? { saleId: o.saleId } : {}),
+      ...(o.email ? { email: o.email } : {}),
+      updatedAt: Date.now(),
+    }, { merge: true });
+    return d;
+  });
+  if (decision === "grant") {
+    await recordBillingEmail(o.email, uid);
+    await logEvent("trial_started", { uid, plan, subscriptionId: o.subscriptionId, trialEndsAt: o.trialEndsAt });
+    await releaseAfterUpgrade(uid, true); // fresh usage window for the capped trial hours
+  } else {
+    await logEvent("trial_activation_" + decision, { uid, plan, subscriptionId: o.subscriptionId });
+  }
+  return decision;
 }
 
 /**
@@ -620,7 +750,7 @@ export async function markPastDue(uid: string) {
 
 export async function endPlan(uid: string, why: string) {
   managedCache.delete(uid);
-  await planRef(uid).set({ status: "ended", pastDue: false, accessUntil: 0, updatedAt: Date.now() }, { merge: true });
+  await planRef(uid).set({ status: "ended", pastDue: false, trialing: false, accessUntil: 0, updatedAt: Date.now() }, { merge: true });
   await logEvent("ended", { uid, why });
 }
 

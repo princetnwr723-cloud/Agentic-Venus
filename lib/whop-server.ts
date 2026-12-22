@@ -22,11 +22,17 @@
 //   WHOP_PLAN_PLUS        Whop plan id for Plus  (plan_...)
 //   WHOP_PLAN_MAX         Whop plan id for Max   (plan_...)
 //   WHOP_COMPANY_ID       optional account id (biz_...), sent when creating checkouts
+//   WHOP_PLAN_*_TRIAL     optional manual trial variant ids; normally auto-created (see below)
 //   WHOP_ENVIRONMENT      "sandbox" for test mode; anything else = production
 import {
-  activatePlan, endPlan, isCurrentPlanKey, logEvent, markCancelled,
-  markPastDue, saveUnclaimed, signCheckout, uidByKey, verifyCheckout,
+  activatePlan, activateTrialPlan, endPlan, isCurrentPlanKey, logEvent, markCancelled,
+  markPastDue, recordBillingEmail, saveUnclaimed, signCheckout, trialEligibilityFor,
+  uidByKey, verifyCheckout,
 } from "@/lib/billing-server";
+import {
+  resolveTrialVariant, trialOfferCopy, trialVariantEnvId,
+  TRIAL_DAYS, TRIAL_HOURS, TRIAL_PLANS, TRIAL_PRICE, type TrialPlan,
+} from "@/lib/trial-core";
 import { planById, type PlanId } from "@/lib/plans";
 import { RequestError } from "@/lib/request";
 import { getAdminDb } from "@/lib/firebase-admin";
@@ -42,12 +48,12 @@ export const whopSetupError = (plan: PlanId) =>
 
 const apiKey = () => String(process.env.WHOP_API_KEY ?? "").trim();
 
-async function whop(path: string, init: { method?: string; body?: unknown } = {}): Promise<any> {
+async function whop(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<any> {
   const key = apiKey();
   if (!key) throw new Error("WHOP_API_KEY is not set on the server.");
   const r = await fetch(`${whopApiBase()}${path}`, {
     method: init.method ?? "GET",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: AbortSignal.timeout(15_000),
   });
@@ -57,6 +63,154 @@ async function whop(path: string, init: { method?: string; body?: unknown } = {}
     throw new Error(`Whop API: ${msg}`);
   }
   return j;
+}
+
+// --- $1/$5 trial variants (automatic, invisible; docs/WHOP_SETUP.md) ---
+// One hidden trial variant per plan on the SAME product as the normal plan:
+// initial_price $1/$1/$5, trial_period_days 3, renewal_price $29/$59/$100,
+// billing_period 30. Created by the server itself with WHOP_API_KEY
+// (POST /variants, scope plan:create; product derived from the normal plan
+// via GET /variants/{id}), persisted in Firestore ops/whopTrialVariants.
+// Env WHOP_PLAN_PRO_TRIAL / _PLUS_TRIAL / _MAX_TRIAL overrides everything
+// (manual fallback). Triggers: checkout, billing state, /api/status.
+// Failures never block checkout: the buyer simply gets normal pricing and
+// the UI is told trial.active=false, so nobody is promised $1 and charged $29.
+const trialDoc = () => getAdminDb().collection("ops").doc("whopTrialVariants");
+const TRIAL_RETRY_MS = 60 * 60_000; // failed creation retries at most hourly
+const WHOP_API_VERSION = "2026-12-19"; // billing_type / trial_eligibility field names
+
+type TrialVariantRecord = {
+  ids?: Partial<Record<TrialPlan, string>>;
+  productIds?: Partial<Record<TrialPlan, string>>;
+  state?: string;
+  lastAttemptAt?: number;
+  checkedAt?: number;
+  lastError?: string;
+};
+type TrialCache = { record: TrialVariantRecord | null; inflight: Promise<void> | null };
+const trialCache: TrialCache =
+  ((globalThis as any).__venusTrialVariants ??= { record: null, inflight: null }) as TrialCache;
+
+async function loadTrialRecord(force = false): Promise<TrialVariantRecord> {
+  if (trialCache.record && !force) return trialCache.record;
+  try {
+    const snap = await trialDoc().get();
+    trialCache.record = snap.exists ? (snap.data() as TrialVariantRecord) : {};
+  } catch { trialCache.record = trialCache.record ?? {}; }
+  return trialCache.record;
+}
+
+async function saveTrialRecord(patch: TrialVariantRecord): Promise<void> {
+  const next = { ...(trialCache.record ?? {}), ...patch,
+    ids: { ...(trialCache.record?.ids ?? {}), ...(patch.ids ?? {}) },
+    productIds: { ...(trialCache.record?.productIds ?? {}), ...(patch.productIds ?? {}) } };
+  trialCache.record = next;
+  try { await trialDoc().set(JSON.parse(JSON.stringify(next))); } catch { /* best effort */ }
+}
+
+/** Persisted auto-created trial ids (for webhook plan resolution). Never throws. */
+export async function persistedTrialPlanIds(): Promise<Partial<Record<TrialPlan, string>>> {
+  const record = await loadTrialRecord().catch(() => ({} as TrialVariantRecord));
+  return record.ids ?? {};
+}
+
+const trialIdsComplete = (record: TrialVariantRecord): boolean =>
+  TRIAL_PLANS.every((p) => trialVariantEnvId(p) || record.ids?.[p]);
+
+/** Create any missing trial variants now. Idempotent; safe to call often. */
+export async function ensureTrialVariants(): Promise<TrialVariantRecord> {
+  const record = await loadTrialRecord();
+  if (!apiKey() || trialIdsComplete(record)) return record;
+  await saveTrialRecord({ lastAttemptAt: Date.now(), state: "pending" });
+  const companyId = String(process.env.WHOP_COMPANY_ID ?? "").trim();
+  let lastError = "";
+  for (const plan of TRIAL_PLANS) {
+    if (trialVariantEnvId(plan) || trialCache.record?.ids?.[plan]) continue;
+    try {
+      const id = await resolveTrialVariant(plan, {
+        persistedId: trialCache.record?.ids?.[plan],
+        normalVariantId: whopPlanId(plan),
+        companyId: companyId || undefined,
+        retrieveVariant: (variantId) =>
+          whop(`/variants/${encodeURIComponent(variantId)}`, { headers: { "Api-Version-Date": WHOP_API_VERSION } }),
+        listProductVariants: async (productId) => {
+          const q = new URLSearchParams();
+          q.append("product_ids[]", productId);
+          if (companyId) q.set("account_id", companyId);
+          const j = await whop(`/variants?${q.toString()}`, { headers: { "Api-Version-Date": WHOP_API_VERSION } });
+          return Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : [];
+        },
+        createVariant: (body) =>
+          whop("/variants", {
+            method: "POST", body,
+            headers: { "Api-Version-Date": WHOP_API_VERSION, "Idempotency-Key": `venus-trial-${plan}-v1` },
+          }),
+        save: async (p, id, productId) => { await saveTrialRecord({ ids: { [p]: id }, productIds: { [p]: productId } }); },
+      });
+      if (!id) lastError = `could not create the ${plan} trial variant`;
+    } catch (e) {
+      lastError = e instanceof Error ? e.message.slice(0, 200) : "trial variant creation failed";
+    }
+  }
+  const done = trialCache.record ?? {};
+  const state = trialIdsComplete(done) ? "ready" : "pending";
+  await saveTrialRecord({ state, checkedAt: Date.now(), ...(lastError ? { lastError } : {}) });
+  await logEvent("whop_trial_variants", { state, ids: TRIAL_PLANS.map((p) => `${p}:${trialVariantEnvId(p) || done.ids?.[p] ? "set" : "missing"}`), ...(lastError ? { lastError } : {}) });
+  return trialCache.record ?? {};
+}
+
+/**
+ * Fire-and-forget trial-variant creation (same pattern as wallets): ready
+ * stops all calls, failures retry at most hourly, never throws, never
+ * delays the caller.
+ */
+export function ensureTrialVariantsAuto(): void {
+  try {
+    if (!apiKey() || trialCache.inflight) return;
+    if (trialCache.record && trialIdsComplete(trialCache.record)) return;
+    if (trialCache.record?.lastAttemptAt && Date.now() - trialCache.record.lastAttemptAt < TRIAL_RETRY_MS) return;
+    const job = (async () => {
+      try {
+        const record = await loadTrialRecord();
+        if (trialIdsComplete(record)) return;
+        if (record.lastAttemptAt && Date.now() - record.lastAttemptAt < TRIAL_RETRY_MS) return;
+        await ensureTrialVariants();
+      } catch (e) {
+        console.log(`[whop-trial] automatic variant creation failed, will retry later: ${e instanceof Error ? e.message.slice(0, 200) : "failed"}`);
+      } finally {
+        trialCache.inflight = null;
+      }
+    })();
+    trialCache.inflight = job;
+    try { waitUntil(job); } catch { /* not on Vercel; the promise still runs in-process */ }
+  } catch { /* trials must never break checkout or status */ }
+}
+
+/** Read-only trial state for /api/status. Never throws, never calls Whop. */
+export async function trialVariantsState(): Promise<{ state: string; checkedAt: number | null }> {
+  if (!apiKey()) return { state: "not_set_up", checkedAt: null };
+  const record = await loadTrialRecord().catch(() => ({} as TrialVariantRecord));
+  return {
+    state: trialIdsComplete(record) ? "ready" : record.state ?? "pending",
+    checkedAt: record.checkedAt ?? null,
+  };
+}
+
+/**
+ * The trial variant id for a checkout happening right now: env / persisted
+ * instantly, otherwise one creation attempt (throttled hourly on failure).
+ * "" means: sell the normal plan instead, honestly.
+ */
+async function trialVariantIdNow(plan: TrialPlan): Promise<string> {
+  const envId = trialVariantEnvId(plan);
+  if (envId) return envId;
+  const record = await loadTrialRecord();
+  if (record.ids?.[plan]) return record.ids[plan] as string;
+  if (record.lastAttemptAt && Date.now() - record.lastAttemptAt < TRIAL_RETRY_MS && record.state !== "ready") return "";
+  try {
+    const done = await ensureTrialVariants();
+    return done.ids?.[plan] ?? "";
+  } catch { return ""; }
 }
 
 export type WhopCheckout = {
@@ -69,27 +223,66 @@ export type WhopCheckout = {
   whopPlanId: string;
   environment: "sandbox" | "production";
   metadata: Record<string, string>;
+  /** Trial truth for the UI: active only when this checkout really charges the trial price today. */
+  trial: {
+    eligible: boolean;
+    active: boolean;
+    price: number;
+    days: number;
+    hoursCap: number;
+    fullPrice: number;
+    chargeAt: number;
+  };
 };
 
 /** Creates a Whop checkout for one signed-in user + plan, bound by signed metadata. */
-export async function createWhopCheckout(uid: string, plan: PaidPlan, origin: string): Promise<WhopCheckout> {
+export async function createWhopCheckout(uid: string, plan: PaidPlan, origin: string, email?: string): Promise<WhopCheckout> {
   ensureWalletsAuto(); // Apple/Google Pay domain registration, automatic + invisible; never blocks checkout
-  const planId = whopPlanId(plan);
-  if (!planId) throw new RequestError(whopSetupError(plan), 503);
-  const metadata = { venus_uid: uid, venus_plan: plan, venus_sig: signCheckout(uid, plan) };
+  ensureTrialVariantsAuto(); // $1/$5 trial variants, automatic + invisible; never blocks checkout
+  const normalPlanId = whopPlanId(plan);
+  if (!normalPlanId) throw new RequestError(whopSetupError(plan), 503);
+
+  // First-time buyers get the trial variant; everyone else normal pricing.
+  let eligible = false;
+  try { eligible = (await trialEligibilityFor(uid, email)).eligible; } catch { eligible = false; }
+  const trialId = eligible ? await trialVariantIdNow(plan) : "";
+  const trial = Boolean(trialId);
+  // Per-email guard: remember the account email now, so a fresh account with
+  // the same email gets no second trial even if payment uses another email.
+  if (trial && email) await recordBillingEmail(email, uid);
+  const planId = trial ? trialId : normalPlanId;
+
+  const metadata: Record<string, string> = {
+    venus_uid: uid, venus_plan: plan, venus_sig: signCheckout(uid, plan, trial),
+    ...(trial ? { venus_trial: "1" } : {}),
+  };
   const companyId = String(process.env.WHOP_COMPANY_ID ?? "").trim();
   const body: Record<string, unknown> = {
     variant_id: planId,
     metadata,
     redirect_url: `${origin.replace(/\/$/, "")}/checkout?plan=${plan}&provider=whop`,
+    // Second lock: Whop itself skips the trial for anyone who held this variant.
+    ...(trial ? { trial_eligibility: "once_per_variant" } : {}),
   };
   if (companyId) body.account_id = companyId;
-  const j = await whop("/checkout_configurations", { method: "POST", body });
+  const j = await whop("/checkout_configurations", {
+    method: "POST", body,
+    ...(trial ? { headers: { "Api-Version-Date": WHOP_API_VERSION } } : {}),
+  });
   const id = String(j.id ?? j.data?.id ?? "");
   const url = String(j.purchase_url ?? j.data?.purchase_url ?? "");
   if (!id && !url) throw new Error("Whop did not return a checkout.");
-  await logEvent("whop_checkout_created", { uid, plan, checkoutConfiguration: id });
-  return { provider: "whop", checkoutConfiguration: id, url, whopPlanId: planId, environment: whopEnvironment(), metadata };
+  await logEvent("whop_checkout_created", { uid, plan, checkoutConfiguration: id, trial, eligible });
+  const offer = trialOfferCopy(plan);
+  return {
+    provider: "whop", checkoutConfiguration: id, url, whopPlanId: planId,
+    environment: whopEnvironment(), metadata,
+    trial: {
+      eligible, active: trial,
+      price: TRIAL_PRICE[plan], days: TRIAL_DAYS, hoursCap: TRIAL_HOURS[plan],
+      fullPrice: planById(plan).price, chargeAt: offer.chargeAt,
+    },
+  };
 }
 
 /** Cancel an older Whop membership at period end after an upgrade, so nobody is billed twice. */
@@ -145,7 +338,10 @@ export async function handleWhopWebhook(
     if (seen.exists) return { ok: true, status: 200, note: "duplicate ignored" };
   } catch { /* the action layer is idempotent too; never block a real payment on the seen-check */ }
 
-  const action = classifyWhopEvent(event, { verifySig: verifyCheckout });
+  const action = classifyWhopEvent(event, {
+    verifySig: verifyCheckout,
+    trialPlanIds: await persistedTrialPlanIds(),
+  });
   let note: string = action.kind;
 
   try {
@@ -163,6 +359,25 @@ export async function handleWhopWebhook(
           const owner = await uidByKey(action.membershipId);
           if (owner && owner.uid !== uid) { note = "membership bound to another account"; break; }
         }
+        if (action.trial) {
+          // $1/$5 trial start: capped hours until trial end. Duplicates of the
+          // same membership never re-grant; a second trial is refused + saved.
+          const decision = await activateTrialPlan(uid, plan, {
+            subscriptionId: action.membershipId || undefined,
+            saleId: action.paymentId || undefined,
+            email: action.email || undefined,
+            trialEndsAt: action.trialEndsAt,
+            provider: "whop", manageUrl: action.manageUrl || undefined,
+          });
+          if (decision === "blocked_trial_used" || decision === "blocked_paid_plan") {
+            await saveUnclaimed(action.paymentId || action.membershipId || `whop-${Date.now()}`,
+              { provider: "whop", email: action.email, plan, membershipId: action.membershipId, note: `trial refused: ${decision}`, at: Date.now() });
+          }
+          if ((decision === "grant" || decision === "duplicate") && action.cancelAtPeriodEnd) await markCancelled(uid);
+          await logEvent("whop_trial", { uid, plan, membershipId: action.membershipId, paymentId: action.paymentId, decision });
+          note = decision === "grant" ? "trial active" : decision === "duplicate" ? "trial already active" : `trial refused: ${decision}`;
+          break;
+        }
         await cancelOldWhopMembership(uid, action.membershipId, plan);
         const done = await activatePlan(uid, plan, {
           subscriptionId: action.membershipId || undefined,
@@ -171,6 +386,7 @@ export async function handleWhopWebhook(
           periodMs: action.periodMs, at: action.at,
           provider: "whop", manageUrl: action.manageUrl || undefined,
         });
+        if (done) await recordBillingEmail(action.email || undefined, uid);
         if (done && action.cancelAtPeriodEnd) await markCancelled(uid);
         await logEvent("whop_activated", { uid, plan, membershipId: action.membershipId, paymentId: action.paymentId, done });
         note = done ? "plan active" : "kept current plan";
