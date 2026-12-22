@@ -35,8 +35,7 @@ export default function TrialBanner() {
       <p className="text-[13px] leading-relaxed">
         {trial.cancelled ? (
           <>
-            <strong>{plan.name} trial cancelled.</strong> You keep it until {trial.chargeDate},
-            then you return to Free and pay nothing more.
+            <strong>{plan.name} trial cancelled.</strong> Until {trial.chargeDate}, then Free.
           </>
         ) : (
           <>
@@ -44,8 +43,7 @@ export default function TrialBanner() {
               {trial.reminder ? "Reminder: " : ""}{plan.name} trial — {trial.daysLeft}{" "}
               day{trial.daysLeft === 1 ? "" : "s"} left.
             </strong>{" "}
-            On {trial.chargeDate} your card is charged ${trial.chargeAmount} automatically,
-            then ${trial.chargeAmount}/month. Cancel anytime before {trial.chargeDate} and pay nothing more.
+            Then ${trial.chargeAmount}/mo from {trial.chargeDate} · cancel anytime.
           </>
         )}
       </p>
@@ -55,7 +53,7 @@ export default function TrialBanner() {
           disabled={opening}
           className="mt-2 rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2 disabled:opacity-60"
         >
-          {opening ? "Opening…" : "Manage or cancel trial"}
+          {opening ? "Opening…" : "Manage or cancel"}
         </button>
       )}
     </div>

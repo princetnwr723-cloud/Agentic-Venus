@@ -100,7 +100,7 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   } else if (lower) {
     cta = <div className="w-full rounded-2xl border border-white/10 py-3.5 text-center text-[15px] text-white/40">Lower than your plan</div>;
   } else {
-    cta = <button onClick={() => props.onPaid(p.id)} className="w-full rounded-2xl bg-gradient-to-b from-[#7a68ff] to-[#4630e6] py-3.5 text-[15px] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(91,69,240,0.9)] transition hover:brightness-110">{trial ? `Start ${p.name} trial` : current && current !== "free" ? `Upgrade to ${p.name}` : "Get started"}</button>;
+    cta = <button onClick={() => props.onPaid(p.id)} className="w-full rounded-2xl bg-gradient-to-b from-[#7a68ff] to-[#4630e6] py-3.5 text-[15px] font-semibold text-white shadow-[0_10px_30px_-8px_rgba(91,69,240,0.9)] transition hover:brightness-110">{trial ? `Start for ${trial.headline.split(" for ")[0]}` : current && current !== "free" ? `Upgrade to ${p.name}` : "Get started"}</button>;
   }
 
   return (
@@ -117,12 +117,9 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
         <>
           <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>
             {trial.headline.split(" for ")[0]}
-            <span className={`ml-2 align-middle font-normal ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>for 3 days</span>
+            <span className={`ml-2 align-middle font-normal ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>for 3 days, then ${p.price}/mo</span>
           </p>
-          <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>then ${p.price}/month{props.trialOffer === "new" ? " · new accounts" : ""}</p>
-          <p className={`mt-2 leading-snug ${compact ? "text-[12px]" : "text-[13px]"} text-[#a9a3ff]`}>
-            First full charge of ${p.price} on {trial.chargeDate}. {trial.cancelLine} {trial.hoursLine}
-          </p>
+          <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>Billed monthly</p>
         </>
       ) : (
         <>

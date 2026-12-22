@@ -49,11 +49,11 @@ export function trialOfferCopy(plan: TrialPlan, now = Date.now(), timeZone?: str
   const chargeAt = trialChargeAt(now);
   const chargeDate = formatTrialDate(chargeAt, timeZone);
   return {
-    headline: `$${TRIAL_PRICE[plan]} for ${TRIAL_DAYS} days, then $${TRIAL_FULL_PRICE[plan]}/month`,
+    headline: `$${TRIAL_PRICE[plan]} for ${TRIAL_DAYS} days, then $${TRIAL_FULL_PRICE[plan]}/mo`,
     chargeAt,
     chargeDate,
-    cancelLine: `Cancel anytime before ${chargeDate} and pay nothing more.`,
-    hoursLine: `Includes ${TRIAL_HOURS[plan]} cloud hours during the trial, then ${TRIAL_FULL_HOURS[plan]} hours every month.`,
+    cancelLine: "Billed monthly · cancel anytime",
+    hoursLine: `${TRIAL_HOURS[plan]} cloud hours in trial, then ${TRIAL_FULL_HOURS[plan]}h/mo.`,
   };
 }
 

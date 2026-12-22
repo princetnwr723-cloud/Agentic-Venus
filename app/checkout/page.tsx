@@ -175,13 +175,13 @@ export default function CheckoutPage() {
         <Logo size={26} />
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold leading-tight text-ink">{fullName(plan)}</h1>
-          <p className="text-xs text-muted">{showTrial && offer ? `${offer.hoursLine}` : `${plan.cloudHours} cloud hours every month · cancel anytime`}</p>
+          <p className="text-xs text-muted">{showTrial && offer ? `Today ${offer.headline.split(" for ")[0]}, then $${plan.price}/mo from ${offer.chargeDate} · cancel anytime` : `${plan.cloudHours} cloud hours every month · cancel anytime`}</p>
         </div>
         <p className="ml-auto shrink-0 text-right">
           {showTrial && offer ? (
             <>
               <span className="text-xl font-semibold text-ink">{offer.headline.split(" for ")[0]}</span>
-              <span className="text-xs text-muted"> for 3 days, then ${plan.price}/month</span>
+              <span className="text-xs text-muted"> for 3 days, then ${plan.price}/mo</span>
             </>
           ) : (
             <>
@@ -208,8 +208,7 @@ export default function CheckoutPage() {
             <div className="flex items-center justify-between text-xs text-faint"><span>Taxes</span><span>calculated at checkout</span></div>
             <div className="flex items-center justify-between pt-1.5"><span className="font-medium text-ink">Total today</span><span className="text-base font-semibold text-ink">{offer.headline.split(" for ")[0]}</span></div>
             <p className="text-[11px] leading-relaxed text-faint">
-              Your card is charged ${plan.price} automatically on {offer.chargeDate}, then every month until you cancel.{" "}
-              {offer.cancelLine} The payment form shows the exact amount in your currency.
+              Billed monthly · cancel anytime
             </p>
           </>
         ) : (
@@ -233,7 +232,7 @@ export default function CheckoutPage() {
                 aria-pressed={p.id === planId}
                 className={`rounded-lg border px-2 py-2 text-center text-xs ${p.id === planId ? "border-gold bg-bg font-semibold text-ink" : "border-line text-muted hover:text-ink"}`}
               >
-                {p.name}<span className="block text-[11px] font-normal text-faint">{trialEligible && isTrialPlan(p.id) ? `$${TRIAL_PRICE[p.id]} trial, then $${p.price}/mo` : `$${p.price}/mo`}</span>
+                {p.name}<span className="block text-[11px] font-normal text-faint">{trialEligible && isTrialPlan(p.id) ? `$${TRIAL_PRICE[p.id]} for 3 days, then $${p.price}/mo` : `$${p.price}/mo`}</span>
               </button>
             ))}
           </div>
@@ -255,7 +254,7 @@ export default function CheckoutPage() {
             <h1 className="text-xl font-semibold text-ink">{already || (showTrial ? `Your ${fullName(plan)} trial is active` : `${fullName(plan)} is active`)}</h1>
             <p className="mt-2 text-sm text-muted">
               {showTrial && offer
-                ? `${offer.hoursLine} Your card is charged $${plan.price} on ${offer.chargeDate} unless you cancel before then in Settings → Plans.`
+                ? `Then $${plan.price}/mo from ${offer.chargeDate} · cancel anytime in Settings → Plans.`
                 : `${plan.cloudHours} cloud hours every month, cloud computer included, no E2B key needed. Thank you!`}
             </p>
             <button onClick={() => router.push("/dashboard")} className="mt-6 rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">Open AgenticVenus</button>

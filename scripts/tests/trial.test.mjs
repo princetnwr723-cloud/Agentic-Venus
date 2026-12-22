@@ -36,15 +36,15 @@ test("trial prices, days and hours caps are exactly Prince's offer", () => {
 
 test("pricing copy: exact headline, charge date (today + 3 days) and cancel line", () => {
   const pro = trialOfferCopy("pro", NOW, "UTC");
-  assert.equal(pro.headline, "$1 for 3 days, then $29/month");
+  assert.equal(pro.headline, "$1 for 3 days, then $29/mo");
   assert.equal(pro.chargeAt, NOW + 3 * DAY);
   assert.equal(pro.chargeDate, "25 December 2026");
-  assert.equal(pro.cancelLine, "Cancel anytime before 25 December 2026 and pay nothing more.");
-  assert.match(pro.hoursLine, /3 cloud hours during the trial, then 30 hours/);
-  assert.equal(trialOfferCopy("plus", NOW, "UTC").headline, "$1 for 3 days, then $59/month");
+  assert.equal(pro.cancelLine, "Billed monthly · cancel anytime");
+  assert.match(pro.hoursLine, /3 cloud hours in trial, then 30h\/mo/);
+  assert.equal(trialOfferCopy("plus", NOW, "UTC").headline, "$1 for 3 days, then $59/mo");
   const max = trialOfferCopy("max", NOW, "UTC");
-  assert.equal(max.headline, "$5 for 3 days, then $100/month");
-  assert.match(max.hoursLine, /5 cloud hours during the trial, then 100 hours/);
+  assert.equal(max.headline, "$5 for 3 days, then $100/mo");
+  assert.match(max.hoursLine, /5 cloud hours in trial, then 100h\/mo/);
   assert.equal(trialChargeAt(NOW), NOW + 3 * DAY);
 });
 
@@ -344,17 +344,20 @@ test("server wiring: auto-create triggers, once_per_variant, persisted ids, no o
 test("UI wiring: trial copy on cards/checkout, banner + Settings state, English only", () => {
   const cards = readFileSync(new URL("../../components/plans/PlanCards.tsx", import.meta.url), "utf8");
   assert.match(cards, /trialOfferCopy/);
-  assert.match(cards, /First full charge of/);
+  assert.match(cards, /for 3 days, then \$\{p\.price\}\/mo/);
+  assert.match(cards, /Billed monthly/);
+  assert.match(cards, /Start for/);
+  assert.doesNotMatch(cards, /First full charge|cancelLine|hoursLine/);
   const checkout = readFileSync(new URL("../../app/checkout/page.tsx", import.meta.url), "utf8");
-  assert.match(checkout, /Cancel anytime before|offer\.cancelLine/);
-  assert.match(checkout, /charged \$\{plan\.price\} automatically on/);
+  assert.match(checkout, /cancel anytime/);
+  assert.match(checkout, /mo from/);
   assert.match(checkout, /Total today/);
   const panel = readFileSync(new URL("../../components/dashboard/PlansPanel.tsx", import.meta.url), "utf8");
   assert.match(panel, /trial\.chargeDate/);
-  assert.match(panel, /Manage subscription below and pay nothing more/);
+  assert.match(panel, /cancel anytime below/);
   const banner = readFileSync(new URL("../../components/dashboard/TrialBanner.tsx", import.meta.url), "utf8");
   assert.match(banner, /days left|day\{trial\.daysLeft/);
-  assert.match(banner, /Manage or cancel trial/);
+  assert.match(banner, /Manage or cancel/);
   const layout = readFileSync(new URL("../../app/dashboard/layout.tsx", import.meta.url), "utf8");
   assert.match(layout, /TrialBanner/);
 });

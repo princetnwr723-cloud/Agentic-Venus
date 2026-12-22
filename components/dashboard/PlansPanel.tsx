@@ -104,8 +104,8 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           {isPaidNow && s.trial?.active && (
             <p className={`mb-3 rounded-lg border px-3 py-2 text-xs leading-relaxed ${s.trial.reminder ? "border-gold/60 bg-gold/10 text-ink" : "border-line bg-panel text-muted"}`}>
               {s.trial.cancelled
-                ? <>Your {current.name} trial is cancelled. You keep it until {s.trial.chargeDate}, then you return to Free and pay nothing more.</>
-                : <>{s.trial.reminder ? "Reminder: " : ""}Your {current.name} trial includes {s.trial.hoursCap} cloud hours. On {s.trial.chargeDate} your card is charged ${s.trial.chargeAmount} automatically, then ${s.trial.chargeAmount}/month. Cancel anytime before {s.trial.chargeDate} in Manage subscription below and pay nothing more.</>}
+                ? <>{current.name} trial cancelled · until {s.trial.chargeDate}, then Free.</>
+                : <>{s.trial.reminder ? "Reminder: " : ""}{current.name} trial · {s.trial.hoursCap} cloud hours · then ${s.trial.chargeAmount}/mo from {s.trial.chargeDate} · cancel anytime below.</>}
             </p>
           )}
           {isPaidNow && s.pastDue && (
@@ -116,7 +116,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           {isPaidNow && limitSec ? (
             <>
               <Meter label={s.trial?.active ? "Cloud computing in your trial" : "Cloud computing this month"} pct={s.pc.pct} text={`${hrs(s.pc.usedSeconds ?? 0)} of ${hrs(limitSec)}`} />
-              <p className="mt-3 text-[11px] text-faint">{s.trial?.active ? "Trial hours do not carry over. Your full monthly hours start when the trial converts." : `The cloud computer is included, no E2B key needed. Your hours refresh in ${left(s.windowEndsAt - Date.now())}.`}</p>
+              <p className="mt-3 text-[11px] text-faint">{s.trial?.active ? "Full monthly hours start after the trial." : `The cloud computer is included, no E2B key needed. Your hours refresh in ${left(s.windowEndsAt - Date.now())}.`}</p>
             </>
           ) : isPaidNow ? (
             <p className="text-[11px] text-faint">Cloud computer included, no E2B key needed.</p>
