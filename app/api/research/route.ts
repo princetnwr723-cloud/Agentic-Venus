@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { appBaseUrl } from "@/lib/voice-server";
 import { actOnSuggestion, launchResearch, loadBrief, loadResearch, saveResearch } from "@/lib/research-server";
 
@@ -23,6 +23,6 @@ export async function POST(req: Request) {
     }
     throw new RequestError("Unknown action.", 400);
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Research request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, error: publicError(err, "Research request failed.") }, { status: requestStatus(err) });
   }
 }

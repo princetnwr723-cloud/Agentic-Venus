@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { verifyUser } from "@/lib/server-auth";
 import { listDevices, registerDevice, removeDevice, removeDeviceById } from "@/lib/push-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
 
 const fail = (e: unknown) => {
-  const m = e instanceof Error ? e.message : "Request failed.";
+  const m = publicError(e, "Request failed.");
   return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
 };
 const okToken = (t: unknown): t is string => typeof t === "string" && t.length >= 40 && t.length <= 4096;

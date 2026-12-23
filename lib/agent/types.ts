@@ -78,6 +78,8 @@ export type RunState = {
   checkpoint?: { round: number; done: string[]; failed: string[]; at: number };
   /** how often the final answer was sent back for evidence (capped, then an honest note is appended) */
   evidenceNudges?: number;
+  /** card blocks (map/shop/Open & pay) collected as tools made them, so compaction can never clip a card away */
+  cards?: string[];
   /** hashes of ask_user / request_approval cards already shown: the owner is never asked the same thing twice */
   asked?: string[];
 };

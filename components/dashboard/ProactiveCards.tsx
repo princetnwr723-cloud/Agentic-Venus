@@ -6,11 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Loader2, ShieldCheck, X } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth-context";
+import { useMounted } from "@/lib/use-mounted";
 
 type Card = { id: string; title: string; why: string; urgency: string; status: string; score?: number };
 
 export default function ProactiveCards() {
   const { user } = useAuth();
+  const mounted = useMounted();
   const [cards, setCards] = useState<Card[]>([]);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const decided = useRef<Set<string>>(new Set());
@@ -78,7 +80,7 @@ export default function ProactiveCards() {
 
   if (!user || keyboardOpen || (!cards.length && !note)) return null;
   // Phone shows ONE card at a time (the rest wait their turn); PC shows up to three.
-  const visible = typeof window !== "undefined" && window.innerWidth < 768 ? cards.slice(0, 1) : cards;
+  const visible = mounted && window.innerWidth < 768 ? cards.slice(0, 1) : cards; // mounted guard: window width never shapes the first render
   const queued = cards.length - visible.length;
   return (
     <div className="pointer-events-none fixed inset-x-3 z-40 flex flex-col gap-2.5 md:inset-x-auto md:bottom-6 md:left-6 md:w-[360px]" style={{ bottom: "calc(var(--sab, 0px) + 92px)" }} aria-live="polite">

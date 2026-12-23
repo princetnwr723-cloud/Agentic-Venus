@@ -10,6 +10,8 @@ import { avatarFor, setAvatarOverride, useAvatarStore } from "@/lib/avatar-activ
 import { browserCreate, browserOverview } from "@/lib/mail-browser";
 import type { AvatarColor } from "@/lib/bots";
 import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
+import { friendlyErrorText } from "@/lib/friendly-error";
+import CoworkerEmailCard from "@/components/dashboard/CoworkerEmailCard";
 
 type MailItem = { id: string; from: string; domain: string; subject: string; at: string; intro: string; body: string; codes: string[]; links: string[] };
 type Service = { domain: string; mails: number; lastAt: string; lastSubject: string; codes: string[]; used: boolean };
@@ -55,7 +57,7 @@ export default function IdentityPanel({
   const load = useCallback(async () => {
     setBusy(true); setErr("");
     let d: Overview | null = null;
-    try { d = await call("overview"); } catch (e) { setErr(e instanceof Error ? e.message : "Could not load."); }
+    try { d = await call("overview"); } catch (e) { setErr(friendlyErrorText(e, "Could not load.")); }
     // If the server cannot reach the mailbox service, read the inbox from this browser (works for inboxes created here).
     if (d && d.mailError) {
       const raw = localStorage.getItem("av:mail:" + chatId);
@@ -83,7 +85,7 @@ export default function IdentityPanel({
       setSavedAv(true);
       setTimeout(() => setSavedAv(false), 1500);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not save the avatar.");
+      setErr(friendlyErrorText(e, "Could not save the avatar."));
     }
     setSavingAv(false);
   }
@@ -105,7 +107,7 @@ export default function IdentityPanel({
         await load();
         return;
       } catch (e2) {
-        setErr(`Server: ${e1 instanceof Error ? e1.message : "failed"}\nThis browser: ${e2 instanceof Error ? e2.message : "failed"}`);
+        setErr(friendlyErrorText(e1, "That could not be set up just now. Please try again in a moment.")); console.error("[identity] enable failed", e1, e2);
       }
     }
     setBusy(false);
@@ -179,7 +181,7 @@ export default function IdentityPanel({
 
         <div className="ip-body">
           {err && <p className={err1}>{err}</p>}
-          {data?.mailError && <p className={err1}>The mailbox service could not be reached from the server: {data.mailError}</p>}
+          {data?.mailError && <p className={err1}>{friendlyErrorText(data.mailError, "The mailbox service could not be reached just now. Please try again in a moment.")}</p>}
 
           {editing && (
             <div>
@@ -361,6 +363,8 @@ export default function IdentityPanel({
                 <div className="ip-line"><span className="text-muted">Email</span><span className="ml-auto max-w-[62%] truncate text-right text-ink">{data?.address ?? (data ? "Not created" : "…")}</span></div>
                 <div className="ip-line"><span className="text-muted">Memory</span><span className="ml-auto text-right text-ink">{memories} notes, {skills} skills</span></div>
               </div>
+
+              <div className="mt-6"><CoworkerEmailCard chatId={chatId} compact /></div>
 
               {onArchive && (
                 <button type="button" onClick={() => { onClose(); onArchive(); }} className="ip-btn press mt-6 flex w-full items-center justify-center gap-2 text-muted">

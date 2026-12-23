@@ -5,6 +5,7 @@ import { isDeviceId, isOnline, makeLocalKey } from "@/lib/local-relay-core";
 import { listLocalDevices, readPref, setPref } from "@/lib/computer-pref";
 import { normPref } from "@/lib/computer-pref-core";
 import { assertPcDevice, endPcAgent, meterPcAgent } from "@/lib/billing-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,7 +78,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Request failed.";
+    const m = publicError(e, "Request failed.");
     const st = (e as { status?: number })?.status;
     return NextResponse.json({ error: m }, { status: st === 402 ? 402 : /session|sign in|token|auth/i.test(m) ? 401 : /belong|Bad /.test(m) ? 403 : 500 });
   }

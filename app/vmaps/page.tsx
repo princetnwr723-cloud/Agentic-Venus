@@ -11,6 +11,7 @@ import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import { parseGeocodeLines, splitToolText, type Block } from "@/lib/vmaps/ui";
 import { signInPath } from "@/lib/app-home";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Tab = "ask" | "places" | "nearby" | "route" | "leads";
 type Result = { n: number; summary: string; details: string; block: Block | null };
@@ -102,7 +103,7 @@ export default function VmapsPage() {
       setResult({ n: (result?.n ?? 0) + 1, summary: parts.summary, details: parts.details, block });
     } catch (err) {
       setResult(null);
-      setError(err instanceof Error ? err.message : "Search failed.");
+      setError(friendlyErrorText(err, "Search failed."));
     }
     setBusy(false);
   };

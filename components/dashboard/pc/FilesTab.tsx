@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Download, File as FileIcon, Folder, FolderPlus, Loader2, Pencil, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { ago, downloadInChunks, kb, pcPost, saveBlob, uploadFileInChunks } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Item = { dir: boolean; name: string; size: number; at: number };
 type Found = Item & { path: string };
@@ -43,7 +44,7 @@ export default function FilesTab({ apiKey, sandboxId, onBusyChange }: { apiKey: 
       const d = await call("list", { path: p });
       if (seq !== loadSeq.current) return;
       setItems(d.items ?? []); setPath(p); setPreview(null); setRenaming(null);
-    } catch (e) { if (seq === loadSeq.current) setMsg(e instanceof Error ? e.message : "Could not open the folder."); }
+    } catch (e) { if (seq === loadSeq.current) setMsg(friendlyErrorText(e, "Could not open the folder.")); }
     finally { if (seq === loadSeq.current) setLoading(false); }
   }, [call]);
 
@@ -58,13 +59,13 @@ export default function FilesTab({ apiKey, sandboxId, onBusyChange }: { apiKey: 
     const t = setTimeout(() => {
       void call("search", { query: q })
         .then((d) => { if (seq === searchSeq.current) setResults(d.items ?? []); })
-        .catch((e) => { if (seq === searchSeq.current) setMsg(e instanceof Error ? e.message : "Search failed."); })
+        .catch((e) => { if (seq === searchSeq.current) setMsg(friendlyErrorText(e, "Search failed.")); })
         .finally(() => { if (seq === searchSeq.current) setSearching(false); });
     }, 400);
     return () => clearTimeout(t);
   }, [query, call]);
 
-  const guard = async (fn: () => Promise<void>) => { setMsg(""); try { await fn(); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); } finally { setTransfer(null); } };
+  const guard = async (fn: () => Promise<void>) => { setMsg(""); try { await fn(); } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); } finally { setTransfer(null); } };
 
   const openPath = (p: string, name: string, size: number) =>
     guard(async () => {
@@ -104,7 +105,7 @@ export default function FilesTab({ apiKey, sandboxId, onBusyChange }: { apiKey: 
     try {
       await call("rename", { path: join(path, renaming.name), name: value });
     } catch (e) {
-      const m = e instanceof Error ? e.message : "";
+      const m = friendlyErrorText(e, "");
       if (!/already exists/.test(m) || !window.confirm(`“${value}” already exists here. Replace it?`)) throw e;
       await call("rename", { path: join(path, renaming.name), name: value, overwrite: true });
     }

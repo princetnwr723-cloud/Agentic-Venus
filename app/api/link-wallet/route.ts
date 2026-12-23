@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authFromRequest } from "@/lib/job-token";
-import { enforceUserLimit, requestStatus } from "@/lib/request";
+import { enforceUserLimit, requestStatus, publicError } from "@/lib/request";
 import { appBase, disconnectLink, LinkError, linkStatus, setCountry, startAuth } from "@/lib/link-wallet";
 import { providersFor } from "@/lib/pay-providers";
 
@@ -37,6 +37,6 @@ export async function POST(req: Request) {
         return fail("Unknown action.", 400);
     }
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Link wallet request failed.", err instanceof LinkError ? err.status : requestStatus(err));
+    return fail(publicError(err, "Link wallet request failed."), err instanceof LinkError ? err.status : requestStatus(err));
   }
 }

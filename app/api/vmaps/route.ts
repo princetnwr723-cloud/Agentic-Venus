@@ -1,6 +1,6 @@
 // The /vmaps screen calls this. It runs the same vmaps.* tools the agent uses, for a signed-in user only.
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { VMAPS_TOOLS } from "@/lib/tools/vmaps";
 import { cleanArgs } from "@/lib/vmaps/ui";
 
@@ -32,9 +32,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ text });
     } catch (e) {
       // a normal "could not find that place" style answer, not a server crash
-      return NextResponse.json({ error: e instanceof Error ? e.message : "Map search failed." }, { status: 422 });
+      return NextResponse.json({ error: publicError(e, "Map search failed.") }, { status: 422 });
     }
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Map request failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Map request failed.") }, { status: requestStatus(e) });
   }
 }

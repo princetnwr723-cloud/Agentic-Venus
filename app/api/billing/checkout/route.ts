@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import { gumroadCheckoutUrl, gumroadReady } from "@/lib/gumroad-server";
 import { createWhopCheckout, whopReady, whopSetupError } from "@/lib/whop-server";
@@ -35,6 +35,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: whopSetupError(plan as PlanId) }, { status: 503 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Checkout failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Checkout failed.") }, { status: requestStatus(e) });
   }
 }

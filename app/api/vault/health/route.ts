@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { placeholderName, vaultCheck } from "@/lib/vault";
 import { loadKeys } from "@/lib/vault-crypto";
 
@@ -42,6 +42,6 @@ export async function POST(req: Request) {
     try { keyMode = loadKeys().derivedOnly ? "derived (no VAULT_KEY set)" : "dedicated VAULT_KEY"; } catch { /* no key at all */ }
     return NextResponse.json({ ok: bad.length === 0, total, bad, keyMode });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Health check failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Health check failed.") }, { status: requestStatus(e) });
   }
 }

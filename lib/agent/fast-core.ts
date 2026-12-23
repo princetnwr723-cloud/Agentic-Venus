@@ -39,7 +39,7 @@ const CORE = /^(web\.search|web\.read|weather\.|wiki\.|currency\.|verify\.|tools
 
 // Task words (English + Hinglish) -> tool-name fragments that job needs.
 const GROUPS: Array<[RegExp, RegExp]> = [
-  [/\b(email|mail|inbox|gmail|message bhej|reply|forward)\b/i, /^(mail|gmail|identity|composio_gmail|composio_outlook)/],
+  [/\b(email|mail|inbox|gmail|message bhej|reply|forward)\b/i, /^(mail|gmail|identity|email|composio_gmail|composio_outlook)/],
   [/\b(calendar|meeting|schedule|event|reminder|yaad dila|appointment)\b/i, /^(calendar|meeting|routine|composio_googlecalendar|composio_calendly)/],
   [/\b(file|folder|document|pdf|sheet|excel|csv|download|upload)\b/i, /^(file|attachments|office|composio_googledrive|composio_googlesheets|composio_notion)/],
   [/\b(github|repo|code|pull request|\bpr\b|issue|commit|push)\b/i, /^(github|repo|composio_github)/],

@@ -8,24 +8,25 @@ import { useRouter } from "next/navigation";
 import {
   Activity, Archive, Bell, ChevronLeft, ChevronRight, CreditCard, Hand, HelpCircle, Keyboard,
   KeyRound, Layers, LayoutGrid, LogOut, MessageCircle, Paintbrush, Plug, Search,
-  SlidersHorizontal, Smartphone, Trash2, User, Video, Wallet, X,
+  Mail, SlidersHorizontal, Smartphone, Trash2, User, Video, Wallet, X,
 } from "lucide-react";
 import AboutModal from "@/components/dashboard/AboutModal";
 import VenusDiveLogo from "@/components/VenusDiveLogo";
 import KeysSection from "@/components/settings/KeysSection";
+import CoworkerEmailCard from "@/components/dashboard/CoworkerEmailCard";
 import { AccountSection, AppearanceSection, DownloadsSection, GeneralSection, PlansSection, ToolsSection, UsageSection } from "@/components/settings/sections";
 import { ArchivedSection, NotificationsSection, ShortcutsSection, WalletSection, WorkspacesSection } from "@/components/settings/sections2";
 import { useAccess } from "@/lib/billing-client";
 import { machineCostForSize, machineCostPerHourUsd, machineLabel, planById } from "@/lib/plans";
 import type { Chat } from "@/lib/chats";
 
-export type SettingsSection = "general" | "notifications" | "account" | "appearance" | "usage" | "plans" | "wallet" | "keys" | "workspaces" | "tools" | "shortcuts" | "downloads" | "archived";
+export type SettingsSection = "general" | "notifications" | "account" | "appearance" | "usage" | "plans" | "wallet" | "keys" | "workspaces" | "tools" | "shortcuts" | "downloads" | "archived" | "email";
 
 const TITLES: Record<SettingsSection, string> = {
   general: "General", notifications: "Notifications", account: "Account", appearance: "Appearance",
   usage: "Usage", plans: "Plans", wallet: "Wallet", keys: "Secure credentials store",
   workspaces: "Workspaces", tools: "Skills & apps", shortcuts: "Keyboard shortcuts",
-  downloads: "Devices", archived: "Archived",
+  downloads: "Devices", archived: "Archived", email: "Coworker email",
 };
 
 type RowDef = {
@@ -48,6 +49,7 @@ const GROUPS: RowDef[][] = [
     { label: "Secure credentials store", icon: icon(KeyRound), words: "api keys vault passwords logins claude chatgpt e2b computer providers", section: "keys" },
     { label: "Permissions", icon: icon(Hand), words: "approval rules safety autopilot proposals ask yes no", href: "/control#rules" },
     { label: "Messaging channels", icon: icon(MessageCircle), words: "whatsapp telegram slack discord channels message", href: "/control#channels" },
+    { label: "Coworker email", icon: icon(Mail), words: "email address inbox resend forward coworker mail", section: "email" },
   ],
   [
     { label: "Notifications", icon: icon(Bell), words: "alerts sound push phone browser reply buddy", section: "notifications" },
@@ -289,6 +291,7 @@ export default function SettingsModal({
               {view === "archived" && <ArchivedSection chats={chats} onRestore={(id) => onRestoreChat?.(id)} onDelete={(id) => onDeleteChat?.(id)} />}
               {view === "tools" && <ToolsSection onClose={onClose} />}
               {view === "downloads" && <DownloadsSection onClose={onClose} />}
+              {view === "email" && <CoworkerEmailCard />}
             </div>
           )}
         </div>

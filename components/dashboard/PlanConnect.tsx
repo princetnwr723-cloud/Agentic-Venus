@@ -8,6 +8,7 @@ import BrandLogo from "@/components/rich/BrandLogo";
 import { brandByName } from "@/lib/brand-logos";
 import { GO_PLAN_NOTE, connectNext, type ConnectStep } from "@/lib/plan-engine-core";
 import { useKeys } from "@/lib/keys-context";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const btn = "flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#7a68ff] to-[#4f46e5] text-[14.5px] font-semibold text-white shadow-[0_12px_28px_-10px_rgba(109,92,255,0.85)] disabled:opacity-50";
 const input = "h-12 w-full rounded-2xl border border-line bg-bg px-4 text-[14px] text-ink placeholder:text-faint focus:border-[#6d5cff] focus:outline-none";
@@ -60,7 +61,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       setToken("");
       setProviderRef("claudeplan", "vault:provider.claudeplan");
       setConnected(true); setStep("connected"); onConnected?.();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not connect."); setStep("error"); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not connect.")); setStep("error"); }
     finally { busyRef.current = false; }
   }
 
@@ -72,7 +73,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       const d = await api({ action: "codex-start" });
       setCodeInfo(d); setStep("awaiting-code");
       if (d.url) window.open(d.url, "_blank", "noopener,noreferrer");
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not start sign-in."); setStep("error"); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not start sign-in.")); setStep("error"); }
     finally { busyRef.current = false; }
   }
   async function finishCodex() {
@@ -84,7 +85,7 @@ export default function PlanConnect({ engine, onConnected }: { engine: "claude-p
       if (d.connected) { setProviderRef("chatgptplan", "plan:codex"); setConnected(true); setStep("connected"); onConnected?.(); }
       else if (d.waiting) { setStep("awaiting-code"); setErr("Still waiting for approval. Approve in the browser, then tap I approved."); }
       else { setStep("error"); setErr(d.detail || "Sign-in did not finish. Start again — codes work only once."); }
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not verify."); setStep("error"); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not verify.")); setStep("error"); }
     finally { busyRef.current = false; }
   }
 

@@ -18,6 +18,7 @@ import {
   inChatDiveTransition, type InChatDivePhase,
 } from "@/lib/in-chat-dive-core";
 import { cropForChange, frameChange, measuredFps, shouldSendFrame, type GraySample } from "@/lib/dive-live-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type DiveReply = {
   status: string; annotation?: string;
@@ -252,7 +253,7 @@ export default function InChatDive({ agentName, chatId, context, draft, members,
         if (!r.ok) throw new Error(reply.error || `Venus Dive step failed (${r.status}).`);
       } catch (e) {
         if (stopRef.current) return;
-        await endSession("error", e instanceof Error ? e.message : "Venus Dive could not reach the server.");
+        await endSession("error", friendlyErrorText(e, "Venus Dive could not reach the server."));
         return;
       }
       if (stopRef.current) return;

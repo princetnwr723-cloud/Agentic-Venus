@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Play, Search } from "lucide-react";
 import { btnCls, inputCls, post, primaryCls, useChats } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Settings = { enabled: boolean; chatId: string; tz: string; hour: number; sources: { gmail: boolean; calendar: boolean; leads: boolean; web: boolean }; topics: string[] };
 type Suggestion = { title: string; why: string; doText: string; source: string };
@@ -20,11 +21,11 @@ export default function ResearchTab({ uid }: { uid: string }) {
       const d = await post<{ settings: Settings; brief: Brief }>("/api/research", uid, { action: "get" });
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       setS({ ...d.settings, tz: d.settings.tz === "UTC" ? tz : d.settings.tz }); setBrief(d.brief); setTopics(d.settings.topics.join("\n"));
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not load."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not load.")); }
   }, [uid]);
   useEffect(() => { load(); }, [load]);
 
-  const run = async (fn: () => Promise<string>) => { setBusy(true); setMsg(""); try { setMsg(await fn()); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); } setBusy(false); };
+  const run = async (fn: () => Promise<string>) => { setBusy(true); setMsg(""); try { setMsg(await fn()); } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); } setBusy(false); };
   if (!s) return <p className="text-xs text-faint">{msg || "Loading…"}</p>;
   const save = () => run(async () => { const d = await post<{ settings: Settings }>("/api/research", uid, { action: "save", settings: { ...s, topics: topics.split("\n") } }); setS(d.settings); return "Saved."; });
   const tick = (k: keyof Settings["sources"]) => (

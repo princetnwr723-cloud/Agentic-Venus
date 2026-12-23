@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { audit } from "@/lib/audit";
 import { buildCatalog, callTool } from "@/lib/tools/registry";
 import { makeCtx, resolveConnectorsSafe } from "@/lib/tools/connectors";
@@ -165,12 +165,12 @@ export async function POST(req: Request) {
       out = await fixToolCall(uid, chatId, req, body, { name: str(t.name, 120), args: obj(t.args), text: str(t.text, 4000) });
     } else if (kind === "run" || kind === "chat") {
       out = await fixRun(uid, chatId, str(obj(body.run).runId, 40), req, body);
-      if (out.status !== "resend" && out.status !== "fixed") await ledger().bump(uid, "run_" + str(out.diagnosis, 20).replace(/[^A-Za-z0-9]/g, "_"), { kind: "run", where: "run", category: "run", text: out.message, outcome: "failed" }).catch(() => undefined);
+      if (out.status !== "resend" && out.status !== "fixed") await ledger().bump(uid, "run_" + str(out.diagnosis, 20).replace(/[^A-Za-z0-9]/g, "_"), { kind: "run", where: "run", category: "run", text: publicError(out), outcome: "failed" }).catch(() => undefined);
     } else if (kind === "http" || kind === "render") {
       out = fixOutside(kind, body);
     } else throw new RequestError("Unknown failure kind.", 400);
     return NextResponse.json({ ok: out.status !== "gave_up", ...out });
   } catch (err) {
-    return NextResponse.json({ ok: false, status: "gave_up", message: err instanceof Error ? err.message : "The repair request failed.", steps: [] }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, status: "gave_up", message: publicError(err, "The repair request failed."), steps: [] }, { status: requestStatus(err) });
   }
 }

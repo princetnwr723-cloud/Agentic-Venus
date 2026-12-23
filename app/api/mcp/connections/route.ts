@@ -3,6 +3,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 import { verifyUser } from "@/lib/server-auth";
 import { baseUrlOf, resourceUrl } from "@/lib/mcp/oauth-core.ts";
 import { listConnections, revokeClient, setClientWrite } from "@/lib/mcp/store.ts";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -10,7 +11,7 @@ export const maxDuration = 15;
 const CLIENT_ID = /^mcpc_[A-Za-z0-9_-]{43}$/;
 
 const fail = (e: unknown) => {
-  const m = e instanceof Error ? e.message : "Something went wrong.";
+  const m = publicError(e, "Something went wrong.");
   return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
 };
 

@@ -65,8 +65,16 @@ export function repairToolPairs(msgs: AgentMsg[]): AgentMsg[] {
   return normalizeRoles(out);
 }
 
-const clipMid = (s: string, keep: number, label: string) =>
-  s.length <= keep * 2 ? s : `${s.slice(0, Math.floor(keep * 0.6))}\n[… ${s.length - keep} characters cut: ${label} …]\n${s.slice(-Math.floor(keep * 0.4))}`;
+const clipMid = (s: string, keep: number, label: string) => {
+  if (s.length <= keep * 2) return s;
+  // card blocks (Open & pay / map / shop) are never cut in half: a clipped
+  // fence is invalid JSON and the card would silently disappear from the chat
+  const fences = [...s.matchAll(/```(?:vmap|vleads|vshop|vhandoff)\n[\s\S]*?\n```/g)].map((m) => m[0]);
+  const head = s.slice(0, Math.floor(keep * 0.6));
+  const tail = s.slice(-Math.floor(keep * 0.4));
+  const kept = fences.filter((f) => !head.includes(f) && !tail.includes(f));
+  return `${head}\n[… ${s.length - keep} characters cut: ${label} …]${kept.length ? "\n" + kept.join("\n") : ""}\n${tail}`;
+};
 
 /** Old, big tool outputs become stubs. Messages from `protectFrom` on are untouched. */
 export function pruneToolResults(msgs: AgentMsg[], protectFrom: number, o: CompactOpts): AgentMsg[] {

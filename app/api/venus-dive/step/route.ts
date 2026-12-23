@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callProviderMetered, type ChatMsg } from "@/lib/ai-providers-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { addTokens, assertTokens, estTokens, meterDiveStep } from "@/lib/billing-server";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { loadAgent } from "@/lib/voice-calls";
@@ -122,7 +122,7 @@ export async function POST(req: Request) {
       raw = metered.text;
       usage = metered.usage;
     } catch (err) {
-      const message = err instanceof Error ? err.message : "The model request failed.";
+      const message = publicError(err, "The model request failed.");
       return NextResponse.json(
         { error: `Venus Dive could not get an answer from ${model}: ${message} If something goes wrong while working, it is usually the model, try the other one.`, code: "MODEL_ERROR" },
         { status: 502 },
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ...gated, model, provider, platform, provisional, dive });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Something went wrong." },
+      { error: publicError(err, "Something went wrong.") },
       { status: requestStatus(err) },
     );
   }

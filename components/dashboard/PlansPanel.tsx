@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import PlanCards from "@/components/plans/PlanCards";
 import { fullName, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Feat = { used: number; limit: number | null; resetsAt: number | null };
 type Summary = {
@@ -80,7 +81,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
       if (!r.ok || !d.url) throw new Error(d?.error || "Could not open the billing portal.");
       window.open(d.url, "_blank", "noopener");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not open the billing portal.");
+      setErr(friendlyErrorText(e, "Could not open the billing portal."));
     }
     setPortal(false);
   }
@@ -95,9 +96,9 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
 
       {s && (
         <div className="mb-5 rounded-xl border border-line bg-bg p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
-            <span className="text-[11px] text-faint">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 break-words text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
+            <span className="min-w-0 break-words text-right text-[11px] leading-relaxed text-faint">
               {!isPaidNow ? "Free plan" : s.trial?.active ? (s.trial.cancelled ? `Trial cancelled · ends ${s.trial.chargeDate}, no charge` : `Trial · ${s.trial.daysLeft} day${s.trial.daysLeft === 1 ? "" : "s"} left`) : s.pastDue ? `Payment failed · active until ${s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
             </span>
           </div>

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { audit } from "@/lib/audit";
 import { identityLog } from "@/lib/identity-log";
 import { buildCatalog, callTool } from "@/lib/tools/registry";
@@ -78,6 +78,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (err) {
-    return NextResponse.json({ ok: false, text: err instanceof Error ? err.message : "Tool request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, text: publicError(err, "Tool request failed.") }, { status: requestStatus(err) });
   }
 }

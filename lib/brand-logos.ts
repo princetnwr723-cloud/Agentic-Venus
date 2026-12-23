@@ -107,6 +107,9 @@ const BUILT: Built[] = [
   [/^(notify|bot|channel|messages?)[._]/i, "Messages", "message", "#6366F1"],
   [/^(repo|code|dev|reverse)[._]/i, "Code", "code", "#64748B"],
   [/^(search|leads)[._]/i, "Search", "search", "#8B5CF6"],
+  [/^handoff[._]/i, "Booking links", "globe", "#D4A017"],
+  [/^shop[._]/i, "Shopping", "globe", "#F97316"],
+  [/^email[._]/i, "Coworker email", "mail", "#EA4335"],
 ];
 
 const bySlug = new Map<string, Brand>();
@@ -181,16 +184,20 @@ export function stepPhrase(name: string, ok: boolean, resultText: string, count 
   const items = (text.match(/^\s*(?:\d{1,3}[.)]|[-*•])\s+\S/gm) ?? []).length;
   const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
   const k = count > 1 ? count : 0;
+  // Plain, professional words only: no internal counts, no "calls done".
+  if (/^handoff[._]/.test(n)) return "Prepared booking links";
+  if (/^shop[._]/.test(n)) return "Found options to buy";
+  if (/^video[._]/.test(n)) return "Made your video";
   if (/search|find|query|lookup|list/.test(n)) {
-    if (/mail|gmail/.test(n)) return items > 1 ? `${items} emails found` : "emails checked";
-    if (/image/.test(n)) return items > 1 ? `${items} photos found` : "photos found";
-    if (/vmaps/.test(n)) return "places found";
-    return items > 1 ? `${items} results found` : k ? `${k} searches run` : "search done";
+    if (/mail|gmail|email/.test(n)) return "Checked email";
+    if (/image/.test(n)) return "Found photos";
+    if (/vmaps/.test(n)) return "Found places";
+    return "Searched the web";
   }
-  if (/^file[._]|pdf|docx|xlsx|pptx|csv|zip/.test(n)) return "file ready";
-  if (/read|fetch|open|crawl|scrape|browser|extract/.test(n)) return k ? `${plural(k, "page", "pages")} read` : "page read";
-  if (/send|post|reply|draft/.test(n)) return "sent";
-  if (/create|put|write|update|save/.test(n)) return "saved";
-  if (/connect/.test(n)) return "connected";
-  return k ? `${plural(k, "call", "calls")} done` : "done";
+  if (/^file[._]|pdf|docx|xlsx|pptx|csv|zip/.test(n)) return "File ready";
+  if (/read|fetch|open|crawl|scrape|browser|extract/.test(n)) return "Read the page";
+  if (/send|post|reply|draft/.test(n)) return "Sent";
+  if (/create|put|write|update|save/.test(n)) return "Saved";
+  if (/connect/.test(n)) return "Connected";
+  return "Done";
 }

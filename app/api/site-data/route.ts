@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readBoundedJson } from "@/lib/site-body";
 import { siteData } from "@/lib/sites-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,6 @@ export async function POST(req: Request) {
     const args = Array.isArray(b.args) ? b.args.map((x: unknown) => String(x ?? "")) : [];
     return NextResponse.json({ value: await siteData(String(b.slug || ""), String(b.op || ""), args) });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: (e as { status?: number })?.status ?? 400 });
+    return NextResponse.json({ error: publicError(e, "failed") }, { status: (e as { status?: number })?.status ?? 400 });
   }
 }

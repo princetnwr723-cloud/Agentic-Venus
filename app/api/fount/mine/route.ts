@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { DEFAULT_MINE, gaps, gateReasons, judge, mine, summarize, type MineOpts } from "@/lib/fount/core";
 import { LABELS } from "@/lib/fount/seed";
 import * as S from "@/lib/fount/store";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -62,6 +63,6 @@ export async function POST(req: Request) {
     await S.saveDigest(new Date().toISOString().slice(0, 10), digest);
     return NextResponse.json(digest);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "FOUNT mining failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(e, "FOUNT mining failed.") }, { status: 500 });
   }
 }

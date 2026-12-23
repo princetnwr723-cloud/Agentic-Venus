@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { briefAgent, grant, listAgents, validId } from "@/lib/collab";
 
 export const runtime = "nodejs";
@@ -40,6 +40,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Collaboration request failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Collaboration request failed.") }, { status: requestStatus(e) });
   }
 }

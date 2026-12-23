@@ -12,6 +12,7 @@ import { cronDenied } from "@/lib/cron-auth";
 import { processPcJob } from "@/lib/pc-tick";
 import { kickWatcher } from "@/lib/pc-start-server";
 import { pickE2bKeyFor } from "@/lib/e2b-key-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -56,7 +57,7 @@ export async function POST(req: Request) {
       for (const u of [...uids].slice(0, 20)) if (!kicked.has(u)) { kicked.add(u); kickWatcher(u); }
       out.push({ queued: queued.size });
     } catch (e) {
-      out.push({ queue: e instanceof Error ? e.message : "failed" }); // usually the missing collection-group index; the message has the link
+      out.push({ queue: publicError(e, "failed") }); // usually the missing collection-group index; the message has the link
     }
 
     // ---------------- 3) idle reaper: pause computers nobody is using ----------------
@@ -78,16 +79,16 @@ export async function POST(req: Request) {
           await c.ref.update({ pcPaused: true });
           paused++;
         } catch (e) {
-          if ((e instanceof Error ? e.message : "").startsWith(GONE_PREFIX)) await c.ref.update({ pcSandboxId: null, pcPaused: false });
+          if ((publicError(e, "")).startsWith(GONE_PREFIX)) await c.ref.update({ pcSandboxId: null, pcPaused: false });
         }
       }
     } catch (e) {
-      out.push({ reaper: e instanceof Error ? e.message : "failed" }); // usually the missing collection-group index; the message has the link
+      out.push({ reaper: publicError(e, "failed") }); // usually the missing collection-group index; the message has the link
     }
     out.push({ reaperPaused: paused });
 
     return NextResponse.json({ pcChecked: pcs.size, results: out });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Runner tick failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(err, "Runner tick failed.") }, { status: 500 });
   }
 }

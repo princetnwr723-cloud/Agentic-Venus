@@ -11,6 +11,7 @@ import { useKeys } from "@/lib/keys-context";
 import { touch } from "@/lib/computers";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import { freshLink, startDownload } from "@/lib/chat-files";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 /* ------------------------------------------------------------------ */
 /* small shared pieces                                                 */
@@ -114,7 +115,7 @@ export function LiveComputerCard({ chatId, agentName }: { chatId: string; agentN
         const d = await res.json().catch(() => ({}));
         if (!res.ok || !d?.url) throw new Error(d?.error || "Could not open the computer's screen.");
         if (!dead) setScreen(String(d.url));
-      } catch (e) { if (!dead) setErr(e instanceof Error ? e.message : "Could not open the computer's screen."); }
+      } catch (e) { if (!dead) setErr(friendlyErrorText(e, "Could not open the computer's screen.")); }
     })();
     return () => { dead = true; };
   }, [active, e2bKey, sandboxId]);
@@ -175,7 +176,7 @@ function useLink(path: string, download?: string) {
   useEffect(() => {
     if (!user) return;
     let dead = false;
-    freshLink(user.uid, path, download).then((u) => { if (!dead) setUrl(u); }).catch((e) => { if (!dead) setErr(e instanceof Error ? e.message : "Could not open the file."); });
+    freshLink(user.uid, path, download).then((u) => { if (!dead) setUrl(u); }).catch((e) => { if (!dead) setErr(friendlyErrorText(e, "Could not open the file.")); });
     return () => { dead = true; };
   }, [user, path, download]);
   return { url, err, user };

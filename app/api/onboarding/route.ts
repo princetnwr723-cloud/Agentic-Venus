@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyUser } from "@/lib/server-auth";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { nextOnboardingState, parseOnboardingServerState } from "@/lib/onboarding-core";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
     const { uid } = await verifyUser(req, new URL(req.url).searchParams.get("uid") ?? undefined);
     const data = (await ref(uid).get()).data() as { onboarding?: unknown } | undefined;
     return NextResponse.json({ state: parseOnboardingServerState(data?.onboarding) });
-  } catch (e) { return fail(e instanceof Error ? e.message : "Could not load setup state.", status(e)); }
+  } catch (e) { return fail(publicError(e, "Could not load setup state."), status(e)); }
 }
 
 export async function POST(req: Request) {
@@ -35,5 +36,5 @@ export async function POST(req: Request) {
       await doc.set({ onboarding: { state, at: Date.now() } }, { merge: true });
     }
     return NextResponse.json({ state });
-  } catch (e) { return fail(e instanceof Error ? e.message : "Could not save setup state.", status(e)); }
+  } catch (e) { return fail(publicError(e, "Could not save setup state."), status(e)); }
 }

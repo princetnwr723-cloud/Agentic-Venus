@@ -16,6 +16,7 @@ import { REVERSE_TOOLS } from "./reverse";
 import { ATTACHMENT_TOOLS } from "./attachments";
 import { SHOP_TOOLS } from "./shop";
 import { HANDOFF_TOOLS } from "./handoff";
+import { EMAIL_TOOLS } from "./coworker-email";
 import { SOCIAL_TOOLS, type SocialCred } from "./social";
 import { SOCIAL_PROVIDERS } from "./oauth-catalog";
 import { oauthAccess } from "./oauth-token";
@@ -71,7 +72,7 @@ const ALL: Record<string, Def[]> = {
   identity: IDENTITY_TOOLS,
   ...CHANNEL_TOOLS,
 };
-const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...VIDEO_TOOLS, ...SHOP_TOOLS, ...HANDOFF_TOOLS, ...SOCIAL_TOOLS, ...(META_TOOLS as unknown as Def[])];
+const ALL_FREE: Def[] = [...FREE_TOOLS, ...VERIFY_TOOLS, ...VOICE_TOOLS, ...NOTIFY_TOOLS, ...MISSION_TOOLS, ...MEETING_TOOLS, ...ROUTINE_TOOLS, ...LEARNING_TOOLS, ...REPO_TOOLS, ...VISUAL_TOOLS, ...PLAN_TOOLS, ...REVERSE_TOOLS, ...ATTACHMENT_TOOLS, ...VIDEO_TOOLS, ...SHOP_TOOLS, ...HANDOFF_TOOLS, ...EMAIL_TOOLS, ...SOCIAL_TOOLS, ...(META_TOOLS as unknown as Def[])];
 /** "Unknown tool" with the closest real names, so the model fixes the name instead of giving up. */
 const unknownTool = (name: string): ToolResult => {
   const near = suggest(name, 5);
@@ -143,6 +144,7 @@ function summarize(name: string, args: Record<string, unknown>): string {
     const dels = Array.isArray(args.delete_paths) ? args.delete_paths.slice(0, 10).join(", ") : "";
     return `${name} on ${String(args.repo ?? "")}${args.branch ? ` (branch ${String(args.branch)})` : ""}${args.new_branch ? ` (new branch ${String(args.new_branch)})` : ""}${files ? `\nFiles: ${files}` : ""}${dels ? `\nDelete: ${dels}` : ""}`;
   }
+  if (name === "email.send") return `Send this email from your coworker's address?\nTo: ${String(args.to ?? "")}\nSubject: ${String(args.subject ?? "")}\n\n${String(args.body ?? "").slice(0, 900)}`;
   if (typeof args.to === "string") return `${name}\nTo: ${args.to}\nSubject: ${String(args.subject ?? "")}\n${String(args.body ?? args.text ?? "").slice(0, 200)}`;
   if (typeof args.path === "string" && typeof args.content === "string") return `${name}\nFile: ${args.path}${args.delete === true ? " (delete)" : ""}\n${String(args.content).slice(0, 200)}`;
   return `${name}\n${redactArgsJson(args).slice(0, 400)}`;

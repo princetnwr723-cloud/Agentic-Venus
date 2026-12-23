@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import { getRoutine, updateRoutine, type NotifyPolicy, type Routine, type RoutineMode } from "@/lib/routines";
 import { approxMinutes, effectiveSchedule } from "@/lib/routines-core";
 import { describeSchedule, formatLocal, isValidTz, occurrences, pad2, validateSchedule, zonedToUtc, type Schedule } from "@/lib/schedule";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export type CreateInput = {
   name: string;
@@ -222,7 +223,7 @@ export default function RoutinesPanel({
       }
       setView("list"); setEditing(null);
     } catch (err) {
-      setNote({ kind: "error", text: err instanceof Error ? err.message : "Could not save." });
+      setNote({ kind: "error", text: friendlyErrorText(err, "Could not save.") });
     } finally { setSaving(false); }
   }
 
@@ -233,13 +234,13 @@ export default function RoutinesPanel({
       const d = await api({ action: "run_now", id: r.id });
       setNote({ kind: d.status === "error" ? "error" : "ok", text: d.status === "started" ? "Started. Follow it in History." : d.status === "retrying" || d.status === "error" ? `Failed: ${d.output ?? ""}` : "Done. The result is in History and in the chat." });
       setOpenRuns(r.id); await loadRuns(r.id); await refreshDocs();
-    } catch (err) { setNote({ kind: "error", text: err instanceof Error ? err.message : "Could not run it." }); }
+    } catch (err) { setNote({ kind: "error", text: friendlyErrorText(err, "Could not run it.") }); }
     finally { setRunning((x) => { const n = new Set(x); n.delete(r.id); return n; }); }
   }
 
   async function stop(r: Routine) {
     try { const d = await api({ action: "stop", id: r.id }); setNote({ kind: "ok", text: d.message }); await refreshDocs(); }
-    catch (err) { setNote({ kind: "error", text: err instanceof Error ? err.message : "Could not stop it." }); }
+    catch (err) { setNote({ kind: "error", text: friendlyErrorText(err, "Could not stop it.") }); }
   }
 
   async function hook(r: Routine, o: { enable?: boolean; rotate?: boolean } = {}) {
@@ -247,7 +248,7 @@ export default function RoutinesPanel({
       const d = await api({ action: "hook", id: r.id, enable: o.enable ?? true, rotate: o.rotate === true });
       setHooks((p) => { const n = { ...p }; if (d.url) n[r.id] = d.url; else delete n[r.id]; return n; });
       await refreshDocs();
-    } catch (err) { setNote({ kind: "error", text: err instanceof Error ? err.message : "Could not change the link." }); }
+    } catch (err) { setNote({ kind: "error", text: friendlyErrorText(err, "Could not change the link.") }); }
   }
 
   const toggle = (r: Routine) => { onToggle(r.id, !r.enabled); setTimeout(refreshDocs, 900); };

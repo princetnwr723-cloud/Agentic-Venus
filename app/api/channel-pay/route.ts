@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authFromRequest } from "@/lib/job-token";
 import { channelPayStatus, clearChannelPay, setChannelPay } from "@/lib/pay-channel";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -19,6 +20,6 @@ export async function POST(req: Request) {
     else if (action !== "status") return fail("Unknown action.");
     return NextResponse.json(await channelPayStatus(auth.uid));
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "Request failed.", 400);
+    return fail(publicError(e, "Request failed."), 400);
   }
 }

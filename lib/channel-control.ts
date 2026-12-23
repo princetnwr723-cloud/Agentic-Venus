@@ -9,6 +9,7 @@ import { pcStatusText, stopPcTask } from "@/lib/pc-start-server";
 import { appBaseUrl } from "@/lib/voice-server";
 import { isPin, matchOption, parseCommand } from "@/lib/channel-commands";
 import { pickE2bKeyFor } from "@/lib/e2b-key-server";
+import { friendlyErrorText } from "./friendly-error";
 
 type Ask = { jobId: string; sandboxId: string; qid: string; kind: "login" | "choice" | "text"; options: string[]; until: number };
 type State = { ask?: Ask | null; awaitPin?: { payId: string; until: number } | null };
@@ -109,7 +110,7 @@ export async function handleChannelCommand(p: P): Promise<boolean> {
     }
     return false;
   } catch (e) {
-    await reply(`⚠️ ${e instanceof Error ? e.message.slice(0, 300) : "Something went wrong."}`).catch(() => {});
+    await reply(`⚠️ ${friendlyErrorText(e, "Something went wrong. Please try again in a moment.")}`).catch(() => {});
     return true;
   }
 }

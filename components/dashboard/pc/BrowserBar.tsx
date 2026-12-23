@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Globe, Loader2, Lock, LogIn, Plus, RotateCw, Use
 import { useKeys } from "@/lib/keys-context";
 import { pcPost } from "./api";
 import { tabAfterClose } from "@/lib/cloud-browser-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Tab = { id: string; title: string; url: string };
 const NEWTAB = "127.0.0.1:8765";
@@ -63,7 +64,7 @@ export default function BrowserBar({
       setActiveId((prev) => (!first && fresh.length ? fresh[fresh.length - 1].id : prev && list.some((t) => t.id === prev) ? prev : list[0]?.id ?? ""));
       setErr("");
     } catch (e) {
-      if (seq === refreshSeq.current) setErr(e instanceof Error ? e.message : "Could not read the tabs.");
+      if (seq === refreshSeq.current) setErr(friendlyErrorText(e, "Could not read the tabs."));
     }
   }, [call]);
 
@@ -86,7 +87,7 @@ export default function BrowserBar({
     if (busyRef.current) return; // double-clicks must not open/close two tabs at once
     busyRef.current = true;
     setBusy(true);
-    try { await fn(); setErr(""); } catch (e) { setErr(e instanceof Error ? e.message : "Failed."); }
+    try { await fn(); setErr(""); } catch (e) { setErr(friendlyErrorText(e, "Failed.")); }
     finally { busyRef.current = false; setBusy(false); setTimeout(() => void refresh(), after); }
   };
 
@@ -132,7 +133,7 @@ export default function BrowserBar({
       await savePcCredential("google", { email: e, password: form.password });
       setEmail(e); setForm({ email: "", password: "" }); setChanging(false);
       setPMsg("Saved. The agent uses this account in every chat.");
-    } catch (x) { setPMsg(x instanceof Error ? x.message : "Could not save."); }
+    } catch (x) { setPMsg(friendlyErrorText(x, "Could not save.")); }
     finally { setPBusy(""); }
   }
   async function signIn() {
@@ -141,7 +142,7 @@ export default function BrowserBar({
       await call("signin");
       setPMsg("Signing in… watch the browser. If Google asks for a code, press Take control and type it.");
       setTimeout(() => void refresh(), 3000);
-    } catch (x) { setPMsg(x instanceof Error ? x.message : "Could not sign in."); }
+    } catch (x) { setPMsg(friendlyErrorText(x, "Could not sign in.")); }
     finally { setPBusy(""); }
   }
 

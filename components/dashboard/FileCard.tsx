@@ -9,6 +9,7 @@ import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { badgeOf, type AttachKind } from "@/lib/attachments";
 import { freshLink, startDownload, type ChatFile } from "@/lib/chat-files";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const KIND: Record<AttachKind, { icon: LucideIcon; tile: string; label: string }> = {
   pdf: { icon: FileText, tile: "bg-[#E8445A]", label: "PDF" },
@@ -66,7 +67,7 @@ export default function FileCard({ file }: { file: ChatFile }) {
       else { await navigator.clipboard?.writeText(url); flash("Link copied (works for 6 hours)"); }
     } catch (e) {
       tab?.close();
-      flash(e instanceof Error ? e.message : "Could not open the file.");
+      flash(friendlyErrorText(e, "Could not open the file."));
     } finally { setBusy(false); }
   }
 

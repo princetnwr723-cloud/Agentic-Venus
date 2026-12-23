@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { runAfter } from "@/lib/channels";
 import { claimRoutine, routineRef, runClaimed, verifyHook } from "@/lib/routines-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,6 +24,6 @@ export async function POST(req: Request) {
     runAfter(runClaimed(c));
     return NextResponse.json({ ok: true, runId: c.runId }, { status: 202 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Hook failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(e, "Hook failed.") }, { status: 500 });
   }
 }

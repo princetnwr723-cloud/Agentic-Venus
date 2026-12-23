@@ -13,6 +13,7 @@ import ClaudeConnect from "@/components/dashboard/ClaudeConnect";
 import PlanConnect from "@/components/dashboard/PlanConnect";
 import LocalAgentsLink from "@/components/dashboard/LocalAgentsLink";
 import { Card } from "@/components/settings/ui";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 function mask(key?: string | null) {
   if (!key) return null;
@@ -41,14 +42,14 @@ export default function KeysSection() {
     if (!value) return;
     setError(null);
     try { await saveProviderKey(id, value); setDrafts((d) => ({ ...d, [id]: "" })); flash(id); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
+    catch (e) { setError(friendlyErrorText(e, "Could not save the key.")); }
   }
   async function handleSaveE2b() {
     const value = e2bDraft.trim();
     if (!value) return;
     setError(null);
     try { await saveE2bKey(value); setE2bDraft(""); flash("e2b"); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
+    catch (e) { setError(friendlyErrorText(e, "Could not save the key.")); }
   }
 
   const managed = access?.access === "paid";

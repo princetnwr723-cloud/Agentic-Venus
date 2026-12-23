@@ -97,9 +97,9 @@ export function userMessage(c: Classified): string {
     case "overloaded": return "The AI provider is overloaded right now. It will try again shortly.";
     case "timeout": case "network": return "The connection to the AI provider dropped. It will try again.";
     case "refused": return "The AI provider refused this request (content policy). Rephrase the task.";
-    case "bad_request": return `The AI provider rejected the request: ${c.message.slice(0, 160)}`;
+    case "bad_request": return "The AI provider could not accept that request. Please try again, or rephrase the task.";
     case "aborted": return "Stopped.";
-    default: return c.message.slice(0, 200);
+    default: return "Something went wrong with the AI provider. Please try again in a moment — your work is safe.";
   }
 }
 

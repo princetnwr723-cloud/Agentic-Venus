@@ -11,11 +11,25 @@ const ICONS: Record<HandoffKind, typeof Plane> = {
   food: UtensilsCrossed, tickets: Ticket, generic: Link2,
 };
 
+/** A damaged card payload must still leave a tappable link, never silence. */
+function plainLinkFallback(code: string, fallback: React.ReactNode) {
+  const m = /https:\/\/[^\s"'<>\]]+/.exec(String(code ?? ""));
+  const url = m?.[0]?.replace(/[.,;]+$/, "");
+  if (!url) return <>{fallback}</>;
+  let host = url;
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep the url */ }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="flex w-full min-w-0 max-w-[520px] items-center justify-center gap-2 rounded-full bg-accent px-4 py-3 text-[15px] font-semibold text-white transition-opacity hover:opacity-90">
+      Open &amp; pay on {host} <ExternalLink size={15} aria-hidden="true" />
+    </a>
+  );
+}
+
 export default function VHandoffCard({ code, fallback }: { code: string; fallback: React.ReactNode }) {
   let raw: unknown = null;
-  try { raw = JSON.parse(code); } catch { return <>{fallback}</>; }
+  try { raw = JSON.parse(code); } catch { return plainLinkFallback(code, fallback); }
   const h = normHandoff(raw);
-  if (!h) return <>{fallback}</>;
+  if (!h) return plainLinkFallback(code, fallback);
   const Icon = ICONS[h.kind];
   return (
     <div className="w-full min-w-0 max-w-[520px] rounded-3xl border border-gold/50 bg-panel p-4 shadow-panel" role="group" aria-label={`Ready for you: ${h.title}`}>

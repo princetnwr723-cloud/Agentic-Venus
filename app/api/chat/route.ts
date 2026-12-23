@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callWithFallback, type ChatMsg, type Fallback } from "@/lib/ai-providers-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { addTokens, assertCanRun, assertTokens, estTokens } from "@/lib/billing-server";
 import { appendNote, mailGuardNote } from "@/lib/mail-guard";
 import { assertTools } from "@/lib/coworker-gate-server";
@@ -42,6 +42,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ reply, used });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Something went wrong." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Something went wrong.") }, { status: requestStatus(err) });
   }
 }

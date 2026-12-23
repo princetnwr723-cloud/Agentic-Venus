@@ -19,7 +19,8 @@ test("checkout: summary first, payment second; no summary card below the form", 
   const paymentAt = page.indexOf('aria-label="Payment"');
   assert.ok(summaryAt > -1 && paymentAt > summaryAt, "summary renders before payment (phone column + PC left column)");
   assert.equal(page.match(/Order summary/g)?.length, 1, "one order summary only");
-  assert.match(page, /lg:grid-cols-\[380px_minmax\(0,1fr\)\]/, "PC two columns, summary left");
+  assert.match(page, /Due today/, "Prince checkout-final design: due-today summary");
+  assert.match(page, /Choose plan/, "Prince checkout-final design: plan picker");
 });
 
 test("checkout: confirming state only after a payment attempt, never before paying", () => {
@@ -34,4 +35,14 @@ test("checkout: plan switching, hosted fallback and success state kept", () => {
   assert.match(page, /Continue to secure payment/, "hosted Whop fallback kept");
   assert.match(page, /cloud hours every month/, "success/summary shows hours");
   assert.match(page, /Open AgenticVenus/, "success button into the app");
+});
+
+test("checkout: trial summary never squeezes into a narrow column (tablet photo 23 Dec)", () => {
+  assert.match(page, /Order summary" className=\{`\$\{card\} w-full min-w-0/, "summary is full width, min-w-0");
+  assert.match(page, /flex flex-wrap items-baseline justify-between/, "timeline rows wrap instead of squeezing");
+  assert.match(page, /min-w-0 break-words">\{trial\.date\}/, "charge date can wrap as a full line");
+  const panel = readFileSync(new URL("../../components/dashboard/PlansPanel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /flex flex-wrap items-center justify-between/, "plans header wraps on tablet");
+  const cards = readFileSync(new URL("../../components/plans/PlanCards.tsx", import.meta.url), "utf8");
+  assert.match(cards, /flex flex-wrap items-baseline/, "trial price line wraps, never one word per line");
 });

@@ -3,6 +3,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 import { runAfter } from "@/lib/channels";
 import { advance, kickMission, type Mission } from "@/lib/mission";
 import { cronDenied } from "@/lib/cron-auth";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -39,6 +40,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ checked: snap.size, kicked, stale });
   } catch (e) {
     // Usually the missing collection-group index: the message contains a link that creates it.
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Mission tick failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(e, "Mission tick failed.") }, { status: 500 });
   }
 }

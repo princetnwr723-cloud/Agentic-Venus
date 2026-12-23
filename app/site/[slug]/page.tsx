@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { buildSrcDoc, type Artifact } from "@/lib/artifacts";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const Frame = dynamic(() => import("@/components/artifacts/SiteFrame"), { ssr: false });
 const Markdown = dynamic(() => import("@/components/Markdown"), { ssr: false });
@@ -18,7 +19,7 @@ export default function PublishedSite() {
     const q = String(slug) === "__domain" ? `host=${encodeURIComponent(window.location.host)}` : `slug=${encodeURIComponent(String(slug))}`; // a custom domain asks by its host name
     fetch(`/api/site-public?${q}`, { cache: "no-store" })
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d?.error || "Could not load this website."); if (live) setS(d); })
-      .catch((e) => live && setErr(e instanceof Error ? e.message : "Could not load this website."));
+      .catch((e) => live && setErr(friendlyErrorText(e, "Could not load this website.")));
     return () => { live = false; };
   }, [slug]);
   const doc = useMemo(() => (s ? buildSrcDoc(s) : null), [s]);

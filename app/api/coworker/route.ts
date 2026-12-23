@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { gateState } from "@/lib/coworker-gate-server";
 
 export const runtime = "nodejs";
@@ -15,6 +15,6 @@ export async function POST(req: Request) {
     const g = await gateState(String(b.uid), chatId);
     return NextResponse.json({ ok: true, requires: g.requires, missing: g.missing, ready: g.missing.length === 0 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Could not check." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Could not check.") }, { status: requestStatus(err) });
   }
 }

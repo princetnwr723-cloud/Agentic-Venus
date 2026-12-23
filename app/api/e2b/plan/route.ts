@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { callProvider } from "@/lib/ai-providers-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import type { ProviderId } from "@/lib/providers";
 
 export const runtime = "nodejs";
@@ -35,7 +35,7 @@ TASK: ${task.slice(0, 1500)}`,
     return NextResponse.json({ subtasks: subtasks.length ? subtasks : [{ title: "Do the task", goal: task, tool: "" }] });
   } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Planning failed.", subtasks: [] },
+      { error: publicError(e, "Planning failed."), subtasks: [] },
       { status: requestStatus(e) }
     );
   }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { backupComputerState } from "@/lib/e2b-server";
 import { backupBrowserProfile } from "@/lib/browser-profile";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -22,6 +22,6 @@ export async function POST(req: Request) {
     ]);
     return NextResponse.json({ ok: true, path, profileSaved, savedAt: Date.now() });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Computer backup failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Computer backup failed.") }, { status: requestStatus(err) });
   }
 }

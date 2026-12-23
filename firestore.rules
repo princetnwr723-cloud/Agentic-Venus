@@ -36,6 +36,9 @@ service cloud.firestore {
     match /users/{uid}/agents/{document=**}        { allow read, write: if isOwner(uid); }
     // agent runs are written by the server only (Admin SDK); the owner may watch them live
     match /users/{uid}/runs/{document=**}          { allow read: if isOwner(uid); allow write: if false; }
+    // coworker email (Resend): mail is written by the server webhook only; the owner may read it.
+    // emailRoutes / emailQueue / ops/resendUsage stay unlisted below = server only.
+    match /users/{uid}/coworkerMail/{document=**}  { allow read: if isOwner(uid); allow write: if false; }
 
     // Server secrets, explicit: ops/vapid holds the auto-provisioned VAPID private
     // key for web push. No browser may ever read or write it (Admin SDK only).

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { authFromRequest } from "@/lib/job-token";
 import { chatgptStatus, completeSignIn, disconnectChatgpt, startSignIn } from "@/lib/chatgpt-auth";
-import { enforceUserLimit } from "@/lib/request";
+import { enforceUserLimit, publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -31,6 +31,6 @@ export async function POST(req: Request) {
     }
   } catch (err) {
     const status = (err as { status?: number })?.status;
-    return fail(err instanceof Error ? err.message : "ChatGPT sign-in failed.", typeof status === "number" ? status : 400);
+    return fail(publicError(err, "ChatGPT sign-in failed."), typeof status === "number" ? status : 400);
   }
 }

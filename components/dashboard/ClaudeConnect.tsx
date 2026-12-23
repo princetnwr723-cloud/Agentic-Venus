@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useKeys } from "@/lib/keys-context";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const KEYS_URL = "https://console.anthropic.com/settings/keys";
 
@@ -34,7 +35,7 @@ export default function ClaudeConnect() {
       await saveProviderKey("anthropic", v);
       setKey(""); setDone(true);
       setTimeout(() => setDone(false), 1500);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save the key."); }
+    } catch (e) { setError(friendlyErrorText(e, "Could not save the key.")); }
     setBusy(false);
   }
 

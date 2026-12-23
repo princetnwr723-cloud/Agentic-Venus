@@ -11,7 +11,9 @@ import { tickTeamRuns } from "@/lib/team-server";
 import { tickGroupTurns } from "@/lib/group-server";
 import { tickGoals } from "@/lib/goals-server";
 import { tickResearch } from "@/lib/research-server";
+import { flushEmailQueue } from "@/lib/resend-server";
 import type { Reply } from "@/lib/agent/types";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -75,8 +77,10 @@ export async function POST(req: Request) {
     const goals = await tickGoals(site, now).catch(() => ({ checked: 0, started: 0, settled: 0, released: 0, needsOwner: 0 }));
     // Proactive read-only research: the morning scan of mail, calendar and leads (read tools only), and collecting the finished ones
     const research = await tickResearch(site, now).catch(() => ({ checked: 0, started: 0, settled: 0 }));
-    return NextResponse.json({ ok: true, ...out, business, watchers, teams, groups, meetings, calendar, goals, research });
+    // coworker-email replies queued past the free daily cap send when it resets
+    const email = await flushEmailQueue().catch(() => ({ sent: 0 }));
+    return NextResponse.json({ ok: true, ...out, business, watchers, teams, groups, meetings, calendar, goals, research, email });
   } catch (err) {
-    return NextResponse.json({ ok: false, ...out, error: err instanceof Error ? err.message : "Agent tick failed." }, { status: 500 });
+    return NextResponse.json({ ok: false, ...out, error: publicError(err, "Agent tick failed.") }, { status: 500 });
   }
 }

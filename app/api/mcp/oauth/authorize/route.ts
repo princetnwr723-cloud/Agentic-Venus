@@ -2,6 +2,7 @@ import { getAdminDb } from "@/lib/firebase-admin";
 import { verifyUser } from "@/lib/server-auth";
 import { baseUrlOf, isChallenge, jsonResponse, preflight, resourceUrl, scopeFor } from "@/lib/mcp/oauth-core.ts";
 import { checkClientRedirect, createCode } from "@/lib/mcp/store.ts";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
     const code = await createCode(db, { clientId: client.clientId, uid, redirectUri: b.redirect_uri, challenge: b.code_challenge, scope: scopeFor(b.write === true) });
     return jsonResponse({ redirect: withParams(b.redirect_uri, { code, state }) });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Sign-in failed.";
+    const m = publicError(e, "Sign-in failed.");
     return jsonResponse({ error: m }, /session|sign in|token|auth/i.test(m) ? 401 : 500);
   }
 }

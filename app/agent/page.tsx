@@ -9,6 +9,7 @@ import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { createChat } from "@/lib/chats";
 import { agentApi, usd, watchRuns, type RunView } from "@/lib/agent/client";
 import { signInPath } from "@/lib/app-home";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export default function AgentPage() {
   const { user, loading } = useAuth();
@@ -47,7 +48,7 @@ export default function AgentPage() {
       const d = await agentApi<{ runId: string }>(user.uid, { action: "start", chatId: startRef.current.chatId, task, provider, model, apiKey: apiKeys[provider] ?? "", fallbacks, clientRequestId: startRef.current.requestId });
       startRef.current = null;
       setTask(""); setOpen(d.runId);
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not start."); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not start.")); }
     finally { startingRef.current = false; setBusy(false); }
   }
 

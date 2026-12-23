@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, ExternalLink, Eye, LoaderCircle, Pencil, Plug, Search, Unlink, X } from "lucide-react";
 import AppLogo from "./AppLogo";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export type Toolkit = { slug: string; name: string; logo: string; description: string; toolsCount: number; categories: string[]; managed: boolean; noAuth: boolean };
 type Tool = { slug: string; name: string; description: string; params: string; risk: "read" | "write" };
@@ -67,7 +68,7 @@ export default function ComposioHub({
   }, [chatId]);
 
   const refresh = useCallback(async (fresh = false) => {
-    try { setSt(await call<State>({ action: "state", fresh })); } catch (e) { setErr(e instanceof Error ? e.message : "Could not load your apps."); }
+    try { setSt(await call<State>({ action: "state", fresh })); } catch (e) { setErr(friendlyErrorText(e, "Could not load your apps.")); }
   }, [call]);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -116,7 +117,7 @@ export default function ComposioHub({
       if (!cats.length && r.categories.length) setCats(r.categories);
       setErr("");
     } catch (e) {
-      if (my === seq.current) setErr(e instanceof Error ? e.message : "Could not load apps.");
+      if (my === seq.current) setErr(friendlyErrorText(e, "Could not load apps."));
     } finally { if (my === seq.current) setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call, q, category, filter, mode]);
@@ -132,7 +133,7 @@ export default function ComposioHub({
     if (!open) { setTools(null); setToolQ(""); setConfirmOff(false); return; }
     let live = true;
     setTools(null);
-    call<{ tools: Tool[] }>({ action: "tools", app: open.slug }).then((r) => { if (live) setTools(r.tools); }).catch((e) => { if (live) { setTools([]); setErr(e instanceof Error ? e.message : "Could not load the tools."); } });
+    call<{ tools: Tool[] }>({ action: "tools", app: open.slug }).then((r) => { if (live) setTools(r.tools); }).catch((e) => { if (live) { setTools([]); setErr(friendlyErrorText(e, "Could not load the tools.")); } });
     return () => { live = false; };
   }, [open, call]);
 
@@ -159,7 +160,7 @@ export default function ComposioHub({
       setWatch((x) => (x.includes(app.slug) ? x : [...x, app.slug]));
       setNote(`Finish signing in to ${app.name} in the new tab. This page updates by itself.`);
       void refresh(true);
-    } catch (e) { w?.close(); setErr(e instanceof Error ? e.message : "Could not start the sign-in."); }
+    } catch (e) { w?.close(); setErr(friendlyErrorText(e, "Could not start the sign-in.")); }
     setBusy("");
   }
 
@@ -168,20 +169,20 @@ export default function ComposioHub({
       ? { ...s, universal: on ? [...new Set([...s.universal, app.slug])] : s.universal.filter((x) => x !== app.slug) }
       : { ...s, chat: on ? [...new Set([...s.chat, app.slug])] : s.chat.filter((x) => x !== app.slug) });
     try { await call({ action: "toggle", app: app.slug, scope, on }); changedRef.current?.(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not change that."); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not change that.")); }
     void refresh();
   }
 
   async function askFirst(app: Toolkit, ask: boolean) {
     setSt((s) => ({ ...s, auto: ask ? s.auto.filter((x) => x !== app.slug) : [...new Set([...s.auto, app.slug])] }));
     try { await call({ action: "auto", app: app.slug, on: !ask }); changedRef.current?.(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not change that."); void refresh(); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not change that.")); void refresh(); }
   }
 
   async function disconnect(app: Toolkit) {
     setBusy(app.slug); setConfirmOff(false);
     try { await call({ action: "disconnect", app: app.slug }); setNote(`${app.name} is disconnected.`); changedRef.current?.(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not disconnect."); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not disconnect.")); }
     await refresh(true); setBusy("");
   }
 

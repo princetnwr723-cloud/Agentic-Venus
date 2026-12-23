@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { buildSrcDoc } from "@/lib/artifacts";
 import type { Artifact } from "@/lib/artifacts";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const Frame = dynamic(() => import("@/components/artifacts/PublicFrame"), { ssr: false });
 const Markdown = dynamic(() => import("@/components/Markdown"), { ssr: false });
@@ -17,7 +18,7 @@ export default function PublishedArtifact() {
     let live = true;
     fetch(`/api/artifacts-public?id=${encodeURIComponent(String(id))}`, { cache: "no-store" })
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d?.error || "Could not load this page."); if (live) setA(d); })
-      .catch((e) => live && setErr(e instanceof Error ? e.message : "Could not load this page."));
+      .catch((e) => live && setErr(friendlyErrorText(e, "Could not load this page.")));
     return () => { live = false; };
   }, [id]);
   const doc = useMemo(() => (a ? buildSrcDoc(a) : null), [a]);

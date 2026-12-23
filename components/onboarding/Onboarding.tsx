@@ -21,6 +21,7 @@ import SetupTools from "@/components/onboarding/SetupTools";
 import { track } from "@/lib/analytics";
 import BrandLogo from "@/components/rich/BrandLogo";
 import { brandByName } from "@/lib/brand-logos";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 /** Real brand logo in a clean white tile (stays white in dark mode so the logo always reads). */
 function Logo({ name, size = 44 }: { name: string; size?: number }) {
@@ -180,7 +181,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
       track("ai_connected", { route: routeName });
       setClaudeKey(""); setOwnKey(""); // the pasted key does not stay on screen
       advance();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not save that key."); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not save that key.")); }
     finally { busyRef.current = false; setBusy(false); }
   }
 
@@ -195,7 +196,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
       // Stay busy until the advance fires, or a second tap re-saves / skips past it.
       advanceTimer.current = setTimeout(() => { busyRef.current = false; setBusy(false); advance(); }, 900);
       return;
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not save the E2B key."); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not save the E2B key.")); }
     busyRef.current = false; setBusy(false);
   }
 

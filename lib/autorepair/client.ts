@@ -4,6 +4,7 @@
 //   2. a global catcher for crashes (window errors) with a silent reload for "app updated" errors
 //   3. requestFix(): asks /api/fix, then carries out what the server could not do from there (refresh login, retry, reload)
 import { backoff, diagnose, scrub, signature } from "./core.ts";
+import { friendlyErrorText } from "../friendly-error.ts";
 
 export type FailureKind = "tool" | "http" | "run" | "chat" | "render";
 export type FixState = "open" | "fixing" | "fixed" | "needs_you" | "approval" | "gave_up";
@@ -48,7 +49,9 @@ export function report(f: Omit<Failure, "id" | "sig" | "at" | "state" | "title" 
   const dup = list.find((x) => x.sig === sig && (x.state === "open" || x.state === "fixing" || now - x.at < 20_000));
   if (dup) return null;
   const d = diagnose(text);
-  const item: Failure = { ...f, id: "x" + now.toString(36) + Math.random().toString(36).slice(2, 5), sig, at: now, state: "open", title: f.title ?? d.summary, detail: f.detail ?? scrub(text, 240) };
+  if (d.category === "pc_off") return null; // asleep computer is a calm status with a Wake button, never an error card
+  if (d.category === "hydration" || d.category === "chunk") { void recoverApp(); return null; } // self-heal silently, no scary card
+  const item: Failure = { ...f, id: "x" + now.toString(36) + Math.random().toString(36).slice(2, 5), sig, at: now, state: "open", title: friendlyErrorText(f.title ?? d.summary), detail: f.detail ?? scrub(text, 240) };
   list = [item, ...list].slice(0, MAX_LIST);
   emit();
   return item;
@@ -134,14 +137,18 @@ export function installAutoRepair(): () => void {
   const onError = (e: ErrorEvent) => {
     const msg = String(e.error?.message ?? e.message ?? "");
     if (!msg || IGNORE.test(msg)) return;
-    if (diagnose(msg).category === "chunk") { silentReload(); return; }
+    const cat = diagnose(msg).category;
+    if (cat === "chunk" || cat === "hydration") { void recoverApp(); return; }
+    if (cat === "pc_off") return;
     report({ kind: "render", render: { message: msg, stack: String(e.error?.stack ?? "") } });
   };
   const onRejection = (e: PromiseRejectionEvent) => {
     const r = e.reason;
     const msg = String(r?.message ?? r ?? "");
     if (!msg || IGNORE.test(msg) || /failed to fetch|load failed|fetch failed/i.test(msg)) return; // the fetch wrapper already reported those
-    if (diagnose(msg).category === "chunk") { silentReload(); return; }
+    const cat = diagnose(msg).category;
+    if (cat === "chunk" || cat === "hydration") { void recoverApp(); return; }
+    if (cat === "pc_off") return;
     if (r instanceof Error) report({ kind: "render", render: { message: msg, stack: String(r.stack ?? "") } });
   };
   window.addEventListener("error", onError);
@@ -157,6 +164,34 @@ export function silentReload(): void {
     sessionStorage.setItem(k, String(Date.now()));
   } catch { /* storage blocked: reload once anyway */ }
   window.location.reload();
+}
+
+/**
+ * The Fix-it recovery that actually recovers: clear the temporary data that can
+ * poison a render (service-worker caches, session state, cached chat lists),
+ * keep the sign-in and the owner's settings/keys, then reload once.
+ * Loop guard: if we already recovered in the last minute, do nothing more —
+ * the calm card stays and the owner chooses.
+ */
+export async function recoverApp(): Promise<boolean> {
+  try {
+    const k = "av:repair:recovered", last = Number(sessionStorage.getItem(k) || 0);
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem(k, String(Date.now()));
+  } catch { /* storage blocked: still try once */ }
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (/^av:(chats-cache|chat-cache|draft-cache|repair)/.test(key)) localStorage.removeItem(key);
+    }
+  } catch { /* blocked */ }
+  try { if ("caches" in window) for (const k of await caches.keys()) await caches.delete(k); } catch { /* blocked */ }
+  try {
+    const keep = sessionStorage.getItem("av:repair:recovered");
+    sessionStorage.clear();
+    if (keep) sessionStorage.setItem("av:repair:recovered", keep);
+  } catch { /* blocked */ }
+  window.location.reload();
+  return true;
 }
 
 /** A tool call that answered 200 {ok:false}: the most common way a tool failure reaches the screen. */

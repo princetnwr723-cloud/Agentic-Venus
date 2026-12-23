@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { AudioLines, Check, Loader2, Mic, MicOff, Phone, PhoneOff, Square, Volume2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { listChats } from "@/lib/chats";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Line = { role: "user" | "assistant"; content: string; at: number };
 type Pending = { name: string; args: Record<string, unknown>; summary: string };
@@ -221,7 +222,7 @@ export default function CallButton({ agentName, chatId, variant = "plain" }: { a
       hangupRef.current = Boolean(d.hangup);
       speak(d.say, d.audio);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Something went wrong.");
+      setErr(friendlyErrorText(e, "Something went wrong."));
       if (openRef.current) { setPh("listening"); listen(); }
     }
   }, [call, listen, speak, stopListening]);

@@ -17,6 +17,7 @@ import { getModelPref } from "@/lib/model-pref";
 import { PROVIDERS } from "@/lib/providers";
 import type { AvatarColor } from "@/lib/bots";
 import { BUILTIN } from "@/lib/marketplace-data";
+import { friendlyErrorText } from "@/lib/friendly-error";
 import {
   CONNECTORS, KIND_LABEL, TOOLS, TOOL_TEXT, categoriesOf, connectorLabel, filterListings, permsOf, scheduleText,
   type Listing, type ListingKind, type RoutineSpec, type ToolKind,
@@ -170,14 +171,14 @@ export default function MarketplaceHub() {
       setOpen(null);
     } catch (e) {
       if (made) void deleteChat(user.uid, made.id).catch(() => undefined);
-      say(e instanceof Error ? e.message : "Install failed.", false);
+      say(friendlyErrorText(e, "Install failed."), false);
     } finally { setBusy(false); }
   }
 
   async function report(l: Listing) {
     if (!user) { router.push(signInPath()); return; }
     try { await api(user.uid, { action: "report", id: l.id }); say("Thanks. Your report was sent."); }
-    catch (e) { say(e instanceof Error ? e.message : "Could not send the report.", false); }
+    catch (e) { say(friendlyErrorText(e, "Could not send the report."), false); }
   }
 
   return (
@@ -452,13 +453,13 @@ function ShareModal({ uid, defaultAuthor, onClose, onChanged, say }: {
       await api(uid, { action: "publish", listing, author });
       say("Published. It is live in the marketplace now.");
       onChanged(); setName(""); setTagline(""); setText(""); setExtra(""); setView("mine");
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not publish."); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not publish.")); }
     finally { setBusy(false); }
   }
 
   async function remove(id: string) {
     try { await api(uid, { action: "remove", id }); await loadMine(); onChanged(); }
-    catch (e) { say(e instanceof Error ? e.message : "Could not remove it.", false); }
+    catch (e) { say(friendlyErrorText(e, "Could not remove it."), false); }
   }
 
   const label = kind === "skill" ? "Instructions" : kind === "agent" ? "Role (who is this agent?)" : "What should it do each run? Use {{topic}} for things the installer fills in";
@@ -555,7 +556,7 @@ function ImportModal({ uid, chats, target, setTarget, ensureChat, onClose, onSig
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.error || `Import failed (HTTP ${r.status}).`);
       setRes({ names: d.names ?? [], errors: d.errors ?? [], flagged: d.flagged ?? [] });
-    } catch (e) { setErr(e instanceof Error ? e.message : "Import failed."); }
+    } catch (e) { setErr(friendlyErrorText(e, "Import failed.")); }
     finally { setBusy(false); }
   }
 

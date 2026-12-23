@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyJobToken } from "@/lib/job-token";
 import { enterHops } from "@/lib/hops";
 import { runSlice, store } from "@/lib/agent/worker";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -21,6 +22,6 @@ export async function POST(req: Request) {
     const r = await runSlice(job.uid, runId, { origin: run.origin || new URL(req.url).origin });
     return NextResponse.json({ ok: true, ...r });
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Slice failed." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: publicError(err, "Slice failed.") }, { status: 500 });
   }
 }

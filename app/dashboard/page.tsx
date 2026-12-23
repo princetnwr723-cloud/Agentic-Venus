@@ -14,6 +14,8 @@ import { useKeys, type SavedLogin } from "@/lib/keys-context";
 import { announce, fetchAccess } from "@/lib/billing-client";
 import { groupFullMessage, groupMaxFor } from "@/lib/plan-limits";
 import { diveContextFromChat } from "@/lib/in-chat-dive-core";
+import { readChatsCache, writeChatsCache, withTimeoutRetry } from "@/lib/chat-cache";
+import { friendlyErrorText } from "@/lib/friendly-error";
 import { lastActivity, listChats, createChat, appendChatMessages, deleteChatThread, reactToMessage, updateChatModel, updateChatArchived, updateChatPc, updateChatThreads, updateChatWorkspace, deleteChat, updateGroupChat, type Chat, type ChatMessage, type ThreadMeta } from "@/lib/chats";
 import { MAIN, messagesOf, newThreadId, otherThreadsBrief, readSelectedThread, saveSelectedThread, threadsOf } from "@/lib/threads";
 import { getActiveWorkspace, wsOf } from "@/lib/workspaces";
@@ -359,18 +361,23 @@ export default function DashboardPage() {
     if (!user) return;
     const gen = ++loadGenRef.current;
     const uid = user.uid;
-    setChatsLoaded(false); setLoadError(null);
-    // a slow load shows the error after 12s, but if the data arrives after that it still wins;
-    // and a stale load (retry tapped, account switched) never overwrites a newer one
-    const slowTimer = setTimeout(() => {
-      if (loadGenRef.current !== gen) return;
-      setChatsLoaded(true);
-      setLoadError("Could not load your chats. Firestore did not answer in 12s (database missing, rules, or wrong env vars).");
-    }, 12000);
-    Promise.all([listChats(uid), listCustomAgents(uid)])
+    setLoadError(null);
+    // Cached chats paint instantly; the live fetch replaces them. Loading can
+    // never hang: each attempt times out and retries with backoff, and the
+    // skeleton only shows when there is no cache at all.
+    const cached = readChatsCache(uid);
+    if (cached.length) {
+      chatsRef.current = cached;
+      setChats(cached); setChatsLoaded(true);
+      const openCached = cached.filter((c) => !c.archived);
+      if (openCached.length && !cached.some((c) => c.id === activeIdRef.current)) setActiveId((openCached.find((c) => isMainChat(c)) ?? openCached[0]).id);
+    } else {
+      setChatsLoaded(false);
+    }
+    withTimeoutRetry(() => Promise.all([listChats(uid), listCustomAgents(uid)]), { timeoutMs: 10000, attempts: 3, backoffMs: 900 })
       .then(([loadedChats, loadedAgents]) => {
         if (loadGenRef.current !== gen) return;
-        clearTimeout(slowTimer);
+        writeChatsCache(uid, loadedChats);
         chatsRef.current = loadedChats;
         setChats(loadedChats); setCustomAgents(loadedAgents); setChatsLoaded(true); setLoadError(null);
         const open = loadedChats.filter((c) => !c.archived);
@@ -397,11 +404,11 @@ export default function DashboardPage() {
       })
       .catch((err) => {
         if (loadGenRef.current !== gen) return;
-        clearTimeout(slowTimer);
+        console.error("[dashboard] chat load failed", err);
         setChatsLoaded(true);
-        setLoadError(`Could not load your chats. ${err?.code ?? ""} ${err?.message ?? err}`.trim());
+        // plain English only; cached chats (if any) stay on screen
+        setLoadError(friendlyErrorText(err, "Your chats could not load just now. Check your connection and try again — nothing is lost."));
       });
-    return () => clearTimeout(slowTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, reloadTick]);
 
@@ -877,7 +884,7 @@ export default function DashboardPage() {
       return path || null;
     } catch (err) {
       // Backup is a resilience layer; never turn a successful user task into a failure.
-      patchSession(chatId, { error: `Durable backup skipped: ${err instanceof Error ? err.message : "backup unavailable"}` });
+      patchSession(chatId, { error: `Durable backup skipped: ${friendlyErrorText(err, "backup unavailable")}` });
       return null;
     }
   }
@@ -896,12 +903,14 @@ export default function DashboardPage() {
       if (wasPaused || !runStartRef.current[chatId]) runStartRef.current[chatId] = Date.now();
       return "ok";
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not open the computer's screen.";
-      if (msg.includes("SANDBOX_GONE")) {
+      const raw = err instanceof Error ? err.message : String(err ?? "");
+      if (/SANDBOX_GONE|sandbox (not found|expired)/i.test(raw)) {
+        // closed computer = calm state, never an error screen
         setSandboxId(chatId, null);
-        patchSession(chatId, { status: "error", screenUrl: null, error: "This chat's old computer has expired. Create a new one." });
+        patchSession(chatId, { status: "idle", screenUrl: null, error: null });
         return "gone";
       }
+      const msg = friendlyErrorText(err, "The computer is asleep. Wake it up and it continues where it stopped.");
       patchSession(chatId, { status: "error", error: msg });
       return "error";
     }
@@ -927,7 +936,7 @@ export default function DashboardPage() {
       const r = await loadScreen(chatId, data.sandboxId);
       return r === "ok" ? (data.sandboxId as string) : null;
     } catch (err) {
-      patchSession(chatId, { status: "error", error: err instanceof Error ? err.message : "Could not create a computer." });
+      patchSession(chatId, { status: "error", error: friendlyErrorText(err, "Could not create a computer.") });
       return null;
     }
   }
@@ -963,10 +972,11 @@ export default function DashboardPage() {
       setPausedFlag(chatId, true);
       return { ok: true };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not turn the computer off.";
-      if (msg.includes("SANDBOX_GONE")) { setSandboxId(chatId, null); patchSession(chatId, { status: "idle", screenUrl: null, error: null }); return { ok: true }; }
+      const raw = err instanceof Error ? err.message : String(err ?? "");
+      if (/SANDBOX_GONE|sandbox (not found|expired)/i.test(raw)) { setSandboxId(chatId, null); patchSession(chatId, { status: "idle", screenUrl: null, error: null }); return { ok: true }; }
+      const msg = friendlyErrorText(err, "Could not turn the computer off.");
       patchSession(chatId, { status: prev === "loading" ? "ready" : prev, error: msg });
-      setPcMessage(`⚠️ Could not turn the computer off: ${msg}`, chatId);
+      setPcMessage(msg, chatId);
       return { ok: false, error: msg };
     }
   }
@@ -995,7 +1005,7 @@ export default function DashboardPage() {
       patchSession(chatId, { screenUrl: null, steps: [], status: "idle", error: null });
       setPcFullscreen(false);
     } catch (err) {
-      patchSession(chatId, { status: "error", error: err instanceof Error ? err.message : "Could not delete the computer." });
+      patchSession(chatId, { status: "error", error: friendlyErrorText(err, "Could not delete the computer.") });
     }
   }
 
@@ -1145,7 +1155,7 @@ export default function DashboardPage() {
       const e = err as { latched?: boolean; status?: number; message?: string };
       // a limit, a budget stop, "too many tasks" or a refused start (apps not connected, no key)
       // is an answer, not a reason to run the same work in the browser around it
-      if (e.latched || (e.status && e.status >= 400 && e.status < 500)) { say(chat.id, `⚠️ ${e.message ?? "The background agent could not start."}`); return true; }
+      if (e.latched || (e.status && e.status >= 400 && e.status < 500)) { say(chat.id, `⚠️ ${friendlyErrorText(e.message ?? "", "The background agent could not start.")}`); return true; }
       if (!e.status) {
         // no answer at all, twice: the run may already be working. Starting it again in this tab
         // could do the same work twice, so say so instead.
@@ -1409,7 +1419,7 @@ export default function DashboardPage() {
       });
       finalText = await finishPcRun(chat, task, out, opts);
     } catch (err) {
-      finalText = `⚠️ ${err instanceof Error ? err.message : "The task failed."}`;
+      finalText = `⚠️ ${friendlyErrorText(err, "The task failed.")}`;
       pushStep(chatId, finalText);
     } finally {
       await trace.end(stopRef.current[chatId] ? "stopped" : finalText.startsWith("⚠️") ? "error" : "done");
@@ -1487,7 +1497,7 @@ export default function DashboardPage() {
       workEnd(chat.id, "recipe", { keepTurn: true });
       await runPcTask(chat, healTask, true, { heal: { recipe: hit, keep: hit.steps.slice(0, k), session: r.session, snapshot: r.snapshot, url: r.url } });
     } catch (e) {
-      say(chat.id, `⚠️ Recipe failed: ${e instanceof Error ? e.message : "unknown error"}`);
+      say(chat.id, `⚠️ Recipe failed: ${friendlyErrorText(e, "unknown error")}`);
     } finally { workEnd(chat.id, "recipe"); }
   }
 
@@ -1519,7 +1529,7 @@ export default function DashboardPage() {
       else say(chat.id, "👆 Press **Connect** on the card above and sign in. The tools appear on their own when you are done.");
       return { handled: true, hint: "" };
     } catch (err) {
-      return { handled: false, hint: `\n\nThe owner just asked to ${verb} "${cmd.name}" but the call failed: ${err instanceof Error ? err.message : "unknown error"}. Try composio.connect yourself and tell the owner what happened.` };
+      return { handled: false, hint: `\n\nThe owner just asked to ${verb} "${cmd.name}" but the call failed: ${friendlyErrorText(err, "unknown error")}. Try composio.connect yourself and tell the owner what happened.` };
     } finally { workEnd(chat.id, "connect", { keepTurn: true }); }
   }
 
@@ -1622,7 +1632,7 @@ export default function DashboardPage() {
       const retry = await callLLM(member, system, "Your last reply was empty. Give your result NOW in plain words, with evidence, no tool calls.", convo).catch(() => "");
       return isBlankReply(retry) ? fallbackReply(step.task) : retry.trim();
     } catch (err) {
-      return `⚠️ ${err instanceof Error ? err.message : "This part failed."}`;
+      return `⚠️ ${friendlyErrorText(err, "This part failed.")}`;
     } finally {
       // status is set by the caller from the actual result (done/failed/idle)
     }
@@ -1859,7 +1869,7 @@ export default function DashboardPage() {
           : `⚠️ I could not install that skill.${problems}`,
       };
     } catch (e) {
-      return { names: [], message: `⚠️ ${e instanceof Error ? e.message : "Skill install failed."}` };
+      return { names: [], message: `⚠️ ${friendlyErrorText(e, "Skill install failed.")}` };
     }
   }
 
@@ -1877,8 +1887,8 @@ export default function DashboardPage() {
     try {
       const res = await fetch("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await user.getIdToken()) }, body: JSON.stringify({ uid: user.uid, chatId: chat.id, action: "join", url }) });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok || d.ok === false) say(chat.id, `⚠️ The meeting bot could not be sent: ${d.error || `request failed (${res.status})`}`);
-    } catch (err) { say(chat.id, `⚠️ The meeting bot could not be sent: ${err instanceof Error ? err.message : "no connection"}`); }
+      if (!res.ok || d.ok === false) say(chat.id, `⚠️ The meeting bot could not be sent. ${friendlyErrorText(d.error ?? "", "Please try again in a moment.")}`);
+    } catch (err) { say(chat.id, `⚠️ The meeting bot could not be sent: ${friendlyErrorText(err, "no connection")}`); }
     finally { workEnd(chat.id, "chat"); }
   }
 
@@ -1920,7 +1930,7 @@ export default function DashboardPage() {
       const patch = (p: Partial<Attachment>) => setAttach((cur) => cur.map((x) => (x.id === a.id ? { ...x, ...p } : x)));
       void uploadAttachment(f, chatId, (pr) => patch({ progress: pr }))
         .then((realId) => patch({ id: realId, status: "ready", progress: 1 }))
-        .catch((e) => patch({ status: "error", error: e instanceof Error ? e.message : "Upload failed." }));
+        .catch((e) => patch({ status: "error", error: friendlyErrorText(e, "Upload failed.") }));
     }
   }
 
@@ -2072,12 +2082,12 @@ export default function DashboardPage() {
       try {
         if (analysis.pureCommand === "start") {
           const id = await startOrResumePc(chat.id);
-          replyText = id ? "✅ Computer is on — its screen is in the panel." : `⚠️ The computer could not be turned on: ${sessionsRef.current[chat.id]?.error ?? "unknown error"}`;
+          replyText = id ? "✅ Computer is on — its screen is in the panel." : `⚠️ ${friendlyErrorText(sessionsRef.current[chat.id]?.error ?? "", "The computer is asleep. Wake it up and it continues where it stopped.")}`;
         } else {
           const r = await pausePc(chat.id);
-          replyText = r.ok ? (sandboxRef.current[chat.id] ? "✅ Computer turned off. Files, apps and logins are saved — turn it on again and it continues where it stopped." : "✅ This chat's computer is already off or expired.") : `⚠️ ${r.error ?? "Could not turn the computer off."}`;
+          replyText = r.ok ? (sandboxRef.current[chat.id] ? "✅ Computer turned off. Files, apps and logins are saved — turn it on again and it continues where it stopped." : "✅ This chat's computer is already off or expired.") : `⚠️ ${friendlyErrorText(r.error ?? "", "Could not turn the computer off.")}`;
         }
-      } catch (err) { replyText = `⚠️ ${err instanceof Error ? err.message : "Something went wrong."}`; }
+      } catch (err) { replyText = `⚠️ ${friendlyErrorText(err, "Something went wrong.")}`; }
       say(chat.id, replyText);
       return;
     }
@@ -2251,7 +2261,7 @@ export default function DashboardPage() {
       // quietly learn about the owner from this message (profile memory)
       void fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: chat.id, user: text, reply: plainRich(body).slice(0, 1500) }) }).then(() => loadChatBrain(chat.id)).catch(() => {});
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
+      const msg = friendlyErrorText(err, "");
       say(chat.id, fallbackReply(text, msg && msg.length <= 160 && !/\b(at |Error:|stack|undefined|null)\b/.test(msg) ? msg : undefined));
     } finally {
       // the streamed draft was only a placeholder: the real answer (or the error) replaces it
@@ -2278,7 +2288,7 @@ export default function DashboardPage() {
       await redirectPcJob({ uid: user.uid, token: () => user.getIdToken(), e2bKey }, job.sandboxId, job.jobId, t);
       pushStep(chat.id, `↪ Redirect sent: ${t.slice(0, 300)}`);
     } catch (e) {
-      const m = `⚠️ Could not redirect the agent: ${e instanceof Error ? e.message : "unknown error"}`;
+      const m = `⚠️ Could not redirect the agent: ${friendlyErrorText(e, "unknown error")}`;
       setPcMessage(m, chat.id); pushStep(chat.id, m);
     }
   }
@@ -2315,7 +2325,7 @@ export default function DashboardPage() {
       await recordManualRun(user.uid, routine.id, replyText);
       setRoutines((prev) => prev.map((r) => (r.id === routine.id ? { ...r, lastRunAt: Date.now(), lastResult: replyText.slice(0, 200) } : r)));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Routine run failed.";
+      const message = friendlyErrorText(err, "Routine run failed.");
       await recordManualRun(user.uid, routine.id, `⚠️ ${message}`);
       setRoutines((prev) => prev.map((r) => (r.id === routine.id ? { ...r, lastRunAt: Date.now(), lastResult: `⚠️ ${message}` } : r)));
     } finally { setRunningRoutineId(null); }
@@ -2370,7 +2380,8 @@ export default function DashboardPage() {
               onPc={handlePcClick} pcOpen={pcOpen} hasComputer={Boolean(activeSandboxId)} pcPaused={session.status === "paused"}
             />
           )}
-          {pcMessage && <div className="vw-note flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{pcMessage}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
+          {loadError && chats.length > 0 && <div className="vw-note flex items-center justify-between gap-3 border-b border-line bg-panel px-6 py-2 text-xs text-muted"><span>{loadError}</span><button onClick={() => setReloadTick((n) => n + 1)} className="shrink-0 text-ink underline">Try again</button></div>}
+          {pcMessage && <div className="vw-note flex items-center justify-between border-b border-line bg-panel px-6 py-2 text-xs text-muted">{friendlyErrorText(pcMessage)}<button onClick={() => setPcMessage(null)} className="text-faint hover:text-ink">Dismiss</button></div>}
 
           {!chatsLoaded ? (
             <div className="flex flex-1 flex-col items-center px-4 pt-[calc(var(--sat)+96px)] sm:px-6" role="status" aria-label="Loading your chats">
@@ -2380,7 +2391,7 @@ export default function DashboardPage() {
                 <div className="h-24 w-[74%] animate-pulse rounded-[22px] bg-panel2" />
               </div>
               <p className="mt-8 text-sm text-muted">Loading your chats…</p>
-              {loadSlow && <p className="mt-2 max-w-sm text-center text-xs leading-relaxed text-faint">This is taking longer than usual. Check your connection — your chats are safe, nothing is lost.</p>}
+              {loadSlow && <><p className="mt-2 max-w-sm text-center text-xs leading-relaxed text-faint">This is taking longer than usual. Check your connection — your chats are safe, nothing is lost.</p><button onClick={() => setReloadTick((n) => n + 1)} className="mt-3 rounded-full border border-line px-4 py-1.5 text-xs text-ink hover:bg-panel2">Try again</button></>}
             </div>
           ) : loadError && chats.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">

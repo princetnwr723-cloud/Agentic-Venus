@@ -24,6 +24,7 @@ import { appendChatMessages, type Chat } from "@/lib/chats";
 import { localAttachment, uploadAttachment } from "@/lib/attach-client";
 import { attachmentBlock } from "@/lib/attachments";
 import { humanBytes } from "@/lib/surfaces-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Tab = "creations" | "computer";
 type FsItem = { dir: boolean; name: string; path: string; size: number; at: number };
@@ -82,7 +83,7 @@ export default function LibraryView() {
         const d = await fsCall({ action: "list", path: p });
         setItems(((d.items ?? []) as Array<Omit<FsItem, "path">>).map((i) => ({ ...i, path: p ? `${p}/${i.name}` : i.name })));
       }
-    } catch (e) { setFsError(e instanceof Error ? e.message : "Could not read the computer."); setItems([]); }
+    } catch (e) { setFsError(friendlyErrorText(e, "Could not read the computer.")); setItems([]); }
   }, [fsCall, pcSandboxId]);
 
   const searchTimer = useRef<number>();
@@ -97,7 +98,7 @@ export default function LibraryView() {
     try {
       const blob = await downloadInChunks(f.size, (offset, length) => fsCall({ action: "get-chunk", path: f.path, offset, length }));
       saveBlob(f.name, blob);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Download failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Download failed.")); }
     finally { setBusy(""); }
   };
   const fsBlob = (f: FsItem) => downloadInChunks(f.size, (offset, length) => fsCall({ action: "get-chunk", path: f.path, offset, length }));
@@ -109,7 +110,7 @@ export default function LibraryView() {
       if (d.kind === "image" || d.kind === "pdf") setPreview({ title: f.path, kind: d.kind, dataUrl: `data:${d.mime};base64,${d.data}` });
       else if (d.kind === "text") setPreview({ title: f.path, kind: "text", text: String(d.text ?? ""), note: d.size > String(d.text ?? "").length ? "Showing the first part of the file." : undefined });
       else setPreview({ title: f.path, kind: "binary", note: d.previewTooBig ? "Too big to preview here — download it instead." : "No preview for this kind of file — download it instead." });
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Preview failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Preview failed.")); }
     finally { setBusy(""); }
   };
 
@@ -267,7 +268,7 @@ function SendToChat({ file, chats, uid, onClose, onDone }: {
         content: `Here is a file from my Library: ${file.name}. Please use it for my next task.${attachmentBlock([att])}`,
       }]);
       onDone(chat.id);
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not send the file."); setBusy(""); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not send the file.")); setBusy(""); }
   };
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4" onClick={onClose}>

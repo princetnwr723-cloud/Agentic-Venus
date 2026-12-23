@@ -117,15 +117,15 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
 
       {trial ? (
         <>
-          <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>
+          <p className={`mt-5 flex flex-wrap items-baseline gap-x-2 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>
             {trial.headline.split(" for ")[0]}
-            <span className={`ml-2 align-middle font-normal ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>for 3 days, then ${p.price}/mo</span>
+            <span className={`min-w-0 break-words font-normal ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>for 3 days, then ${p.price}/mo</span>
           </p>
           <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>Billed monthly</p>
         </>
       ) : (
         <>
-          <p className={`mt-5 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>${p.price}</p>
+          <p className={`mt-5 flex flex-wrap items-baseline gap-x-2 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>${p.price}</p>
           <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>{p.price === 0 ? "forever, on your own keys" : "per month, billed monthly"}</p>
         </>
       )}

@@ -8,6 +8,7 @@ import { saveBlob, saveDataUrl, storageCall } from "@/lib/artifacts-client";
 import { useKeys } from "@/lib/keys-context";
 import { useAuth } from "@/lib/auth-context";
 import { getModelPref } from "@/lib/model-pref";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export type FrameHandle = { post: (m: Record<string, unknown>) => void; reload: () => void };
 export type FrameEvents = {
@@ -59,7 +60,7 @@ const ArtifactFrame = forwardRef<FrameHandle, {
       switch (d.t) {
         case "storage": {
           try { post({ t: "storage-res", id: d.id, value: storageCall(ns, String(d.op), Array.isArray(d.args) ? d.args : []) }); }
-          catch (err) { post({ t: "storage-res", id: d.id, err: err instanceof Error ? err.message : "failed" }); }
+          catch (err) { post({ t: "storage-res", id: d.id, err: friendlyErrorText(err, "failed") }); }
           break;
         }
         case "ai": {
@@ -74,7 +75,7 @@ const ArtifactFrame = forwardRef<FrameHandle, {
             const j = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(j?.error || `AI error (HTTP ${res.status})`);
             post({ t: "ai-res", id: d.id, value: String(j.reply ?? "") });
-          } catch (err) { post({ t: "ai-res", id: d.id, err: err instanceof Error ? err.message : "AI failed" }); }
+          } catch (err) { post({ t: "ai-res", id: d.id, err: friendlyErrorText(err, "AI failed") }); }
           break;
         }
         case "error": ev?.onError?.(String(d.msg ?? "Error")); break;

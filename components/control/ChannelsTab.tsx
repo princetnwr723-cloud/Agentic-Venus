@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { btnCls, inputCls, post, primaryCls, useChats } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Info = { configured: boolean; phoneNumberId: string; owner: string; chatId: string; verifyToken: string; webhookUrl: string };
 
@@ -14,10 +15,10 @@ export default function ChannelsTab({ uid }: { uid: string }) {
 
   const load = useCallback(async () => {
     try { const d = await post<Info>("/api/channels/whatsapp-cloud", uid, { action: "get" }); setI(d); setF((x) => ({ ...x, phoneNumberId: d.phoneNumberId, owner: d.owner, chatId: d.chatId })); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not load."); }
+    catch (e) { setMsg(friendlyErrorText(e, "Could not load.")); }
   }, [uid]);
   useEffect(() => { load(); }, [load]);
-  const run = async (fn: () => Promise<string>) => { setBusy(true); setMsg(""); try { setMsg(await fn()); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); } setBusy(false); };
+  const run = async (fn: () => Promise<string>) => { setBusy(true); setMsg(""); try { setMsg(await fn()); } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); } setBusy(false); };
   const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setMsg("Copied.")).catch(() => {});
 
   return (

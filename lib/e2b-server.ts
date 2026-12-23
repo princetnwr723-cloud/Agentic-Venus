@@ -496,6 +496,14 @@ async function screenshotViaShell(sandbox: DesktopSandbox): Promise<Buffer> {
   return buf;
 }
 
+/** Wake the desktop display: after a resume the framebuffer can stay black
+ * (DPMS asleep / screensaver) while the stream itself is healthy. */
+export async function wakeDisplay(apiKey: string, sandboxId: string): Promise<void> {
+  if (isLocalSandboxId(sandboxId)) return;
+  const sandbox = await connect(apiKey, sandboxId);
+  await exec(sandbox, `${DISPLAY_PREFIX}xset dpms force on 2>/dev/null; xset s off 2>/dev/null; xset -dpms 2>/dev/null; xdotool mousemove 960 540 2>/dev/null; true`, 20_000).catch(() => {});
+}
+
 export async function takeScreenshot(apiKey: string, sandboxId: string): Promise<Screenshot> {
   const sandbox = await connect(apiKey, sandboxId);
   let buf: Buffer | null = null;

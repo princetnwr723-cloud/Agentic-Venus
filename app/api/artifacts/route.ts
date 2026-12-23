@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { cleanInput, listPublished, publishArtifact, unpublishArtifact } from "@/lib/artifacts-server";
 
 export const runtime = "nodejs";
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     if (action === "list") return NextResponse.json({ items: await listPublished(uid) });
     return fail("Unknown action.");
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Artifacts failed.";
+    const m = publicError(e, "Artifacts failed.");
     const status = (e as { status?: number })?.status ?? requestStatus(e);
     return fail(m, status);
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { performAction, takeScreenshot } from "@/lib/e2b-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { performAction, takeScreenshot, wakeDisplay } from "@/lib/e2b-server";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -31,9 +31,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, done });
     }
 
+    if (b.action === "wake") {
+      await wakeDisplay(apiKey, sandboxId);
+      return NextResponse.json({ ok: true });
+    }
+
     const shot = await takeScreenshot(apiKey, sandboxId);
     return NextResponse.json(shot);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Could not read the screen." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Could not read the screen.") }, { status: requestStatus(err) });
   }
 }

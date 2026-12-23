@@ -3,7 +3,7 @@
 // and HOW (normalizeArgs, backoff, resolveName). Everything else (retrying, the AI repair agent, the button) is built on this.
 
 export type Category =
-  | "approval" | "chunk" | "login_unreadable" | "not_connected" | "auth" | "forbidden" | "no_credit" | "rate_limit" | "overloaded"
+  | "approval" | "chunk" | "hydration" | "pc_off" | "login_unreadable" | "not_connected" | "auth" | "forbidden" | "no_credit" | "rate_limit" | "overloaded"
   | "timeout" | "network" | "dns" | "unknown_tool" | "bad_url" | "bad_args" | "not_found" | "too_large" | "blocked" | "refused" | "unknown";
 
 export type UserAction = { kind: "reconnect" | "add_key" | "add_credit" | "wait" | "reload" | "none"; label: string };
@@ -27,6 +27,8 @@ type Rule = [Category, RegExp];
 const RULES: Rule[] = [
   ["approval", /waiting for the user'?s approval/i],
   ["chunk", /chunkloaderror|loading chunk [\w-]+ failed|failed to fetch dynamically imported|importing a module script failed|error loading dynamically imported/i],
+  ["hydration", /minified react error|hydration|text content does not match|did not match.*server|server rendered.*client|react error #\d+/i],
+  ["pc_off", /sandbox_gone|sandbox (not found|expired)|computer (is )?(asleep|paused|off|closed|expired)|browser is (asleep|paused|closed)/i],
   ["login_unreadable", /saved login for .{0,60}(can'?t|cannot) be read|encryption key changed|vault.{0,20}unreadable/i],
   ["not_connected", /(is|are) not connected|no (social media )?account is connected|connector is not connected|not connected for this chat/i],
   ["no_credit", /insufficient[_ ](quota|balance|funds)|credit balance|out of credits?|no credits? (left|remaining)|payment required|\b402\b/i],
@@ -48,7 +50,9 @@ const RULES: Rule[] = [
 
 const SUMMARY: Record<Category, [string, string, UserAction | undefined]> = {
   approval: ["Waiting for your approval.", "The action waits for the owner's approval; this is not an error.", undefined],
-  chunk: ["A part of the app failed to load (usually after an update).", "Frontend chunk failed to load: reload the page.", { kind: "reload", label: "Reload the app" }],
+  chunk: ["The app was updated. Reloading it now — your chats and work are safe.", "Frontend chunk failed to load: reload the page.", { kind: "reload", label: "Reload the app" }],
+  hydration: ["The app refreshed itself to fix a display problem. Your chats and work are safe.", "Hydration mismatch: clear temporary data and reload once.", { kind: "reload", label: "Reload the app" }],
+  pc_off: ["The computer is asleep. Wake it up and it continues where it stopped.", "The cloud computer is off/asleep: this is a calm state, not an error. Wake it instead of retrying.", { kind: "none", label: "Wake the computer" }],
   login_unreadable: ["A saved login can no longer be read.", "The saved login cannot be read: the owner must reconnect it.", { kind: "reconnect", label: "Reconnect it in Connectors" }],
   not_connected: ["This service is not connected yet.", "The service is not connected for this chat: ask the owner to connect it, or use another tool.", { kind: "reconnect", label: "Connect it in Connectors" }],
   no_credit: ["Your AI provider account has no credit left.", "The provider has no credit left: switch provider or tell the owner.", { kind: "add_credit", label: "Add credit or pick another provider" }],

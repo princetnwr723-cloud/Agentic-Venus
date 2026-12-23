@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GitBranch, Loader2, RefreshCw, Undo2, X } from "lucide-react";
 import { ago, kb, pcPost } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Repo = { repo: string; items: Array<{ code: string; path: string }> };
 type Recent = { path: string; size: number; at: number };
@@ -29,7 +30,7 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
       const d = await call("changes");
       if (mine !== seq.current) return;
       setRepos(d.repos ?? []); setRecent(d.files ?? []);
-    } catch (e) { if (mine === seq.current) setMsg(e instanceof Error ? e.message : "Could not read the changes."); }
+    } catch (e) { if (mine === seq.current) setMsg(friendlyErrorText(e, "Could not read the changes.")); }
     finally { if (mine === seq.current) setLoading(false); }
   }, [call]);
 
@@ -39,7 +40,7 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
     const mine = ++seq.current;
     setMsg("");
     try { const d = await call("diff", { path }); if (mine === seq.current) setView({ path, kind: d.kind, text: d.text ?? "" }); }
-    catch (e) { if (mine === seq.current) setMsg(e instanceof Error ? e.message : "Could not open it."); }
+    catch (e) { if (mine === seq.current) setMsg(friendlyErrorText(e, "Could not open it.")); }
   };
 
   // Repo items only (recent files are not necessarily in git). A new file has nothing to revert
@@ -58,7 +59,7 @@ export default function ChangesTab({ apiKey, sandboxId }: { apiKey: string; sand
       await call("revert", { path, deleteUntracked: isNew });
       if (view?.path === path) setView(null);
       await load();
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not revert it."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not revert it.")); }
     finally { setReverting(""); }
   };
 

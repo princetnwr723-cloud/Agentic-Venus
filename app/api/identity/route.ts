@@ -5,6 +5,7 @@ import { resolveValue, vaultPut } from "@/lib/vault";
 import { identityLog } from "@/lib/identity-log";
 import { unpack } from "@/lib/tools/catalog";
 import { createInbox, domainOf, inboxPair, listMail, readMail, type MailFull } from "@/lib/tools/identity";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
           mails.push(...(await Promise.all(rows.slice(i, i + 3).map((r) => readMail(cred, r.id).catch(() => ({ ...r, body: "", codes: [], links: [] } as MailFull))))));
         }
       } catch (e) {
-        mailError = e instanceof Error ? e.message : "Could not reach the mailbox service.";
+        mailError = publicError(e, "Could not reach the mailbox service.");
       }
       const map = new Map<string, { domain: string; mails: number; lastAt: string; lastSubject: string; codes: string[]; used: boolean }>();
       for (const m of mails) {
@@ -92,6 +93,6 @@ export async function POST(req: Request) {
     }
     return fail("Unknown action.", 400);
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Identity request failed.");
+    return fail(publicError(err, "Identity request failed."));
   }
 }

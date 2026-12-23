@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { callProvider } from "@/lib/ai-providers-server";
 import { loadAgent } from "@/lib/voice-calls";
 import { addMemoryServer, readMem } from "@/lib/learning";
@@ -48,6 +48,6 @@ ${text}` }],
     }
     return NextResponse.json({ saved });
   } catch (e) {
-    return NextResponse.json({ saved: 0, error: e instanceof Error ? e.message : "Learning failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ saved: 0, error: publicError(e, "Learning failed.") }, { status: requestStatus(e) });
   }
 }

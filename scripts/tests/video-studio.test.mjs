@@ -182,7 +182,7 @@ test("wiring: the tools are registered and the prompts send videos to them", () 
   assert.match(read("lib/tools/registry.ts"), /VIDEO_TOOLS/);
   const tools = read("lib/tools/video.ts");
   const names = [...tools.matchAll(/name: "(video\.[a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(names, ["video.guide", "video.write", "video.run", "video.capture", "video.status", "video.probe", "video.check", "video.look", "video.voice", "video.music", "video.mix", "video.finalize", "video.deliver"]);
+  assert.deepEqual(names, ["video.make", "video.guide", "video.write", "video.run", "video.capture", "video.status", "video.probe", "video.check", "video.look", "video.voice", "video.music", "video.mix", "video.finalize", "video.deliver"]);
   assert.equal(new Set(names).size, names.length);
   assert.doesNotMatch(read("lib/artifact-prompt.ts"), /NO VIDEOS/);
   assert.match(read("lib/artifact-prompt.ts"), /video\.guide/);

@@ -3,13 +3,14 @@ import { runAfter } from "@/lib/channels";
 import { verifyUser } from "@/lib/server-auth";
 import { latchReason } from "@/lib/agent/latch-server";
 import { claimRoutine, getRoutineServer, routineRef, runClaimed } from "@/lib/routines-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fail = (e: unknown) => {
-  const m = e instanceof Error ? e.message : "Request failed.";
+  const m = publicError(e, "Request failed.");
   return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
 };
 

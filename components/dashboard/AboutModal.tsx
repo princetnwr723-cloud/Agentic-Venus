@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useProfile, shownName, type Profile } from "@/lib/profile";
 import { useTheme } from "@/lib/theme";
 import { DEFAULT_HEADER, HEADER_BUTTONS, MAX_HEADER_BUTTONS, setHeaderButtons, useHeaderButtons } from "@/lib/header-prefs";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const FIELDS: Array<[keyof Pick<Profile, "name" | "phone" | "company" | "role" | "location" | "website">, string, string, string]> = [
   ["name", "Name", "Your name", "text"], ["phone", "Mobile number", "+91 98765 43210", "tel"], ["company", "Company", "Where you work", "text"],
@@ -53,7 +54,7 @@ export default function AboutModal({ open, onClose }: { open: boolean; onClose: 
       const { name, phone, company, role, location, website, bio } = draft;
       setDraft(await save({ name, phone, company, role, location, website, bio }));
       setSaved(true); setTimeout(() => setSaved(false), 1800);
-    } catch (e2) { setErr(e2 instanceof Error ? e2.message : "Could not save."); }
+    } catch (e2) { setErr(friendlyErrorText(e2, "Could not save.")); }
     setBusy(false);
   }
   const inp = "w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none";

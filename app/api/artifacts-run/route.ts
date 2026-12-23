@@ -1,7 +1,7 @@
 // Runs an artifact's project in the owner's cloud computer for the Preview tab (Next.js, Node / Python servers, Go, Rust, ...) and renders
 // video artifacts to MP4 frame by frame. Actions: start | status | stop | render. The planning is pure (lib/artifact-run.ts).
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { runStatus, startRender, startRun, stopRun } from "@/lib/artifact-run-server";
 
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
         return fail("Unknown action.");
     }
   } catch (e) {
-    const m = e instanceof Error ? e.message : "The cloud computer failed.";
+    const m = publicError(e, "The cloud computer failed.");
     return fail(m, (e as { status?: number })?.status ?? requestStatus(e));
   }
 }

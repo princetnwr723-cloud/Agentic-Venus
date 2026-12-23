@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { verifyUser } from "@/lib/server-auth";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
     await getAdminDb().collection("nativeAuth").doc(sha(code)).set({ uid, challenge, exp, expireAt: new Date(exp) });
     return NextResponse.json({ code });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Login failed.";
+    const m = publicError(e, "Login failed.");
     return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
   }
 }

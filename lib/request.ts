@@ -2,6 +2,7 @@ import { authFromRequest, verifyJobToken } from "@/lib/job-token";
 import { resolveDeep } from "@/lib/vault";
 import { rateLimitOn, retryAfterSeconds, sharedLimiter, userRuleFor } from "@/lib/rate-limit";
 import { MANAGED_E2B_KEY } from "@/lib/e2b-key";
+import { publicErrorText } from "@/lib/friendly-error";
 
 const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -10,6 +11,16 @@ export class RequestError extends Error {
     super(message);
     this.name = "RequestError";
   }
+}
+
+/**
+ * The ONLY error text an API route may send to the browser: our own authored
+ * RequestError copy passes through; provider/Firebase/E2B/Composio/network
+ * errors become one calm plain-English sentence. Raw text is logged server-side.
+ */
+export function publicError(error: unknown, fallback = "Something went wrong. Please try again in a moment — your work is safe."): string {
+  if (!(error instanceof RequestError)) console.error("[api] error", error);
+  return publicErrorText(error, fallback, error instanceof RequestError);
 }
 
 export function requestStatus(error: unknown, fallback = 500): number {

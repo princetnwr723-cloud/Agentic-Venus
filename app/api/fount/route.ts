@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import {
   deriveVerdict, episodeScore, fnv1a, hasInjection, isHoldout, looksSecret, personalExample, scrub, summarize, tierOf,
   type Episode, type Example, type Signals, type Verdict,
@@ -158,6 +158,6 @@ export async function POST(req: Request) {
         return fail("Unknown action.");
     }
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "FOUNT error." }, { status: requestStatus(e, 500) });
+    return NextResponse.json({ error: publicError(e, "FOUNT error.") }, { status: requestStatus(e, 500) });
   }
 }

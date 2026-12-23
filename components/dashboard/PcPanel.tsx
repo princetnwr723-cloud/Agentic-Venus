@@ -44,6 +44,8 @@ import { avatarFor, getActiveChat } from "@/lib/avatar-activity";
 import { useAccess } from "@/lib/billing-client";
 import { machineLabel } from "@/lib/plans";
 import type { AvatarColor } from "@/lib/bots";
+import { friendlyErrorText, pcCalmStatus } from "@/lib/friendly-error";
+import { coverScale, frameVerdict, initialLiveView, liveViewStep, type LiveViewMachine } from "@/lib/black-frame-core";
 
 /** Live clock in the person's own time zone (the browser's, so it matches the sandbox, which is created with the same zone). */
 function useClock() {
@@ -499,7 +501,7 @@ export default function PcPanel({
     return () => ro.disconnect();
   }, [boxEl]);
   const crop = cleanView && box.w > 0 && box.h > 0 && screen.h > CHROME_BARS + 200;
-  const scale = crop ? Math.min(box.w / screen.w, box.h / (screen.h - CHROME_BARS)) : 1;
+  const scale = crop ? coverScale(box.w, box.h, screen.w, screen.h - CHROME_BARS) : 1; // cover: fill the tablet box, no letterbox waste
 
   // The live view never shows a black box: loading state until the frame loads,
   // then a retry state if it takes too long.
@@ -513,6 +515,58 @@ export default function PcPanel({
     const timer = setTimeout(() => setFrameSlow(true), 12_000);
     return () => clearTimeout(timer);
   }, [src, frameKey]);
+
+  // Black-frame guard: the stream iframe can load and still paint pure black
+  // inside (display asleep after resume). Sample the real picture through the
+  // screenshot endpoint; black >2s -> screenshot polling + wake + reconnect,
+  // never a black box. (This is why the old onLoad-only fix did not hold.)
+  const [liveView, setLiveView] = useState<LiveViewMachine>(initialLiveView);
+  const [fallbackShot, setFallbackShot] = useState<string | null>(null);
+  const [showTools, setShowTools] = useState(false);
+  const liveRef = useRef(liveView);
+  liveRef.current = liveView;
+  useEffect(() => {
+    if (!src || !apiKey || !sandboxId || status !== "ready") return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const probe = async () => {
+      if (stopped) return;
+      try {
+        const res = await fetch("/api/e2b/view", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ apiKey, sandboxId }),
+        });
+        const shot = await res.json().catch(() => null);
+        if (!stopped && shot?.data) {
+          const img = new Image();
+          img.onload = () => {
+            if (stopped) return;
+            try {
+              const c = document.createElement("canvas");
+              c.width = 64; c.height = 36;
+              const g = c.getContext("2d");
+              if (!g) return;
+              g.drawImage(img, 0, 0, 64, 36);
+              const verdict = frameVerdict(g.getImageData(0, 0, 64, 36).data);
+              const before = liveRef.current;
+              const after = liveViewStep(before, { type: "probe", verdict, at: Date.now() });
+              setLiveView(after);
+              if (verdict === "picture") setFallbackShot(`data:${shot.mediaType};base64,${shot.data}`);
+              if (after.state === "fallback" && before.state !== "fallback") {
+                // wake the display and reconnect the stream once per fallback entry
+                void fetch("/api/e2b/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey, sandboxId, action: "wake" }) }).catch(() => {});
+                setFrameKey((k) => k + 1);
+              }
+            } catch { /* sampling failed: keep the current view */ }
+          };
+          img.src = `data:${shot.mediaType};base64,${shot.data}`;
+        }
+      } catch { /* probe failed: the stream may still be fine */ }
+      if (!stopped) timer = setTimeout(probe, liveRef.current.state === "fallback" ? 1500 : 4000);
+    };
+    timer = setTimeout(probe, 1500);
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, [src, apiKey, sandboxId, status]);
 
   const busy = status === "creating" || status === "loading";
   const ready = hasComputer && status === "ready" && Boolean(apiKey && sandboxId);
@@ -703,7 +757,7 @@ export default function PcPanel({
                 <button onClick={onStart} className="rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90">
                   Open computer
                 </button>
-                {status === "error" && error && <p className="max-w-sm break-words text-xs leading-relaxed text-red-300">{error}</p>}
+                {status === "error" && error && <p className="max-w-sm break-words text-xs leading-relaxed text-muted">{pcCalmStatus(error).text || friendlyErrorText(error)}</p>}
               </div>
             )}
 
@@ -720,13 +774,20 @@ export default function PcPanel({
               </div>
             )}
 
-            {!busy && hasComputer && status === "error" && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
-                <p className="text-sm text-ink">Something went wrong</p>
-                <p className="max-w-sm break-words text-xs leading-relaxed text-muted">{error}</p>
-                <button onClick={onReload} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel2">Try again</button>
-              </div>
-            )}
+            {!busy && hasComputer && status === "error" && (() => {
+              // Off / asleep / closed is a calm state with a Wake button, never an error.
+              const calm = pcCalmStatus(error ?? "");
+              return (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+                  <Power size={26} className="text-faint" />
+                  <p className="text-sm text-ink">{calm.state === "closed" ? "That computer has closed" : calm.state === "asleep" ? "The computer is asleep" : "The computer needs a moment"}</p>
+                  <p className="max-w-sm break-words text-xs leading-relaxed text-muted">{calm.text || friendlyErrorText(error ?? "", "Please try again in a moment — your tabs, logins and files are saved.")}</p>
+                  <button onClick={onReload} className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-bg hover:opacity-90">
+                    <Play size={14} /> {calm.action ?? "Try again"}
+                  </button>
+                </div>
+              );
+            })()}
 
             {status === "ready" && !src && !localView && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel2 px-8 text-center">
@@ -791,7 +852,21 @@ export default function PcPanel({
                   ) : (
                     <iframe key={src + frameKey} src={src} title="Browser" allow="clipboard-read; clipboard-write" onLoad={() => setFrameLoaded(true)} className="h-full w-full border-0 bg-white" />
                   )}
-                  {!frameLoaded && (
+                  {liveView.state === "fallback" && fallbackShot && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={fallbackShot} alt="Live browser (screenshot view)" className="absolute inset-0 h-full w-full object-cover" />
+                  )}
+                  {liveView.state === "fallback" && (
+                    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white">Reconnecting the live view…</div>
+                  )}
+                  {liveView.state === "unavailable" && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel2 px-8 text-center">
+                      <p className="text-sm text-ink">The live view is not available right now</p>
+                      <p className="max-w-xs text-xs leading-relaxed text-muted">Your task keeps running in the background. Wake the computer or retry the view.</p>
+                      <button onClick={() => { setLiveView(liveViewStep(liveView, { type: "retry", at: Date.now() })); setFrameKey((k) => k + 1); onReload(); }} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel">Retry the view</button>
+                    </div>
+                  )}
+                  {!frameLoaded && liveView.state !== "fallback" && liveView.state !== "unavailable" && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel2 px-8 text-center">
                       <Loader2 size={20} className="animate-spin text-muted" />
                       <p className="text-sm text-ink">{frameSlow ? "The live view is taking a while" : "Loading the live browser…"}</p>
@@ -806,7 +881,12 @@ export default function PcPanel({
                     </div>
                   )}
                 </div>
-                {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
+                {apiKey && sandboxId && !isLocalView(src) && (
+                  <div className="mt-2 flex justify-end">
+                    <button onClick={() => setShowTools((v) => !v)} className="rounded-full px-2 py-1 text-[11px] text-faint hover:text-muted">{showTools ? "Hide tools" : "More"}</button>
+                  </div>
+                )}
+                {showTools && apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
               </div>
             )}
           </div>

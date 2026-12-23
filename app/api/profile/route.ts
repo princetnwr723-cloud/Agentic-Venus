@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyUser } from "@/lib/server-auth";
 import { getProfile, saveProfile } from "@/lib/profile-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
   try {
     const { uid } = await verifyUser(req);
     return NextResponse.json({ profile: await getProfile(uid) });
-  } catch (e) { return fail(e instanceof Error ? e.message : "Could not load the profile.", status(e)); }
+  } catch (e) { return fail(publicError(e, "Could not load the profile."), status(e)); }
 }
 
 export async function POST(req: Request) {
@@ -21,5 +22,5 @@ export async function POST(req: Request) {
     const { uid } = await verifyUser(req, body.uid);
     const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
     return NextResponse.json({ profile: await saveProfile(uid, patch) });
-  } catch (e) { return fail(e instanceof Error ? e.message : "Could not save.", status(e)); }
+  } catch (e) { return fail(publicError(e, "Could not save."), status(e)); }
 }

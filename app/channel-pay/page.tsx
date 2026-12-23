@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { signInPath } from "@/lib/app-home";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const input = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none";
 type Status = { enabled: boolean; maxPerPayment: number; lockedUntil: number };
@@ -42,7 +43,7 @@ export default function ChannelPayPage() {
       const d = await call(action, action === "set" ? { pin, maxPerPayment: Number(cap) || 0 } : {});
       setSt(d); setPin("");
       setMsg(action === "set" ? "Saved. You can now approve payments from chat." : "Chat payments are turned off.");
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
     setBusy(false);
   };
 

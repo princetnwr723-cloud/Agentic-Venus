@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { createSignedDownload } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
@@ -20,6 +20,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Media request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Media request failed.") }, { status: requestStatus(err) });
   }
 }

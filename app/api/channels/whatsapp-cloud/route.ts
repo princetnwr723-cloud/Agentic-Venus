@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { signChannelToken } from "@/lib/channels";
 import { appBaseUrl } from "@/lib/voice-server";
 import { loadWa, removeWa, saveWa, sendWa } from "@/lib/whatsapp-cloud-server";
@@ -27,6 +27,6 @@ export async function POST(req: Request) {
     if (action === "remove") { await removeWa(uid); return NextResponse.json({ ok: true, ...(await info()) }); }
     throw new RequestError("Unknown action.", 400);
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "WhatsApp request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, error: publicError(err, "WhatsApp request failed.") }, { status: requestStatus(err) });
   }
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { audit } from "@/lib/audit";
 import { appBaseUrl } from "@/lib/voice-server";
 import { ComposioError, accountsOf, allToolkits, noAuthApps, composioConfigured, connectLink, disconnectApp, isSlug, searchToolkits, toolkitBySlug, toolsOf } from "@/lib/composio";
@@ -120,6 +120,6 @@ export async function POST(req: Request) {
     return bad("Unknown action.");
   } catch (e) {
     const status = e instanceof ComposioError ? e.status : requestStatus(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Composio request failed." }, { status });
+    return NextResponse.json({ error: publicError(e, "Composio request failed.") }, { status });
   }
 }

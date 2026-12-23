@@ -10,6 +10,7 @@ import AppLogo from "@/components/connectors/AppLogo";
 export type { ConnectCardData } from "@/lib/connect-card-core";
 export { extractConnectCards } from "@/lib/connect-card-core";
 import type { ConnectCardData } from "@/lib/connect-card-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const BLOCK = /^```composio\n([\s\S]*?)\n```\s*$/;
 
@@ -73,7 +74,7 @@ export default function ConnectCard({ card }: { card: ConnectCardData }) {
       if (!r.url) throw new Error("No sign-in link came back.");
       if (w) w.location.href = r.url; else window.location.assign(r.url);
       setClicked(true);
-    } catch (e) { w?.close(); setErr(e instanceof Error ? e.message : "Could not start the sign-in."); }
+    } catch (e) { w?.close(); setErr(friendlyErrorText(e, "Could not start the sign-in.")); }
     setBusy(false);
   }
 

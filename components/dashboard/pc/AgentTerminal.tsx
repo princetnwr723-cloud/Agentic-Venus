@@ -7,6 +7,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import type { TermEntry } from "@/lib/terminal-core";
 import { pcPost } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const CLEARED = new Map<string, number>(); // per chat, until a page reload
 const nice = (cwd?: string) => (cwd ? cwd.replace(/^\/home\/user/, "~") : "~/repo");
@@ -60,7 +61,7 @@ export default function AgentTerminal({ chatId }: { chatId: string }) {
     if (c === "clear") return clear();
     setSending(true);
     try { await pcPost("/api/terminal", { action: "run", chatId, command: c, cwd }); }
-    catch (err) { setError(err instanceof Error ? err.message : "The command failed."); }
+    catch (err) { setError(friendlyErrorText(err, "The command failed.")); }
     finally { setSending(false); }
   }
   function clear() {

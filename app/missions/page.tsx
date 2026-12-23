@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, CircleAlert, LoaderCircle, Rocket, Square } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { listChats, type Chat } from "@/lib/chats";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type M = {
   id: string; goal: string; status: string; steps: number; maxSteps: number; calls: number; maxCalls: number; allowWrites: boolean;
@@ -52,11 +53,11 @@ export default function MissionsPage() {
       const d = await api({ action: "start", goal, maxCalls, allowWrites, chatId });
       setNote({ kind: "ok", text: `Mission started (${d.id}). The report will arrive in the chat and in connected apps.` });
       setGoal(""); await refresh(); setOpen(d.id);
-    } catch (e) { setNote({ kind: "error", text: e instanceof Error ? e.message : "Failed." }); }
+    } catch (e) { setNote({ kind: "error", text: friendlyErrorText(e, "Failed.") }); }
     setBusy(false);
   };
   const act = async (action: string, id: string) => {
-    try { await api({ action, id }); await refresh(); } catch (e) { setNote({ kind: "error", text: e instanceof Error ? e.message : "Failed." }); }
+    try { await api({ action, id }); await refresh(); } catch (e) { setNote({ kind: "error", text: friendlyErrorText(e, "Failed.") }); }
   };
 
   if (loading) return <main className="min-h-screen bg-bg p-8 text-ink">Loading…</main>;

@@ -11,6 +11,7 @@ import { addMember, removeMember, updateTeam, watchTeam, type TeamDoc, type TMsg
 import { groupCall, removeNote, removePin, watchGroupMsgs, watchGroupState, watchMems, type GroupStateDoc } from "@/lib/group-client";
 import type { GMsg } from "@/lib/group-core";
 import type { Mem } from "@/lib/team-memory-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type View = "group" | "members" | "feed" | "memory" | "add";
 const VIEW_LABEL: Record<View, string> = { group: "Group chat", members: "Members", feed: "Team feed", memory: "Memory", add: "+ Add" };
@@ -60,7 +61,7 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
   useEffect(() => watchMems(uid, chatId, setMems), [uid, chatId]);
   const keepMems = useMemo(() => mems.filter((m) => m.kind !== "episode").sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.weight - a.weight || b.at - a.at), [mems]);
   const pastWork = useMemo(() => mems.filter((m) => m.kind === "episode").sort((a, b) => b.at - a.at).slice(0, 10), [mems]);
-  const memCall = (action: string, payload: Record<string, unknown>) => groupCall(uid, action, { chatId, ...payload }).catch((e) => setErr(e instanceof Error ? e.message : "Memory update failed."));
+  const memCall = (action: string, payload: Record<string, unknown>) => groupCall(uid, action, { chatId, ...payload }).catch((e) => setErr(friendlyErrorText(e, "Memory update failed.")));
 
   // While a turn is running, nudge it forward every few seconds (the server also does this on its own, so a closed panel loses nothing).
   const runKey = gs.running.join(",");
@@ -90,7 +91,7 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
     const hist = team?.threads[member.id] ?? [];
     await updateTeam(uid, chatId, (d) => { (d.threads[member.id] ||= []).push({ role: "user", content: t, at: Date.now() }); });
     let reply: string;
-    try { reply = await onTalk(member, hist, t); } catch (e) { reply = `⚠️ ${e instanceof Error ? e.message : "Something went wrong."}`; }
+    try { reply = await onTalk(member, hist, t); } catch (e) { reply = `⚠️ ${friendlyErrorText(e, "Something went wrong.")}`; }
     await updateTeam(uid, chatId, (d) => { (d.threads[member.id] ||= []).push({ role: "assistant", content: reply, at: Date.now() }); });
     setBusy(false);
   }
@@ -113,13 +114,13 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
       else if (/^\/goal\s+/i.test(t)) await groupCall(uid, "group_goal", { chatId, goal: t.replace(/^\/goal\s+/i, "") });
       else await groupCall(uid, "group_post", { chatId, text: t });
       setGtext("");
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not send."); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not send.")); }
     setSending(false);
   }
 
   async function stopAll() {
     setErr("");
-    try { for (const turnId of gs.running) await groupCall(uid, "group_stop", { turnId }); } catch (e) { setErr(e instanceof Error ? e.message : "Could not stop."); }
+    try { for (const turnId of gs.running) await groupCall(uid, "group_stop", { turnId }); } catch (e) { setErr(friendlyErrorText(e, "Could not stop.")); }
   }
 
   const catalog = CATALOG.filter((m) => (cat === "All" || m.cat === cat) && (!q || `${m.name} ${m.title} ${m.skill}`.toLowerCase().includes(q.toLowerCase())));

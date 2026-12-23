@@ -2,6 +2,7 @@
 // The sandbox for a published page. Visitors are not signed in, so there are no keys and no AI bridge: only the page itself.
 import { useEffect, useRef } from "react";
 import { saveBlob, saveDataUrl, storageCall } from "@/lib/artifacts-client";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export default function PublicFrame({ doc, title }: { doc: string | null; title: string }) {
   const el = useRef<HTMLIFrameElement>(null);
@@ -12,7 +13,7 @@ export default function PublicFrame({ doc, title }: { doc: string | null; title:
       if (e.source !== el.current?.contentWindow) return;
       const d = e.data as Record<string, any> | null;
       if (!d || d.__art !== 1) return;
-      if (d.t === "storage") { try { post({ t: "storage-res", id: d.id, value: storageCall(ns, String(d.op), Array.isArray(d.args) ? d.args : []) }); } catch (err) { post({ t: "storage-res", id: d.id, err: err instanceof Error ? err.message : "failed" }); } }
+      if (d.t === "storage") { try { post({ t: "storage-res", id: d.id, value: storageCall(ns, String(d.op), Array.isArray(d.args) ? d.args : []) }); } catch (err) { post({ t: "storage-res", id: d.id, err: friendlyErrorText(err, "failed") }); } }
       else if (d.t === "ai") post({ t: "ai-res", id: d.id, err: "AI is not available on a published page." });
       else if (d.t === "download") {
         const name = String(d.name || "download").replace(/[^\w.-]+/g, "-").slice(0, 80);

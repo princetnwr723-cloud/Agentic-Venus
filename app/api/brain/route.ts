@@ -8,6 +8,7 @@ import {
   setRoleServer, writeAgentFiles, writeSkillFile,
 } from "@/lib/learning";
 import { MEM_CAP } from "@/lib/learn-utils";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -16,7 +17,7 @@ const fail = (m: string, s = 500) => NextResponse.json({ error: m }, { status: s
 const ID = /^[A-Za-z0-9_-]{1,60}$/;
 const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const msg = (e: unknown, d: string) => (e instanceof Error ? e.message : d);
+const msg = (e: unknown, d: string) => publicError(e, d);
 
 function cleanMem(x: any) {
   const kind = ["fact", "preference", "lesson", "role", "profile"].includes(x?.kind) ? x.kind : "fact";
@@ -176,6 +177,6 @@ export async function POST(req: Request) {
         return fail("Unknown action.", 400);
     }
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Memory service failed.");
+    return fail(publicError(err, "Memory service failed."));
   }
 }

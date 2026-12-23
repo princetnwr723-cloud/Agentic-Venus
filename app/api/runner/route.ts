@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connect } from "@/lib/e2b-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { BusyError, runnerStatus, stopRunner } from "@/lib/runner-server";
 import { answerPcJob, redirectPcJob, startPcJob } from "@/lib/pc-runner-server";
 import { assertPcAllowed, listOpenPcJobs, openPcJob, pcExhausted, settlePcJob, touchPcSeen } from "@/lib/billing-server";
@@ -111,6 +111,6 @@ export async function POST(req: Request) {
         return fail("Unknown action.", 400);
     }
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Runner request failed.", requestStatus(err));
+    return fail(publicError(err, "Runner request failed."), requestStatus(err));
   }
 }

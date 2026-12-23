@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requestStatus } from "@/lib/request";
+import { requestStatus, publicError } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import { whopManageUrl } from "@/lib/whop-server";
 import { getAdminDb } from "@/lib/firebase-admin";
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ url: await whopManageUrl(uid), provider: provider || "whop" }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Could not open the billing portal." },
+      { error: publicError(e, "Could not open the billing portal.") },
       { status: requestStatus(e) }
     );
   }

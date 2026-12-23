@@ -14,6 +14,7 @@ import { deleteRecipe, describeStep, markRecipe, replayRecipe, type Recipe } fro
 import { effectiveSchedule } from "@/lib/routines-core";
 import { describeSchedule } from "@/lib/schedule";
 import type { Routine } from "@/lib/routines";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export default function WorkflowsView() {
   const router = useRouter();
@@ -56,7 +57,7 @@ export default function WorkflowsView() {
       setLog((p) => ({ ...p, [r.id]: [...(p[r.id] ?? []), out.ok ? "Finished." : `Broke at step ${(out.failedAt ?? 0) + 1}: ${out.failedStep ?? ""} ${out.failedReason ?? ""}`.trim()] }));
       recipes.reload();
     } catch (e) {
-      setLog((p) => ({ ...p, [r.id]: [...(p[r.id] ?? []), e instanceof Error ? e.message : "Recipe failed."] }));
+      setLog((p) => ({ ...p, [r.id]: [...(p[r.id] ?? []), friendlyErrorText(e, "Recipe failed.")] }));
     } finally { setBusy(""); }
   };
 
@@ -64,7 +65,7 @@ export default function WorkflowsView() {
     if (!user) return;
     setBusy("routine:" + r.id); setMsg("");
     try { await runRoutineNow(() => user.getIdToken(), r.id); setMsg(`“${r.name}” is running now. Its result lands in ${chatName(r.chatId)}'s chat.`); routines.reload(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not run it."); }
+    catch (e) { setMsg(friendlyErrorText(e, "Could not run it.")); }
     finally { setBusy(""); }
   };
 

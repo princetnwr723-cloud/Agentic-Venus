@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { historyServer, hookUrl, routineRef, startManualRun, stopRoutineRun } from "@/lib/routines-server";
 
 export const runtime = "nodejs";
@@ -38,6 +38,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Routine request failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Routine request failed.") }, { status: requestStatus(e) });
   }
 }

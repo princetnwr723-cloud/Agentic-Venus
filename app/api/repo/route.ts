@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { repoInfo, runClone, runPush, runStatus } from "@/lib/repo-server";
 
 export const runtime = "nodejs";
@@ -26,6 +26,6 @@ export async function POST(req: Request) {
     }
     return fail("Unknown action.", 400);
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "Repository request failed.", requestStatus(e));
+    return fail(publicError(e, "Repository request failed."), requestStatus(e));
   }
 }

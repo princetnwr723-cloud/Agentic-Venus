@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Ban, Check, HelpCircle, ShieldCheck, Trash2 } from "lucide-react";
 import { ago, btnCls, inputCls, post, primaryCls } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Rule = { id: string; match: string; action: "allow" | "ask" | "block"; contains?: string; note?: string };
 type Cat = { id: string; label: string };
@@ -24,14 +25,14 @@ export default function RulesTab({ uid }: { uid: string }) {
       const d = await post<{ rules: Rule[]; route: { mode: "balanced" | "off" }; categories: Cat[] }>("/api/rules", uid, { action: "get" });
       setRules(d.rules); setCats(d.categories); setRoute(d.route.mode);
       setReviews((await post<{ reviews: Review[] }>("/api/rules", uid, { action: "reviews", limit: 40 })).reviews);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not load."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not load.")); }
   }, [uid]);
   useEffect(() => { load(); }, [load]);
 
   const save = async (next: Rule[]) => {
     setBusy(true); setMsg("");
     try { setRules((await post<{ rules: Rule[] }>("/api/rules", uid, { action: "save", rules: next })).rules); setMsg("Saved. New tasks follow this at once."); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not save."); }
+    catch (e) { setMsg(friendlyErrorText(e, "Could not save.")); }
     setBusy(false);
   };
   const add = () => {
@@ -40,7 +41,7 @@ export default function RulesTab({ uid }: { uid: string }) {
     save([...rules, { id: "r" + Date.now().toString(36), match, action: draft.action, ...(draft.contains.trim() ? { contains: draft.contains.trim() } : {}), ...(draft.note.trim() ? { note: draft.note.trim() } : {}) }]);
     setDraft({ ...draft, contains: "", note: "", custom: "" });
   };
-  const setMode = async (mode: "balanced" | "off") => { setRoute(mode); try { await post("/api/rules", uid, { action: "route", mode }); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save."); } };
+  const setMode = async (mode: "balanced" | "off") => { setRoute(mode); try { await post("/api/rules", uid, { action: "route", mode }); } catch (e) { setMsg(friendlyErrorText(e, "Could not save.")); } };
   const nice = (m: string) => (m === "*" ? "Everything that changes something" : m.startsWith("cat:") ? cats.find((c) => c.id === m.slice(4))?.label ?? m : m);
 
   return (

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connect, createSandbox, exec, loadSdk, recoveryDownloadUrl, restoreComputerState } from "@/lib/e2b-server";
 import { chatOfRecoveryPath, restoreBrowserProfile } from "@/lib/browser-profile";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { assertCloudBrowserSlot, assertPcAllowed, planIdFor } from "@/lib/billing-server";
 import { machineLabel } from "@/lib/plans";
 import { startCodeSetup } from "@/lib/sandbox-core";
@@ -16,7 +16,7 @@ export async function GET() {
     await loadSdk();
     return NextResponse.json({ ok: true, sdk: "loaded", node: process.version });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = publicError(err);
     return NextResponse.json({ ok: false, error: message, node: process.version }, { status: requestStatus(err) });
   }
 }
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
       ? `Your cloud browser runs on a ${machineLabel(planId)} machine (${planId} plan). A paused browser keeps the size it was created with; a bigger plan applies to the next new browser.`
       : `Your ${planId} plan includes a ${machineLabel(planId)} machine, but that bigger browser template is not set up on the server yet, so this browser runs at the standard size for now.` });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not create a computer.";
+    const message = publicError(err, "Could not create a computer.");
     return NextResponse.json({ error: message }, { status: requestStatus(err) });
   }
 }

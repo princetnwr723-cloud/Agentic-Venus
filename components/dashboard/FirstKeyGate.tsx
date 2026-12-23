@@ -7,6 +7,7 @@ import { useKeys } from "@/lib/keys-context";
 import ChatGptSignIn from "@/components/dashboard/ChatGptSignIn";
 import PlanConnect from "@/components/dashboard/PlanConnect";
 import { providerKeyError } from "@/lib/onboarding-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export default function FirstKeyGate() {
   const { saveProviderKey } = useKeys();
@@ -32,7 +33,7 @@ export default function FirstKeyGate() {
       // has one entry, and this gate unmounts on its own.
     } catch (x) {
       // A rejected key must not leave the gate stuck on "Connecting…" for ever.
-      setErr(x instanceof Error ? x.message : "Could not save that key.");
+      setErr(friendlyErrorText(x, "Could not save that key."));
       savingRef.current = false;
       setSaving(false);
     }

@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { authFromRequest } from "@/lib/job-token";
 import { getAdminDb } from "@/lib/firebase-admin";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -45,6 +46,6 @@ export async function POST(req: Request) {
     }
     return fail("Unknown action.", 400);
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Tools request failed.");
+    return fail(publicError(err, "Tools request failed."));
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { shellCheck, shellStart, shellStop } from "@/lib/e2b-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -28,6 +28,6 @@ export async function POST(req: Request) {
     const r = await shellStart(String(e2bKey), String(sandboxId), String(command), waitMs);
     return NextResponse.json({ jobId: r.jobId, done: r.done, exitCode: r.exitCode, output: r.output });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Shell failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Shell failed.") }, { status: requestStatus(err) });
   }
 }

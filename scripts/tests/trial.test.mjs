@@ -349,9 +349,9 @@ test("UI wiring: trial copy on cards/checkout, banner + Settings state, English 
   assert.match(cards, /Start for/);
   assert.doesNotMatch(cards, /First full charge|cancelLine|hoursLine/);
   const checkout = readFileSync(new URL("../../app/checkout/page.tsx", import.meta.url), "utf8");
-  assert.match(checkout, /cancel anytime/);
-  assert.match(checkout, /mo from/);
-  assert.match(checkout, /Total today/);
+  assert.match(checkout, /[Cc]ancel anytime/);
+  assert.match(checkout, /\/mo/);
+  assert.match(checkout, /Due today/);
   const panel = readFileSync(new URL("../../components/dashboard/PlansPanel.tsx", import.meta.url), "utf8");
   assert.match(panel, /trial\.chargeDate/);
   assert.match(panel, /cancel anytime below/);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { captureError } from "@/lib/monitor";
 import { userKey } from "@/lib/fount/store";
 import { confirmOk, deleteBlockedByPlan, EXPORT_COLLECTIONS, shapeExport, TOP_LEVEL_BY_FIELD, TOP_LEVEL_BY_ID, type Doc, type PlanLike } from "@/lib/account-core";
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     throw new RequestError("Unknown action.", 400);
   } catch (e) {
     if (!(e instanceof RequestError)) await captureError(e, { where: "api/account", level: "error" });
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Something went wrong." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Something went wrong.") }, { status: requestStatus(e) });
   }
 }
 

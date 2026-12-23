@@ -3,6 +3,7 @@ import { runAfter } from "@/lib/channels";
 import { claimRoutine, runClaimed, tickRoutines, type Trigger } from "@/lib/routines-server";
 import { cronDenied } from "@/lib/cron-auth";
 import { latchReason } from "@/lib/agent/latch-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -33,6 +34,6 @@ export async function POST(req: Request) {
   } catch (err) {
     // Most common causes: missing Firebase Admin env vars, or Firestore needing a composite index
     // (the message then contains a "create index" link — open it, wait a minute, and it works).
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Routine runner failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(err, "Routine runner failed.") }, { status: 500 });
   }
 }

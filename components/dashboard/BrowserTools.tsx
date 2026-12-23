@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Download, FolderOpen, Keyboard, Loader2, Upload } from "lucide-react";
 import { downloadInChunks, saveBlob, uploadFileInChunks } from "./pc/api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type BoxFile = { dir: "Downloads" | "Documents"; name: string; size: number; at: number };
 
@@ -36,7 +37,7 @@ export default function BrowserTools({ apiKey, sandboxId }: { apiKey: string; sa
   const run = async (label: string, fn: () => Promise<void>) => {
     setBusy(label);
     setMsg("");
-    try { await fn(); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); } finally { setBusy(""); setTransfer(null); }
+    try { await fn(); } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); } finally { setBusy(""); setTransfer(null); }
   };
   const refresh = () => run("list", async () => setFiles((await call(apiKey, sandboxId, { action: "list" })).files ?? []));
   const toggle = (k: "files" | "type") => {

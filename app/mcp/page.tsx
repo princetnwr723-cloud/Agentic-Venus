@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, type User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Conn = { clientId: string; name: string; since: number; write: boolean };
 
@@ -25,7 +26,7 @@ export default function ConnectPage() {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "Failed.");
       setUrl(j.url); setConns(j.connections);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
   }, []);
   useEffect(() => { if (user) void load(user); }, [user, load]);
 
@@ -36,7 +37,7 @@ export default function ConnectPage() {
       const r = await fetch(`/api/mcp/connections?clientId=${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
       if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || "Could not disconnect.");
       await load(user);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
     setBusyId(null);
   }
 
@@ -54,7 +55,7 @@ export default function ConnectPage() {
       if (!r.ok) throw new Error(j.error || "Failed.");
       await load(user);
       setOk(write ? "Actions are ON. Now ask Claude to do your task (if it does not work, open a new chat)." : "Actions are OFF. It is read-only now.");
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
     setBusyId(null);
   }
 

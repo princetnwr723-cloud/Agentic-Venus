@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { authFromRequest } from "@/lib/job-token";
-import { enforceUserLimit, requestStatus } from "@/lib/request";
+import { enforceUserLimit, requestStatus, publicError } from "@/lib/request";
 import { cardLimitFor, cardSaveProblem, paymentRequestProblem } from "@/lib/payments-mode";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveDeep, vaultDelete, vaultGet, vaultPut } from "@/lib/vault";
@@ -588,6 +588,6 @@ export async function POST(req: Request) {
         return fail("Unknown action.", 400);
     }
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "vPassword request failed.", requestStatus(err));
+    return fail(publicError(err, "vPassword request failed."), requestStatus(err));
   }
 }

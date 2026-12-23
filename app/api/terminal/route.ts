@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { followCommand, typeCommand } from "@/lib/terminal-server";
 
 export const runtime = "nodejs";
@@ -18,6 +18,6 @@ export async function POST(req: Request) {
     else return NextResponse.json({ error: "Unknown action." }, { status: 400 });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "The command failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "The command failed.") }, { status: requestStatus(e) });
   }
 }

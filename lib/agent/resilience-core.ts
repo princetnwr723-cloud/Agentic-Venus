@@ -198,7 +198,7 @@ export function resumeNote(cp: Checkpoint | undefined, round: number, queued: nu
 }
 
 // ---------- evidence check of the final answer ----------
-export type Claim = { text: string; kind: "url" | "email" | "phone" | "money" | "percent" | "number" };
+export type Claim = { text: string; kind: "url" | "email" | "phone" | "money" | "percent" | "number" | "date" };
 
 const stripCode = (s: string): string =>
   String(s ?? "")
@@ -231,7 +231,29 @@ export function extractClaims(answer: string): Claim[] {
     if (/^(19|20)\d{2}$/.test(m[0])) continue; // a year is a date, not a measured fact
     add("number", m[0]);
   }
+  // booking-style dates: "10 Feb 2027", "Feb 10-12, 2027", "2027-02-10", "10/02/2027"
+  for (const m of text.matchAll(/\b(?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:\s*[-–]\s*\d{1,2})?(?:,?\s+20\d{2})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:,?\s+20\d{2})?\b|\b20\d{2}-\d{2}-\d{2}\b/gi)) add("date", m[0]);
   return out.slice(0, 24);
+}
+
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+/** Every (month, day) and (year, month, day) a text mentions, in any common format. */
+export function dateKeysIn(text: string): Set<string> {
+  const out = new Set<string>();
+  const t = String(text ?? "");
+  for (const m of t.matchAll(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/g)) {
+    out.add(`${Number(m[2])}-${Number(m[3])}`); out.add(`${m[1]}-${Number(m[2])}-${Number(m[3])}`);
+  }
+  for (const m of t.matchAll(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?(?:,?\s+(20\d{2}))?\b/gi)) {
+    const mo = MONTHS[m[1].toLowerCase()];
+    out.add(`${mo}-${Number(m[2])}`); if (m[3]) out.add(`${mo}-${Number(m[3])}`);
+    if (m[4]) { out.add(`${m[4]}-${mo}-${Number(m[2])}`); if (m[3]) out.add(`${m[4]}-${mo}-${Number(m[3])}`); }
+  }
+  for (const m of t.matchAll(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:,?\s+(20\d{2}))?\b/gi)) {
+    const mo = MONTHS[m[2].toLowerCase()];
+    out.add(`${mo}-${Number(m[1])}`); if (m[3]) out.add(`${m[3]}-${mo}-${Number(m[1])}`);
+  }
+  return out;
 }
 
 const urlKey = (u: string): string => {
@@ -290,6 +312,15 @@ export function unsupportedClaims(answer: string, task: string, messages: AgentM
       const digits = c.text.replace(/\D/g, "");
       const hayPhones = [...hay.matchAll(/\+?\d[\d\s-]{8,}\d/g)].map((m) => m[0].replace(/\D/g, ""));
       return !hayPhones.includes(digits) && !hayLower.includes(c.text.toLowerCase());
+    }
+    if (c.kind === "date") {
+      // a date the owner gave, or one a tool result carried, is fine; a date
+      // clearly labelled as an assumption the owner can change is fine too.
+      // An invented booking date presented as fact is not.
+      if (/assum|if these dates|dates don'?t work|tell me (your|the) dates|change the dates/i.test(answer)) return false;
+      const want = dateKeysIn(c.text);
+      const have = dateKeysIn(hay);
+      return ![...want].some((k) => have.has(k));
     }
     const v = claimValue(c);
     if (v && hayNums.has(v)) return false;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { appBaseUrl } from "@/lib/voice-server";
 import { handleBotRequest } from "@/lib/meetings-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -22,6 +23,6 @@ export async function POST(req: Request) {
     return NextResponse.json(r.json, { status: r.status });
   } catch (e) {
     // the bot tries again by itself: say so, and keep the reason short
-    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message.slice(0, 160) : "Failed." }, { status: 500 });
+    return NextResponse.json({ ok: false, error: publicError(e, "The meeting bot could not start.") }, { status: 500 });
   }
 }

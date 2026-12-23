@@ -12,6 +12,7 @@ import { classifyAction } from "@/lib/agent/risk";
 import { actorNote, can, mayApprove, type Role } from "@/lib/orgs-core";
 import { parseProposalReply } from "@/lib/watchers-core";
 import { formatConnectedTools } from "@/lib/agent/connected-core";
+import { friendlyErrorText } from "./friendly-error";
 
 type Turn = { role: "user" | "assistant"; content: string };
 type Pending = { name: string; args: Record<string, unknown>; summary: string };
@@ -142,6 +143,6 @@ export async function handleInbound(p: { uid: string; chatId: string; channel: s
       runAfter(learnFromRun(uid, p.chatId, { task: userText, outcome: final, steps: convo.map((x) => `${x.role}: ${clip(x.content, 300)}`).join("\n"), verdict: "pass" }));
     }
   } catch (e) {
-    await p.reply(`⚠️ ${e instanceof Error ? e.message.slice(0, 300) : "Something went wrong."}`).catch(() => {});
+    await p.reply(`⚠️ ${friendlyErrorText(e, "Something went wrong. Please try again in a moment.")}`).catch(() => {});
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchModels, NO_LISTING } from "@/lib/model-catalog-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { resolveValue } from "@/lib/vault";
 import { authFromRequest } from "@/lib/job-token";
 import type { ProviderId } from "@/lib/providers";
@@ -101,7 +101,7 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Could not list models.";
+      publicError(err, "Could not list models.");
 
     return NextResponse.json(
       { error: message },

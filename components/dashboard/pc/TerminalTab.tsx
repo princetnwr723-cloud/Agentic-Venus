@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Square, Trash2 } from "lucide-react";
 import { pcPost } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Line = { k: "cmd" | "out" | "err" | "info"; t: string };
 type Mem = { lines: Line[]; cwd: string; history: string[]; job?: string | null };
@@ -55,7 +56,7 @@ export default function TerminalTab({ apiKey, sandboxId, onBusyChange }: { apiKe
       await follow(r);
     } catch (e) {
       setLive("");
-      push([{ k: "err", t: e instanceof Error ? e.message : "The command failed." }]);
+      push([{ k: "err", t: friendlyErrorText(e, "The command failed.") }]);
       setJob(null);
     } finally {
       setTimeout(() => field.current?.focus(), 50);
@@ -80,7 +81,7 @@ export default function TerminalTab({ apiKey, sandboxId, onBusyChange }: { apiKe
     } catch (e) {
       if (!alive.current) return;
       setLive("");
-      push([{ k: "err", t: e instanceof Error ? e.message : "The command failed." }]);
+      push([{ k: "err", t: friendlyErrorText(e, "The command failed.") }]);
       setJob(null);
     } finally {
       polling.current = false;

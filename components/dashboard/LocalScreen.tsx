@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CornerDownLeft, Delete, Loader2 } from "lucide-react";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 export const LOCAL_VIEW_PREFIX = "venus-view://";
 export const isLocalView = (url: string | null | undefined): url is string => typeof url === "string" && url.startsWith(LOCAL_VIEW_PREFIX);
@@ -47,7 +48,7 @@ export default function LocalScreen({
       } catch (e) {
         if (dead) return;
         fails += 1;
-        setErr(e instanceof Error ? e.message : "Could not read the screen.");
+        setErr(friendlyErrorText(e, "Could not read the screen."));
         timer = setTimeout(loop, Math.min(8000, 1500 + fails * 1500)); // keep trying: the phone may just be waking up
       }
     };
@@ -59,7 +60,7 @@ export default function LocalScreen({
   async function send(body: Record<string, unknown>) {
     setBusy(true);
     try { await call({ apiKey, sandboxId, action: "input", ...body }); setErr(""); }
-    catch (e) { setErr(e instanceof Error ? e.message : "That did not work."); }
+    catch (e) { setErr(friendlyErrorText(e, "That did not work.")); }
     finally { setBusy(false); nudge.current(); }
   }
 

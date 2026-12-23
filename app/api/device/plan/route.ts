@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { verifyUser } from "@/lib/server-auth";
 import { buildPlan } from "@/lib/device-plan";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 20;
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
     ).catch(() => undefined);
     return NextResponse.json({ now, items }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Plan failed.";
+    const m = publicError(e, "Plan failed.");
     return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
   }
 }
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
     );
     return NextResponse.json({ ok: true });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Report failed.";
+    const m = publicError(e, "Report failed.");
     return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
   }
 }

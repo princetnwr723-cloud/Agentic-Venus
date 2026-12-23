@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link2, Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { COUNTRY_CODES } from "@/lib/pay-providers";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type St = { configured: boolean; redirectUri: string; country: string; linkAvailable: boolean; connected: boolean };
 
@@ -31,7 +32,7 @@ export default function LinkWalletCard({ onChange }: { onChange?: () => void }) 
   }, [user]);
 
   const load = useCallback(async () => {
-    try { setSt(await call("status")); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not load."); }
+    try { setSt(await call("status")); } catch (e) { setMsg(friendlyErrorText(e, "Could not load.")); }
   }, [call]);
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export default function LinkWalletCard({ onChange }: { onChange?: () => void }) 
 
   async function run(fn: () => Promise<void>) {
     setBusy(true); setMsg("");
-    try { await fn(); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    try { await fn(); } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
     setBusy(false);
   }
 

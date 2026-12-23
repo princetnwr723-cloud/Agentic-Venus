@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { browserHealth, connect, ensureBrowserOnly, SANDBOX_IDLE_MINUTES } from "@/lib/e2b-server";
 import { codeState, startCodeSetup } from "@/lib/sandbox-core";
 import { isLocalSandboxId } from "@/lib/local-relay-core";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 
 export const maxDuration = 60;
 export const runtime = "nodejs";
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ok: true, warm: true, state: "Awake", chrome, resumeMs: health.ms, idlePauseMinutes: SANDBOX_IDLE_MINUTES, pausedIsFree: true, setup });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not wake the browser.";
+    const message = publicError(err, "Could not wake the browser.");
     return NextResponse.json({ error: message }, { status: requestStatus(err) });
   }
 }

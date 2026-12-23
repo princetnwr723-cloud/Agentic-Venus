@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { attachmentUrl, findAttachment, listAttachments, markReady, signAttachment } from "@/lib/attachments-server";
 import { ATTACH_ID } from "@/lib/attachments";
 
@@ -38,6 +38,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Attachment request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Attachment request failed.") }, { status: requestStatus(err) });
   }
 }

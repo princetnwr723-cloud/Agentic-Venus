@@ -4,7 +4,7 @@ import { authFromRequest } from "@/lib/job-token";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue, vaultDelete } from "@/lib/vault";
 import { audit } from "@/lib/audit";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { loginSiteMatches, OTP_CARD_TTL_MS } from "@/lib/login-card-core";
 
 export const runtime = "nodejs";
@@ -78,6 +78,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "No saved login for that site." }, { status: 404 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Failed.") }, { status: requestStatus(err) });
   }
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requestStatus } from "@/lib/request";
+import { requestStatus, publicError } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import { billingSummary, logEvent, syncFromPaddle } from "@/lib/billing-server";
 import { ensureTrialVariantsAuto } from "@/lib/whop-server";
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
       try {
         syncNote = (await syncFromPaddle(uid)).note;
       } catch (e) {
-        syncNote = e instanceof Error ? e.message.slice(0, 200) : "Could not check Paddle.";
+        syncNote = publicError(e, "Could not check the billing service.");
         await logEvent("sync_error", { uid, message: syncNote });
       }
     }

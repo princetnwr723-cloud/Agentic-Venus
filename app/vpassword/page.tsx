@@ -10,6 +10,7 @@ import { listChats, type Chat } from "@/lib/chats";
 import type { VpMeta } from "@/lib/vpassword";
 import LinkWalletCard from "@/components/dashboard/LinkWalletCard";
 import { signInPath } from "@/lib/app-home";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type LogRow = { at: number; label: string; site: string; what: string; chatId: string };
 type Kind = "login" | "card" | "session" | "proxy";
@@ -113,7 +114,7 @@ export default function VPasswordPage() {
       const [a, b] = await Promise.all([call("list"), call("activity")]);
       setEntries(a.entries ?? []);
       setLog(b.log ?? []);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not load."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not load.")); }
   }, [call]);
 
   useEffect(() => {
@@ -138,28 +139,28 @@ export default function VPasswordPage() {
         setMsg("Saved and encrypted. The values can never be shown again.");
       }
       setF(EMPTY); setAnySite(false); setAllowed([]); await refresh(); setTab("entries");
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
     setBusy(false);
   }
 
   async function setAccess(id: string, v: string[] | "all") {
     setEntries((p) => p.map((e) => (e.id === id ? { ...e, allowed: v } : e)));
-    try { await call("update", { id, allowed: v }); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save."); }
+    try { await call("update", { id, allowed: v }); } catch (e) { setMsg(friendlyErrorText(e, "Could not save.")); }
   }
   async function saveCard(id: string, v: { limit: string; budget: string; daily: string; site: string; anySite: boolean }) {
     try { await call("update", { id, limit: v.limit, budget: v.budget, daily: v.daily, site: v.site, anySite: v.anySite }); setMsg("Limits saved."); await refresh(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not save."); }
+    catch (e) { setMsg(friendlyErrorText(e, "Could not save.")); }
   }
   async function resetSpent(id: string) {
     if (!window.confirm("Set the spent counter back to 0?")) return;
-    try { await call("update", { id, resetSpent: true }); await refresh(); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not reset."); }
+    try { await call("update", { id, resetSpent: true }); await refresh(); } catch (e) { setMsg(friendlyErrorText(e, "Could not reset.")); }
   }
   async function remove(e: VpMeta) {
     if (!window.confirm(`Delete “${e.label}” for good?`)) return;
-    try { await call("delete", { id: e.id }); await refresh(); } catch (er) { setMsg(er instanceof Error ? er.message : "Could not delete."); }
+    try { await call("delete", { id: e.id }); await refresh(); } catch (er) { setMsg(friendlyErrorText(er, "Could not delete.")); }
   }
   async function preview(id: string) {
-    try { const d = await call("totp_preview", { id }); setCodes((c) => ({ ...c, [id]: `${d.code} (valid ${d.expiresIn}s)` })); } catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); }
+    try { const d = await call("totp_preview", { id }); setCodes((c) => ({ ...c, [id]: `${d.code} (valid ${d.expiresIn}s)` })); } catch (e) { setMsg(friendlyErrorText(e, "Failed.")); }
   }
 
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;

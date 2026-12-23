@@ -172,7 +172,7 @@ export function Footer() {
         ))}
       </div>
       <div className="sub"><LanguageSwitcher /></div>
-      <div className="l2-copy"><span>&copy; {new Date().getFullYear()} AgenticVenus</span><span>Provider fees and limits apply on your own AI account.</span></div>
+      <div className="l2-copy"><span suppressHydrationWarning>{/* year can differ server/client at New Year midnight */}&copy; {new Date().getFullYear()} AgenticVenus</span><span>Provider fees and limits apply on your own AI account.</span></div>
     </footer>
   );
 }

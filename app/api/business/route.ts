@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { isPlaceholder } from "@/lib/vault";
 import { PROVIDERS } from "@/lib/providers";
 import { appBaseUrl } from "@/lib/voice-server";
@@ -42,6 +42,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Business request failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Business request failed.") }, { status: requestStatus(e) });
   }
 }

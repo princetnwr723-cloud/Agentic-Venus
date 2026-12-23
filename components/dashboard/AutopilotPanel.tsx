@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Bell, CalendarClock, Check, Loader2, Users, Video, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getActiveChat } from "@/lib/avatar-activity";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Proposal = { id: string; title: string; why: string; urgency: string; status: string; source: string };
 type Settings = { enabled: boolean; dailyCap: number; quietStart: number; quietEnd: number };
@@ -68,7 +69,7 @@ export default function AutopilotPanel() {
     try {
       const [w, m, o, c] = await Promise.all([call("/api/watchers", { action: "get" }), call("/api/meetings", { action: "list" }), call("/api/orgs", { action: "list" }), call("/api/meetings", { action: "status" })]);
       setSettings(w.settings); setProps(w.proposals); setMeetings(m.meetings); setOrgs(o.orgs); setConfigured(c.configured);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not load."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not load.")); }
   }, [call]);
   useEffect(() => { if (open) void load(); }, [open, load]);
 
@@ -78,7 +79,7 @@ export default function AutopilotPanel() {
       const [a, u] = await Promise.all([call("/api/meetings", { action: "auto_get" }), call("/api/meetings", { action: "upcoming" })]);
       setAuto(a.settings as Auto); setSkipText((a.settings as Auto).skipWords.join(", "));
       setUpcoming(u.meetings as Upcoming[]); setCalConnected(Boolean(u.connected)); setCalAgent(typeof u.agentName === "string" ? u.agentName : "");
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not load the calendar."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not load the calendar.")); }
   }, [call]);
   useEffect(() => {
     if (!open || tab !== "meetings") return;
@@ -91,7 +92,7 @@ export default function AutopilotPanel() {
   async function run(label: string, fn: () => Promise<unknown>) {
     if (busy === label) return;
     setBusy(label); setMsg("");
-    try { await fn(); await load(); } catch (e) { setMsg(e instanceof Error ? e.message : "Something failed."); } finally { setBusy(""); }
+    try { await fn(); await load(); } catch (e) { setMsg(friendlyErrorText(e, "Something failed.")); } finally { setBusy(""); }
   }
   async function setAutoJoin(patch: Partial<Auto>) {
     setBusy("auto"); setMsg("");
@@ -99,7 +100,7 @@ export default function AutopilotPanel() {
       const d = await call("/api/meetings", { action: "auto_set", ...patch });
       setAuto(d.settings as Auto); setSkipText((d.settings as Auto).skipWords.join(", "));
       await loadCalendar();
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save."); } finally { setBusy(""); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Could not save.")); } finally { setBusy(""); }
   }
   // The floating green button used to sit on top of the message box. Autopilot now opens from the three dots (Tools) in the chat header.
   useEffect(() => {

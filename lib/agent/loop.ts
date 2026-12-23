@@ -10,7 +10,7 @@ import { checkArgs, repairMessage, resolveToolName } from "./tool-repair.ts";
 import { AUTO_APPROVED_TEXT, autoDecision } from "./autopilot.ts";
 import { gateNote, type GateDecision } from "./review-core.ts";
 import { riskNote } from "./risk.ts";
-import { attachCards } from "./cards.ts";
+import { attachCards, extractCards, mergeCardBlocks } from "./cards.ts";
 import { attachRun } from "./runcard.ts";
 import { redactArgsJson, redactSecretsInText } from "../form-field-core.ts";
 import { ensureReply, isBlankReply } from "../reply-guard-core.ts";
@@ -415,11 +415,15 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     if (s.round >= o.maxRounds) {
       await deps.emit({ kind: "info", text: `Stopped after ${o.maxRounds} steps. Say "continue" to go on.` });
       await deps.save(s);
-      return { status: "maxrounds", text: isBlankReply(s.lastText) ? ensureReply("", s.task, "I stopped after many steps") + " Say \"continue\" and I will pick up where I left off." : s.lastText };
+      return { status: "maxrounds", text: attachCards(isBlankReply(s.lastText) ? ensureReply("", s.task, "I stopped after many steps") + " Say \"continue\" and I will pick up where I left off." : s.lastText, s.messages, s.cards) };
     }
 
     // 2b) the owner redirected the task from the Activity view
     await applySteer();
+
+    // cards are collected the moment tools make them: compaction below may clip
+    // old tool outputs, and a clipped card must never vanish from the answer
+    s.cards = mergeCardBlocks(s.cards, extractCards(s.messages)).map((c) => c.block);
 
     // 3) keep the history inside the model's memory
     if (totalTokens(s.messages) > Math.min(o.compact.capTokens, Math.floor(o.compact.windowTokens * o.compact.trigger))) { try { await compact(false); } catch { /* a failed summary is not a reason to stop: the next round tries again */ } }
@@ -505,6 +509,6 @@ export async function runLoop(s: RunState, deps: LoopDeps, o: LoopOpts): Promise
     await deps.save(s);
     // the map / lead cards of Vmaps tools always reach the chat, even if the model did not copy their block
     // ...and so do the chips of the tools that really ran (logo, tick, what each one found)
-    return { status: "done", text: ensureReply(attachRun(attachCards(s.lastText, s.messages), s.messages), s.task) };
+    return { status: "done", text: ensureReply(attachRun(attachCards(s.lastText, s.messages, s.cards), s.messages), s.task) };
   }
 }

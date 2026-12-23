@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { authFromRequest } from "@/lib/job-token";
 import { activateWithLicense } from "@/lib/gumroad-server";
 import { billingSummary } from "@/lib/billing-server";
@@ -16,6 +16,6 @@ export async function POST(req: Request) {
     const summary = await billingSummary(uid);
     return NextResponse.json({ ...summary, activated: plan }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Could not activate that key." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Could not activate that key.") }, { status: requestStatus(e) });
   }
 }

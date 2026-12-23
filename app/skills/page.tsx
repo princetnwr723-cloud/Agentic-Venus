@@ -12,6 +12,7 @@ import { useKeys } from "@/lib/keys-context";
 import { listChats, type Chat } from "@/lib/chats";
 import { getModelPref } from "@/lib/model-pref";
 import { PROVIDERS, providerMeta } from "@/lib/providers";
+import { friendlyErrorText } from "@/lib/friendly-error";
 import {
   addMemory,
   deleteSkill,
@@ -355,7 +356,7 @@ export default function SkillsPage() {
                       setMem("");
                       setMsg(null);
                     } catch (e) {
-                      setMsg(e instanceof Error ? e.message : "Could not save that.");
+                      setMsg(friendlyErrorText(e, "Could not save that."));
                     }
                     await refreshBrain();
                   }}

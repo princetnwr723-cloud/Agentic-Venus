@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getScreenUrl } from "@/lib/e2b-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 
 export const maxDuration = 60;
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     const url = await getScreenUrl(apiKey, sandboxId, a ? { name: String(a.name ?? ""), hex: String(a.hex ?? ""), svg: typeof a.svg === "string" ? a.svg : "" } : undefined);
     return NextResponse.json({ url });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Could not open the computer's screen.";
+    const message = publicError(err, "Could not open the computer's screen.");
     return NextResponse.json({ error: message }, { status: requestStatus(err) });
   }
 }

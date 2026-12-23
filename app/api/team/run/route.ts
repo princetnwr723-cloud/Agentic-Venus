@@ -1,7 +1,7 @@
 import { pinMem, remember, removeMem } from "@/lib/team-memory-server";
 import { isKind } from "@/lib/team-memory-core";
 import { NextResponse } from "next/server";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { verifyJobToken } from "@/lib/job-token";
 import { appBaseUrl } from "@/lib/voice-server";
 import { runAfter } from "@/lib/channels";
@@ -91,6 +91,6 @@ export async function POST(req: Request) {
     }
     throw new RequestError("Unknown action.", 400);
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Team request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, error: publicError(err, "Team request failed.") }, { status: requestStatus(err) });
   }
 }

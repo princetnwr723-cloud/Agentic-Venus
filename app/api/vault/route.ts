@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { isPlaceholder, vaultDelete, vaultPut } from "@/lib/vault";
 import { cleanLoginValue, loginSiteKey, loginValueError, mergeSavedLogin, VAULT_SUFFIX, type LoginFieldKind } from "@/lib/login-card-core";
 import { looksLikeE2bKey, providerKeyError } from "@/lib/onboarding-core";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -182,6 +183,6 @@ export async function POST(req: Request) {
         return fail("Unknown action.", 400);
     }
   } catch (err) {
-    return fail(err instanceof Error ? err.message : "Vault request failed.");
+    return fail(publicError(err, "Vault request failed."));
   }
 }

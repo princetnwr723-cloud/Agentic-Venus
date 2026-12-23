@@ -22,6 +22,7 @@ import { agentApi, isActiveRun, watchChatRuns, watchEvents, watchLive, type RunE
 import { RequestCard } from "@/components/dashboard/PcPanel";
 import { normalizeLoginFields } from "@/lib/login-card-core";
 import { redactArgsJson, redactSecretsInText } from "@/lib/form-field-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const NUDGE_AFTER_MS = 60_000; // a queued / running task that has not moved for this long is woken up
 const NUDGE_EVERY_MS = 45_000; // and not more often than this
@@ -230,7 +231,7 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
     actBusyRef.current = true;
     setBusy(true); setErr("");
     try { await agentApi(uid, body); }
-    catch (e) { setErr(e instanceof Error ? e.message : "That did not work. Please try again."); }
+    catch (e) { setErr(friendlyErrorText(e, "That did not work. Please try again.")); }
     finally { actBusyRef.current = false; setBusy(false); }
   }, [uid]);
 

@@ -6,6 +6,7 @@ import {
   type AuthError, type User,
 } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Q = { client_id: string; redirect_uri: string; state: string; code_challenge: string; code_challenge_method: string; resource: string };
 
@@ -66,7 +67,7 @@ export default function McpAuthorize() {
       if (!r.ok || !j.redirect) throw new Error(j.error || "Failed.");
       window.location.href = j.redirect;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Failed.");
+      setMsg(friendlyErrorText(e, "Failed."));
       setBusy(false);
     }
   }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 // Your data: download everything (secrets are never included) and delete the account. Both go through /api/account, which checks
 // your sign-in. Deleting needs the exact phrase, and a running paid plan has to be cancelled first.
@@ -26,7 +27,7 @@ export default function AccountPage() {
       a.click();
       URL.revokeObjectURL(a.href);
       setMsg("Your file was downloaded. Passwords, cards and API keys are never included.");
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Export failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Export failed.")); }
     setBusy("");
   }
 
@@ -38,7 +39,7 @@ export default function AccountPage() {
       if (!res.ok) throw new Error(d.error || "Deleting failed.");
       setMsg("Your account and data were deleted. You can close this page.");
       setTimeout(() => { window.location.href = "/"; }, 2500);
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Deleting failed."); }
+    } catch (e) { setMsg(friendlyErrorText(e, "Deleting failed.")); }
     setBusy("");
   }
 

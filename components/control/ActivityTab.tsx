@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Eye, Send, Square } from "lucide-react";
 import { agentApi, isActiveRun, usd, watchEvents, watchRuns, type RunEvent, type RunView } from "@/lib/agent/client";
 import { ago, btnCls, inputCls } from "./api";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const dot: Record<RunView["status"], string> = { queued: "bg-gold", running: "bg-gold", paused: "bg-red-400", done: "bg-avatar-teal", error: "bg-red-400", stopped: "bg-faint", budget: "bg-gold" };
 const label: Record<string, string> = { research: "morning research", "research-act": "approved suggestion", chief: "team step", owner: "" };
@@ -21,7 +22,7 @@ function RunCard({ uid, r }: { uid: string; r: RunView }) {
     busyRef.current = true;
     setBusy(true); setMsg("");
     try { const d = await agentApi(uid, { runId: r.id, ...body }); setMsg(ok || (d as { note?: string }).note || ""); return true; }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Failed."); return false; }
+    catch (e) { setMsg(friendlyErrorText(e, "Failed.")); return false; }
     finally { busyRef.current = false; setBusy(false); }
   };
   const redirect = async () => {

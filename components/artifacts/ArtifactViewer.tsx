@@ -23,6 +23,7 @@ import FilesPanel from "@/components/artifacts/FilesPanel";
 import MoreHub, { type MoreTab } from "@/components/artifacts/MoreHub";
 import { PublishPopover, SharePopover, type ShareLink } from "@/components/artifacts/PublishPanels";
 import { useSite } from "@/components/artifacts/useSite";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const Markdown = dynamic(() => import("@/components/Markdown"), { ssr: false });
 
@@ -148,7 +149,7 @@ export default function ArtifactViewer({ versions, start, chatId, ns, onClose, a
       const url = `${window.location.origin}${d.path}`;
       setShare({ url, busy: false, msg: "" });
       try { await navigator.clipboard.writeText(url); } catch { /* shown in the window */ }
-    } catch (e) { setShare({ url: "", busy: false, msg: e instanceof Error ? e.message : "Sharing failed." }); }
+    } catch (e) { setShare({ url: "", busy: false, msg: friendlyErrorText(e, "Sharing failed.") }); }
   }
 
   const isDeck = a.kind === "deck";

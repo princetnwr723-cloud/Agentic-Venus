@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { runAfter } from "@/lib/channels";
 import { claimRoutine, kickRoutine, runClaimed } from "@/lib/routines-server";
@@ -27,6 +27,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ ok: true, due: due.length, started });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Routine wake failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Routine wake failed.") }, { status: requestStatus(e) });
   }
 }

@@ -1,6 +1,6 @@
 import { waitUntil } from "@vercel/functions";
 import { streamProvider, STREAM_ERROR_MARK, type ChatMsg } from "@/lib/ai-providers-server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { addTokens, assertCanRun, assertTokens, estTokens } from "@/lib/billing-server";
 import { mailGuardNote } from "@/lib/mail-guard";
 import { assertTools } from "@/lib/coworker-gate-server";
@@ -12,11 +12,11 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   let body: any;
   try { body = await readBody(req); }
-  catch (e) { return Response.json({ error: e instanceof Error ? e.message : "Not signed in." }, { status: requestStatus(e) }); }
+  catch (e) { return Response.json({ error: publicError(e, "Not signed in.") }, { status: requestStatus(e) }); }
   if (!body.apiKey || !body.provider || !body.model) return Response.json({ error: "Missing provider, model or API key." }, { status: 400 });
 
   try { await assertTokens(String(body.uid)); if (typeof body.chatId === "string" && body.chatId) { await assertCanRun(String(body.uid), body.chatId); await assertTools(String(body.uid), body.chatId); } }
-  catch (e) { return Response.json({ error: e instanceof Error ? e.message : "Limit reached." }, { status: requestStatus(e) }); }
+  catch (e) { return Response.json({ error: publicError(e, "Limit reached.") }, { status: requestStatus(e) }); }
 
   const msgs: ChatMsg[] = Array.isArray(body.messages) ? body.messages : [];
   const messages: ChatMsg[] = body.systemPrompt ? [{ role: "system", content: String(body.systemPrompt) }, ...msgs] : msgs;

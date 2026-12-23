@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authFromRequest } from "@/lib/job-token";
 import { createSignedDownload, createSignedUpload } from "@/lib/supabase-server";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -25,6 +26,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Upload link failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(err, "Upload link failed.") }, { status: 500 });
   }
 }

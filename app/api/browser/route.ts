@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { resolveValue, vaultDelete, vaultGet, vaultPut } from "@/lib/vault";
 import { runBrowser } from "@/lib/browser-server";
 import { loginSiteMatches, OTP_CARD_TTL_MS } from "@/lib/login-card-core";
@@ -115,6 +115,6 @@ export async function POST(req: Request) {
     }
     return NextResponse.json(r);
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Browser failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "Browser failed.") }, { status: requestStatus(err) });
   }
 }

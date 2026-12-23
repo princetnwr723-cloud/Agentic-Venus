@@ -9,6 +9,7 @@ import Logo from "@/components/Logo";
 import AuthShell from "@/components/auth/AuthShell";
 import SocialSignInButtons from "@/components/auth/SocialSignInButtons";
 import { auth } from "@/lib/firebase";
+import { friendlyErrorText } from "@/lib/friendly-error";
 import {
   SOCIAL_PROVIDER_LABELS, createSocialAuthProvider, isSocialProviderId,
   type SocialProviderId,
@@ -59,7 +60,7 @@ export default function NativeLogin() {
       setBack(url);
       window.location.href = url;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Login failed.");
+      setMsg(friendlyErrorText(e, "Login failed."));
       finishing.current = false;
     }
     setBusy(false);

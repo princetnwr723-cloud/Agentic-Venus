@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -31,6 +32,6 @@ export async function POST(req: Request) {
     const token = await getAdminAuth().createCustomToken(uid);
     return NextResponse.json({ token });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Login failed." }, { status: 500 });
+    return NextResponse.json({ error: publicError(e, "Login failed.") }, { status: 500 });
   }
 }

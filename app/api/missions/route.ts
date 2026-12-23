@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { approveMission, kickMission, listMissions, startMission, stopMission } from "@/lib/mission";
 import { defaultChatId } from "@/lib/voice-calls";
 
@@ -26,6 +26,6 @@ export async function POST(req: Request) {
     if (action === "kick") { kickMission(uid, id); return NextResponse.json({ ok: true }); }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Mission request failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Mission request failed.") }, { status: requestStatus(e) });
   }
 }

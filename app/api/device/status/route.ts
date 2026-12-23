@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { verifyUser } from "@/lib/server-auth";
 import { pendingPayments } from "@/lib/pay-channel";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
     const needsYou = (await pendingPayments(uid).catch(() => [])).length;
     return NextResponse.json({ jobs, needsYou }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    const m = e instanceof Error ? e.message : "Status failed.";
+    const m = publicError(e, "Status failed.");
     return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
   }
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { dangerousFlags, saveSkillServer, setRoleServer } from "@/lib/learning";
 import { looksSecret } from "@/lib/learn-utils";
 import { BUILTIN_BY_ID } from "@/lib/marketplace-data";
@@ -56,7 +56,7 @@ export async function GET() {
       .sort((a, b) => (b.installs ?? 0) - (a.installs ?? 0) || (b.createdAt ?? 0) - (a.createdAt ?? 0));
     return NextResponse.json({ items }, { headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } });
   } catch (e) {
-    return NextResponse.json({ items: [], error: e instanceof Error ? e.message : "Community listings are unavailable." });
+    return NextResponse.json({ items: [], error: publicError(e, "Community listings are unavailable.") });
   }
 }
 
@@ -155,6 +155,6 @@ export async function POST(req: Request) {
 
     return fail("Unknown action.");
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Marketplace request failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Marketplace request failed.") }, { status: requestStatus(e) });
   }
 }

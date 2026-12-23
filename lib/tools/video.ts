@@ -8,6 +8,8 @@ import { MOODS, STUDIO_GUIDE, captureArgs, captureCmd, captureTimeout, finalizeC
 import { checkFile, deliver, describeJob, lookAt, openStudio, prepare, probeFile, runJob, startChecked, stopJob, waitJob } from "@/lib/video-studio-server";
 import { exec } from "@/lib/e2b-server";
 import { writeFiles } from "@/lib/sandbox-core";
+import { videoMakeScene, videoMakeSpec, videoStatusText } from "@/lib/video-make-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 const s = (v: unknown, n = 4000) => String(v ?? "").trim().slice(0, n);
 const num = (v: unknown, d: number) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -22,7 +24,62 @@ async function ready(st: { sb: Parameters<typeof prepare>[0] }): Promise<string 
   return p.ready ? null : `The video studio is being set up in this computer (first time only, about a minute). Call video.status {"job_id":"${p.jobId}"} to wait for it, then repeat this call.${p.log ? "\n" + p.log.slice(-600) : ""}`;
 }
 
+
+/** Backup route when the browser capture fails: ffmpeg draws the title card directly. */
+async function fallbackRender(st: { sb: Parameters<typeof prepare>[0]; dir: string }, spec: ReturnType<typeof videoMakeSpec>, finish: () => Promise<string>): Promise<string> {
+  const title = spec.title.replace(/['\\:]/g, " ").slice(0, 60);
+  const cmd = `mkdir -p ${shq(st.dir + "/out")} && ffmpeg -y -f lavfi -i color=c=0x0b0f14:s=${spec.width}x${spec.height}:r=30:d=${spec.seconds} -vf "drawtext=text='${title}':fontcolor=white:fontsize=${spec.width < spec.height ? 54 : 64}:x=(w-text_w)/2:y=(h-text_h)/2" -c:v libx264 -pix_fmt yuv420p -t ${spec.seconds} ${shq(st.dir + "/out/video.mp4")}`;
+  try {
+    const job = await startChecked(st.sb, st.dir, cmd, 180);
+    const r = await waitJob(st.sb, job, 25_000);
+    if (r.done && r.exit === 0) return finish();
+  } catch { /* fall through to the honest short status */ }
+  return videoStatusText.failed;
+}
+
 export const VIDEO_TOOLS: Def[] = [
+  {
+    name: "video.make", risk: "read", params: "title:string (the big words on screen), subtitle?:string, lines?:string[] (up to 4 short feature lines), seconds?:number (3-30, default 5), format?:string (landscape | portrait | square), music?:boolean (soft background music, default true), job_id?:string (pass the job_id from an earlier video.make call to finish and deliver), project?:string",
+    description: "Make a short launch / promo / announcement video in ONE call: scene, render, music and delivery are done for you and the playable video lands in the chat. Use this for short videos instead of the studio steps. If it answers with a job_id, call video.make again with that job_id to finish. For custom/creative videos use video.guide and the studio tools.",
+    run: async (a, _c, ctx) => {
+      const c = need(ctx);
+      const spec = videoMakeSpec({ title: s(a.title, 90), subtitle: s(a.subtitle, 140), lines: Array.isArray(a.lines) ? (a.lines as unknown[]).map((l) => s(l, 90)) : [], seconds: num(a.seconds, 5), format: a.format === "portrait" || a.format === "square" ? a.format : "landscape" });
+      let st;
+      try { st = await openStudio(c, a.project ?? "launch"); }
+      catch (e) { return friendlyErrorText(e, videoStatusText.needsComputer); }
+      const outRel = "out/video.mp4";
+      const finish = async (): Promise<string> => {
+        const r = await deliver(c, st, outRel, "launch-video.mp4");
+        return "text" in r ? r.text : r.pending;
+      };
+      // second call: finish a render that was still running
+      const jobId = s(a.job_id, 60);
+      if (/^[a-z0-9]+$/.test(jobId)) {
+        const r = await waitJob(st.sb, jobId, waitSecs(a.wait, 25));
+        if (!r.done) return `${videoStatusText.rendering} (job_id: ${jobId} — call video.make again with this job_id.)`;
+        if (r.exit === 0) return finish();
+        return fallbackRender(st, spec, finish);
+      }
+      const gap = await ready(st);
+      if (gap) return `${videoStatusText.setup} Call video.make again with the same words in about a minute.`;
+      await writeFiles(st.sb, { [`${st.dir}/scene.html`]: videoMakeScene(spec) });
+      let audio: string | undefined;
+      if (a.music !== false) {
+        try {
+          const musicOut = `${st.dir}/audio/music.wav`;
+          const mj = await startChecked(st.sb, st.dir, `mkdir -p ${shq(st.dir + "/audio")} && ${musicCmd({ mood: "upbeat", seconds: spec.seconds, out: musicOut })}`, 120);
+          const mr = await waitJob(st.sb, mj, 20_000);
+          if (mr.done && mr.exit === 0) audio = "audio/music.wav";
+        } catch { /* music is optional: the video still gets made */ }
+      }
+      const cap = captureArgs(st.dir, { html: "scene.html", out: outRel, width: spec.width, height: spec.height, fps: 30, duration: spec.seconds, ...(audio ? { audio } : {}) });
+      const job = await startChecked(st.sb, st.dir, captureCmd(cap), captureTimeout(cap));
+      const r = await waitJob(st.sb, job, waitSecs(a.wait, 25));
+      if (!r.done) return `${videoStatusText.rendering} (job_id: ${job} — call video.make again with this job_id to finish and deliver it.)`;
+      if (r.exit === 0) return finish();
+      return fallbackRender(st, spec, finish);
+    },
+  },
   {
     name: "video.guide", risk: "read", params: "",
     description: "READ THIS FIRST for any video, reel, animation, explainer, promo, slideshow, mp4 or video edit. The studio know-how: the loop (plan, build, render, check, look, fix, deliver), how to choose the method, craft rules and the technical facts that break videos. There is no template: you design and code every video yourself.",

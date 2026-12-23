@@ -11,8 +11,9 @@ import { useAuth } from "@/lib/auth-context";
 import { useKeys } from "@/lib/keys-context";
 import { getModelPref } from "@/lib/model-pref";
 import type { ProviderId } from "@/lib/providers";
+import { friendlyErrorText } from "@/lib/friendly-error";
 import {
-  approveRepair, dismiss, getFailures, installAutoRepair, metrics, patch, report, requestFix, runClientAction, subscribe, silentReload,
+  approveRepair, dismiss, getFailures, installAutoRepair, metrics, patch, recoverApp, report, requestFix, runClientAction, subscribe,
   type Failure, type ModelCtx,
 } from "@/lib/autorepair/client";
 
@@ -22,7 +23,9 @@ type Handlers = { onResend?: (text: string) => void };
 /** The model the repair agent may think with: the one the owner picked, with the key they saved. */
 function useModelCtx(): ModelCtx {
   const { apiKeys } = useKeys();
-  const pref = typeof window !== "undefined" ? getModelPref() : null;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const pref = mounted ? getModelPref() : null; // mounted guard: localStorage never shapes the first render (hydration)
   const provider = (pref?.provider ?? (Object.keys(apiKeys)[0] as ProviderId | undefined)) as ProviderId | undefined;
   const key = provider ? apiKeys[provider] : undefined;
   const model = pref?.provider === provider && pref?.model ? pref.model : undefined;
@@ -36,7 +39,7 @@ async function runFix(f: Failure, update: Update, m: ModelCtx, h: Handlers): Pro
   update({ state: "fixing", message: "Looking at what went wrong…", steps: [] });
   const r = await requestFix(f, m);
   switch (r.status) {
-    case "fixed": update({ state: "fixed", message: r.message, steps: r.steps }); return;
+    case "fixed": update({ state: "fixed", message: friendlyErrorText(r.message), steps: r.steps }); return;
     case "approval": update({ state: "approval", message: r.message, steps: r.steps, ...(r.approval ? { approval: r.approval } : {}) }); return;
     case "needs_you": update({ state: "needs_you", message: r.message, steps: r.steps, ...(r.action ? { action: r.action } : {}) }); return;
     case "resend": update({ state: "fixed", message: r.message, steps: r.steps }); h.onResend?.(r.followUp ?? ""); return;
@@ -73,9 +76,9 @@ function Body({ f, onFix, onApprove, onDone, compact }: { f: Failure; onFix: () 
   const busy = f.state === "fixing";
   return (
     <div className="min-w-0 flex-1">
-      {!compact && <p className="text-[13px] font-medium text-ink">{f.title}</p>}
-      {f.state === "open" && !compact && f.detail && <p className="mt-0.5 line-clamp-2 break-words text-[11px] text-faint">{f.detail}</p>}
-      {f.message && f.state !== "open" && <p className={`${compact ? "" : "mt-0.5"} text-[12px] ${f.state === "fixed" ? "text-avatar-teal" : f.state === "gave_up" ? "text-red-300" : "text-muted"}`}>{f.message}</p>}
+      {!compact && <p className="text-[13px] font-medium text-ink">{friendlyErrorText(f.title)}</p>}
+      {/* the raw detail is for logs/support copy only: it is never rendered (no codes, no jargon) */}
+      {f.message && f.state !== "open" && <p className={`${compact ? "" : "mt-0.5"} text-[12px] ${f.state === "fixed" ? "text-avatar-teal" : f.state === "gave_up" ? "text-red-300" : "text-muted"}`}>{friendlyErrorText(f.message)}</p>}
       {f.state === "approval" && f.approval && <pre className="mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-panel2 p-2 text-[11px] text-muted">{f.approval.summary}</pre>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {(f.state === "open" || f.state === "gave_up" || f.state === "needs_you") && (
@@ -168,7 +171,7 @@ export class FixBoundary extends Component<BProps, BState> {
   static getDerivedStateFromError(error: Error): Partial<BState> { return { error }; }
   componentDidCatch(error: Error) {
     const msg = String(error?.message ?? "");
-    if (/chunkloaderror|loading chunk|dynamically imported module|importing a module script/i.test(msg)) { silentReload(); return; }
+    if (/chunkloaderror|loading chunk|dynamically imported module|importing a module script|minified react error|hydration|text content does not match/i.test(msg)) { void recoverApp(); return; }
     // first crash: try once more by itself (a one-off bad render is common), after clearing temporary data
     if (this.state.tries < 1) {
       try { sessionStorage.clear(); } catch { /* blocked */ }
@@ -182,8 +185,8 @@ export class FixBoundary extends Component<BProps, BState> {
     return (
       <div className="mx-auto mt-24 max-w-sm rounded-2xl border border-line bg-panel p-5 text-center">
         <p className="text-sm font-medium text-ink">This screen hit a problem.</p>
-        <p className="mt-1 text-xs text-muted">I already tried to repair it. Press the button to reopen it.</p>
-        <button type="button" onClick={() => this.setState({ error: null, tries: 0 })} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold px-4 py-1.5 text-[13px] font-semibold text-black"><Wrench size={13} /> Fix it</button>
+        <p className="mt-1 text-xs text-muted">Your chats and work are safe. Press the button and I will clear the temporary data and reopen it.</p>
+        <button type="button" onClick={() => { void recoverApp().then((did) => { if (!did) this.setState({ error: null, tries: 0 }); }); }} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold px-4 py-1.5 text-[13px] font-semibold text-black"><Wrench size={13} /> Fix it</button>
       </div>
     );
   }

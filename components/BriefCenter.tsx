@@ -2,6 +2,7 @@
 // The daily brief inside the Inbox: the card, and the hook that sets it up, catches up a missed one and tracks "unread".
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type State = {
   settings: { enabled: boolean; hour: number; minute: number; tz: string };
@@ -26,7 +27,7 @@ export function useBrief() {
       const d = await res.json();
       if (!res.ok || !d.ok) throw new Error(d.error || "Request failed.");
       setData(d);
-    } catch (e) { setError(e instanceof Error ? e.message : "Request failed."); }
+    } catch (e) { setError(friendlyErrorText(e, "Request failed.")); }
     setBusy(false);
   }, [user]);
 

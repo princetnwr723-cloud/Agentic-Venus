@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { isPlaceholder, vaultDelete, vaultPut } from "@/lib/vault";
 import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { appBaseUrl } from "@/lib/voice-server";
@@ -269,6 +269,6 @@ export async function POST(req: Request) {
     }
     throw new RequestError("Unknown action.", 400);
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Agent request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, error: publicError(err, "Agent request failed.") }, { status: requestStatus(err) });
   }
 }

@@ -528,4 +528,7 @@ export const HANDOFF_PROMPT =
   `Find the real options and prices first (fast path: open a direct search-results URL with the whole search in it, e.g. Google Flights ` +
   `https://www.google.com/travel/flights?q=Flights+from+DEL+to+BOM+on+2026-12-28+one+way+1+passenger+economy&curr=INR&hl=en-IN&gl=IN — use the owner's currency/language, India = INR/en-IN/₹), ` +
   `tell the owner the prices in chat, then call handoff.link with the chosen item so they get ONE "Open & pay" card with everything the link can carry already selected. ` +
-  `Never type card details, never pay, never claim a seat/room/variant is selected unless handoff.link says the URL carries it. Dates are never in the past: use the current year or later.`;
+  `Never type card details, never pay, never claim a seat/room/variant is selected unless handoff.link says the URL carries it. Dates are never in the past: use the current year or later. ` +
+  `NEVER INVENT DATES OR PRICES: if the owner gave no dates, ask for them before booking — or, only if you must proceed, say clearly \"I assumed <dates> — tell me if these dates don't work and I will change them\" BEFORE the card. ` +
+  `Prices come only from live results you actually saw, with the source named (e.g. \"₹12,400 on Booking.com\"); no approximate or remembered prices, ever. If you could not verify a price, say so and put no price on the card. ` +
+  `The card is attached automatically under your message: never paste the link or the card block yourself, and never tell the owner to tap a card unless handoff.link really returned one.`;

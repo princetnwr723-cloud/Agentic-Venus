@@ -13,6 +13,7 @@ import { createRoutine, setRoutineEnabled, type Routine } from "@/lib/routines";
 import { effectiveSchedule } from "@/lib/routines-core";
 import { describeSchedule } from "@/lib/schedule";
 import { occurrencesInRange } from "@/lib/surfaces-core";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type View = "day" | "week" | "month";
 const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
@@ -56,14 +57,14 @@ export default function PlanningView() {
     if (!user) return;
     setBusy(r.id); setMsg("");
     try { await runRoutineNow(() => user.getIdToken(), r.id); setMsg(`“${r.name}” is running now. Its result lands in ${chatName(r.chatId)}'s chat.`); routines.reload(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not run it."); }
+    catch (e) { setMsg(friendlyErrorText(e, "Could not run it.")); }
     finally { setBusy(""); }
   };
   const toggle = async (r: Routine) => {
     if (!user) return;
     setBusy(r.id);
     try { await setRoutineEnabled(user.uid, r.id, !r.enabled); routines.reload(); }
-    catch (e) { setMsg(e instanceof Error ? e.message : "Could not change it."); }
+    catch (e) { setMsg(friendlyErrorText(e, "Could not change it.")); }
     finally { setBusy(""); }
   };
 
@@ -230,7 +231,7 @@ function NewRoutine({ chats, uid, onClose, onDone }: {
         mode: "auto", toChat: true, notify: "always",
       });
       onDone();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Could not create it."); setBusy(false); }
+    } catch (e) { setErr(friendlyErrorText(e, "Could not create it.")); setBusy(false); }
   };
 
   return (

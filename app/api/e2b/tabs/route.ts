@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connect, exec, sandboxPaused } from "@/lib/e2b-server";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { activateTab, addressFromInput, closeTab, goTo, listTabs, navigate, newTab, signInGoogle } from "@/lib/pc-browser";
 
 export const runtime = "nodejs";
@@ -80,6 +80,6 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Unknown action." }, { status: 400 });
     }
   } catch (err) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : "The browser toolbar failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ error: publicError(err, "The browser toolbar failed.") }, { status: requestStatus(err) });
   }
 }

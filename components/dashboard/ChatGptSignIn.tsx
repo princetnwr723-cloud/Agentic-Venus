@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, LogOut } from "lucide-react";
 import { useKeys } from "@/lib/keys-context";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Status = { enabled: boolean; connected: boolean; email: string | null; redirectUri?: string };
 type DesktopResult = { ok: boolean; callback?: string; error?: string; fallback?: boolean };
@@ -62,7 +63,7 @@ export default function ChatGptSignIn() {
       }
       window.open(url, "_blank", "noopener,noreferrer");
       setStep("paste");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not start the sign-in."); setStep("idle"); }
+    } catch (e) { setError(friendlyErrorText(e, "Could not start the sign-in.")); setStep("idle"); }
     busyRef.current = false;
     setBusy(false);
   }
@@ -84,7 +85,7 @@ export default function ChatGptSignIn() {
       await load();
     } catch (e) {
       // a sign-in code works only once, so pasting the same address again can never succeed: go back to the start button
-      setError(e instanceof Error ? e.message : "Could not finish the sign-in.");
+      setError(friendlyErrorText(e, "Could not finish the sign-in."));
       setPasted(""); setStep("idle");
     }
     await load(); // the sign-in may have gone through even if the answer was an error
@@ -97,7 +98,7 @@ export default function ChatGptSignIn() {
     busyRef.current = true;
     setBusy(true); setError(null);
     try { await api({ action: "disconnect" }); setProviderRef("chatgpt", null); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not disconnect."); }
+    catch (e) { setError(friendlyErrorText(e, "Could not disconnect.")); }
     busyRef.current = false;
     setBusy(false);
   }

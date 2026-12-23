@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus, RequestError } from "@/lib/request";
+import { readBody, requestStatus, RequestError, publicError } from "@/lib/request";
 import { listReviews, loadRoute, loadRules, saveRoute, saveRules } from "@/lib/agent/review-server";
 import { CATEGORIES, CATEGORY_LABEL } from "@/lib/agent/review-core";
 
@@ -22,6 +22,6 @@ export async function POST(req: Request) {
     if (action === "reviews") return NextResponse.json({ ok: true, reviews: await listReviews(uid, Number(body.limit) || 60) });
     throw new RequestError("Unknown action.", 400);
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Rules request failed." }, { status: requestStatus(err) });
+    return NextResponse.json({ ok: false, error: publicError(err, "Rules request failed.") }, { status: requestStatus(err) });
   }
 }

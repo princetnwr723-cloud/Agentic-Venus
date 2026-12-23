@@ -4,6 +4,7 @@ import { verifyUser } from "@/lib/server-auth";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { getVapidKeys } from "@/lib/web-push-server";
 import { vapidPublicView } from "@/lib/vapid-core";
+import { publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
 export const maxDuration = 15;
@@ -11,7 +12,7 @@ export const maxDuration = 15;
 const idOf = (endpoint: string) => createHash("sha256").update(endpoint).digest("hex").slice(0, 40);
 
 function fail(e: unknown) {
-  const m = e instanceof Error ? e.message : "Request failed.";
+  const m = publicError(e, "Request failed.");
   return NextResponse.json({ error: m }, { status: /session|sign in|token|auth/i.test(m) ? 401 : 500 });
 }
 

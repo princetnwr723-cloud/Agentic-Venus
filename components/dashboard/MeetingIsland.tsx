@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Clock, Loader2, LogOut, Mic, Sparkles, Video, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getActiveChat } from "@/lib/avatar-activity";
+import { friendlyErrorText } from "@/lib/friendly-error";
 
 type Status = "joining" | "waiting" | "in_call" | "ended" | "processing" | "done" | "failed";
 type Live = {
@@ -174,30 +175,30 @@ export default function MeetingIsland() {
     if (!m) return;
     setBusy(true); setErr(""); setAnswer("");
     try { const d = await call({ action: "ask", botId: m.botId, question }); setAnswer(String(d.answer ?? "")); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not ask."); } finally { setBusy(false); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not ask.")); } finally { setBusy(false); }
   }
   async function sayApproved() {
     if (!m || !sayText.trim() || !sayOk) return;
     setBusy(true); setErr("");
     try { const d = await call({ action: "say", botId: m.botId, text: sayText.trim(), approved: true }); setAnswer(String(d.message ?? "")); setSayText(""); setSayOk(false); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not speak."); } finally { setBusy(false); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not speak.")); } finally { setBusy(false); }
   }
   async function setMode(mode: "speak" | "notes") {
     if (!m) return;
     setBusy(true); setErr("");
     try { const d = await call({ action: "mode", botId: m.botId, mode }); setAnswer(String(d.message ?? "")); await refresh(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not change mode."); } finally { setBusy(false); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not change mode.")); } finally { setBusy(false); }
   }
   async function retryTranscript() {
     if (!m) return;
     setBusy(true); setErr(""); setAnswer("");
     try { const d = await call({ action: "retry_transcript", botId: m.botId }); setAnswer(String(d.message ?? "")); await refresh(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not fetch the transcript."); } finally { setBusy(false); }
+    catch (e) { setErr(friendlyErrorText(e, "Could not fetch the transcript.")); } finally { setBusy(false); }
   }
   async function leave() {
     if (!m) return;
     setBusy(true); setErr("");
-    try { await call({ action: "leave", botId: m.botId }); await refresh(); } catch (e) { setErr(e instanceof Error ? e.message : "Could not leave."); } finally { setBusy(false); }
+    try { await call({ action: "leave", botId: m.botId }); await refresh(); } catch (e) { setErr(friendlyErrorText(e, "Could not leave.")); } finally { setBusy(false); }
   }
 
   return (

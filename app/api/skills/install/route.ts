@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { installFromInput } from "@/lib/skill-install";
 
 export const runtime = "nodejs";
@@ -13,6 +13,6 @@ export async function POST(req: Request) {
     const r = await installFromInput(String(b.uid), chatId, String(b.input || "").slice(0, 120_000));
     return NextResponse.json(r);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Skill install failed." }, { status: requestStatus(e) });
+    return NextResponse.json({ error: publicError(e, "Skill install failed.") }, { status: requestStatus(e) });
   }
 }

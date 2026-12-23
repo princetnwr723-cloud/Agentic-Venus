@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readBody, requestStatus } from "@/lib/request";
+import { readBody, requestStatus, publicError } from "@/lib/request";
 import { addCustomDomain, analyticsFor, checkCustomDomain, cleanSiteInput, getSettings, isProUser, listSites, publishSite, removeCustomDomain, removeSite, saveSettings, siteForArtifact, SITES_DOMAIN } from "@/lib/sites-server";
 
 export const runtime = "nodejs";
@@ -31,6 +31,6 @@ export async function POST(req: Request) {
       default: return fail("Unknown action.");
     }
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "Websites failed.", (e as { status?: number })?.status ?? requestStatus(e));
+    return fail(publicError(e, "Websites failed."), (e as { status?: number })?.status ?? requestStatus(e));
   }
 }

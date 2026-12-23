@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authFromRequest } from "@/lib/job-token";
-import { enforceUserLimit } from "@/lib/request";
+import { enforceUserLimit, publicError } from "@/lib/request";
 import { looksLikeClaudeToken } from "@/lib/plan-engine-core";
 import { connectClaudePlan, disconnectPlan, finishCodexSignIn, planStatus, runPlanCommand, startCodexSignIn } from "@/lib/plan-engine-server";
 
@@ -37,6 +37,6 @@ export async function POST(req: Request) {
     }
   } catch (err) {
     const status = (err as { status?: number })?.status;
-    return fail(err instanceof Error ? err.message : "Plan engine failed.", typeof status === "number" ? status : 400);
+    return fail(publicError(err, "Plan engine failed."), typeof status === "number" ? status : 400);
   }
 }
