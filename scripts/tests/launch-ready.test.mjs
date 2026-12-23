@@ -37,20 +37,20 @@ test('work survives switching pages: server-first + resume + floating run bar', 
   assert.match(keeper, /\/dashboard\?chat=/);
 });
 
-test('run bar is the original in-chat bar: status line, timer and steps (not under the buddy name)', () => {
-  // Prince directed the run bar back to the original design on 20 Dec 2026 ("runbar ka
-  // system pahale jaisa kr do"): status below the buddy name was reverted. The bar lives
-  // in the chat with its status line, live timer and expandable steps list.
+test('working indicator is only the dots pill in the chat (not under the buddy name)', () => {
+  // Prince's reference video, 23 Dec 2026: after a command, a small dark rounded pill
+  // bottom-left in the chat with three grey dots pulsing in sequence. Nothing else:
+  // no words, no clock, nothing to expand. The blue square in the message box stops it.
   const runBar = read('components/dashboard/RunBar.tsx');
-  assert.match(runBar, /rb-dot/);
-  assert.match(runBar, /fmtDur/);
-  assert.match(runBar, /role="status"/);
-  assert.match(runBar, /steps/);
-  // ...and it hides while the background agent's own bar (AgentDock) is on screen, so the
-  // same run is never shown twice.
-  assert.match(runBar, /if \(agentShown\) return null/); // team system removed 21 Dec: no teamRun
+  assert.match(runBar, /rb-pill/);
+  assert.match(runBar, /width: 64px; height: 36px/);
+  assert.match(runBar, /aria-label="Working"/);
+  assert.doesNotMatch(runBar, /fmtDur|ChevronDown|aria-expanded/);
+  // ...and it hides while the background agent shows the same pill, so it is never shown twice.
+  assert.match(runBar, /if \(agentShown\) return null/);
   const dock = read('components/agent/AgentDock.tsx');
-  assert.match(dock, /rb-dot|rb-text/);
+  assert.match(dock, /<DotsPill \/>/);
+  assert.doesNotMatch(dock, />Stop<|Thinking|fmtDur/);
   const page = read('app/dashboard/page.tsx');
   assert.match(page, /<RunBar /);
   const header = read('components/dashboard/ChatHeader.tsx');

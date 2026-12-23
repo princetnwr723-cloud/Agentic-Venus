@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Archive, Bell, Brain, CalendarClock, ChevronRight, Clock, Command, Copy, Fingerprint, Globe, Heart, KeyRound, LayoutDashboard, LayoutGrid, List, Mail, MapPin, MessageCircle, Monitor, Pencil, Plug, Puzzle, RefreshCw, ShieldCheck, Users, X, Zap } from "lucide-react";
+import { Activity, AlertTriangle, Archive, Bell, Brain, CalendarClock, Check, ChevronRight, Clock, Command, Copy, Fingerprint, Globe, Heart, KeyRound, LayoutDashboard, LayoutGrid, List, Mail, MapPin, MessageCircle, Monitor, Pencil, Plug, Puzzle, RefreshCw, ShieldCheck, Users, X, Zap } from "lucide-react";
 import { doc, updateDoc } from "firebase/firestore";
 import BotAvatar from "@/components/BotAvatar";
 import AvatarEditor from "@/components/AvatarEditor";
@@ -12,6 +12,7 @@ import type { AvatarColor } from "@/lib/bots";
 import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
 import { friendlyErrorText } from "@/lib/friendly-error";
 import CoworkerEmailCard from "@/components/dashboard/CoworkerEmailCard";
+import { watchChatRuns, type RunView } from "@/lib/agent/client";
 
 type MailItem = { id: string; from: string; domain: string; subject: string; at: string; intro: string; body: string; codes: string[]; links: string[] };
 type Service = { domain: string; mails: number; lastAt: string; lastSubject: string; codes: string[]; used: boolean };
@@ -21,10 +22,15 @@ type Overview = { enabled: boolean; address: string | null; mails: MailItem[]; s
 const when = (v: string | number) => { const d = new Date(v); return isNaN(d.getTime()) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); };
 
 export default function IdentityPanel({
-  open, onClose, chatId, name, color, presetRole, role, model, plugins, memories, skills, computer, getToken, onEmailCreated,
+  open, onClose, chatId, uid, scheduledCount, name, color, presetRole, role, model, plugins, memories, skills, computer, getToken, onEmailCreated,
   onApps, onSkills, onKnowledge, onRoutines, onArchive,
 }: {
-  open: boolean; onClose: () => void; chatId: string; name: string; color: AvatarColor; presetRole?: string; role: string; model: string;
+  open: boolean; onClose: () => void; chatId: string;
+  /** owner id, for the live task list of this chat */
+  uid?: string;
+  /** enabled routines for this chat; the scheduled row is hidden when this is not given or zero */
+  scheduledCount?: number;
+  name: string; color: AvatarColor; presetRole?: string; role: string; model: string;
   plugins: string[]; memories: number; skills: number; computer: string; getToken: () => Promise<string>;
   onEmailCreated: (placeholder: string) => void;
   /** shortcuts: its apps, its skills, what it knows (memory), its routines */
@@ -32,12 +38,14 @@ export default function IdentityPanel({
   /** tuck this coworker away (Settings → Archived brings it back) */
   onArchive?: () => void;
 }) {
-  const [tab, setTab] = useState<"activity" | "access" | "computer" | "routines" | "identity">("identity");
+  const [tab, setTab] = useState<"activity" | "access" | "computer" | "routines" | "identity">("activity");
   const [editing, setEditing] = useState(false);
   const [data, setData] = useState<Overview | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [openMail, setOpenMail] = useState<string | null>(null);
+  const [runs, setRuns] = useState<RunView[]>([]);
+  const [openRun, setOpenRun] = useState<RunView | null>(null);
   const [copied, setCopied] = useState("");
 
   useAvatarStore();
@@ -69,7 +77,18 @@ export default function IdentityPanel({
     setBusy(false);
   }, [call, chatId]);
 
-  useEffect(() => { if (open) { setData(null); setEditing(false); void load(); } }, [open, chatId, load]);
+  useEffect(() => { if (open) { setData(null); setEditing(false); setTab("activity"); setOpenRun(null); void load(); } }, [open, chatId, load]);
+  // this chat's tasks, live: a Working row turns Complete by itself
+  useEffect(() => {
+    if (!open) return;
+    const owner = uid || auth.currentUser?.uid;
+    if (!owner) { setRuns([]); return; }
+    return watchChatRuns(owner, chatId, setRuns);
+  }, [open, uid, chatId]);
+  // keep an open task sheet in step with the live row
+  useEffect(() => {
+    setOpenRun((cur) => (cur ? runs.find((r) => r.id === cur.id) ?? cur : cur));
+  }, [runs]);
   useEffect(() => { if (open) setDraftAv(avatarFor(chatId, color)); }, [open, chatId, color]);
   if (!open) return null;
 
@@ -121,6 +140,20 @@ export default function IdentityPanel({
   const logGroups = [
     { title: "Today", rows: log.filter((l) => isToday(l.at)) },
     { title: "Earlier", rows: log.filter((l) => !isToday(l.at)) },
+  ].filter((g) => g.rows.length > 0);
+
+  // ---- task list (Prince's profile photos, 23 Dec 2026) ----
+  const runState = (r: RunView): { label: string; pill: string; sub: string; icon: React.ReactNode } => {
+    if (r.status === "done") return { label: "Complete", pill: "bg-[#1fdc63] text-[#04130a]", sub: (r.result || "Complete").replace(/\s+/g, " ").slice(0, 90), icon: <Check size={22} strokeWidth={3} /> };
+    if (r.status === "error") return { label: "Stopped", pill: "bg-red-500/20 text-red-300", sub: (r.error?.message || "The task failed.").replace(/\s+/g, " ").slice(0, 90), icon: <AlertTriangle size={20} /> };
+    if (r.status === "stopped") return { label: "Stopped", pill: "bg-white/15 text-white/80", sub: "Stopped", icon: <Command size={22} /> };
+    if (r.status === "paused" && r.pending) return { label: "Waiting for you", pill: "bg-amber-400 text-[#241a02]", sub: "Waiting for you", icon: <Command size={22} /> };
+    if (r.status === "budget") return { label: "On hold", pill: "bg-amber-400 text-[#241a02]", sub: (r.error?.message || "On hold").replace(/\s+/g, " ").slice(0, 90), icon: <Command size={22} /> };
+    return { label: "Working", pill: "bg-amber-400 text-[#241a02]", sub: "Working on it", icon: <Command size={22} /> };
+  };
+  const runGroups = [
+    { title: "Today", rows: runs.filter((r) => isToday(r.createdAt)) },
+    { title: "Earlier", rows: runs.filter((r) => !isToday(r.createdAt)) },
   ].filter((g) => g.rows.length > 0);
 
   // every tool that used to sit behind the three dots in the chat header lives here now
@@ -195,16 +228,51 @@ export default function IdentityPanel({
 
           {!editing && tab === "activity" && (
             <div>
-              {logGroups.length === 0 && (
+              {typeof scheduledCount === "number" && scheduledCount > 0 && (
+                <button type="button" onClick={() => { onClose(); onRoutines?.(); }} className="ip-act press mb-6 w-full text-left">
+                  <span className="ip-act-ic"><CalendarClock size={22} /></span>
+                  <span className="min-w-0 flex-1">
+                    <b>{scheduledCount} scheduled task{scheduledCount === 1 ? "" : "s"}</b>
+                    <span>Repeats on schedule</span>
+                  </span>
+                  <ChevronRight size={18} className="shrink-0 text-faint" />
+                </button>
+              )}
+
+              {runGroups.length === 0 && logGroups.length === 0 && (
                 <p className="ip-empty">{busy ? "Loading…" : `Nothing yet. What ${name} does shows up here.`}</p>
               )}
-              {logGroups.map((g) => (
+
+              {runGroups.map((g) => (
                 <section key={g.title} className="mb-6">
                   <h3 className="ip-h">{g.title}</h3>
                   <ul className="space-y-5">
-                    {g.rows.map((l, i) => (
+                    {g.rows.map((r) => {
+                      const st = runState(r);
+                      return (
+                        <li key={r.id}>
+                          <button type="button" onClick={() => setOpenRun(r)} className="ip-act press w-full text-left" aria-label={`Open task: ${r.task.slice(0, 80)}`}>
+                            <span className="ip-act-ic">{st.icon}</span>
+                            <span className="min-w-0 flex-1">
+                              <b className="truncate">{r.task.replace(/\s+/g, " ").slice(0, 90) || "Task"}</b>
+                              <span className="truncate">{st.sub}</span>
+                              <time>{isToday(r.createdAt) ? clock(r.createdAt) : when(r.createdAt)}</time>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+
+              {log.length > 0 && (
+                <section className="mb-6">
+                  <h3 className="ip-h">{runs.length > 0 ? "Email activity" : "Today"}</h3>
+                  <ul className="space-y-5">
+                    {log.map((l, i) => (
                       <li key={`${l.at}-${i}`} className="ip-act">
-                        <span className="ip-act-ic"><Command size={26} /></span>
+                        <span className="ip-act-ic"><Mail size={20} /></span>
                         <span className="min-w-0">
                           <b>{TITLE[l.kind] ?? l.kind}</b>
                           <span>{l.site}{l.text ? `: ${l.text}` : ""}</span>
@@ -214,7 +282,7 @@ export default function IdentityPanel({
                     ))}
                   </ul>
                 </section>
-              ))}
+              )}
               {(data?.services.length ?? 0) > 0 && (
                 <section>
                   <h3 className="ip-h">Services that used this email</h3>
@@ -374,6 +442,35 @@ export default function IdentityPanel({
             </div>
           )}
         </div>
+
+        {openRun && (
+          <div className="absolute inset-0 z-10 flex items-end bg-black/55" onClick={() => setOpenRun(null)} role="presentation">
+            <div
+              className="cc-in max-h-[82%] w-full overflow-y-auto rounded-t-[28px] bg-panel px-5 pb-[max(1.5rem,var(--sab))] pt-3 shadow-2xl"
+              role="dialog" aria-modal="true" aria-label="Task details"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-white/20" aria-hidden="true" />
+              <div className="flex items-start gap-3">
+                <span className={`inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[13px] font-semibold ${runState(openRun).pill}`}>{runState(openRun).label}</span>
+                <button type="button" onClick={() => setOpenRun(null)} aria-label="Close task" className="press ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-ink"><X size={17} /></button>
+              </div>
+              <h3 className="mt-3 break-words text-[20px] font-semibold leading-snug text-ink">{openRun.task.replace(/\s+/g, " ").slice(0, 180) || "Task"}</h3>
+              <p className="mt-2 whitespace-pre-wrap break-words text-[15px] leading-relaxed text-muted">
+                {openRun.status === "done"
+                  ? openRun.result || "Complete."
+                  : openRun.status === "error" || openRun.status === "budget"
+                    ? openRun.error?.message || openRun.task
+                    : openRun.status === "stopped"
+                      ? "Stopped."
+                      : openRun.status === "paused" && openRun.pending
+                        ? "Waiting for you in the chat."
+                        : "Working on it. You can close this — it keeps going."}
+              </p>
+              <p className="mt-4 text-[13.5px] text-faint">{isToday(openRun.createdAt) ? clock(openRun.createdAt) : when(openRun.createdAt)}</p>
+            </div>
+          </div>
+        )}
       </aside>
     </div>
   );

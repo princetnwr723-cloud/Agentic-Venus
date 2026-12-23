@@ -775,8 +775,8 @@ html[data-theme="light"] .vw-me { background: #0a84ff !important; }
 .ip-hero { display: flex; flex-direction: column; align-items: center; margin-top: -52px; pointer-events: none; }
 .ip-hero > * { pointer-events: auto; }
 .ip-avatar { position: relative; width: 150px; height: 150px; }
-.ip-avatar-disc { display: flex; width: 150px; height: 150px; align-items: center; justify-content: flex-end; flex-direction: column; overflow: hidden; border-radius: 999px; background: #000; border: 1px solid rgb(var(--c-ink) / 0.35); }
-html[data-theme="light"] .ip-avatar-disc { background: #eceef3; }
+/* the buddy stands alone: no circle frame, no disc behind it (Prince, 23 Dec 2026) */
+.ip-avatar-disc { display: flex; width: 150px; height: 150px; align-items: center; justify-content: center; flex-direction: column; }
 .ip-pencil { position: absolute; right: -4px; bottom: 4px; display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 999px; color: rgb(var(--c-ink)); background: rgb(var(--c-panel2)); border: 3px solid rgb(var(--c-bg)); }
 .ip-name { margin-top: 26px; font-size: 34px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; }
 .ip-status { margin-top: 10px; display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 450; }

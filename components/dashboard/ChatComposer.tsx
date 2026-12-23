@@ -135,10 +135,25 @@ function SendButton({ canSend, uploading, overall, sending }: { canSend: boolean
   );
 }
 
+/** While the agent works, the send circle becomes a blue circle with a white square (Prince's reference video). */
+function StopButton({ onStop }: { onStop: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onStop}
+      aria-label="Stop"
+      title="Stop"
+      className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2f6bff] text-white shadow-[0_6px_20px_-6px_rgba(47,107,255,.8)] transition-all duration-200 hover:scale-105 active:scale-95 sm:h-9 sm:w-9"
+    >
+      <span className="block h-[13px] w-[13px] rounded-[3px] bg-white" aria-hidden="true" />
+    </button>
+  );
+}
+
 export default function ChatComposer({
   draft, setDraft, onSubmit, sending, agentName, attach, onPickFiles, onRemoveAttach,
   mentionables, onMention, replyTo, onClearReply, chatId, autoMode, onToggleAuto, modelSlot, variant = "dock",
-  diveContext, diveMembers, onDiveSummary,
+  diveContext, diveMembers, onDiveSummary, working, onStop,
 }: {
   draft: string; setDraft: (v: string) => void; onSubmit: (e: React.FormEvent) => void; sending: boolean; agentName: string;
   attach: Attachment[]; onPickFiles: (f: File[]) => void; onRemoveAttach: (id: string) => void;
@@ -159,6 +174,10 @@ export default function ChatComposer({
   diveMembers?: Array<{ id: string; name: string }>;
   /** Called with the short English summary when a dive finishes/stops. */
   onDiveSummary?: (text: string) => void;
+  /** The agent is working on this chat: the round button becomes the blue square stop button
+      (typing a new message still brings the send arrow back, so a follow-up can be sent). */
+  working?: boolean;
+  onStop?: () => void;
   /** @deprecated The computer and template buttons no longer live beside the message box. Kept so older callers still compile. */
   hasComputerKey?: boolean;
   /** @deprecated see hasComputerKey */
@@ -274,8 +293,10 @@ export default function ChatComposer({
   const overall = counted.length ? pct(counted.reduce((s, a) => s + (a.status === "ready" ? 1 : a.progress), 0) / counted.length) : 0;
   const canSend = (Boolean(draft.trim()) || hasReady) && !sending && !uploading;
   const full = attach.length >= MAX_ATTACH_FILES;
+  // while the agent works (and nothing new is typed) the round button is the blue square stop button
+  const showStop = Boolean(working && onStop && !canSend && !uploading);
   // an empty box shows the voice-call button where the send arrow will be (like the waveform button in Claude)
-  const showCall = !canSend && !sending && !uploading;
+  const showCall = !canSend && !sending && !uploading && !showStop;
 
   function pick(a: Mentionable) {
     if (!m) return;
@@ -540,7 +561,9 @@ export default function ChatComposer({
               </button>
             )}
 
-            {showCall ? (
+            {showStop && onStop ? (
+              <StopButton onStop={onStop} />
+            ) : showCall ? (
               <CallButton agentName={agentName} chatId={chatId} variant="voice" />
             ) : (
               <SendButton canSend={canSend} uploading={uploading} overall={overall} sending={sending} />

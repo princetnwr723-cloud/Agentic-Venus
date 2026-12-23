@@ -1,24 +1,21 @@
 "use client";
 
-// The background agent inside the chat. Its run bar sits IN the chat, right under the last message (never above the
-// message box). It watches the runs of THIS chat and always shows the owner what is going on, so a reply is never "silent":
-//   - one plain sentence about what the agent is doing right now ("Searching the web", "Working with email" ...), a live timer,
-//     and the list of steps already done when the bar is opened
+// The background agent inside the chat. It watches the runs of THIS chat so a reply is never "silent":
+//   - while it works, ONLY the small dark dots pill at the bottom-left of the chat (Prince's reference
+//     video, 23 Dec 2026) — no words, no clock; the square button in the message box stops the work
 //   - the answer while the model is still writing it
 //   - the card when the agent needs the owner: approve / question / secret / take over the screen
-//   - a clear message when a task broke or is held by a limit (with the reason), and a Stop button while it works
+//   - a clear message when a task broke or is held by a limit (with the reason)
 //   - it wakes a stuck task by itself (a task that stopped moving is nudged again, no scheduler needed)
 // The finished answer arrives in the chat itself (the server writes it there). A run that has just ended is reported to the
 // dashboard (onDone) once, so it can learn from it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, KeyRound, Monitor, RotateCcw, Send, ShieldCheck, Square, X } from "lucide-react";
+import { AlertTriangle, Check, KeyRound, Monitor, RotateCcw, Send, ShieldCheck, X } from "lucide-react";
 import Markdown from "@/components/Markdown";
-import { RUNBAR_CSS } from "@/components/dashboard/RunBar";
+import { DotsPill } from "@/components/dashboard/RunBar";
 import { beginActivity } from "@/lib/avatar-activity";
 import { dock } from "@/lib/dock";
-import { visibleEvents } from "@/lib/agent/friendly";
-import { fmtDur } from "@/lib/steps";
-import { agentApi, isActiveRun, watchChatRuns, watchEvents, watchLive, type RunEvent, type RunView } from "@/lib/agent/client";
+import { agentApi, isActiveRun, watchChatRuns, watchLive, type RunView } from "@/lib/agent/client";
 import { RequestCard } from "@/components/dashboard/PcPanel";
 import { normalizeLoginFields } from "@/lib/login-card-core";
 import { redactArgsJson, redactSecretsInText } from "@/lib/form-field-core";
@@ -130,15 +127,17 @@ function PendingCard({ run, busy, act }: { run: RunView; busy: boolean; act: Act
   );
 }
 
-export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId: string; onDone?: (run: RunView) => void }) {
+export default function AgentDock({ uid, chatId, onDone, onWorkingChange }: {
+  uid: string; chatId: string; onDone?: (run: RunView) => void;
+  /** Tells the message box whether a server run can be stopped right now, and how (its square button). */
+  onWorkingChange?: (working: boolean, stop: (() => void) | null) => void;
+}) {
   const [runs, setRuns] = useState<RunView[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [stoppedIds, setStoppedIds] = useState<string[]>([]); // Stop shows at once, server winds down behind it
   const [live, setLive] = useState<{ text: string; round: number } | null>(null);
-  const [events, setEvents] = useState<RunEvent[]>([]);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
   const seen = useRef(new Set<string>());
   const lastNudge = useRef<Record<string, number>>({});
@@ -160,7 +159,7 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
 
   const active = useMemo(() => runs.filter(isActiveRun), [runs]);
 
-  // a clock, only while something is working (every second: the timer in the run bar is live)
+  // a clock, only while something is working (it drives the stuck-task nudge below)
   useEffect(() => {
     if (!active.length) return;
     setNow(Date.now());
@@ -189,12 +188,6 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
     return watchLive(uid, fid, setLive);
   }, [uid, fid, fstatus]);
 
-  useEffect(() => {
-    setEvents([]); setOpen(false);
-    if (!fid) return;
-    return watchEvents(uid, fid, setEvents, 60);
-  }, [uid, fid]);
-
   useEffect(() => { setErr(""); }, [fid, fpending]);
 
   // tells the plain "Working" bar that this one is on screen (so the same thing is not shown twice); avatars show the working look
@@ -221,9 +214,6 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
   useEffect(() => {
     if (fid) scrollIfNearBottom();
   }, [fid, fpending, scrollIfNearBottom]);
-  useEffect(() => {
-    if (open) scrollIfNearBottom();
-  }, [open, events.length, scrollIfNearBottom]);
 
   const actBusyRef = useRef(false);
   const act: Act = useCallback(async (body) => {
@@ -254,106 +244,54 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
     return () => clearInterval(t);
   }, [takeoverActive, uid, fid, fpending]);
 
+  const stoppedNow = focus ? stoppedIds.includes(focus.id) : false;
+  const canStop = Boolean(focus && isActiveRun(focus) && !stoppedNow);
+
+  // the square button in the message box stops this run; the pill hides at once,
+  // the server winds the current step down behind it
+  useEffect(() => {
+    if (!onWorkingChange) return;
+    if (!canStop || !fid) { onWorkingChange(false, null); return; }
+    onWorkingChange(true, () => {
+      setStoppedIds((prev) => (prev.includes(fid) ? prev : [...prev, fid]));
+      void act({ action: "stop", runId: fid });
+    });
+  }, [canStop, fid, act, onWorkingChange]);
+  useEffect(() => () => onWorkingChange?.(false, null), [onWorkingChange]); // unmount only: no flicker between runs
+
   if (!focus) return null;
 
   const r = focus;
-  const others = active.length - (active.some((x) => x.id === r.id) ? 1 : 0);
-  const lines = visibleEvents(events, 14);
-  const lastLine = lines[lines.length - 1]?.text;
   const waitingCard = r.status === "paused" && r.pending;
-  const stoppedNow = stoppedIds.includes(r.id);
-  const canStop = isActiveRun(r) && !stoppedNow;
-  const problem = r.status === "error" || r.status === "budget";
-
-  // ONE plain sentence: what the agent is doing right now
-  let head = "";
-  if (stoppedNow) head = "Stopped";
-  else if (r.status === "queued") head = "Starting…";
-  else if (r.status === "running") head = lastLine ?? (live?.text ? "Writing the answer" : "Thinking…");
-  else if (waitingCard) head = "Waiting for you";
-  else if (r.status === "paused") head = "Paused";
-  else if (r.status === "budget") head = "On hold";
-  else if (r.status === "error") head = "This task stopped";
-
-  const time = fmtDur(now - r.createdAt) || "0s";
-  const stepMs = now - r.updatedAt;
+  const showPill = working && !stoppedNow;
 
   return (
     <div ref={rootRef} className="rb-in scroll-mb-6 pt-4" role="status" aria-live="polite">
-      <style>{RUNBAR_CSS}</style>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="group inline-flex min-w-0 max-w-full items-center gap-3 py-1 text-left"
-        >
-          <span className="flex w-[26px] shrink-0 items-center gap-[5px]" aria-hidden="true">
-            {problem ? <AlertTriangle size={15} className="text-amber-400" /> : waitingCard ? <ShieldCheck size={15} className="text-gold" /> : (
-              <>
-                <span className="rb-dot h-[6px] w-[6px]" />
-                <span className="rb-dot h-[5px] w-[5px]" style={{ animationDelay: "180ms" }} />
-                <span className="rb-dot h-[5px] w-[5px]" style={{ animationDelay: "360ms" }} />
-              </>
-            )}
-          </span>
-          <span className={`min-w-0 break-words text-[15px] ${working && !stoppedNow ? "rb-text" : "text-ink"}`}>{head}</span>
-          {others > 0 && <span className="shrink-0 text-xs text-muted">+{others} more</span>}
-          {working && <span className="shrink-0 text-[15px] tabular-nums text-muted">{time}</span>}
-          {lines.length > 1 && <span className="hidden shrink-0 rounded-full bg-panel2 px-2 py-0.5 text-[11px] text-muted sm:inline">{lines.length} steps</span>}
-          <ChevronDown size={14} className={`shrink-0 text-muted transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
-        </button>
-        {canStop && (
-          <button className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50" disabled={busy} onClick={() => { setStoppedIds((s) => [...s, r.id]); void act({ action: "stop", runId: r.id }); }} aria-label="Stop this task"><Square size={11} aria-hidden="true" />Stop</button>
-        )}
-        {r.status === "error" && (
-          <button className="ml-auto shrink-0 rounded-md p-1 text-muted hover:bg-panel2 hover:text-ink" onClick={() => setDismissed((d) => [...d, r.id])} aria-label="Close"><X size={13} aria-hidden="true" /></button>
-        )}
-      </div>
-      {working && !stoppedNow && <p className="ml-[38px] text-[11.5px] text-faint">Working — you can close the app, it keeps going. You will get a notification when it is done or needs you.</p>}
-      {working && stepMs > 40_000 && <p className="ml-[38px] text-[11.5px] text-faint">This step is taking a little longer, still working…</p>}
+      {showPill && <DotsPill />}
 
-      {open && lines.length > 0 && (
-        <div className="rb-in ml-[38px] mt-2 max-h-64 overflow-y-auto rounded-2xl border border-line bg-panel">
-          {lines.map((l, i) => {
-            const last = i === lines.length - 1 && working;
-            const next = lines[i + 1]?.t || (working ? now : l.t);
-            const took = l.t ? fmtDur(next - l.t) : "";
-            return (
-              <div key={l.id} className={`flex items-start gap-2.5 px-3.5 py-2.5 text-sm ${last ? "text-ink" : "text-muted"} ${i > 0 ? "border-t border-line" : ""}`}>
-                <span className="mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center">
-                  {last ? <span className="rb-spin block h-3 w-3 rounded-full border-[1.5px] border-gold border-t-transparent" /> : <Check size={13} strokeWidth={3} className="text-avatar-sage" />}
-                </span>
-                <span className="min-w-0 flex-1 break-words">{l.text}</span>
-                {took && <span className="mt-0.5 shrink-0 font-mono text-[11px] tabular-nums text-faint">{took}</span>}
-              </div>
-            );
-          })}
+      {working && live?.text && (
+        <div className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-line bg-bg px-3 py-2 text-sm text-ink"><Markdown text={live.text} /></div>
+      )}
+
+      {waitingCard && <div className="mt-2 rounded-2xl border border-line bg-panel px-3.5 pb-3 pt-1"><PendingCard run={r} busy={busy} act={act} /></div>}
+
+      {r.status === "budget" && (
+        <div className="mt-1.5 space-y-2">
+          <p className="text-xs text-muted">{r.error?.message || "A limit is holding this task."}</p>
+          {r.error?.code === "cost" && (
+            <button className={btnMain} disabled={busy} onClick={() => void act({ action: "continue", runId: r.id })}><RotateCcw size={13} aria-hidden="true" />Continue</button>
+          )}
         </div>
       )}
 
-      <div className="ml-[38px]">
-        {working && live?.text && (
-          <div className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-line bg-bg px-3 py-2 text-sm text-ink"><Markdown text={live.text} /></div>
-        )}
+      {r.status === "error" && (
+        <div className="mt-1.5 flex items-start gap-2">
+          <p className="min-w-0 flex-1 break-words text-xs text-red-400">{r.error?.message || "The task failed. Send your message again."}</p>
+          <button className="shrink-0 rounded-md p-1 text-muted hover:bg-panel2 hover:text-ink" onClick={() => setDismissed((d) => [...d, r.id])} aria-label="Close"><X size={13} aria-hidden="true" /></button>
+        </div>
+      )}
 
-        {waitingCard && <div className="rounded-2xl border border-line bg-panel px-3.5 pb-3 pt-1 mt-2"><PendingCard run={r} busy={busy} act={act} /></div>}
-
-        {r.status === "budget" && (
-          <div className="mt-1.5 space-y-2">
-            <p className="text-xs text-muted">{r.error?.message || "A limit is holding this task."}</p>
-            {r.error?.code === "cost" && (
-              <button className={btnMain} disabled={busy} onClick={() => void act({ action: "continue", runId: r.id })}><RotateCcw size={13} aria-hidden="true" />Continue</button>
-            )}
-          </div>
-        )}
-
-        {r.status === "error" && (
-          <p className="mt-1.5 break-words text-xs text-red-400">{r.error?.message || "The task failed. Send your message again."}</p>
-        )}
-
-        {err && <p className="mt-2 break-words text-xs text-red-400">{err}</p>}
-      </div>
+      {err && <p className="mt-2 break-words text-xs text-red-400">{err}</p>}
     </div>
   );
 }

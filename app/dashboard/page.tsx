@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import BotAvatar from "@/components/BotAvatar";
 import { avatarFor } from "@/lib/avatar-activity";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { signOut } from "firebase/auth";
@@ -223,6 +223,14 @@ export default function DashboardPage() {
   useEffect(() => { setArtDock(null); }, [activeId]);
   const [sessions, setSessions] = useState<Record<string, PcSession>>({});
   const [work, setWork] = useState<Record<string, Work>>({});
+  // a background (server) run of the open chat that the message box's square button can stop;
+  // AgentDock registers it while such a run is live
+  const [serverWorking, setServerWorking] = useState(false);
+  const serverStopRef = useRef<(() => void) | null>(null);
+  const handleServerWorking = useCallback((working: boolean, stop: (() => void) | null) => {
+    serverStopRef.current = stop;
+    setServerWorking(working);
+  }, []);
   // conversations of one coworker: which one is open per coworker, and which one the running task belongs to
   const [threadSel, setThreadSel] = useState<Record<string, string>>({});
   const threadSelRef = useRef<Record<string, string>>({});
@@ -2370,6 +2378,13 @@ export default function DashboardPage() {
   const streaming = activeChat ? Boolean(streamingByChat[activeChat.id]) : false;
   const pcMessage = pcNote && (!pcNote.chatId || pcNote.chatId === activeChat?.id) ? pcNote.text : null;
   const approval = approvalQueue[0] ?? null;
+  // the blue square in the message box: shown while this chat's agent works, stops every kind of work in it
+  const composerWorking = sending || Boolean(activeWork) || serverWorking;
+  const handleComposerStop = () => {
+    if (!activeChat) return;
+    if (activeWork || sending) handleStop(activeChat.id);
+    serverStopRef.current?.();
+  };
 
   return (
     <div className="av-app-shell flex w-full overflow-hidden bg-bg">
@@ -2440,6 +2455,7 @@ export default function DashboardPage() {
                     <ChatComposer
                       variant="hero"
                       draft={draft} setDraft={setDraft} onSubmit={handleSend} sending={sending} agentName={activeChat.agentName}
+                      working={composerWorking} onStop={handleComposerStop}
                       hasComputerKey={Boolean(e2bKey)} computerMode={computerMode} onToggleComputer={() => setComputerMode((v) => !v)}
                       attach={attach} onPickFiles={(f) => void handleAttachFiles(f)} onRemoveAttach={(id) => setAttach((cur) => { cur.filter((x) => x.id === id).forEach(revokePreview); return cur.filter((x) => x.id !== id); })}
                       mentionables={mentionables} onMention={(token, id) => { pickedRef.current[token] = id; }}
@@ -2497,10 +2513,10 @@ export default function DashboardPage() {
                         replyingAt={replyTo?.at ?? null}
                         agentColor={activeChat.agentColor}
                       />
-                      {/* status publisher only: renders nothing; status shows solely under the buddy name in the header */}
+                      {/* while the agent works: only the small dark dots pill, bottom-left in the chat */}
                       {activeWork && <RunBar key={activeChat.id} work={activeWork} venusRun={null} codeRun={null} />}
-                      {/* background agent cards (approve / question / secret / take over) live in the chat; status itself is header-only */}
-                      <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
+                      {/* background agent: the same dots pill, plus its cards (approve / question / secret / take over) */}
+                      <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} onWorkingChange={handleServerWorking} />
                       {/* secure login card IN THE CHAT FIRST, always (Prince, 23 Dec):
                           the browser panel only points here, never a second card.
                           It used to vanish from chat whenever the panel was open. */}
@@ -2517,6 +2533,7 @@ export default function DashboardPage() {
                   </div>
                   <ChatComposer
                     draft={draft} setDraft={setDraft} onSubmit={handleSend} sending={sending} agentName={activeChat.agentName}
+                    working={composerWorking} onStop={handleComposerStop}
                     hasComputerKey={Boolean(e2bKey)} computerMode={computerMode} onToggleComputer={() => setComputerMode((v) => !v)}
                     attach={attach} onPickFiles={(f) => void handleAttachFiles(f)} onRemoveAttach={(id) => setAttach((cur) => { cur.filter((x) => x.id === id).forEach(revokePreview); return cur.filter((x) => x.id !== id); })}
                     mentionables={mentionables} onMention={(token, id) => { pickedRef.current[token] = id; }}
@@ -2615,7 +2632,9 @@ export default function DashboardPage() {
       )}
       {activeChat && (
         <IdentityPanel
-          open={identityOpen} onClose={() => setIdentityOpen(false)} chatId={activeChat.id} name={activeChat.agentName} color={activeChat.agentColor}
+          open={identityOpen} onClose={() => setIdentityOpen(false)} chatId={activeChat.id} uid={user.uid}
+          scheduledCount={routines.filter((r) => r.enabled).length}
+          name={activeChat.agentName} color={activeChat.agentColor}
           presetRole={PRESET_AGENTS.find((a) => a.name === activeChat.agentName)?.role} role={roleOf(activeChat.id)}
           model={`${activeChat.provider} · ${activeChat.model}`} plugins={connectedNames}
           memories={brainOf(activeChat.id).memories.length} skills={brainOf(activeChat.id).skills.length} computer={pcStatus}
