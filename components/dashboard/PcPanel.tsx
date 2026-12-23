@@ -39,13 +39,13 @@ import NotReady from "@/components/dashboard/pc/NotReady";
 import TerminalSwitch from "@/components/dashboard/pc/TerminalSwitch";
 import LocalScreen, { isLocalView } from "@/components/dashboard/LocalScreen";
 import BotAvatar from "@/components/BotAvatar";
-import BrowserTools from "@/components/dashboard/BrowserTools";
 import { avatarFor, getActiveChat } from "@/lib/avatar-activity";
 import { useAccess } from "@/lib/billing-client";
 import { machineLabel } from "@/lib/plans";
 import type { AvatarColor } from "@/lib/bots";
 import { friendlyErrorText, pcCalmStatus } from "@/lib/friendly-error";
-import { coverScale, frameVerdict, initialLiveView, liveViewStep, type LiveViewMachine } from "@/lib/black-frame-core";
+import { frameVerdict, initialLiveView, liveViewStep, type LiveViewMachine } from "@/lib/black-frame-core";
+import { browserFillGeometry, isRealBoxChange } from "@/lib/login-flow-core";
 
 /** Live clock in the person's own time zone (the browser's, so it matches the sandbox, which is created with the same zone). */
 function useClock() {
@@ -78,6 +78,20 @@ export type RequestReply =
   | { type: "answer"; text: string }
   | { type: "handoff_done" };
 
+/** The waiting countdown ticks alone: the card (and its focused password box)
+ *  must not re-render every second — on iOS that churn could drop the keyboard. */
+function LoginCountdown({ expiresAt }: { expiresAt: number }) {
+  const [leftMs, setLeftMs] = useState(() => expiresAt - Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setLeftMs(expiresAt - Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [expiresAt]);
+  if (leftMs <= 0) return <> This card has expired — ask the agent again.</>;
+  const mins = Math.floor(leftMs / 60000);
+  const secs = Math.floor((leftMs % 60000) / 1000);
+  return <> The agent waits {mins}:{String(secs).padStart(2, "0")} more.</>;
+}
+
 export function RequestCard({
   request,
   onReply,
@@ -90,7 +104,6 @@ export function RequestCard({
   const [remember, setRemember] = useState(true);
   const [touched, setTouched] = useState(false);
   const [text, setText] = useState("");
-  const [now, setNow] = useState(() => Date.now());
   const [answered, setAnswered] = useState(false);
   const answeredRef = useRef(false);
   // A new card in the same spot (a retry after a wrong password) starts clean: the old
@@ -116,16 +129,18 @@ export function RequestCard({
   const fields = request.kind === "login" ? normalizeLoginFields(request.fields) : [];
   const askedAt = request.kind === "login" ? request.askedAt : undefined;
   const expiresAt = askedAt ? askedAt + loginCardTtl(fields) : 0;
-  const leftMs = expiresAt ? expiresAt - now : 0;
+  const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (!expiresAt) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const t = setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(t);
   }, [expiresAt]);
 
   const box = "mx-3 mb-2 rounded-2xl border border-gold/50 bg-panel p-4 shadow-[0_8px_30px_rgba(0,0,0,0.25)]";
+  // 16px text: iOS never auto-zooms on focus (zoom + unzoom shook the layout
+  // and could drop the keyboard). min-h 48px = a real tap target everywhere.
   const input =
-    "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none";
+    "min-h-[48px] w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-base text-ink placeholder:text-faint focus:border-gold focus:outline-none";
 
   if (request.kind === "login") {
     const site = request.site || "this site";
@@ -133,16 +148,13 @@ export function RequestCard({
     const errors = validateLoginCard(fields, values);
     const ready = Object.keys(errors).length === 0;
     const otpOnly = fields.length === 1 && fields[0] === "otp";
-    const mins = Math.max(0, Math.floor(leftMs / 60000));
-    const secs = Math.max(0, Math.floor((leftMs % 60000) / 1000));
-    const expired = Boolean(expiresAt) && leftMs <= 0;
     const submit = () => {
       setTouched(true);
       if (!ready || expired || answeredRef.current) return;
       replyOnce({ type: "login", values: cleanedLoginValues(fields, values), remember: otpOnly ? false : remember });
     };
     return (
-      <div className={box} role="group" aria-label={`Log in to ${site}`}>
+      <div className={`${box} av-login-card`} data-av-login-card role="group" aria-label={`Log in to ${site}`}>
         <div className="mb-1 flex items-center gap-3">
           <BrandLogo brand={brand} name={brand?.label || site} color={brand?.color || "#6B7280"} size={40} />
           <div className="min-w-0 flex-1">
@@ -158,6 +170,8 @@ export function RequestCard({
         )}
         <form
           className="mt-3 space-y-3"
+          autoComplete="off"
+          noValidate
           onSubmit={(e) => { e.preventDefault(); submit(); }}
         >
           {fields.map((f, i) => {
@@ -169,10 +183,13 @@ export function RequestCard({
                 <div className="relative">
                   <input
                     id={`login-${f}`}
-                    autoFocus={i === 0}
                     type={f === "password" && showPw ? "text" : meta.inputType}
                     inputMode={meta.inputMode as React.HTMLAttributes<HTMLInputElement>["inputMode"]}
                     autoComplete={meta.autoComplete}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint={i === fields.length - 1 ? "done" : "next"}
                     value={values[f] ?? ""}
                     disabled={answered}
                     maxLength={f === "password" ? 512 : f === "email" ? 254 : f === "otp" ? 12 : 64}
@@ -184,6 +201,8 @@ export function RequestCard({
                   {f === "password" && (
                     <button
                       type="button"
+                      tabIndex={-1}
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setShowPw((v) => !v)}
                       aria-label={showPw ? "Hide password" : "Show password"}
                       className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-muted hover:bg-panel2 hover:text-ink"
@@ -207,14 +226,14 @@ export function RequestCard({
               Do it myself
             </button>
             <button type="submit" disabled={!ready || answered || expired} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-semibold text-bg hover:opacity-90 disabled:opacity-40">
-              <Lock size={13} aria-hidden="true" />{otpOnly ? "Send code" : "Log in"}
+              <Lock size={13} aria-hidden="true" />{answered ? "Logging you in…" : otpOnly ? "Send code" : "Log in"}
             </button>
           </div>
           <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-faint">
             <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span>
               Typed straight into the browser for you. The AI never sees it, and it is never written in the chat.
-              {expiresAt ? (leftMs > 0 ? ` The agent waits ${mins}:${String(secs).padStart(2, "0")} more.` : " This card has expired — ask the agent again.") : ""}
+              {expiresAt ? <LoginCountdown expiresAt={expiresAt} /> : ""}
             </span>
           </p>
         </form>
@@ -253,7 +272,6 @@ export function RequestCard({
           className="flex gap-2"
         >
           <input
-            autoFocus
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Type your answer"
@@ -335,17 +353,20 @@ function TaskConsole({
         {cleanStepLines(steps.map((s) => redactSecretsInText(s))).map((s, i) => (<p key={i} className="break-words">{s}</p>))}
         <div ref={logEnd} />
       </div>
-      {request && (
+      {request && request.kind !== "login" && (
         <div className="pt-2">
           <RequestCard key={JSON.stringify(request)} request={request} onReply={onReply} />
         </div>
+      )}
+      {request?.kind === "login" && (
+        <p className="mx-3 mb-2 rounded-2xl border border-gold/50 bg-panel p-4 text-sm text-ink">The secure login card is in your chat — fill it there and I will log in for you.</p>
       )}
       <form onSubmit={submit} className="flex items-center gap-2 px-3 py-3">
         <input
           value={task}
           onChange={(e) => setTask(e.target.value)}
           placeholder={running ? "Message to redirect the agent…" : "Give it a task in the browser…"}
-          className="min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2 text-sm text-ink placeholder:text-faint focus:border-gold focus:outline-none"
+          className="min-h-[44px] min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2 text-base text-ink placeholder:text-faint focus:border-gold focus:outline-none"
         />
         {running && (
           <button type="button" onClick={onStop} title="Stop" className="shrink-0 rounded-full bg-red-500 p-2.5 text-white hover:opacity-90"><Square size={14} /></button>
@@ -493,15 +514,22 @@ export default function PcPanel({
     // while the browser tab is hidden its size reads 0: keep the last real size so the live view is never rebuilt
     const read = () => {
       const w = boxEl.clientWidth, h = boxEl.clientHeight;
-      if (w > 0 && h > 0) setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+      // Only a REAL size change (rotation, panel resize) resizes the live
+      // frame. 1-6px wobbles (rubber-band, URL bar, keyboard animation)
+      // used to resize the iframe back and forth: the shaking double-frame.
+      if (w > 0 && h > 0) setBox((b) => (isRealBoxChange(b, { w, h }) ? { w, h } : b));
     };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(boxEl);
     return () => ro.disconnect();
   }, [boxEl]);
-  const crop = cleanView && box.w > 0 && box.h > 0 && screen.h > CHROME_BARS + 200;
-  const scale = crop ? coverScale(box.w, box.h, screen.w, screen.h - CHROME_BARS) : 1; // cover: fill the tablet box, no letterbox waste
+  const crop = cleanView && screen.h > CHROME_BARS + 200;
+  // Fill the box in BOTH dimensions on phone, tablet and PC — never the tiny
+  // letterboxed picture with grey bars from Prince's video. Before the box is
+  // measured, fill by aspect via CSS (100% x 100%) instead of a fixed size.
+  const fill = browserFillGeometry(box.w, box.h, screen.w, screen.h - CHROME_BARS);
+  const scale = fill.scale;
 
   // The live view never shows a black box: loading state until the frame loads,
   // then a retry state if it takes too long.
@@ -522,7 +550,6 @@ export default function PcPanel({
   // never a black box. (This is why the old onLoad-only fix did not hold.)
   const [liveView, setLiveView] = useState<LiveViewMachine>(initialLiveView);
   const [fallbackShot, setFallbackShot] = useState<string | null>(null);
-  const [showTools, setShowTools] = useState(false);
   const liveRef = useRef(liveView);
   liveRef.current = liveView;
   useEffect(() => {
@@ -581,9 +608,9 @@ export default function PcPanel({
     ? "clamp(460px, 54vw, calc(100vw - 816px))"
     : "clamp(420px, 42vw, calc(100vw - 816px))";
   const rootClass = fullscreen
-    ? "fixed inset-0 z-[60] flex min-w-0 flex-col bg-panel pb-[env(safe-area-inset-bottom)]"
+    ? "fixed inset-x-0 top-0 z-[60] flex h-[var(--av-vvh,100dvh)] min-w-0 flex-col bg-panel pb-[env(safe-area-inset-bottom)]"
     : "flex min-w-0 shrink-0 flex-col border-l border-line bg-panel " +
-      "max-xl:fixed max-xl:inset-0 max-xl:z-[55] max-xl:border-l-0 max-xl:pb-[env(safe-area-inset-bottom)] " +
+      "max-xl:fixed max-xl:inset-x-0 max-xl:top-0 max-xl:z-[55] max-xl:h-[var(--av-vvh,100dvh)] max-xl:border-l-0 max-xl:pb-[env(safe-area-inset-bottom)] " +
       "xl:h-full xl:w-[var(--pc-w)] xl:min-w-[420px]";
 
   const consoleProps = { steps, request, running, onReply, onRunTask, onStop, onRedirect };
@@ -658,7 +685,7 @@ export default function PcPanel({
       {headerSlot}
 
       {speed && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-2 text-[11px] text-muted">
+        <div className="av-stable-row flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-line px-4 py-2 text-[11px] text-muted [scrollbar-width:none]">
           <span className="flex items-center gap-1.5 rounded-full bg-[#ff6b4a] px-2 py-0.5 font-semibold tracking-wide text-white">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" /> LIVE
           </span>
@@ -815,7 +842,7 @@ export default function PcPanel({
                     onScreen={onScreen}
                   />
                 )}
-                <div className="mt-2 flex min-w-0 shrink-0 items-center justify-between gap-2">
+                <div className="av-stable-row mt-2 flex min-w-0 shrink-0 items-center justify-between gap-2">
                   {running && !takeControl ? (
                     <span className="flex min-w-0 max-w-[62%] items-center gap-2 overflow-hidden rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
                       {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
@@ -833,12 +860,12 @@ export default function PcPanel({
                 </div>
                 <div
                   ref={setBoxEl}
-                  className={`relative mt-2 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border-[3px] bg-panel2 shadow-lg transition-colors ${
+                  className={`relative mt-2 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-2xl border-[3px] bg-white shadow-lg ${
                     running ? "border-[#ff6b4a]" : takeControl ? "border-avatar-teal" : "border-line"
                   }`}
                 >
-                  {crop ? (
-                    <div className="relative shrink-0 overflow-hidden bg-white" style={{ width: screen.w * scale, height: (screen.h - CHROME_BARS) * scale }}>
+                  {crop && fill.width > 0 ? (
+                    <div className="av-browser-frame relative shrink-0 overflow-hidden bg-white" style={{ width: fill.width, height: fill.height }}>
                       <iframe
                         key={src + frameKey}
                         src={src}
@@ -846,11 +873,11 @@ export default function PcPanel({
                         allow="clipboard-read; clipboard-write"
                         onLoad={() => setFrameLoaded(true)}
                         className="absolute left-0 border-0"
-                        style={{ top: -CHROME_BARS * scale, width: screen.w * scale, height: screen.h * scale }}
+                        style={{ top: -CHROME_BARS * scale, width: fill.width, height: Math.ceil(screen.h * scale) }}
                       />
                     </div>
                   ) : (
-                    <iframe key={src + frameKey} src={src} title="Browser" allow="clipboard-read; clipboard-write" onLoad={() => setFrameLoaded(true)} className="h-full w-full border-0 bg-white" />
+                    <iframe key={src + frameKey} src={src} title="Browser" allow="clipboard-read; clipboard-write" onLoad={() => setFrameLoaded(true)} className="av-browser-frame h-full w-full border-0 bg-white" />
                   )}
                   {liveView.state === "fallback" && fallbackShot && (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -881,18 +908,20 @@ export default function PcPanel({
                     </div>
                   )}
                 </div>
-                {apiKey && sandboxId && !isLocalView(src) && (
-                  <div className="mt-2 flex justify-end">
-                    <button onClick={() => setShowTools((v) => !v)} className="rounded-full px-2 py-1 text-[11px] text-faint hover:text-muted">{showTools ? "Hide tools" : "More"}</button>
-                  </div>
-                )}
-                {showTools && apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}
+                {/* No Files/Type buttons under the browser (Prince, 23 Dec):
+                    files live in the Files tab, typing via Take control. */}
               </div>
             )}
           </div>
-          {hasComputer && status === "ready" && request && (
+          {hasComputer && status === "ready" && request && request.kind !== "login" && (
             <div className="border-t border-line py-2">
               <RequestCard key={JSON.stringify(request)} request={request} onReply={onReply} />
+            </div>
+          )}
+          {hasComputer && status === "ready" && request?.kind === "login" && (
+            <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-3">
+              <p className="text-sm text-ink">The secure login card is in your chat.</p>
+              <button onClick={onClose} className="shrink-0 rounded-full bg-white px-4 py-2 text-sm font-semibold text-bg hover:opacity-90">Open chat</button>
             </div>
           )}
         </div>

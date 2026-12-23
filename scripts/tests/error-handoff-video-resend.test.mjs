@@ -259,7 +259,7 @@ test("persistent black becomes honest unavailable + retry, never a black box", (
 test("viewport cover-fills the tablet box (no letterbox waste)", () => {
   const scale = coverScale(900, 600, 1920, 994);
   assert.ok(1920 * scale >= 900 && 994 * scale >= 600);
-  assert.match(read("components/dashboard/PcPanel.tsx"), /coverScale/);
+  assert.match(read("components/dashboard/PcPanel.tsx"), /browserFillGeometry/); // quantised cover fill, no letterbox/shake
   assert.match(read("components/dashboard/PcPanel.tsx"), /Reconnecting the live view/);
-  assert.match(read("components/dashboard/PcPanel.tsx"), /showTools && apiKey/); // Files/Type hidden by default
+  assert.doesNotMatch(read("components/dashboard/PcPanel.tsx"), /BrowserTools/); // Files/Type gone everywhere (Prince, 23 Dec)
 });

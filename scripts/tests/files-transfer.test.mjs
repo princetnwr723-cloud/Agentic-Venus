@@ -153,6 +153,6 @@ test("routes and tabs expose the P0 actions and UI", () => {
 
   // Files/Type chips no longer wait for Take control.
   const pcPanel = read("components/dashboard/PcPanel.tsx");
-  assert.match(pcPanel, /\{showTools && apiKey && sandboxId && !isLocalView\(src\) && <BrowserTools/);
-  assert.doesNotMatch(pcPanel, /takeControl && apiKey && sandboxId && !isLocalView\(src\) && <BrowserTools/);
+  // 23 Dec: no Files/Type buttons under the browser at all (Files tab instead)
+  assert.doesNotMatch(pcPanel, /BrowserTools/);
 });

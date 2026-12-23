@@ -34,7 +34,7 @@ type Act = (body: Record<string, unknown>) => Promise<void>;
 const btn = "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition disabled:opacity-50";
 const btnMain = `${btn} bg-gold text-black hover:opacity-90`;
 const btnSoft = `${btn} border border-line bg-panel2 text-ink hover:border-gold/50`;
-const field = "w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-ink outline-none focus:border-gold/60";
+const field = "min-h-[48px] w-full rounded-lg border border-line bg-bg px-3 py-2 text-base text-ink outline-none focus:border-gold/60"; // 16px: no iOS auto-zoom
 
 /** The card for something only the owner can decide. */
 function PendingCard({ run, busy, act }: { run: RunView; busy: boolean; act: Act }) {
@@ -87,7 +87,7 @@ function PendingCard({ run, busy, act }: { run: RunView; busy: boolean; act: Act
     return (
       <div className="mt-2.5 space-y-2.5">
         <p className="flex items-start gap-2 text-sm text-ink"><KeyRound size={15} className="mt-0.5 shrink-0 text-gold" aria-hidden="true" />{p.summary}</p>
-        <input type="password" autoComplete="off" className={field} placeholder={p.secretName ? `Value for ${p.secretName}` : "Enter the value"} value={secret} onChange={(e) => setSecret(e.target.value)} />
+        <input type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={field} placeholder={p.secretName ? `Value for ${p.secretName}` : "Enter the value"} value={secret} onChange={(e) => setSecret(e.target.value)} />
         <p className="text-[11px] text-muted">It goes straight into your encrypted vault. It is never written into the chat and the AI never sees it.</p>
         <div className="flex flex-wrap gap-2">
           <button className={btnMain} disabled={busy || !secret} onClick={() => void reply({ reply: "secret", value: secret })}><ShieldCheck size={13} aria-hidden="true" />Save safely</button>

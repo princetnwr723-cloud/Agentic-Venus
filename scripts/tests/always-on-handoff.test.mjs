@@ -279,8 +279,8 @@ test("no internal logs: [12], yt-dlp, installs and terminal lines never reach th
 
 test("runner: re-tags per op, clicks suggestions, no ghost overlay, loop strategy", () => {
   const runner = src("lib/pc-runner-script.ts");
-  assert.match(runner, /PC_RUNNER_VERSION = "26"/);
-  assert.match(runner, /Re-tag before EVERY op/);
+  assert.match(runner, /PC_RUNNER_VERSION = "27"/);
+  assert.match(runner, /Re-tag before every op AFTER the first/); // first list is fresh; re-reading it was pure delay
   assert.match(runner, /selectSuggestion\(page, l, text\)/);
   assert.match(runner, /resolveFutureDate\(text\)/);
   assert.match(runner, /LOOP DETECTOR/);

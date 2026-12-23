@@ -18,11 +18,17 @@ export const isSecretField = (f: LoginFieldKind) => f === "password" || f === "o
 /** Fields that may be kept in the vault when "Save for next time" is ticked. A one-time code never is. */
 export const isSavableField = (f: LoginFieldKind) => f !== "otp";
 
+// autoComplete is OFF for identity + password on purpose (23 Dec 2026, Prince's
+// iPhone video): this card collects ANOTHER site's login on our domain, so iOS
+// Password AutoFill has nothing valid to offer — tapping the password box opened
+// a blank iCloud Keychain sheet and the keyboard vanished (only the Done bar
+// stayed, typing blind). "off" keeps the real keyboard. A one-time code keeps
+// "one-time-code" so the SMS code can still be offered above the keyboard.
 export const FIELD_META: Record<LoginFieldKind, { label: string; placeholder: string; inputType: string; autoComplete: string; inputMode?: string }> = {
-  email: { label: "Email", placeholder: "you@example.com", inputType: "email", autoComplete: "username" },
-  username: { label: "Username", placeholder: "Your username (without @)", inputType: "text", autoComplete: "username" },
-  phone: { label: "Phone number", placeholder: "+91 98765 43210", inputType: "tel", autoComplete: "tel", inputMode: "tel" },
-  password: { label: "Password", placeholder: "Your password", inputType: "password", autoComplete: "current-password" },
+  email: { label: "Email", placeholder: "you@example.com", inputType: "email", autoComplete: "off", inputMode: "email" },
+  username: { label: "Username", placeholder: "Your username (without @)", inputType: "text", autoComplete: "off" },
+  phone: { label: "Phone number", placeholder: "+91 98765 43210", inputType: "tel", autoComplete: "off", inputMode: "tel" },
+  password: { label: "Password", placeholder: "Your password", inputType: "password", autoComplete: "off" },
   otp: { label: "One-time code", placeholder: "123456", inputType: "text", autoComplete: "one-time-code" },
 };
 
@@ -112,8 +118,8 @@ export function modelSafeLoginNote(site: string, fields: LoginFieldKind[]): stri
   const names = fields.map((f) => FIELD_META[f].label.toLowerCase()).join(", ");
   const safeSite = redactSecretsInText(String(site ?? "").replace(/\s+/g, " ").trim().slice(0, 60)) || "the site";
   return `Login details for ${safeSite} were entered privately (${names}: ••••). ` +
-    `Fill each login input with browse op secret and the matching field name (${fields.join(", ")}), submit (Next / Log in), then READ the next screen before asking for anything else. ` +
-    `If the next screen asks for another field (password, username or code), ask with a card for ONLY that field; what was already entered is saved and must never be asked again. Never ask for them in chat.`;
+    `The system fills and submits the login itself, step by step, and verifies the result — do NOT fill login inputs yourself and do NOT ask for this login again. ` +
+    `Read the next screen: if you are logged in, continue the original task at once; only if a NEW box appears (for example a code) that the system has not already asked for, ask with a card for ONLY that field. Never ask for them in chat.`;
 }
 
 /** Vault slot suffix per field under cred.<site>.* (email/password keep their historic e/p slots). */

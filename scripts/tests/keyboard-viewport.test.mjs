@@ -12,11 +12,11 @@ test("visual viewport size is published and the shell uses it", () => {
   const kv = read("../../components/KeyboardViewport.tsx");
   assert.match(kv, /visualViewport/);
   assert.match(kv, /--av-vvh/);
-  assert.match(kv, /--av-vvtop/);
+  assert.doesNotMatch(kv, /setProperty\("--av-vvtop"/); // 23 Dec: shifting shell top blurred the password box + shook
   assert.match(read("../../app/layout.tsx"), /<KeyboardViewport \/>/);
   const css = read("../../app/mobile.css");
   assert.match(css, /\.av-app-shell \{[^}]*height: var\(--av-vvh, 100dvh\)/s);
-  assert.match(css, /\.av-app-shell \{[^}]*top: var\(--av-vvtop, 0px\)/s);
+  assert.match(css, /\.av-app-shell \{[^}]*top: 0;/s);
   assert.match(read("../../app/dashboard/page.tsx"), /av-app-shell/);
 });
 

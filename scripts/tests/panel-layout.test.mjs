@@ -13,7 +13,8 @@ const css = src("components/dashboard/workspace.css");
 const art = src("components/artifacts/ArtifactViewer.tsx");
 
 test("browser panel overlays below 1280px, splits only at xl", () => {
-  assert.match(pc, /max-xl:fixed max-xl:inset-0/);
+  assert.match(pc, /max-xl:fixed max-xl:inset-x-0 max-xl:top-0/); // full overlay below xl, height follows visible area (keyboard)
+  assert.match(pc, /max-xl:h-\[var\(--av-vvh,100dvh\)\]/);
   assert.match(pc, /xl:w-\[var\(--pc-w\)\]/);
   assert.doesNotMatch(pc, /max-lg:fixed/);
   assert.doesNotMatch(pc, /min\(46%, calc\(100% - 460px\)\)/); // indefinite-% width that crushed chat

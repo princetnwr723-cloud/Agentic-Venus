@@ -273,14 +273,16 @@ html[data-dash]:not([data-theme="light"]) body { background: rgb(var(--c-bg)); }
   }
 }
 /* App shell = the visible screen, keyboard included in the maths.
-   --av-vvh/--av-vvtop come from KeyboardViewport (visualViewport), so on
-   Android (browser + WebView) the composer sits just above the keyboard,
-   with the typed text and the send button visible. */
+   --av-vvh comes from KeyboardViewport (visualViewport), so on Android
+   (browser + WebView) and iOS the composer sits just above the keyboard.
+   The shell TOP is always 0 (23 Dec 2026): shifting it by visualViewport
+   offsetTop made the shell jump when iOS scrolled to reveal the focused
+   password box, blurred it, closed the keyboard and shook the screen. */
 .av-app-shell {
   position: fixed;
   left: 0;
   right: 0;
-  top: var(--av-vvtop, 0px);
+  top: 0;
   height: 100dvh;
   height: var(--av-vvh, 100dvh);
 }

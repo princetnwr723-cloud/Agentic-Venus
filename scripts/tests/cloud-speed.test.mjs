@@ -118,7 +118,7 @@ test("latency stats: averages and unchanged rate", () => {
 
 // ---------------------------------------------------------------- runner source
 test("runner v22: JPEG screenshot, PNG fallback, hash, capture timing", () => {
-  assert.match(runner, /PC_RUNNER_VERSION = "26"/); // v26: click/scroll stability, suggestion select, loop detector
+  assert.match(runner, /PC_RUNNER_VERSION = "27"/); // v26: click/scroll stability, suggestion select, loop detector
   assert.match(runner, /-resize '1280x>' -quality 72 -strip/);
   assert.match(runner, /image\/jpeg/);
   assert.match(runner, /image\/png/, "PNG fallback kept");

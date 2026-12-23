@@ -1057,6 +1057,24 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, e2bKey]);
 
+  // A login card belongs in the chat first: on phone/tablet (panel is a
+  // full-screen layer there) close the panel so the card is what the owner
+  // sees, then scroll it into view. On PC split view both stay visible.
+  const loginCardSeenRef = useRef("");
+  useEffect(() => {
+    const reqs = Object.entries(sessions).filter(([, s]) => s.request?.kind === "login");
+    if (!reqs.length) { loginCardSeenRef.current = ""; return; }
+    const key = reqs.map(([id, s]) => id + JSON.stringify(s.request)).join("|");
+    if (loginCardSeenRef.current === key) return;
+    loginCardSeenRef.current = key;
+    if (typeof window !== "undefined" && window.innerWidth < 1280) { setPcOpen(false); setPcFullscreen(false); }
+    const t = setTimeout(() => {
+      document.querySelector("[data-av-login-card]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 120);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions]);
+
   function askUser(chatId: string, req: AgentRequest): Promise<RequestReply> {
     return new Promise((resolve) => {
       const previous = resolverRef.current[chatId];
@@ -2483,11 +2501,13 @@ export default function DashboardPage() {
                       {activeWork && <RunBar key={activeChat.id} work={activeWork} venusRun={null} codeRun={null} />}
                       {/* background agent cards (approve / question / secret / take over) live in the chat; status itself is header-only */}
                       <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} />
-                      {/* secure login card in the chat itself (the PC panel shows the same card when it is open) */}
-                      {!pcOpen && !activeGroup && session.request && (
+                      {/* secure login card IN THE CHAT FIRST, always (Prince, 23 Dec):
+                          the browser panel only points here, never a second card.
+                          It used to vanish from chat whenever the panel was open. */}
+                      {!activeGroup && session.request && (
                         <div className="pt-3"><RequestCard key={JSON.stringify(session.request)} request={session.request} onReply={(r) => handleReply(activeChat.id, r)} /></div>
                       )}
-                      {!pcOpen && activeGroup && activeMembers.filter((m) => sessions[m.id]?.request).map((m) => (
+                      {activeGroup && activeMembers.filter((m) => sessions[m.id]?.request).map((m) => (
                         <div key={m.id} className="pt-3">
                           <p className="mb-1 text-xs font-semibold text-muted">{m.agentName} needs your help (its own browser):</p>
                           <RequestCard request={sessions[m.id]!.request!} onReply={(r) => handleReply(m.id, r)} />

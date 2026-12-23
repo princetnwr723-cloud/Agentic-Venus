@@ -145,3 +145,27 @@ html[data-standalone="1"] .vs-panel-scroll::-webkit-scrollbar { display: none; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---- 23 Dec 2026: keyboard + shake fixes (iPhone / iPad / Android / PC) ---- */
+/* Login card boxes: 16px always (iOS never auto-zooms, zoom/unzoom shook the
+   layout), tall enough to tap, and layout-contained so typing in one box can
+   never reflow the rest of the screen. */
+.av-login-card { contain: layout style; }
+.av-login-card input:not([type="checkbox"]) {
+  font-size: 16px !important;
+  min-height: 48px;
+}
+/* Scroll panes: no scroll-anchoring jumps, no rubber-band chaining into the
+   fixed shell, stable scrollbar gutter so content width never wobbles. */
+.vw-scroll, .vs-panel-scroll {
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+/* The live browser frame: its own composited layer, size changes only from
+   real resizes (quantised in code), never animated — a transitioning or
+   reflowing iframe is the double-frame jitter Prince saw. */
+.av-browser-frame { transform: translateZ(0); transition: none !important; contain: strict; }
+/* Working buddy / pulse dots animate transform+opacity only, inside a fixed
+   box, so they can never push layout around. */
+.av-stable-row { min-height: 36px; contain: layout style; }
