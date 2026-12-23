@@ -61,8 +61,8 @@ export default function ConnectCard({ card }: { card: ConnectCardData }) {
     const t = setInterval(async () => {
       n += 1;
       if (await check(true)) { if (alive.current) setConnected(true); clearInterval(t); }
-      else if (n >= 120) clearInterval(t);
-    }, 3000);
+      else if (n >= 60) clearInterval(t);
+    }, 6000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clicked, connected]);

@@ -34,7 +34,7 @@ export function useBrief() {
   useEffect(() => {
     try { setSeen(Number(localStorage.getItem(SEEN)) || 0); } catch { /* private mode */ }
     let last = 0;
-    const sync = () => { if (document.visibilityState === "visible" && Date.now() - last > 5 * 60_000) { last = Date.now(); void send("sync"); } };
+    const sync = () => { if (document.visibilityState === "visible" && Date.now() - last > 30 * 60_000) { last = Date.now(); void send("sync"); } };
     sync();
     const t = setInterval(sync, 60_000);
     document.addEventListener("visibilitychange", sync);

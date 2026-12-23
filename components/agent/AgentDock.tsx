@@ -26,7 +26,7 @@ import { friendlyErrorText } from "@/lib/friendly-error";
 
 const NUDGE_AFTER_MS = 60_000; // a queued / running task that has not moved for this long is woken up
 const NUDGE_EVERY_MS = 45_000; // and not more often than this
-const BEAT_EVERY_MS = 20_000; // heartbeat while the owner has the screen (the server hands it back after 90 s without one)
+const BEAT_EVERY_MS = 30_000; // heartbeat while the owner has the screen (the server hands it back after 90 s without one)
 const ERROR_SHOWN_MS = 15 * 60_000; // a broken task stays visible this long (or until it is closed)
 
 type Act = (body: Record<string, unknown>) => Promise<void>;

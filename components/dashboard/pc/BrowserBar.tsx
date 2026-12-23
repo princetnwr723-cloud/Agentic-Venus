@@ -70,7 +70,7 @@ export default function BrowserBar({
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => { if (!document.hidden) void refresh(); }, 4000);
+    const t = setInterval(() => { if (!document.hidden) void refresh(); }, 10_000);
     return () => clearInterval(t);
   }, [refresh]);
 

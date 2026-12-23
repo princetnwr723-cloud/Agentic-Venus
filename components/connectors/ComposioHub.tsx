@@ -88,8 +88,8 @@ export default function ComposioHub({
     const t = setInterval(() => {
       n += 1;
       void refresh(true);
-      if (n >= 120) setWatch([]);
-    }, 3000);
+      if (n >= 60) setWatch([]);
+    }, 6000);
     return () => clearInterval(t);
   }, [watch.length, refresh]);
 

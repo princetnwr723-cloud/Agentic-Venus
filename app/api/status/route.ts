@@ -59,5 +59,5 @@ export async function GET() {
   let trials: { state: string; checkedAt: number | null } = { state: "pending", checkedAt: null };
   try { trials = await withTimeout(trialVariantsState(), 2500); } catch { /* status must answer anyway */ }
 
-  return NextResponse.json({ status, at: Date.now(), checks, wallets, trials }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ status, at: Date.now(), checks, wallets, trials }, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } });
 }

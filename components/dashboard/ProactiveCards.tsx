@@ -53,7 +53,9 @@ export default function ProactiveCards() {
   useEffect(() => { setCards([]); decided.current = new Set(); }, [user?.uid]);
   useEffect(() => {
     void load();
-    const t = setInterval(() => void load(), 60_000);
+    // No minute-by-minute polling: cards arrive via push when created; this slow
+    // visible-only refresh is just a safety net.
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, 10 * 60_000);
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };

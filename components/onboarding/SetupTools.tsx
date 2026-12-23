@@ -94,7 +94,7 @@ export default function SetupTools({
   useEffect(() => {
     if (!waiting.length) return;
     let n = 0;
-    const t = setInterval(() => { n += 1; void refresh(true); if (n >= 40) setWaiting([]); }, 3000);
+    const t = setInterval(() => { n += 1; void refresh(true); if (n >= 20) setWaiting([]); }, 6000);
     return () => clearInterval(t);
   }, [waiting.length, refresh]);
 

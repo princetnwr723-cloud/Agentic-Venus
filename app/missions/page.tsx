@@ -42,7 +42,7 @@ export default function MissionsPage() {
     if (!user) return;
     listChats(user.uid).then((c) => { setChats(c); if (c[0]) setChatId(c[0].id); }).catch(() => {});
     refresh().catch((e) => setNote({ kind: "error", text: e.message }));
-    const iv = setInterval(() => refresh().catch(() => {}), 4000);
+    const iv = setInterval(() => { if (document.visibilityState === "visible") refresh().catch(() => {}); }, 20_000);
     return () => clearInterval(iv);
   }, [user, refresh]);
 

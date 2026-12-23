@@ -589,7 +589,7 @@ export default function PcPanel({
           img.src = `data:${shot.mediaType};base64,${shot.data}`;
         }
       } catch { /* probe failed: the stream may still be fine */ }
-      if (!stopped) timer = setTimeout(probe, liveRef.current.state === "fallback" ? 1500 : 4000);
+      if (!stopped) timer = setTimeout(probe, liveRef.current.state === "fallback" ? 3000 : 9000);
     };
     timer = setTimeout(probe, 1500);
     return () => { stopped = true; if (timer) clearTimeout(timer); };

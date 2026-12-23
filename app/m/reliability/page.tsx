@@ -33,7 +33,7 @@ export default function Reliability() {
   // coming back from a system settings page: look again
   useEffect(() => {
     void refresh();
-    const id = window.setInterval(refresh, 4000);
+    const id = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 20_000);
     const onVis = () => { if (document.visibilityState === "visible") void refresh(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", onVis); };

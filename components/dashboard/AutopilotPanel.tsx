@@ -84,7 +84,7 @@ export default function AutopilotPanel() {
   useEffect(() => {
     if (!open || tab !== "meetings") return;
     void loadCalendar();
-    const refresh = window.setInterval(() => void loadCalendar(), 60_000);
+    const refresh = window.setInterval(() => { if (document.visibilityState === "visible") void loadCalendar(); }, 5 * 60_000);
     const clock = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => { window.clearInterval(refresh); window.clearInterval(clock); };
   }, [open, tab, loadCalendar]);

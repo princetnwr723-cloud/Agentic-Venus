@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { clientIp, ipRuleFor, rateLimitOn, retryAfterSeconds, sharedLimiter } from "@/lib/rate-limit";
 
 // every page and file, except the build's own static assets
-export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|mjs|json|txt|xml|woff2?|ttf|mp4|webm|mp3|wav|webmanifest)$).*)"] };
 
 // Published websites: https://<name>.<SITES_DOMAIN> shows the page of that name (the same page is also at /site/<name>).
 const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "agenticvnus.xyz").toLowerCase();

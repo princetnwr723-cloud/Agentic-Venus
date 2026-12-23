@@ -285,7 +285,7 @@ export default function BusinessHub() {
   useEffect(() => {
     if (!uid || !bgLive) return;
     void advanceBg();
-    const t = setInterval(() => { void advanceBg(); }, 10_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") void advanceBg(); }, 25_000);
     return () => clearInterval(t);
   }, [uid, bgLive]);
 

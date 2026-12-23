@@ -67,8 +67,8 @@ export default function TeamPanel({ uid, chatId, chatName, onClose, onTalk }: {
   const runKey = gs.running.join(",");
   useEffect(() => {
     if (!gs.running.length) return;
-    const tick = () => { for (const turnId of gs.running) void groupCall(uid, "group_advance", { turnId }).catch(() => {}); };
-    const t = setInterval(tick, 6000);
+    const tick = () => { if (document.visibilityState !== "visible") return; for (const turnId of gs.running) void groupCall(uid, "group_advance", { turnId }).catch(() => {}); };
+    const t = setInterval(tick, 15_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, runKey]);

@@ -84,7 +84,7 @@ export function TeamWorking({ chatId }: { chatId: string }) {
     if (!open) return;
     const ask = () => { void fetch("/api/team/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", chatId }) }).catch(() => {}); };
     ask();
-    const t = setInterval(ask, 10_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") ask(); }, 20_000);
     return () => clearInterval(t);
   }, [open, chatId]);
   // an old run that never closed (server gone) must not look busy forever

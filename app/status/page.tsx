@@ -23,7 +23,7 @@ export default function StatusPage() {
       } catch { if (alive) setErr("Could not reach the server."); }
     };
     void load();
-    const t = setInterval(load, 30_000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 60_000);
     return () => { alive = false; clearInterval(t); };
   }, []);
 

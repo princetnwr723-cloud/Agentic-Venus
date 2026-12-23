@@ -49,11 +49,11 @@ export default function CheckoutPage() {
   const [trialEligible, setTrialEligible] = useState<boolean | null>(null);
   const [trialActive, setTrialActive] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startedRef = useRef(false);
 
   useEffect(() => { if (!loading && !user) router.replace(signInPath()); }, [loading, user, router]);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   /** Asks the server once whether the plan is active (the Whop webhook switches it on). */
   const check = useCallback(async (forPlan: PlanId, sync = false): Promise<boolean> => {
@@ -61,7 +61,7 @@ export default function CheckoutPage() {
       const r = await fetch("/api/billing/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sync ? { sync: true } : {}) });
       const d = await r.json();
       if (d.plan === forPlan && d.access === "paid") {
-        if (timer.current) clearInterval(timer.current);
+        if (timer.current) clearTimeout(timer.current);
         setPhase("done");
         return true;
       }
@@ -72,15 +72,17 @@ export default function CheckoutPage() {
   /** Quiet auto-checking after a payment attempt; the calm status line only
       appears if confirmation is slow, never before paying. */
   const watch = useCallback((forPlan: PlanId) => {
-    if (timer.current) clearInterval(timer.current);
+    if (timer.current) clearTimeout(timer.current);
     const started = Date.now();
     let tick = 0;
-    timer.current = setInterval(async () => {
+    const step = async () => {
       tick += 1;
-      if (await check(forPlan, tick % 4 === 0)) return;
+      if (document.visibilityState === "visible" && await check(forPlan, tick % 4 === 0)) return;
       if (Date.now() - started > 25_000) setSlowConfirm(true);
-      if (Date.now() - started > 10 * 60_000 && timer.current) clearInterval(timer.current);
-    }, 5000);
+      if (Date.now() - started > 10 * 60_000) return;
+      timer.current = setTimeout(step, Math.min(5000 * tick, 30_000));
+    };
+    timer.current = setTimeout(step, 5000);
   }, [check]);
 
   const start = useCallback(async (forPlan: PlanId) => {

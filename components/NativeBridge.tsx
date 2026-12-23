@@ -118,21 +118,35 @@ export default function NativeBridge() {
     return listenForSubscriptionChanges(user);
   }, [user]);
 
-  // website: while the site is open, start this user's due routines on time (the cloud scheduler alone can be minutes late)
+  // website: start this user's routines at their exact due time, with NO polling.
+  // Firestore (not our server) tells us when the next routine is due; we set one
+  // timer for that moment and call /api/routines/wake once. Idle app = zero calls.
   useEffect(() => {
     if (isNativeApp() || !user) return;
     let busy = false;
+    let timer: number | undefined;
     const wake = async () => {
-      if (busy || document.visibilityState !== "visible") return;
+      if (busy) return;
       busy = true;
       try {
         await fetch("/api/routines/wake", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${await user.getIdToken()}` }, body: "{}" });
-      } catch { /* the next tick tries again */ } finally { busy = false; }
+      } catch { /* the cloud scheduler still runs it */ } finally { busy = false; }
     };
-    void wake();
-    const id = window.setInterval(wake, 30_000);
-    document.addEventListener("visibilitychange", wake);
-    return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", wake); };
+    const off = onSnapshot(collection(db, "users", user.uid, "routines"), (snap) => {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      let next = Infinity;
+      let overdue = false;
+      snap.forEach((d) => {
+        const r = d.data() as { enabled?: boolean; nextRunAt?: number };
+        if (!r.enabled || !r.nextRunAt) return;
+        if (r.nextRunAt <= now) overdue = true;
+        else next = Math.min(next, r.nextRunAt);
+      });
+      if (overdue) void wake();
+      if (next !== Infinity) timer = window.setTimeout(() => void wake(), Math.min(next - now + 250, 2_147_000_000));
+    }, () => undefined);
+    return () => { off(); window.clearTimeout(timer); };
   }, [user]);
 
   // a routine was created, edited, paused or deleted (by you or by the agent): re-arm the alarms within a few seconds
