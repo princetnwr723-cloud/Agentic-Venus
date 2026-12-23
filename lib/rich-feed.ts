@@ -7,6 +7,7 @@
 //
 // Pure code (only imports another pure file): used in the browser, on the server and in tests.
 import { plainShopText } from "./shop.ts";
+import { plainHandoffText } from "./handoff-core.ts";
 import { HIDDEN_TOOL, brandByName, brandOrBuiltin, stepPhrase, type Brand, type BrandIcon } from "./brand-logos.ts";
 
 export type RunStep = { label: string; brand: Brand | null; icon: BrandIcon | null; color: string; result: string; ok: boolean };
@@ -272,7 +273,7 @@ export function plainRich(text: string): string {
     if (!f) return "";
     return [f.title, ...f.items.map((i) => `• ${i.name}${i.text ? ` — ${i.text}` : ""}${i.tag ? ` (${i.tag})` : ""}`)].filter(Boolean).join("\n");
   };
-  return repairRich(plainShopText(text))
+  return repairRich(plainHandoffText(plainShopText(text)))
     .replace(CLOSED, (_m, kind: "vrun" | "vfeed", code: string) => lines(code, kind))
     .replace(OPEN_TAIL, "")
     .replace(/\n{3,}/g, "\n\n")

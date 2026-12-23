@@ -88,6 +88,8 @@ import ViewErrorBoundary from "@/components/ViewErrorBoundary";
 import ArtifactViewer from "@/components/artifacts/ArtifactViewer";
 import { DOCK_EVENT, type DockDetail } from "@/lib/artifact-dock";
 import PcPanel, { RequestCard, type AgentRequest, type RequestReply } from "@/components/dashboard/PcPanel";
+import { PENDING_TURN_KEY, parsePendingTurn, serializePendingTurn, resumeDecision, newStopGate, pressStop, acceptStepLine, type StopGate } from "@/lib/always-on-core";
+import { cleanStepLine } from "@/lib/browser-stability-core";
 import { loginCardTtl, loginSiteMatches, normalizeLoginFields } from "@/lib/login-card-core";
 import AgentDock from "@/components/agent/AgentDock";
 import { agentApi, startServerRun, type RunView } from "@/lib/agent/client";
@@ -234,6 +236,7 @@ export default function DashboardPage() {
   const warmedRef = useRef<Set<string>>(new Set());
   const [pcSpeed, setPcSpeed] = useState<Record<string, PcSpeed & { step?: number }>>({});
   const stopRef = useRef<Record<string, boolean>>({});
+  const stopGateRef = useRef<Record<string, StopGate>>({}); // Stop halts the steps bar at once
   const resolverRef = useRef<Record<string, { resolve: (r: RequestReply) => void; timer: ReturnType<typeof setTimeout> } | null>>({});
   const lastTouchRef = useRef<Record<string, number>>({});
   const runStartRef = useRef<Record<string, number>>({});
@@ -281,8 +284,10 @@ export default function DashboardPage() {
   };
   const clearPendingTurn = (chatId: string) => {
     try {
-      const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId?: string } | null;
-      if (p?.chatId === chatId) sessionStorage.removeItem("venus.pendingTurn");
+      for (const store of [localStorage, sessionStorage]) {
+        const p = parsePendingTurn(store.getItem(PENDING_TURN_KEY) ?? store.getItem("venus.pendingTurn"));
+        if (!p || p.chatId === chatId) { store.removeItem(PENDING_TURN_KEY); store.removeItem("venus.pendingTurn"); }
+      }
     } catch { /* ignore */ }
   };
   /** keepTurn: a pre-phase (reading mentions, connecting an app) ends, but the turn itself goes on. */
@@ -402,22 +407,32 @@ export default function DashboardPage() {
 
   const activeChat = useMemo(() => chats.find((c) => c.id === activeId) ?? null, [chats, activeId]);
 
-  // Resume a turn that was interrupted by leaving the page: the user message is in the chat,
-  // no answer followed, and no server run is active -> hand it to the server now.
+  // Always-on resume: a turn interrupted by closing the app is persisted in
+  // localStorage (sessionStorage died with the tab). On reopen it resumes on the
+  // server with the SAME request id, so it is never lost and never doubled. Work
+  // that already reached the server never stopped: its live progress shows instead.
   const resumedRef = useRef(false);
   useEffect(() => {
     if (!user || !chatsLoaded || resumedRef.current) return;
     resumedRef.current = true;
     try {
-      const p = JSON.parse(sessionStorage.getItem("venus.pendingTurn") ?? "null") as { chatId: string; text: string; at: number; requestId?: string } | null;
-      if (!p || Date.now() - p.at > 30 * 60_000) { sessionStorage.removeItem("venus.pendingTurn"); return; }
+      const raw = localStorage.getItem(PENDING_TURN_KEY) ?? sessionStorage.getItem("venus.pendingTurn");
+      const p = parsePendingTurn(raw);
+      if (!p) { localStorage.removeItem(PENDING_TURN_KEY); sessionStorage.removeItem("venus.pendingTurn"); return; }
       const chat = chatsRef.current.find((c) => c.id === p.chatId);
       if (!chat) return;
       const last = chat.messages[chat.messages.length - 1];
-      if (!last || last.role !== "user" || last.at < p.at - 10_000) { sessionStorage.removeItem("venus.pendingTurn"); return; }
-      sessionStorage.removeItem("venus.pendingTurn");
-      // the same request id as the interrupted attempt: if it did start before the page went
-      // away, the server hands back that run instead of starting the work a second time
+      const decision = resumeDecision({
+        pending: p,
+        lastMessageRole: last?.role,
+        lastMessageAt: last?.at,
+        browserJobRunning: Boolean(runningRef.current[p.chatId]),
+      });
+      if (decision.action !== "resume_server") {
+        if (decision.action !== "already_running") clearPendingTurn(p.chatId);
+        return;
+      }
+      clearPendingTurn(p.chatId);
       void handOverToServer(chat, p.text, p.requestId).then((ok) => {
         if (ok) toast("Resumed your last task on the server — it kept working while you were away.");
       });
@@ -425,13 +440,9 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, chatsLoaded]);
 
-  // D. warn before closing/reloading while browser-side work is running
-  useEffect(() => {
-    if (!Object.keys(work).length) return;
-    const on = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener("beforeunload", on);
-    return () => window.removeEventListener("beforeunload", on);
-  }, [work]);
+  // No before-unload warning: tasks run on the server / cloud computer and keep
+  // going when the app closes. Progress is persisted and shown again on return,
+  // with a push when the work finishes or needs the owner.
   // the open conversation of the open coworker (a saved choice that no longer exists falls back to "main")
   const threadList = useMemo(() => (activeChat ? threadsOf(activeChat) : []), [activeChat]);
   const wantThread = activeChat ? threadSel[activeChat.id] ?? readSelectedThread(activeChat.id) : MAIN;
@@ -483,16 +494,28 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, activeChat?.id]);
 
-  // Re-attach to a background job that was started earlier (tab closed / reloaded).
+  // Re-attach to a background job that was started earlier (app closed / reloaded),
+  // and show live progress for running jobs in OTHER chats too: always-on work is
+  // visible on return, not only in the chat it started in.
   useEffect(() => {
-    if (!user || !activeChat || !e2bKey || runningRef.current[activeChat.id]) return;
-    const chat = activeChat;
-    getDoc(doc(db, "users", user.uid, "pcJobs", chat.id)).then((s) => {
-      const d = s.data() as { running?: boolean; task?: string; job?: { id: string; sandboxId: string } } | undefined;
-      if (d?.running && d.job && !runningRef.current[chat.id]) void runPcTask(chat, d.task ?? "Background task", false, { resume: { jobId: d.job.id, sandboxId: d.job.sandboxId } });
-    }).catch(() => {});
+    if (!user || !chatsLoaded) return;
+    let cancelled = false;
+    void (async () => {
+      for (const chat of chatsRef.current.slice(0, 30)) {
+        if (cancelled || runningRef.current[chat.id]) continue;
+        const s = await getDoc(doc(db, "users", user.uid, "pcJobs", chat.id)).catch(() => null);
+        const d = s?.data() as { running?: boolean; task?: string; job?: { id: string; sandboxId: string }; progress?: { label?: string; state?: string } } | undefined;
+        if (!d?.running || !d.job || runningRef.current[chat.id]) continue;
+        if (chat.id === activeIdRef.current && e2bKey) {
+          void runPcTask(chat, d.task ?? "Background task", false, { resume: { jobId: d.job.id, sandboxId: d.job.sandboxId } });
+        } else if (!(workStacksRef.current[chat.id]?.length)) {
+          workStart(chat.id, d.progress?.label || "Working — you can close the app, it keeps going", "pc");
+        }
+      }
+    })();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, activeChat?.id, e2bKey]);
+  }, [user, chatsLoaded, activeChat?.id, e2bKey]);
 
   const hasAnyKey = Object.values(apiKeys).some(Boolean);
   const patchChat = (id: string, patch: Partial<Chat>) => {
@@ -535,7 +558,7 @@ export default function DashboardPage() {
   async function suggestNext(chat: Chat, text: string): Promise<string[]> {
     try {
       const raw = await Promise.race([
-        callLLM(chat, "", `Here is what an AI agent just told its owner:\n\n${text.slice(0, 1500)}\n\nWrite exactly two SHORT follow-up commands (max 8 words each) the owner could tap next, as direct commands in the owner's language. Reply with JSON only: {"next":["...","..."]}`, [], "report"),
+        callLLM(chat, "", `Here is what an AI agent just told its owner:\n\n${text.slice(0, 1500)}\n\nWrite exactly two SHORT follow-up commands (max 8 words each) the owner could tap next, as direct commands in plain English. Reply with JSON only: {"next":["...","..."]}`, [], "report"),
         new Promise<string>((_, rej) => setTimeout(() => rej(new Error("slow")), 7000)),
       ]);
       const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
@@ -557,9 +580,14 @@ export default function DashboardPage() {
     setSessions(next);
   }
   const pushStep = (chatId: string, line: string) => {
-    traceOf(chatId)?.add("step", line);
-    patchSession(chatId, (s) => ({ steps: [...s.steps, line] }));
-    workSet(chatId, line.replace(/^\d+\.\s*/, "").slice(0, 120), "pc");
+    // Internal lines ([12] element numbers, install logs) never reach the owner,
+    // and after Stop no late step line moves the bar again.
+    if (!acceptStepLine(stopGateRef.current[chatId] ?? newStopGate())) return;
+    const clean = cleanStepLine(line);
+    if (!clean) return;
+    traceOf(chatId)?.add("step", clean);
+    patchSession(chatId, (s) => ({ steps: [...s.steps, clean] }));
+    workSet(chatId, clean, "pc");
   };
 
   const beat = (chatId: string) => {
@@ -1042,9 +1070,22 @@ export default function DashboardPage() {
     pending?.resolve(r);
   }
   function handleStop(chatId: string) {
+    // Stop means stop NOW on screen: the bar says Stopped and accepts no more
+    // step lines, while the server winds the current step down behind it.
     stopRef.current[chatId] = true;
+    stopGateRef.current[chatId] = pressStop(stopGateRef.current[chatId] ?? newStopGate());
+    workSet(chatId, "Stopped", "pc");
+    patchSession(chatId, (s) => ({ steps: [...s.steps, "Stopped."] }));
     handleReply(chatId, { type: "answer", text: "" });
     setApprovalQueue((q) => { q.filter((x) => x.chatId === chatId).forEach((x) => x.resolve(false)); return q.filter((x) => x.chatId !== chatId); });
+    const job = pcJobRef.current[chatId];
+    if (job && user && e2bKey) {
+      void user.getIdToken().then((token) => fetch("/api/runner", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ uid: user.uid, e2bKey, action: "stop", sandboxId: job.sandboxId, jobId: job.jobId }),
+      })).catch(() => {});
+    }
   }
   function findCredential(site: string): SavedLogin | null {
     // Exact site only, however it was named ("X" = "x.com") — the old substring match
@@ -1083,7 +1124,7 @@ export default function DashboardPage() {
       .slice(0, 2)
       .map((p) => ({ provider: p, model: PROVIDERS.find((x) => x.id === p)?.models[0] ?? "", apiKey: String(apiKeys[p]) }))
       .filter((f) => f.model);
-    const start = () => startServerRun(user.uid, { chatId: chat.id, task, provider: chat.provider, model: powerModel(power, chat.provider, chat.model), apiKey: key, fallbacks, autoApprove: autoMode, ...(requestId ? { clientRequestId: requestId } : {}) });
+    const start = () => startServerRun(user.uid, { chatId: chat.id, task, provider: chat.provider, model: powerModel(power, chat.provider, chat.model), apiKey: key, fallbacks, autoApprove: autoMode, locale: navigator.language, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(requestId ? { clientRequestId: requestId } : {}) });
     try {
       try {
         await start();
@@ -1302,6 +1343,7 @@ export default function DashboardPage() {
 
     runningRef.current[chatId] = true;
     stopRef.current[chatId] = false;
+    stopGateRef.current[chatId] = newStopGate();
     busyChats.current.add(chatId);
     patchSession(chatId, { running: true, steps: [`▶ ${task.slice(0, 300)}`], request: null });
     const showWork = !opts?.quiet;
@@ -1973,7 +2015,7 @@ export default function DashboardPage() {
     turnThread.current[chat.id] = threadSelRef.current[chat.id] ?? MAIN;
     // remember this turn until it finishes: if the owner switches page/chat mid-work and
     // comes back, an unfinished turn is resumed on the server instead of being lost.
-    try { sessionStorage.setItem("venus.pendingTurn", JSON.stringify({ chatId: chat.id, text, at: Date.now(), requestId })); } catch { /* private mode */ }
+    try { localStorage.setItem(PENDING_TURN_KEY, serializePendingTurn({ chatId: chat.id, text, at: Date.now(), requestId })); } catch { /* private mode */ }
     appendMessages(chat.id, [{ role: "user", content: payload, at: Date.now(), ...(reply ? { replyTo: reply } : {}) }]);
     if (fromComposer) { setDraft(""); setAttach([]); setReplyTo(null); }
 

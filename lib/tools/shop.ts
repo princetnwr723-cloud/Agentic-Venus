@@ -19,7 +19,10 @@ export { signImage, verifyImage, extractProduct, parseHits };
 /* ------------------------------------------------------------------ */
 
 async function getHtml(url: string): Promise<string> {
-  const res = await safeFetch(url, { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Language": "en-US,en;q=0.9" } }, 8_000);
+  // Prices/language follow the store's country (India first), never US by default.
+  const host = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
+  const lang = host.endsWith(".in") ? "en-IN,en;q=0.9" : host.endsWith(".co.uk") ? "en-GB,en;q=0.9" : host.endsWith(".ae") ? "en-AE,en;q=0.9" : host.endsWith(".sg") ? "en-SG,en;q=0.9" : host.endsWith(".au") ? "en-AU,en;q=0.9" : "en-IN,en;q=0.9";
+  const res = await safeFetch(url, { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Language": lang } }, 8_000);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const type = res.headers.get("content-type") ?? "";
   if (type && !/html|text|xml/i.test(type)) throw new Error("not a web page");

@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { redactSecretsInText } from "@/lib/form-field-core";
+import { cleanStepLines } from "@/lib/browser-stability-core";
 import { FIELD_META, cleanedLoginValues, loginCardTtl, normalizeLoginFields, validateLoginCard, type LoginFieldKind, type LoginValues } from "@/lib/login-card-core";
 import { brandByName } from "@/lib/brand-logos";
 import BrandLogo from "@/components/rich/BrandLogo";
@@ -290,7 +291,11 @@ const TABS: Record<TabKind, { label: string; Icon: typeof Globe }> = {
   terminal: { label: "Terminal", Icon: Terminal },
   files: { label: "Files", Icon: Folder },
 };
-const ORDER: TabKind[] = ["browser", "changes", "chat", "terminal", "files"];
+const ORDER: TabKind[] = ["browser", "chat", "changes", "terminal", "files"];
+// Terminal / Files / Changes are advanced tools: not open by default, added from
+// the tab menu under "Advanced" only when the owner asks for them.
+const DEFAULT_OPEN: TabKind[] = ["browser", "chat"];
+const ADVANCED: TabKind[] = ["changes", "terminal", "files"];
 // Which tabs are open in each computer's panel (kept while the page stays open).
 const OPEN = new Map<string, TabKind[]>();
 
@@ -325,7 +330,7 @@ function TaskConsole({
         {steps.length === 0 && !running && (
           <p className="py-6 text-center text-xs text-muted">Give the agent a task in the browser. Everything it does shows up here, step by step.</p>
         )}
-        {steps.map((s, i) => (<p key={i}>{redactSecretsInText(s)}</p>))}
+        {cleanStepLines(steps.map((s) => redactSecretsInText(s))).map((s, i) => (<p key={i} className="break-words">{s}</p>))}
         <div ref={logEnd} />
       </div>
       {request && (
@@ -425,7 +430,7 @@ export default function PcPanel({
 
   // ---- the workspace tabs (Cloud browser, Changes, Side chat, Terminal, Files) ----
   const boxKey = sandboxId ?? "none";
-  const [open, setOpen] = useState<TabKind[]>(() => OPEN.get(boxKey) ?? ORDER);
+  const [open, setOpen] = useState<TabKind[]>(() => OPEN.get(boxKey) ?? DEFAULT_OPEN);
   const [active, setActive] = useState<TabKind>("browser");
   const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -496,6 +501,19 @@ export default function PcPanel({
   const crop = cleanView && box.w > 0 && box.h > 0 && screen.h > CHROME_BARS + 200;
   const scale = crop ? Math.min(box.w / screen.w, box.h / (screen.h - CHROME_BARS)) : 1;
 
+  // The live view never shows a black box: loading state until the frame loads,
+  // then a retry state if it takes too long.
+  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [frameSlow, setFrameSlow] = useState(false);
+  const [frameKey, setFrameKey] = useState(0);
+  useEffect(() => {
+    setFrameLoaded(false);
+    setFrameSlow(false);
+    if (!src) return;
+    const timer = setTimeout(() => setFrameSlow(true), 12_000);
+    return () => clearTimeout(timer);
+  }, [src, frameKey]);
+
   const busy = status === "creating" || status === "loading";
   const ready = hasComputer && status === "ready" && Boolean(apiKey && sandboxId);
 
@@ -543,14 +561,7 @@ export default function PcPanel({
         <div className="flex shrink-0 items-center gap-0.5">
           {status === "ready" && (
             <>
-              <button
-                onClick={() => setTakeControl((v) => !v)}
-                title={takeControl ? "Back to watch-only" : "Take control with your own mouse/keyboard"}
-                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:bg-panel2 hover:text-ink"
-              >
-                {takeControl ? <Eye size={13} /> : <Hand size={13} />}
-                <span className="hidden sm:inline">{takeControl ? "Watch" : "Take control"}</span>
-              </button>
+              {/* Exactly one Take control in this panel: the button under the browser bar. */}
               <button onClick={onReload} title="Reload the view" className="rounded-md p-1.5 text-muted hover:bg-panel2 hover:text-ink">
                 <RefreshCw size={14} />
               </button>
@@ -639,7 +650,16 @@ export default function PcPanel({
               </button>
               {adding && (
                 <div className="pb-1 pl-3">
-                  {ORDER.filter((k) => !open.includes(k)).map((k) => {
+                  {ORDER.filter((k) => !open.includes(k) && !ADVANCED.includes(k)).map((k) => {
+                    const { Icon, label } = TABS[k];
+                    return (
+                      <button key={k} onClick={() => openTab(k)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink hover:bg-panel2/60">
+                        <Icon size={15} className="shrink-0 text-muted" /> {label}
+                      </button>
+                    );
+                  })}
+                  {ADVANCED.some((k) => !open.includes(k)) && <p className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-faint">Advanced</p>}
+                  {ADVANCED.filter((k) => !open.includes(k)).map((k) => {
                     const { Icon, label } = TABS[k];
                     return (
                       <button key={k} onClick={() => openTab(k)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink hover:bg-panel2/60">
@@ -708,12 +728,21 @@ export default function PcPanel({
               </div>
             )}
 
+            {status === "ready" && !src && !localView && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel2 px-8 text-center">
+                <Loader2 size={20} className="animate-spin text-muted" />
+                <p className="text-sm text-ink">Connecting to the live browser…</p>
+                <p className="max-w-xs text-xs leading-relaxed text-muted">Your task keeps running in the background even if this view is slow.</p>
+                <button onClick={onReload} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel">Retry</button>
+              </div>
+            )}
+
             {status === "ready" && localView && viewKey && (
               <LocalScreen key={screenUrl} apiKey={viewKey} url={screenUrl as string} control={takeControl} />
             )}
 
             {status === "ready" && src && (
-              <div className="absolute inset-0 flex flex-col p-3">
+              <div className="absolute inset-0 flex flex-col p-2 sm:p-3">
                 {apiKey && sandboxId && (
                   <BrowserBar
                     key={sandboxId}
@@ -727,7 +756,7 @@ export default function PcPanel({
                 )}
                 <div className="mt-2 flex min-w-0 shrink-0 items-center justify-between gap-2">
                   {running && !takeControl ? (
-                    <span className="flex min-w-0 items-center gap-2 rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
+                    <span className="flex min-w-0 max-w-[62%] items-center gap-2 overflow-hidden rounded-full bg-[#ff6b4a] py-1 pl-1 pr-3 text-[11px] font-medium text-white shadow">
                       {agentColor && <BotAvatar color={avatarFor(getActiveChat(), agentColor)} size={22} working animate />}
                       <span className="truncate">{agentName ? `${agentName} is working` : "Working"}</span>
                     </span>
@@ -750,16 +779,31 @@ export default function PcPanel({
                   {crop ? (
                     <div className="relative shrink-0 overflow-hidden bg-white" style={{ width: screen.w * scale, height: (screen.h - CHROME_BARS) * scale }}>
                       <iframe
-                        key={src}
+                        key={src + frameKey}
                         src={src}
                         title="Browser"
                         allow="clipboard-read; clipboard-write"
+                        onLoad={() => setFrameLoaded(true)}
                         className="absolute left-0 border-0"
                         style={{ top: -CHROME_BARS * scale, width: screen.w * scale, height: screen.h * scale }}
                       />
                     </div>
                   ) : (
-                    <iframe key={src} src={src} title="Browser" allow="clipboard-read; clipboard-write" className="h-full w-full border-0" />
+                    <iframe key={src + frameKey} src={src} title="Browser" allow="clipboard-read; clipboard-write" onLoad={() => setFrameLoaded(true)} className="h-full w-full border-0 bg-white" />
+                  )}
+                  {!frameLoaded && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-panel2 px-8 text-center">
+                      <Loader2 size={20} className="animate-spin text-muted" />
+                      <p className="text-sm text-ink">{frameSlow ? "The live view is taking a while" : "Loading the live browser…"}</p>
+                      <p className="max-w-xs text-xs leading-relaxed text-muted">
+                        {running ? "Your task is still running in the background — you can close the app and it keeps going." : "One moment…"}
+                      </p>
+                      {frameSlow && (
+                        <button onClick={() => { setFrameKey((k) => k + 1); onReload(); }} className="rounded-full border border-line px-4 py-2 text-sm text-ink hover:bg-panel">
+                          Retry the view
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
                 {apiKey && sandboxId && !isLocalView(src) && <BrowserTools apiKey={apiKey} sandboxId={sandboxId} />}

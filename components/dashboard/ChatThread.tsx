@@ -23,6 +23,8 @@ import VRunCard from "@/components/rich/VRunCard";
 import VFeedCard from "@/components/rich/VFeedCard";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
 import { hasShop, splitShop, type ShopPiece } from "@/lib/shop";
+import VHandoffCard from "@/components/rich/VHandoffCard";
+import { hasHandoff, splitHandoff, type HandoffPiece } from "@/lib/handoff-core";
 import { hasRich, splitRich, type Seg } from "@/lib/rich-feed";
 import ConnectCard, { extractConnectCards } from "@/components/dashboard/ConnectCard";
 import { fallbackReply } from "@/lib/reply-guard-core";
@@ -424,8 +426,8 @@ export default function ChatThread({
             else for (let k = i - 1; k >= 0; k--) if (messages[k].role === "user") { onRetry?.(messages[k].content); break; }
           }
         };
-        const baseSegs = isAssistant && (hasRich(shownText) || hasShop(shownText)) ? splitRich(shownText) : null;
-        const segs: Array<Seg | ShopPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece> => (sg.kind === "text" ? splitShop(sg.text) : [sg])) : null;
+        const baseSegs = isAssistant && (hasRich(shownText) || hasShop(shownText) || hasHandoff(shownText)) ? splitRich(shownText) : null;
+        const segs: Array<Seg | ShopPiece | HandoffPiece> | null = baseSegs ? baseSegs.flatMap((sg): Array<Seg | ShopPiece | HandoffPiece> => (sg.kind === "text" ? splitShop(sg.text).flatMap((sp): Array<ShopPiece | HandoffPiece> => (sp.kind === "text" ? splitHandoff(sp.text) : [sp])) : [sg])) : null;
         return (
           <div key={i} data-msg={i} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"} ${selectable === i ? "vw-selectable" : ""}`}>
             <MessageShell
@@ -474,6 +476,7 @@ export default function ChatThread({
                       if (sg.kind === "vrun") return <div key={k}><VRunCard code={sg.code} fallback={null} /></div>;
                       if (sg.kind === "vfeed") return <VFeedCard key={k} code={sg.code} fallback={null} />;
                       if (sg.kind === "vshop") return <VShopCard key={k} code={sg.code} fallback={null} />;
+                      if (sg.kind === "vhandoff") return <VHandoffCard key={k} code={sg.code} fallback={null} />;
                       if (sg.kind === "shoploading") return <VShopSkeleton key={k} />;
                       if (sg.kind === "loading") return <div key={k} className="vrun-skel h-24 w-72 max-w-full rounded-2xl" role="status" aria-label={sg.what} />;
                       return (

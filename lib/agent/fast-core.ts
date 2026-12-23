@@ -35,7 +35,7 @@ export const FAST_BUDGET: Record<TaskKind, FastBudget> = {
 };
 
 /** Always offered: the fast fact routes, the evidence check, and the escape hatches to every other tool. */
-const CORE = /^(web\.search|web\.read|weather\.|wiki\.|currency\.|verify\.|tools\.search|composio\.search|composio\.run|composio\.apps|composio\.connect|recall\.|plan\.(set|done|status)|browser\.run)$/;
+const CORE = /^(web\.search|web\.read|weather\.|wiki\.|currency\.|verify\.|tools\.search|composio\.search|composio\.run|composio\.apps|composio\.connect|recall\.|plan\.(set|done|status)|browser\.run|handoff\.link)$/;
 
 // Task words (English + Hinglish) -> tool-name fragments that job needs.
 const GROUPS: Array<[RegExp, RegExp]> = [
@@ -43,7 +43,8 @@ const GROUPS: Array<[RegExp, RegExp]> = [
   [/\b(calendar|meeting|schedule|event|reminder|yaad dila|appointment)\b/i, /^(calendar|meeting|routine|composio_googlecalendar|composio_calendly)/],
   [/\b(file|folder|document|pdf|sheet|excel|csv|download|upload)\b/i, /^(file|attachments|office|composio_googledrive|composio_googlesheets|composio_notion)/],
   [/\b(github|repo|code|pull request|\bpr\b|issue|commit|push)\b/i, /^(github|repo|composio_github)/],
-  [/\b(shop|buy|kharid|order|price compare|product|amazon|flipkart)\b/i, /^shop\./],
+  [/\b(shop|buy|kharid|order|price compare|product|amazon|flipkart)\b/i, /^(shop|handoff)\./],
+  [/\b(flight|flights|hotel|hotels|train|trains|ticket|tickets|book|booking|fare)\b/i, /^(handoff|browser|web)\./],
   [/\b(video|reel|youtube|clip|film)\b/i, /^video\./],
   [/\b(post|tweet|instagram|facebook|social|comment|dm)\b/i, /^social\./],
   [/\b(browser|website|site|login|form|kholo|open karo)\b/i, /^(browser|pc)\./],

@@ -3,6 +3,9 @@ import { db } from "@/lib/firebase";
 import { contractPrompt, extractContract, NO_CONTRACT, type Contract } from "@/lib/contract";
 import type { Recipe, RecipeStep } from "@/lib/recipes";
 import type { ProviderId } from "@/lib/providers";
+import { stepBudgetForTask } from "@/lib/browser-stability-core";
+import { localeFor } from "@/lib/handoff-core";
+import { progressRecord } from "@/lib/always-on-core";
 
 export type PcEnv = { uid: string; token: () => Promise<string>; e2bKey: string };
 export type HealCtx = { recipe: Recipe; keep: RecipeStep[]; session: unknown; snapshot: string; url: string };
@@ -102,11 +105,20 @@ export async function startPcJob(env: PcEnv, a: {
     context: a.context, appUrl: window.location.origin, proof: false,
     checkpoint: checkpoint ?? undefined,
     contract: contract.kind === "list" ? contract : undefined,
-    maxSteps: contract.kind === "list" ? Math.max(10000, 70 + (contract.quota || 0)) : 10000,
+    // A real step budget (flights 16, shopping 20, research 60, contracts by quota):
+    // the old practical-unlimited budget is how a flight search looped for 38 steps.
+    maxSteps: stepBudgetForTask(a.task, contract.kind === "list" ? contract.quota || 0 : 0),
+    locale: localeFor({ locale: typeof navigator !== "undefined" ? navigator.language : undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     ...(a.heal ? { session: a.heal.session, healSnapshot: a.heal.snapshot, startUrl: a.heal.url } : {}),
   });
   const jobId = String(r.jobId);
-  await setDoc(pcJobRef(env.uid, a.jobKey ?? a.chatId), { running: true, task: a.task.slice(0, 300), startedAt: Date.now(), job: { id: jobId, sandboxId: a.sandboxId, offset: 0, hb: Date.now() }, ...(checkpoint ? { checkpoint } : {}) });
+  const maxSteps = stepBudgetForTask(a.task, contract.kind === "list" ? contract.quota || 0 : 0);
+  await setDoc(pcJobRef(env.uid, a.jobKey ?? a.chatId), {
+    running: true, task: a.task.slice(0, 300), startedAt: Date.now(), maxSteps,
+    // Always-on progress record: any device that opens the app sees the live state.
+    progress: progressRecord({ status: "running", step: 0, maxSteps, label: "Working on it", startedAt: Date.now() }),
+    job: { id: jobId, sandboxId: a.sandboxId, offset: 0, hb: Date.now() }, ...(checkpoint ? { checkpoint } : {}),
+  });
   return jobId;
 }
 

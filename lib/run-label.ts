@@ -2,6 +2,7 @@
 // sentence for the chat's run bar: "Searching the web", "Writing the answer", "Working with email" ...
 // Raw tool ids, urls, json and error traces are never shown: they are replaced by a readable phrase.
 import { toolLabel } from "@/lib/agent/friendly";
+import { cleanStepLine } from "@/lib/browser-stability-core";
 
 export type RunKind = "command" | "write" | "read" | "search" | "think" | "team" | "work";
 
@@ -71,6 +72,9 @@ export function describeStep(owner: string | undefined, text: string | undefined
   if (/^[a-z][\w-]*([._:/][\w-]+)+$/i.test(raw) || /^[a-z]+_[a-z_]+$/.test(raw)) { const line = toolLabel(raw); return { kind: kindOfLine(line), line }; }
   const kind = kindOf(o, raw);
   if (TECHNICAL.test(raw)) return { kind, line: NOW[kind] };
-  const line = raw.replace(/\s*\((?:from a keyword|keyword)[^)]*\)/i, "").replace(/^\d+\.\s*/, "").slice(0, 110);
+  // Internal lines ([12] element numbers, install logs) become a plain phrase.
+  const cleaned = cleanStepLine(raw);
+  if (!cleaned) return { kind, line: NOW[kind] };
+  const line = cleaned.replace(/\s*\((?:from a keyword|keyword)[^)]*\)/i, "").slice(0, 220);
   return { kind, line: line || NOW[kind] };
 }

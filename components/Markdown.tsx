@@ -8,6 +8,7 @@ import VMapCard from "@/components/rich/VMapCard";
 import VLeadsCard from "@/components/rich/VLeadsCard";
 import VMapSkeleton from "@/components/rich/VMapSkeleton";
 import VShopCard, { VShopSkeleton } from "@/components/rich/VShopCard";
+import VHandoffCard from "@/components/rich/VHandoffCard";
 import VCalendarCard from "@/components/rich/VCalendarCard";
 import ArtifactCard from "@/components/artifacts/ArtifactCard";
 import { artifactFenceEnd, artifactFenceStart, plainFenceArtifact, projectFromFences } from "@/lib/artifacts";
@@ -443,6 +444,10 @@ function FenceBlock({ lang, code, closed }: { lang: string; code: string; closed
   if (lang === "vshop") {
     if (!closed) return <VShopSkeleton />;
     return <VShopCard code={code} fallback={<CodeBlock code={code} lang="vshop (could not draw)" />} />;
+  }
+  if (lang === "vhandoff") {
+    if (!closed) return <Drawing what="Preparing your link…" />;
+    return <VHandoffCard code={code} fallback={<CodeBlock code={code} lang="vhandoff (could not draw)" />} />;
   }
   if (lang === "vcal") {
     if (!closed) return <Drawing what="Building calendar…" />;

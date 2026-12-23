@@ -22,6 +22,7 @@ import { audit } from "@/lib/audit";
 import { ARTIFACT_PROMPT } from "@/lib/artifact-prompt";
 import { FEED_PROMPT, plainRich } from "@/lib/rich-feed";
 import { SHOP_PROMPT } from "@/lib/shop";
+import { HANDOFF_PROMPT, localeFor } from "@/lib/handoff-core";
 import { captureError } from "@/lib/monitor";
 import { notifyOwner, runAfter } from "@/lib/channels";
 import { callProvider } from "@/lib/ai-providers-server";
@@ -296,13 +297,17 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     // system prompt: stable (persona, rules, memory: cached) and volatile (clock, broken connectors)
     const brain = brainEarly;
     const sections = promptSections(run.task, kind);
-    const stable = [SYSTEM_RULES
+    const stable = [SYSTEM_RULES + "\n\n" + HANDOFF_PROMPT
       + (sections.artifact ? ARTIFACT_PROMPT : "\n\nIf the owner asks for a website, app, game or deck, deliver it as an artifact block in your final answer (live Preview), never as a file or zip.")
       + (sections.feed ? FEED_PROMPT : "")
       + (sections.shop ? SHOP_PROMPT : "\n\nIf the owner wants to buy or compare a product, use the shop.* tools (find them with tools.search) and compare real prices before recommending.")
       + `\n\n${formatConnectedTools({ apps: cat.connected.apps, other: cat.connected.other, builtin: cat.connected.builtin, role: `${cs?.agentName ?? ""} ${brain.role}`, task: run.task })}`
       + (reserveTools.length ? `\n\nMORE TOOLS ON DEMAND: ${reserveTools.length} more tools exist beyond the ones listed (connected apps via Composio included). If the right tool is not listed, find it with tools.search or composio.search and call it by name; it unlocks immediately. Never say a job cannot be done just because a tool is not listed.` : ""), run.autoApprove ? AUTO_NOTE : "", run.readOnly ? READONLY_NOTE : "", cs?.agentName ? `Your name: ${cs.agentName}.` : "", brain.role ? `YOUR ROLE: ${brain.role}` : "", brain.mem].filter(Boolean).join("\n\n");
-    const volatile = [`Now: ${new Date().toISOString()} (UTC).`, broken.length ? `Saved logins that cannot be read right now: ${broken.join(", ")}. Tell the owner to reconnect them if you need them.` : "", cat.errors.length ? `Tool catalog notes: ${cat.errors.slice(0, 5).join(" | ")}` : ""].filter(Boolean).join("\n");
+    // Owner locale: today in THEIR timezone, their currency (India = INR/en-IN), never server/US defaults.
+    const userDoc = ((await getAdminDb().collection("users").doc(uid).get().catch(() => null))?.data() ?? {}) as { locale?: string; timezone?: string; timeZone?: string; country?: string };
+    const loc = localeFor({ locale: userDoc.locale, timeZone: userDoc.timezone || userDoc.timeZone, country: userDoc.country });
+    const todayLocal = new Intl.DateTimeFormat("en-CA", { timeZone: loc.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const volatile = [`Now: ${new Date().toISOString()} (UTC). Today for the owner: ${todayLocal} (${loc.timeZone}). Owner locale ${loc.locale}, currency ${loc.currency}, country ${loc.gl}: prices, dates and sites follow the owner; travel dates are never in the past; replies in English by default.`, broken.length ? `Saved logins that cannot be read right now: ${broken.join(", ")}. Tell the owner to reconnect them if you need them.` : "", cat.errors.length ? `Tool catalog notes: ${cat.errors.slice(0, 5).join(" | ")}` : ""].filter(Boolean).join("\n");
 
     // recall counts as use: memories that match this task stay alive (see decay.ts)
     runAfter((async () => {
@@ -477,7 +482,7 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
       S, run, uid, runId, startedAt, state, deps, opts, emit, finish, cleanup,
       io: {
         postToChat,
-        notify: (text) => { if (run.source?.startsWith("team:") && text.startsWith("Done:")) return; runAfter(notifyOwner(uid, run.chatId, plainRich(redactSecretsInText(text)))); },
+        notify: (text) => { if (run.source?.startsWith("team:") && text.startsWith("Done:")) return; const kind = /^(⏸️|🔐)|approv|needs you|waiting for you/i.test(text) ? "needs_you" as const : "update" as const; runAfter(notifyOwner(uid, run.chatId, plainRich(redactSecretsInText(text)), undefined, kind)); },
         kick: () => kick(uid, runId, run.chatId, o.origin),
         afterDone: () => runAfter(sweepMemories(uid, run.chatId)),
         link: `${o.origin}/dashboard`,

@@ -14,6 +14,10 @@
 // v18: OpenCode Zen provider.
 // v19: UNIVERSAL AGENT. A missing tool is never a reason to refuse: the new "ensure" action installs it (apt, pip, npm, cargo, go, GitHub release, download, source build) with NO time limit, tools the task will probably need are installed in the background at the start, installed tools are remembered across computers, and an answer that says "I cannot / not installed" is sent back to install and try (see ensure.mjs).
 // v20: commands only for tasks that need files or code.
+// v26: click/scroll stability (re-tag before every op, wait-for-stable, no cursor/outline overlay, no scroll jump),
+// suggestion dropdowns are clicked and the field value verified, travel dates never in a past year, loop detector
+// keyed by field/label with strategy change at 3 and stop at 5, hard step budgets, internal logs hidden from the owner,
+// owner locale/currency in the prompt, handoff-link finishing for bookings (owner pays in their own browser).
 // v25: login STEP order - the card asks what this screen asks (username before password), held step values survive.
 // v23: P1 agent upgrades - parallel_browse (read-only, max 4 tabs), checkpoint/resume,
 // end-of-task self-check against observed evidence, structured human-check handoff card,
@@ -21,7 +25,7 @@
 // v22: cloud-computer speed. JPEG screenshots (1280px, quality 72, PNG fallback), unchanged frames skip the
 // vision upload, 300ms settle, faster typing, batch screen actions, mid-task redirect that aborts the
 // in-flight model call, and per-step speed stats in state.json. Pure logic: lib/cloud-speed-core.ts.
-export const PC_RUNNER_VERSION = "25";
+export const PC_RUNNER_VERSION = "26";
 
 export const PC_RUNNER_SOURCE = String.raw`import fs from "node:fs";
 import path from "node:path";
@@ -46,6 +50,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 const stopped = () => fs.existsSync(BASE + "/stop");
 const contract = job.contract && job.contract.kind === "list" ? job.contract : null;
+// The owner's own locale (sent with the job): India = en-IN / INR / rupee prices, never US by accident.
+const LOC = (job.locale && typeof job.locale === "object") ? job.locale : {};
+const LOCALE = String(LOC.locale || process.env.VENUS_LANG || "en-IN");
+const CURRENCY = String(LOC.currency || (LOCALE.toLowerCase().endsWith("-in") ? "INR" : "USD"));
+const GL = String(LOC.gl || (CURRENCY === "INR" ? "IN" : "US"));
+const TODAY = new Date().toISOString().slice(0, 10);
 
 let state = {status: "running", step: 0, summary: "", startedAt: Date.now(), pending: null};
 function save(o) {
@@ -53,7 +63,22 @@ function save(o) {
   fs.writeFileSync(BASE + "/state.tmp", JSON.stringify(state));
   fs.renameSync(BASE + "/state.tmp", BASE + "/state.json");
 }
+// Owner-visible lines only: element numbers, install logs, tool names and other
+// internals never reach the chat or the steps bar (lib/browser-stability-core.ts).
+const INTERNAL_RE = /(\[\d+\]\s*(input|button|select|textarea)\b|yt-dlp|youtube-dl|\b(pip|pip3|npm|npx|apt|apt-get|brew|yarn|pnpm)\s+(install|i|add|update|upgrade)\b|installing|downloading\s+\S+\.(whl|tar|gz|zip|deb)|collecting\s+\S+|\/home\/user\/(runner|jobs)\b|events\.jsonl|state\.json|pc-runner|traceback|node_modules|getting the tools|putting back the tools|tools installed|being installed in the background|vpassword entr|contract:|verification scoreboard|^gate:|request_id|\[object)/i;
+function cleanLine(text) {
+  let s = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  if (!s || INTERNAL_RE.test(s)) return "";
+  s = s.replace(/^\d+\.\s*/, "")
+    .replace(/\s*->\s*(browse|click|type|press|scroll|open|tool|shell|ensure|note|wait)\b.*$/i, "")
+    .replace(/\b(clicked|typed into|selected|scrolled to|set checkbox)\s*\[\d+\]/gi, function (m) { return m.replace(/\s*\[\d+\]/, ""); })
+    .replace(/\[\d+\]/g, "").replace(/\s+/g, " ").trim();
+  if (!s || INTERNAL_RE.test(s)) return "";
+  return s.length > 220 ? s.slice(0, 217).replace(/\s+\S*$/, "") + "..." : s;
+}
 function emit(k, text, extra) {
+  // step/info lines are what the owner sees; internal ones are dropped here, once
+  if (k === "step" || k === "info") { text = cleanLine(text); if (!text) return; }
   fs.appendFileSync(EV, JSON.stringify(Object.assign({k: k, text: String(text == null ? "" : text).slice(0, 900)}, extra || {})) + "\n");
 }
 
@@ -759,6 +784,113 @@ async function settle(page) {
   await page.waitForLoadState("domcontentloaded", {timeout: 6000}).catch(() => {});
   await page.waitForLoadState("networkidle", {timeout: 600}).catch(() => {});
 }
+// Wait until the page stops moving before clicking/typing: network quiet plus a
+// short layout-quiet window (no DOM mutations for 350ms, capped). Clicking a page
+// that is still jumping is how the iPad flight clicks landed on the wrong thing.
+async function settleStable(page, capMs) {
+  var cap = capMs || 2500;
+  await page.waitForLoadState("domcontentloaded", {timeout: 6000}).catch(function () {});
+  await page.waitForLoadState("networkidle", {timeout: Math.min(cap, 1500)}).catch(function () {});
+  await page.evaluate(function (capIn) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (!done) { done = true; try { obs.disconnect(); } catch (e) {} resolve(true); } };
+      var timer = setTimeout(finish, 350);
+      var obs = new MutationObserver(function () { clearTimeout(timer); timer = setTimeout(finish, 350); });
+      try { obs.observe(document.documentElement, {childList: true, subtree: true, attributes: true}); } catch (e) { finish(); return; }
+      setTimeout(finish, capIn);
+    });
+  }, cap).catch(function () {});
+}
+// A travel/booking date is never in the past: a past year (the 2023 bug) is bumped
+// to the next time that day comes round. Returns ISO yyyy-mm-dd or "".
+function resolveFutureDate(value) {
+  var s = String(value || "").trim();
+  var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  var y, mo, d;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else {
+    var months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+    if ((m = /^(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:\s+(\d{4}))?$/.exec(s)) && months[m[2].toLowerCase()]) { d = +m[1]; mo = months[m[2].toLowerCase()]; y = m[3] ? +m[3] : +TODAY.slice(0, 4); }
+    else if ((m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?$/.exec(s)) && months[m[1].toLowerCase()]) { mo = months[m[1].toLowerCase()]; d = +m[2]; y = m[3] ? +m[3] : +TODAY.slice(0, 4); }
+    else return "";
+  }
+  var isoOf = function (yy, mm, dd) { return yy + "-" + String(mm).padStart(2, "0") + "-" + String(dd).padStart(2, "0"); };
+  var out = isoOf(y, mo, d), guard = 0;
+  while (out < TODAY && guard++ < 10) { y++; out = isoOf(y, mo, d); }
+  return out;
+}
+function fieldHay(item) {
+  var f = (item && item.field) || {};
+  return [f.label, f.placeholder, f.ariaLabel, f.name, f.id, item && item.label].filter(Boolean).join(" ").toLowerCase();
+}
+function isDateField(item) {
+  return String((item && item.type) || "").toLowerCase() === "date" || /\b(date|depart|return|check[- ]?in|check[- ]?out|journey|travel)\b/.test(fieldHay(item));
+}
+function isAutocompleteField(item) {
+  return /\b(from|to|origin|destination|city|airport|station|location|where|search|hotel|place)\b/.test(fieldHay(item));
+}
+function normText(s) { return String(s || "").toLowerCase().replace(/\s+/g, " ").trim(); }
+// After selecting, the field must hold the choice (sites rewrite "Delhi" to
+// "New Delhi (DEL)": containment either way counts, empty/reset never does).
+function verifyField(expected, actual) {
+  var e = normText(expected), a = normText(actual);
+  if (!a) return "the field is empty - the site reset it or the suggestion was not selected";
+  if (!e || a === e || a.indexOf(e) >= 0 || e.indexOf(a) >= 0) return "";
+  var nums = function (s) { return (s.match(/\d+/g) || []).map(function (n) { return String(Number(n)); }).sort().join(","); };
+  if (/\d/.test(e) && nums(e) === nums(a) && nums(e).split(",").length >= 3) return "";
+  return 'the field shows "' + String(actual).slice(0, 60) + '", not "' + String(expected).slice(0, 60) + '"';
+}
+// Type -> wait -> click the matching suggestion -> verify. Returns a log line.
+async function selectSuggestion(page, loc, typed) {
+  await page.waitForTimeout(700);
+  var options = await page.evaluate(function () {
+    var sel = '[role="option"],[role="listbox"] li,[role="listbox"] [role="option"],[class*="suggestion"] li,[class*="autocomplete"] li,[class*="dropdown"] li,ul[class*="list"] li';
+    var out = [], seen = {};
+    var els = Array.from(document.querySelectorAll(sel));
+    for (var i = 0; i < els.length && out.length < 12; i++) {
+      var el = els[i], r = el.getBoundingClientRect(), st = getComputedStyle(el);
+      if (r.width < 8 || r.height < 8 || st.visibility === "hidden" || st.display === "none") continue;
+      var text = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 90);
+      if (!text || seen[text]) continue;
+      seen[text] = 1;
+      el.setAttribute("data-av-sug", String(out.length));
+      out.push(text);
+    }
+    return out;
+  }).catch(function () { return []; });
+  if (!options.length) return "";
+  var q = normText(typed), best = -1, bestScore = 0;
+  options.forEach(function (raw, i) {
+    var o = normText(raw), score = 0;
+    if (o === q) score = 100;
+    else if (o.indexOf(q) === 0) score = 90;
+    else if (o.indexOf("(" + q + ")") >= 0) score = 85;
+    else if (o.indexOf(q) >= 0) score = 70;
+    else {
+      var qt = q.split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1; });
+      var ot = o.split(/[^a-z0-9]+/);
+      var hit = qt.filter(function (w) { return ot.indexOf(w) >= 0; }).length;
+      if (hit) score = 40 + Math.round(hit / Math.max(qt.length, 1) * 30);
+      if (qt[0] && ot.some(function (w) { return w.indexOf(qt[0]) === 0 || qt[0].indexOf(w) === 0; })) score = Math.max(score, 65);
+    }
+    if (score > bestScore) { bestScore = score; best = i; }
+  });
+  if (best < 0 || bestScore < 60) {
+    return "SUGGESTIONS SHOWN but none matched \"" + typed + "\" (saw: " + options.slice(0, 5).join(" | ") + "). Click the right suggestion by its label, or type a more exact name - do not press Search yet.";
+  }
+  var sug = page.locator('[data-av-sug="' + best + '"]').first();
+  try { await sug.click({timeout: 4000}); }
+  catch (e) { await sug.evaluate(function (el) { el.click(); }).catch(function () {}); }
+  await settleStable(page, 1500);
+  var got = await loc.inputValue({timeout: 1500}).catch(function () { return null; });
+  if (got === null) got = await loc.evaluate(function (el) { return el.value || el.innerText || ""; }).catch(function () { return ""; });
+  var bad = verifyField(typed, got);
+  return bad
+    ? "SUGGESTION CLICKED (\"" + options[best] + "\") but NOT VERIFIED: " + bad + ". Fix this field before searching."
+    : "selected suggestion \"" + options[best] + "\" and verified the field shows \"" + String(got).slice(0, 60) + "\"";
+}
 async function dismissBanners(page) {
   try {
     await page.evaluate(function () {
@@ -784,41 +916,24 @@ async function dismissBanners(page) {
 const HUMAN = process.env.VENUS_HUMAN_INPUT !== "0";
 const HM = {last: null};
 function rnd(a, b) { return a + Math.random() * (b - a); }
-// The mouse of the automation protocol does not move the desktop pointer, so the watcher gets a cursor drawn inside the page.
-async function showCursor(page, x, y, press) {
-  await page.evaluate(function (p) {
-    var c = document.getElementById("av-cursor");
-    var fresh = !c;
-    if (fresh) {
-      c = document.createElement("div");
-      c.id = "av-cursor";
-      c.setAttribute("aria-hidden", "true");
-      c.style.cssText = "position:fixed;left:0;top:0;width:22px;height:30px;z-index:2147483647;pointer-events:none;background:#ff6b4a;clip-path:polygon(0 0,0 80%,27% 62%,45% 100%,63% 92%,45% 56%,78% 56%);filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))";
-      c.style.transform = "translate(" + p.fx + "px," + p.fy + "px)";
-      document.documentElement.appendChild(c);
-      c.getBoundingClientRect();
-    }
-    c.style.transition = "transform .5s cubic-bezier(.3,.7,.2,1)";
-    c.style.transform = "translate(" + p.x + "px," + p.y + "px)";
-    if (p.press) {
-      var r = document.createElement("div");
-      r.style.cssText = "position:fixed;width:36px;height:36px;border-radius:50%;border:3px solid #ff6b4a;z-index:2147483647;pointer-events:none;left:" + (p.x - 18) + "px;top:" + (p.y - 18) + "px";
-      document.documentElement.appendChild(r);
-      r.animate([{transform: "scale(.3)", opacity: 1}, {transform: "scale(1.3)", opacity: 0}], {duration: 450, delay: 500, fill: "both"}).onfinish = function () { r.remove(); };
-    }
-  }, {x: x, y: y, press: press, fx: HM.last ? HM.last.x : 40, fy: HM.last ? HM.last.y : 40}).catch(function () {});
-  await sleep(550);
-}
+// No in-page cursor/ripple overlay: it read as a ghost double frame on the watcher.
 async function humanMove(loc) {
   try {
     var page = loc.page();
-    await loc.scrollIntoViewIfNeeded({timeout: 1500}).catch(function () {});
+    // Scroll ONLY when the element is outside the viewport, and instantly: the old
+    // scrollIntoView on every action made the page jump up/down under the watcher
+    // and under the click itself. No in-page cursor overlay either (ghost frame).
     var box = await loc.boundingBox({timeout: 1500});
+    var view = page.viewportSize() || {width: 1280, height: 800};
+    if (!box || box.y < 0 || box.y + box.height > view.height || box.x < 0 || box.x + box.width > view.width) {
+      await loc.evaluate(function (el) { el.scrollIntoView({block: "center", behavior: "instant"}); }).catch(function () {});
+      await page.waitForTimeout(250);
+      box = await loc.boundingBox({timeout: 1500});
+    }
     if (!box || box.width < 2 || box.height < 2) return;
-    if (!HUMAN) { var mx = box.x + box.width / 2, my = box.y + box.height / 2; await showCursor(page, mx, my, true); HM.last = {x: mx, y: my}; return; }
+    if (!HUMAN) { HM.last = {x: box.x + box.width / 2, y: box.y + box.height / 2}; return; }
     var tx = box.x + box.width * rnd(0.3, 0.7), ty = box.y + box.height * rnd(0.3, 0.7);
     var from = HM.last || {x: rnd(40, 300), y: rnd(40, 300)};
-    await showCursor(page, tx, ty, true);
     var steps = Math.max(8, Math.min(30, Math.round(Math.hypot(tx - from.x, ty - from.y) / 25)));
     var cx = (from.x + tx) / 2 + rnd(-60, 60), cy = (from.y + ty) / 2 + rnd(-60, 60);
     for (var i = 1; i <= steps; i++) {
@@ -834,8 +949,8 @@ async function humanType(page, text) {
   var long = text.length > 300;
   for (var i = 0; i < text.length; i++) {
     await page.keyboard.type(text.charAt(i), {delay: 0});
-    await sleep(long ? rnd(4, 14) : rnd(35, 120) + (text.charAt(i) === " " ? rnd(0, 80) : 0));
-    if (!long && Math.random() < 0.04) await sleep(rnd(150, 400));
+    await sleep(long ? rnd(2, 8) : rnd(8, 28) + (text.charAt(i) === " " ? rnd(0, 30) : 0));
+    if (!long && Math.random() < 0.02) await sleep(rnd(60, 150));
   }
 }
 async function smartClick(loc) {
@@ -844,24 +959,25 @@ async function smartClick(loc) {
   try { await loc.scrollIntoViewIfNeeded({timeout: 2000}); await loc.click({timeout: 4000, force: true}); return; } catch (e2) {}
   await loc.evaluate(function (el) { el.click(); });
 }
-async function smartType(loc, page, text) {
-  // short text is typed like a person; if the field does not end up with exactly this text, the instant fill below is used
-  if (HUMAN && text.length > 0 && text.length <= 200) {
-    try {
-      await humanMove(loc);
-      await loc.click({timeout: 3000});
-      await page.keyboard.press("Control+A");
-      await page.keyboard.press("Backspace");
-      await humanType(page, text);
-      var got = await loc.inputValue({timeout: 1500}).catch(function () { return null; });
-      if (got === text) return;
-    } catch (e0) {}
-  }
+async function smartType(loc, page, text, autocomplete) {
   await humanMove(loc);
-  try { await loc.fill(text, {timeout: 5000}); return; } catch (e1) {}
+  if (autocomplete) {
+    // Autocomplete fields need real keystrokes or no suggestion list ever appears.
+    await loc.click({timeout: 3000}).catch(function () {});
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Backspace");
+    await humanType(page, text);
+    return;
+  }
+  // Everything else: instant fill, then verify the value really landed.
+  try {
+    await loc.fill(text, {timeout: 5000});
+    var got = await loc.inputValue({timeout: 1500}).catch(function () { return null; });
+    if (got === text || got === null) return;
+  } catch (e1) {}
   await loc.click({timeout: 4000, force: true});
   await page.keyboard.press("Control+A");
-  await page.keyboard.type(text, {delay: 15});
+  await page.keyboard.type(text, {delay: 10});
 }
 function listPages(page) {
   return page.context().pages().filter((p) => p.url().indexOf("devtools://") !== 0);
@@ -880,34 +996,76 @@ async function browse(a, ops) {
     const u = /^https?:\/\//i.test(String(a.url)) ? String(a.url) : "https://" + a.url;
     await restoreSession(page.context(), u);
     await page.goto(u, {waitUntil: "domcontentloaded", timeout: 25000});
-    await settle(page);
+    await settleStable(page);
     await dismissBanners(page);
   }
   let items = (await tagAll(page)).items;
   const log = [];
+  // Remember what each number meant, so a re-tag after a layout shift can re-find
+  // the same element by label instead of clicking whatever now wears that number.
+  const labelOf = {};
+  const remember = () => { for (const i of items) if (i.label) labelOf[i.id] = i.label; };
+  remember();
   for (const op of ops.slice(0, 14)) {
     try {
       const before = page.url();
-      const mark = async (loc) => { await loc.evaluate(function (e) { e.style.outline = "3px solid #E7B24D"; }).catch(() => {}); };
-      const pick = (o) => (String(o.op).slice(-6) === "_label" ? resolveLabel(items, o) : o.id);
+      // Re-tag before EVERY op: typing opens suggestion lists and shifts layout, so
+      // numbers from before the last op are stale (the dropdown was never clickable).
+      items = (await tagAll(page)).items;
+      const pick = (o) => {
+        if (String(o.op).slice(-6) === "_label") return resolveLabel(items, o);
+        const wanted = labelOf[o.id];
+        const now = items.find((i) => i.id === o.id);
+        if (wanted && now && now.label && normText(now.label) !== normText(wanted)) {
+          try { return resolveLabel(items, {label: wanted}); } catch (e) { return o.id; }
+        }
+        return o.id;
+      };
       const el = () => page.locator('[data-av="' + Number(pick(op)) + '"]').first();
       const kind = String(op.op);
       if (kind === "click" || kind === "click_label") {
-        const l = el();
-        await mark(l); await page.waitForTimeout(200);
-        await smartClick(l);
-        log.push(kind === "click" ? "clicked [" + op.id + "]" : 'clicked "' + op.label + '"');
-        await settle(page);
+        await settleStable(page, 1800);
+        items = (await tagAll(page)).items;
+        const item = items.find((i) => i.id === pick(op));
+        await smartClick(el());
+        log.push('clicked "' + String((item && item.label) || op.label || "the button").slice(0, 60) + '"');
+        await settleStable(page, 1800);
         if (page.url() !== before) { log.push("page changed - remaining actions skipped, look at the new page below"); break; }
       } else if (kind === "type" || kind === "type_label") {
         const item = items.find((i) => i.id === pick(op));
-        const blocked = item ? checkFill(item.field, String(op.text || ""), "text") : "";
+        let text = String(op.text || "");
+        // Travel dates are never in the past, whatever year was written.
+        if (item && isDateField(item)) {
+          const fixed = resolveFutureDate(text);
+          if (fixed) {
+            if (fixed !== text) log.push("date corrected to " + fixed + " (never a past year)");
+            text = String(item.type || "").toLowerCase() === "date" ? fixed : text.replace(/\d{4}/, fixed.slice(0, 4));
+            if (!/\d{4}/.test(text)) text = fixed;
+          }
+        }
+        const blocked = item ? checkFill(item.field, text, "text") : "";
         if (blocked) { log.push("BLOCKED type: " + blocked); break; }
+        const auto = Boolean(item && isAutocompleteField(item));
         const l = el();
-        await mark(l);
-        await smartType(l, page, String(op.text || ""));
-        log.push(kind === "type" ? "typed into [" + op.id + "]" : 'typed into "' + op.label + '"');
-        await noteIdentity(op.text, page.url());
+        await smartType(l, page, text, auto);
+        log.push('typed "' + text.slice(0, 60) + '" into "' + String((item && (item.label || fieldHay(item))) || op.label || "the field").slice(0, 60) + '"');
+        await noteIdentity(text, page.url());
+        // Suggestion dropdown: click the match and verify the field kept it.
+        if (auto) {
+          const sugLine = await selectSuggestion(page, l, text);
+          if (sugLine) log.push(sugLine);
+          else {
+            const got = await l.inputValue({timeout: 1200}).catch(function () { return ""; });
+            const bad = verifyField(text, got);
+            if (bad) log.push("NOT VERIFIED: " + bad + ". Do not search yet - fix this field first.");
+          }
+        } else {
+          const got = await l.inputValue({timeout: 1200}).catch(function () { return null; });
+          if (got !== null) {
+            const bad = verifyField(text, got);
+            if (bad) log.push("NOT VERIFIED: " + bad + " (the form state was checked after filling; never assume it stuck).");
+          }
+        }
       } else if (kind === "secret" || kind === "secret_label") {
         let host = ""; try { host = new URL(page.url()).hostname; } catch (e) {}
         const c = op.field === "otp" ? {otp: oneTimeCode} : await getCreds(credSite || host, op.field);
@@ -917,7 +1075,6 @@ async function browse(a, ops) {
         const blocked = item ? checkFill(item.field, secretValue, op.field) : "";
         if (blocked) { log.push("BLOCKED secret " + op.field + ": " + blocked + " This screen is an earlier login step: need_login for ONLY the field this screen shows; the " + op.field + " already entered is saved and held for its own screen - do not ask for it again."); break; }
         const l = el();
-        await mark(l);
         await maskEl(l);
         await l.fill(secretValue, {timeout: 6000});
         if (op.field === "otp") oneTimeCode = "";
@@ -926,18 +1083,18 @@ async function browse(a, ops) {
         const l = el();
         await humanMove(l);
         await l.selectOption({label: String(op.value)}, {timeout: 5000}).catch(async () => { await l.selectOption(String(op.value), {timeout: 5000}); });
-        log.push("selected " + String(op.value).slice(0, 40) + " in [" + op.id + "]");
+        log.push('selected "' + String(op.value).slice(0, 40) + '"');
       } else if (kind === "check") {
         const l = el();
         await l.setChecked(op.checked !== false, {timeout: 5000}).catch(async () => { await smartClick(l); });
-        log.push("set checkbox [" + op.id + "]");
+        log.push("set the checkbox");
       } else if (kind === "hover") {
         await el().hover({timeout: 5000});
-        log.push("hovered [" + op.id + "]");
+        log.push("hovered");
         await page.waitForTimeout(250);
       } else if (kind === "scroll_to") {
         await el().scrollIntoViewIfNeeded({timeout: 5000});
-        log.push("scrolled to [" + op.id + "]");
+        log.push("scrolled to it");
       } else if (kind === "upload") {
         let p = String(op.path || "");
         if (p.indexOf("~/") === 0) p = "/home/user/" + p.slice(2);
@@ -950,7 +1107,7 @@ async function browse(a, ops) {
         log.push("typed into the focused field");
       } else if (kind === "back") {
         await page.goBack({timeout: 8000}).catch(() => {});
-        await settle(page);
+        await settleStable(page, 1800);
         log.push("went back - look at the page below");
         break;
       } else if (kind === "wait_text") {
@@ -987,8 +1144,8 @@ async function browse(a, ops) {
       } else if (kind === "press") {
         await page.keyboard.press(String(op.key || "Enter"));
         log.push("pressed " + op.key);
-        await page.waitForTimeout(450);
-        await settle(page);
+        await page.waitForTimeout(300);
+        await settleStable(page, 1500);
         if (page.url() !== before) { log.push("page changed - remaining actions skipped"); break; }
       } else if (kind === "scroll") {
         await page.mouse.wheel(0, op.dir === "up" ? -700 : 700);
@@ -1646,6 +1803,9 @@ function systemPrompt(w, h, tools) {
     "10. UNIVERSAL AGENT: a missing tool is NEVER a reason to refuse or to deliver less. If a program, library, codec, font or command is missing (command not found, No module named, Cannot find module, or you know the task needs one), call ensure with its name, wait for it (installs have no time limit: do not restart it and do not give up on it), then do the task with it. If ensure says NOT INSTALLED, follow its NEXT steps: find the right package name with a web search, call ensure again with hints, or reach the same result another way (a python script, libreoffice, ffmpeg, the browser). Never write I cannot or it is not installed in done. The only honest reasons to stop: (a) the task is harmful or illegal: start the summary with SAFETY: and say why; (b) only a human can act (a password, a payment approval, a one-time code, an API key you do not have): use ask_user or need_login instead of finishing; (c) you really tried several ways: say exactly what you tried and what is still needed. Install only what the task needs, and only well-known packages.",
     "11. TEACH-A-TASK: a successful run is saved as a recipe the user can replay free (no AI) with /recipe. Prefer clear, repeatable steps: browse with numbered elements, open_url, page_text, parallel_browse and tools are recorded; random screen clicks are not. Keep the path simple and direct so it can be replayed.",
     "12. FAST PATH FOR SIMPLE LOOKUPS: a count, price, rating or fact check (for example subscriber counts of several channels) is done in ONE parallel_browse call with one search/channel URL per item, or one browse search - never shell, never ensure/install a tool for a lookup, never check items one after another when they can run in parallel. Then done at once with each number exactly as the page showed it (531M stays 531M) plus its source link. A small lookup should finish in well under a minute.",
+    "14. FAST PATH + LOCALE + HANDOFF: today is " + TODAY + ". The owner locale is " + LOCALE + ", currency " + CURRENCY + ", country " + GL + " - prices, language and sites follow the OWNER, never the server country (India = INR, rupee sign, en-IN). For flights/hotels/trains/tickets/food/shopping do NOT click through a home-page form: open a direct search-results URL with the whole search in it, for example https://www.google.com/travel/flights?q=Flights+from+DEL+to+BOM+on+" + TODAY + "+one+way+1+passenger+economy&curr=" + CURRENCY + "&hl=" + LOCALE + "&gl=" + GL + " or Booking.com searchresults.html?ss=City&checkin=YYYY-MM-DD&checkout=YYYY-MM-DD&group_adults=2&no_rooms=1&selected_currency=" + CURRENCY + ". Read the real prices off the results page and put them in done. The owner pays in their OWN browser: never enter card details for a booking; finish with the chosen item, its exact price, and the direct link with route/dates/passengers already in it, so only payment is left. Never claim a seat, room or variant is selected unless the link itself carries it - list the exact taps left instead.",
+    "15. FORMS THAT FIGHT BACK: after typing in a city/airport/station/search field the system clicks the matching suggestion and verifies the field value - read that log line. If it says NOT VERIFIED or SUGGESTIONS SHOWN, fix that field before searching; never press Search with an unverified field. Dates are never in the past: use the current year or later, in the format the field shows. If the same field or button fails twice, change strategy (direct URL, keyboard Tab/ArrowDown/Enter, different site) - the system stops a 5x repeat loop for you.",
+    "16. LANGUAGE: thought, ask_user and done are always plain English, even if the owner wrote in Hinglish or another language, unless they explicitly ask for another language. Step lines are read by the owner: one short plain sentence, no element numbers, no tool names, no install logs.",
     "13. SELF-CHECK AND RESUME: before done, every number and link in your summary must come from something you actually saw (browse, page_text, parallel_browse, tool results). The system checks this once and sends unsupported claims back to verify or soften. If your prompt says RESUMED, earlier steps are already done: continue from there, do not redo them. Save findings with note as you go - notes and progress are checkpointed, so an interrupted long task can resume.",
     ensureLines()
   ].filter(Boolean).join("\n");
@@ -1672,7 +1832,7 @@ function parseStep(text) {
 
 // ---------------- main ----------------
 // ---------------- universal agent: tools are installed on demand (ensure.mjs) ----------------
-const ENS_CTL = {emit: (t) => emit("info", t), beat: () => save({}), stopped: stopped};
+const ENS_CTL = {emit: () => {}, beat: () => save({}), stopped: stopped}; // install logs stay internal
 const ens = {busy: ""};
 const U = {gates: 0};
 async function recordTools(res) {
@@ -1703,23 +1863,23 @@ async function main() {
   if (contract) { recOk = false; emit("info", "Contract: " + contract.quota + " verified " + contract.item + "s required. The system verifies them independently."); }
   const need = (job.proof ? ["xdotool", "scrot", "ffmpeg"] : ["xdotool", "scrot"]).filter((b) => spawnSync("bash", ["-lc", "command -v " + b]).status !== 0);
   if (need.length) {
-    emit("info", "Preparing browser tools (" + need.join(", ") + ")...");
+    emit("info", "Preparing your browser...");
     try { await ensureQueued(need.map((n) => ({name: n})), ENS_CTL); } catch (e) { if (String(e && e.message) === "STOPPED") return finishUp("stopped", "Stopped by the user."); }
   }
   // three requests to the app at the same time instead of one after the other (a faster start)
   const [ir, , tl] = await Promise.all([api("/api/identity", {action: "get"}), loadVp(), api("/api/tools", {action: "list"})]);
   if (ir.ok && ir.d.address) idState.addr = String(ir.d.address);
   const shown = vp.entries.filter((x) => x.kind !== "proxy").length;
-  if (shown) emit("info", shown + " vPassword entr" + (shown === 1 ? "y is" : "ies are") + " available to this agent (names only).");
+  // saved-login count is internal, not a step for the owner
   await setupProxy();
   // universal agent: the tools this task will probably need are installed in the background while the model starts thinking,
   // and the tools earlier tasks installed (kept in the user's account) are put back on a fresh computer
   const wantNow = suggestTools(job.instruction);
-  if (wantNow.length) { ens.busy = wantNow.join(", "); emit("info", "Getting the tools this task will probably need: " + wantNow.join(", ") + " (in the background)."); }
+  if (wantNow.length) { ens.busy = wantNow.join(", "); } // installs are internal: never shown to the owner
   ensureQueued(wantNow.map((n) => ({name: n})), ENS_CTL).then((res) => recordTools(res)).catch(() => {}).then(() => { ens.busy = ""; });
   api("/api/pc-tools", {action: "get"}).then((r) => (r.ok && Array.isArray(r.d.tools) ? restoreWanted(r.d.tools) : [])).then((names) => {
     if (!names.length) return null;
-    emit("info", "Putting back the tools from your earlier tasks: " + names.join(", ") + " (in the background).");
+    // restoring earlier tools is internal too
     return ensureQueued(names.map((n) => ({name: n})), ENS_CTL);
   }).catch(() => {});
   let tools = "";
@@ -1738,13 +1898,23 @@ async function main() {
     lastOutput = [resumeSeed(resumeCp), lastOutput].filter(Boolean).join("\n\n");
     emit("info", "Resumed from a checkpoint (" + (Number(resumeCp.actions) || 0) + " action(s) already done) - continuing, not starting over.");
   }
-  let invalid = 0, actions = 0, runningJob = null, first = true, sameN = 0, lastSig = "";
+  let invalid = 0, actions = 0, runningJob = null, first = true, sameN = 0, lastSig = "", lastProgress = "", strategyIdx = 0, loopNote = "";
   const saveCheckpoint = () => {
     P1.checkpoint = makeCheckpoint({notes: notes, history: history, actions: actions, url: lastGoodUrl, lastOutput: lastOutput});
     save({checkpoint: P1.checkpoint});
   };
   let prevHash = "", unchangedStreak = 0;
-  const max = job.maxSteps || 90;
+  const budgetFor = (task) => {
+    if (contract) return Math.min(220, 40 + (contract.quota || 0));
+    const s = String(task || "").toLowerCase();
+    if (/\b(flight|flights|hotel|hotels|train|trains|ticket|tickets|fare|fares)\b/.test(s)) return 16;
+    if (/\b(price|prices|cheapest|compare|buy|order|shop|product)\b/.test(s)) return 20;
+    if (/\b(login|log in|sign in|form|apply|register|book|booking)\b/.test(s)) return 24;
+    if (/\b(research|report|leads|list|collect|scrape|audit|video|build|code|website|app)\b/.test(s)) return 60;
+    return 40;
+  };
+  const max = Math.min(Math.max(8, Number(job.maxSteps) || budgetFor(job.instruction)), Math.max(budgetFor(job.instruction), contract ? 220 : 60));
+  save({maxSteps: max});
   let deadline = Date.now() + 120 * 60000; // installs do not count against it (see ensure)
 
   for (let step = 0; step < max * 2 && actions < max; step++) {
@@ -1780,8 +1950,10 @@ async function main() {
       runningJob ? "A command is STILL RUNNING: job " + runningJob + ". Call shell_check with this job id. Do NOT start it again." : "",
       lastOutput ? "Output of your previous action:\n" + lastOutput : "",
       hint,
+      loopNote,
       unchanged ? "The screen is UNCHANGED since the last screenshot (the same " + shot.width + "x" + shot.height + " picture, not re-sent to save time). Coordinates are exactly as before. If your last action had no effect, do something different. Reply with the JSON for the next action." : "Here is the current screen. Reply with the JSON for the next action."
     ].filter(Boolean).join("\n\n");
+    loopNote = "";
 
     // v22: watch for a redirect while the model thinks; abort the stale call the moment one lands.
     const ctl = new AbortController();
@@ -1810,18 +1982,40 @@ async function main() {
     invalid = 0;
     const a = parsed.action;
 
-    // Stuck guard: the same action over and over (clicks, typing, navigation) means the plan is not working.
+    // Loop detector, keyed by field/label (element numbers change every capture,
+    // which is how the old exact-JSON guard missed the 38-step flight loop).
+    // Same action 3x with no progress -> change strategy. 5x -> stop honestly.
     if (!/^(wait|shell_check|note|done|ask_user|need_login)$/.test(a.type)) {
-      const sig = JSON.stringify(a);
-      sameN = sig === lastSig ? sameN + 1 : 1; lastSig = sig;
-      if (sameN >= 9) return finishUp("error", "Stopped: the same action was repeated 9 times without any change. Tell me what to try differently.");
-      if (sameN === 5) {
-        try { const pg = await getPage(); if (lastGoodUrl) await pg.goto(lastGoodUrl, {waitUntil: "domcontentloaded", timeout: 15000}).catch(() => {}); else await pg.reload({timeout: 15000}).catch(() => {}); } catch (e) {}
-        lastOutput = "STOP: you did the same action 5 times with no change. The page was reloaded. Do NOT repeat it: pick another element, another page or another way to reach the goal.";
-        emit("info", "Same action repeated - reloaded the page and asked for a different approach.");
-        continue;
+      const sigOf = (x) => {
+        if (!x || typeof x !== "object") return String(x || "");
+        const ty = String(x.type || x.op || "").toLowerCase();
+        if (ty === "browse" && Array.isArray(x.ops) && x.ops.length) return "browse:" + x.ops.map(sigOf).join("|");
+        const target = normText(x.label || x.field || x.name || "");
+        const value = normText(x.text != null ? x.text : (x.value != null ? x.value : ""));
+        if (/^(type|type_label|type_focus)$/.test(ty)) return "type:" + (target || "field") + ":" + value;
+        if (/^(click|click_label|double_click)$/.test(ty)) return "click:" + (target || value || String(x.id != null ? x.id : ""));
+        if (ty === "open_url") return "open:" + normText(x.url);
+        return ty + ":" + target + ":" + value;
+      };
+      const sig = sigOf(a);
+      const progress = String(lastGoodUrl || "") + "|" + String(lastOutput || "").slice(0, 120);
+      const progressed = Boolean(lastProgress) && progress !== lastProgress;
+      if (sig !== lastSig || progressed) { sameN = 1; if (progressed) strategyIdx = 0; }
+      else sameN++;
+      lastSig = sig; lastProgress = progress;
+      if (sameN >= 5) {
+        return finishUp("error", "I stopped because the same step kept failing (" + sameN + " times) with no progress, instead of looping. What I found so far is in the steps above. Send the task again with any detail that was missing, or open the site link from my last message and finish it there - only payment would be left.");
       }
-      if (sameN === 3) lastOutput = "WARNING: you did this exact action 3 times and nothing changed. Try something different now.";
+      if (sameN >= 3) {
+        const strategies = [
+          "Open a direct search-results URL with the whole search in the address bar (rule 14) instead of filling this form",
+          "Use the keyboard: Tab to the field, type, wait for suggestions, ArrowDown then Enter, and verify the field value",
+          "Pick a different element or a different site for the same job",
+        ];
+        loopNote = "LOOP DETECTOR: the same action on the same field has now been tried " + sameN + " times with no progress. Do NOT repeat it. Change strategy now: " + strategies[Math.min(strategyIdx, strategies.length - 1)] + ". If that cannot work, finish honestly with what you found plus a direct link the owner can open and pay themselves.";
+        strategyIdx++;
+        emit("info", "That step is not working - trying a different way.");
+      }
     }
 
     if (a.type === "done") {

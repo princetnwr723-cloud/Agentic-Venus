@@ -34,7 +34,7 @@ test("sandbox template is chosen per plan, upgrade never recreates the saved bro
   assert.match(server, /E2B_TEMPLATE_\$\{planId\.toUpperCase\(\)\}/);
   assert.match(server, /export function templateForPlan\(planId: PlanId\)/); assert.match(server, /templateCandidates\(perPlanTemplate, sharedTemplate/);
   const pcStart = readFileSync(new URL("../../lib/pc-start-server.ts", import.meta.url), "utf8");
-  assert.match(pcStart, /createSandbox\(e2bKey, \{ planId, idempotencyKey \}\)/);
+  assert.match(pcStart, /createSandbox\(e2bKey, \{ planId, idempotencyKey, timezone: loc0\.timeZone, lang: loc0\.locale \}\)/); // owner locale rides along: India = en-IN, never US prices
   assert.match(pcStart, /bigger machine applies to the next new browser/);
   const settings = readFileSync(new URL("../../components/dashboard/SettingsModal.tsx", import.meta.url), "utf8");
   assert.match(settings, /Upgrade for a bigger, faster machine/);

@@ -6,6 +6,7 @@ import { resolveConnectorsSafe } from "@/lib/tools/connectors";
 import { unpack } from "@/lib/tools/catalog";
 import { assertPublicUrl, http } from "@/lib/tools/net";
 import { pushToOwner } from "@/lib/push-server";
+import type { NotificationKind } from "@/lib/notification-core";
 
 export type ChannelKind = "telegram" | "twilio" | "slack" | "whatsapp_cloud";
 export const WA_SANDBOX = "+14155238886";
@@ -126,7 +127,7 @@ export async function sendEmail(key: string, from: string, to: string, subject: 
  * Sends a message to the OWNER on every connected channel (or only the ones in `only`).
  * The Android app ("app") gets a push too: always when `only` is empty, otherwise only when `only` contains "app".
  */
-export async function notifyOwner(uid: string, chatId: string, text: string, only?: string[]): Promise<{ sent: string[]; failed: string[] }> {
+export async function notifyOwner(uid: string, chatId: string, text: string, only?: string[], kind?: NotificationKind): Promise<{ sent: string[]; failed: string[] }> {
   const snap = await getAdminDb().collection("users").doc(uid).collection("chats").doc(chatId).get();
   const stored = ((snap.data() as { connectors?: Record<string, string> } | undefined)?.connectors) ?? {};
   const { connectors: c } = await resolveConnectorsSafe(uid, stored);
@@ -152,7 +153,7 @@ export async function notifyOwner(uid: string, chatId: string, text: string, onl
     if (await wa.loadWa(uid).then((x) => Boolean(x && x.chatId === chatId)).catch(() => false)) tasks.push(["whatsapp_cloud", () => wa.notifyWa(uid, chatId, text)]);
   }
   if (!only?.length || only.includes("app")) {
-    tasks.push(["app", async () => { await pushToOwner(uid, chatId, text); }]);
+    tasks.push(["app", async () => { await pushToOwner(uid, chatId, text, undefined, kind); }]);
   }
   const sent: string[] = [], failed: string[] = [];
   for (const [id, fn] of tasks) {

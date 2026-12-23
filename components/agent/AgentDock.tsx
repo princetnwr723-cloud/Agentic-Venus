@@ -133,6 +133,7 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
   const [runs, setRuns] = useState<RunView[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [stoppedIds, setStoppedIds] = useState<string[]>([]); // Stop shows at once, server winds down behind it
   const [live, setLive] = useState<{ text: string; round: number } | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [busy, setBusy] = useState(false);
@@ -259,12 +260,14 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
   const lines = visibleEvents(events, 14);
   const lastLine = lines[lines.length - 1]?.text;
   const waitingCard = r.status === "paused" && r.pending;
-  const canStop = isActiveRun(r);
+  const stoppedNow = stoppedIds.includes(r.id);
+  const canStop = isActiveRun(r) && !stoppedNow;
   const problem = r.status === "error" || r.status === "budget";
 
   // ONE plain sentence: what the agent is doing right now
   let head = "";
-  if (r.status === "queued") head = "Starting…";
+  if (stoppedNow) head = "Stopped";
+  else if (r.status === "queued") head = "Starting…";
   else if (r.status === "running") head = lastLine ?? (live?.text ? "Writing the answer" : "Thinking…");
   else if (waitingCard) head = "Waiting for you";
   else if (r.status === "paused") head = "Paused";
@@ -293,19 +296,20 @@ export default function AgentDock({ uid, chatId, onDone }: { uid: string; chatId
               </>
             )}
           </span>
-          <span className={`min-w-0 truncate text-[15px] ${working ? "rb-text" : "text-ink"}`}>{head}</span>
+          <span className={`min-w-0 break-words text-[15px] ${working && !stoppedNow ? "rb-text" : "text-ink"}`}>{head}</span>
           {others > 0 && <span className="shrink-0 text-xs text-muted">+{others} more</span>}
           {working && <span className="shrink-0 text-[15px] tabular-nums text-muted">{time}</span>}
           {lines.length > 1 && <span className="hidden shrink-0 rounded-full bg-panel2 px-2 py-0.5 text-[11px] text-muted sm:inline">{lines.length} steps</span>}
           <ChevronDown size={14} className={`shrink-0 text-muted transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>
         {canStop && (
-          <button className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50" disabled={busy} onClick={() => void act({ action: "stop", runId: r.id })} aria-label="Stop this task"><Square size={11} aria-hidden="true" />Stop</button>
+          <button className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-muted hover:bg-panel2 hover:text-ink disabled:opacity-50" disabled={busy} onClick={() => { setStoppedIds((s) => [...s, r.id]); void act({ action: "stop", runId: r.id }); }} aria-label="Stop this task"><Square size={11} aria-hidden="true" />Stop</button>
         )}
         {r.status === "error" && (
           <button className="ml-auto shrink-0 rounded-md p-1 text-muted hover:bg-panel2 hover:text-ink" onClick={() => setDismissed((d) => [...d, r.id])} aria-label="Close"><X size={13} aria-hidden="true" /></button>
         )}
       </div>
+      {working && !stoppedNow && <p className="ml-[38px] text-[11.5px] text-faint">Working — you can close the app, it keeps going. You will get a notification when it is done or needs you.</p>}
       {working && stepMs > 40_000 && <p className="ml-[38px] text-[11.5px] text-faint">This step is taking a little longer, still working…</p>}
 
       {open && lines.length > 0 && (

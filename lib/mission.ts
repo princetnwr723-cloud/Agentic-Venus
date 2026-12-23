@@ -55,7 +55,7 @@ export async function startMission(uid: string, p: { chatId: string; goal: strin
   const ref = col(uid).doc();
   const now = Date.now();
   const m: Mission = {
-    chatId: p.chatId, goal, status: "running", steps: 0, maxSteps: Math.max(10, Math.floor(Number(p.maxSteps) || 10000)), // unlimited
+    chatId: p.chatId, goal, status: "running", steps: 0, maxSteps: Math.min(300, Math.max(10, Math.floor(Number(p.maxSteps) || 120))), // hard cap: missions finish or report, never loop forever
     calls: 0, maxCalls, allowWrites: Boolean(p.allowWrites), tainted: false, notify: (p.notify ?? []).map(String).slice(0, 6),
     callOwner: p.callOwner === true || (p.callOwner !== false && CALL_ME_RE.test(goal)),
     messages: [{ role: "user", content: `MISSION GOAL:\n${goal}` }], notes: "", log: [{ t: now, text: "Mission started" }],
@@ -124,7 +124,7 @@ async function finish(uid: string, m: Mission, status: "done" | "error" | "stopp
     const head = status === "done" ? "✅ Mission finished" : status === "stopped" ? "⏹️ Mission stopped" : "⚠️ Mission stopped with a problem";
     const msg = `${head}: ${clip(m.goal, 140)}\n\n${clip(text, 3500)}`;
     await postToChat(uid, m.chatId, msg).catch(() => {});
-    await notifyOwner(uid, m.chatId, msg, m.notify).catch(() => {});
+    await notifyOwner(uid, m.chatId, msg, m.notify, status === "done" ? "update" : "needs_you").catch(() => {});
     // the owner asked to be phoned when the work is over: the agent rings the saved owner number and tells the result
     if (m.callOwner && status !== "stopped") await callOwnerAboutMission(uid, m, status, text);
   }
@@ -221,7 +221,7 @@ export async function advance(uid: string, id: string, budgetMs = 40_000) {
       }
       if (m.status === "needs_approval") {
         await flush({ status: "needs_approval", pending: m.pending, lease: 0 });
-        await notifyOwner(uid, m.chatId, `⏸️ A mission needs your approval:\n${clip(m.goal, 100)}\n\n${clip(m.pending?.summary ?? "", 500)}\n\nOpen Missions in the app and approve or decline.`, m.notify).catch(() => {});
+        await notifyOwner(uid, m.chatId, `⏸️ A mission needs your approval:\n${clip(m.goal, 100)}\n\n${clip(m.pending?.summary ?? "", 500)}\n\nOpen Missions in the app and approve or decline.`, m.notify, "needs_you").catch(() => {});
         return;
       }
       m.messages.push({ role: "user", content: `TOOL RESULTS:\n${results.join("\n\n")}\n\nContinue the mission.` });

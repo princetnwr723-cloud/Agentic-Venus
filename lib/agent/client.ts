@@ -48,7 +48,7 @@ export function watchChatRuns(uid: string, chatId: string, on: (r: RunView[]) =>
 
 export const isActiveRun = (r: Pick<RunView, "status">) => r.status === "queued" || r.status === "running" || r.status === "paused" || r.status === "budget";
 
-export type StartInput = { chatId: string; task: string; provider: string; model: string; apiKey: string; fallbacks?: Array<{ provider: string; model: string; apiKey: string }>; maxRounds?: number; autoApprove?: boolean; clientRequestId?: string };
+export type StartInput = { chatId: string; task: string; provider: string; model: string; apiKey: string; fallbacks?: Array<{ provider: string; model: string; apiKey: string }>; maxRounds?: number; autoApprove?: boolean; clientRequestId?: string; locale?: string; timezone?: string };
 /** Starts a run on the server. `apiKey` is the vault placeholder the app already keeps (never a plain key when one is saved). */
 export async function startServerRun(uid: string, i: StartInput): Promise<string> {
   const d = await agentApi<{ runId: string }>(uid, { action: "start", ...i });

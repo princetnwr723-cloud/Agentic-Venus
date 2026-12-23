@@ -8,6 +8,8 @@ import { isIP } from "node:net";
 import { isPrivateAddress, normalizePublicHttpUrl } from "@/lib/browser-url-safety.mjs";
 import { checkFill, classifyField, loginSignature, nextLoginGuard, validationErrorIn, type FieldInfo, type LoginGuardState } from "@/lib/form-field-core";
 import { loginScreenNote } from "@/lib/login-card-core";
+import { looksLikeAutocomplete, looksLikeDateField, pickSuggestion, verifyFieldValue } from "@/lib/browser-stability-core";
+import { localeFor, resolveFutureDate, type LocaleInfo } from "@/lib/handoff-core";
 
 export type BrowserStorageState = {
   cookies: any[];
@@ -138,11 +140,61 @@ function resolveLabel(items: Item[], t: Target): number {
   return hit.id;
 }
 
+/** Wait until network + layout are quiet before acting, so clicks never land on a jumping page. */
+async function settleStable(page: Page, capMs = 2500): Promise<void> {
+  await page.waitForLoadState("domcontentloaded", { timeout: 6000 }).catch(() => {});
+  await page.waitForLoadState("networkidle", { timeout: Math.min(capMs, 1500) }).catch(() => {});
+  await page.evaluate((cap: number) => new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; try { obs.disconnect(); } catch { /* noop */ } resolve(); } };
+    let timer = setTimeout(finish, 350);
+    const obs = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(finish, 350); });
+    try { obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true }); }
+    catch { finish(); return; }
+    setTimeout(finish, cap);
+  }), capMs).catch(() => {});
+}
+
+/** Type -> wait -> click the matching suggestion -> verify the field kept it. */
+async function selectSuggestion(page: Page, loc: ReturnType<Page["locator"]>, typed: string): Promise<string> {
+  await page.waitForTimeout(700);
+  const options = await page.evaluate(() => {
+    const sel = '[role="option"],[role="listbox"] li,[class*="suggestion"] li,[class*="autocomplete"] li,[class*="dropdown"] li,ul[class*="list"] li';
+    const out: string[] = []; const seen = new Set<string>();
+    for (const node of Array.from(document.querySelectorAll(sel))) {
+      if (out.length >= 12) break;
+      const r = node.getBoundingClientRect(); const st = getComputedStyle(node as HTMLElement);
+      if (r.width < 8 || r.height < 8 || st.visibility === "hidden" || st.display === "none") continue;
+      const text = ((node as HTMLElement).innerText || node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 90);
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      node.setAttribute("data-av-sug", String(out.length));
+      out.push(text);
+    }
+    return out;
+  }).catch(() => [] as string[]);
+  if (!options.length) return "";
+  const best = pickSuggestion(options, typed).index;
+  if (best < 0) return `SUGGESTIONS SHOWN but none matched "${typed}" (saw: ${options.slice(0, 5).join(" | ")}). Click the right suggestion by label - do not search yet.`;
+  const sug = page.locator(`[data-av-sug="${best}"]`).first();
+  try { await sug.click({ timeout: 4000 }); }
+  catch { await sug.evaluate((node) => (node as HTMLElement).click()).catch(() => {}); }
+  await settleStable(page, 1500);
+  const got = await loc.inputValue({ timeout: 1500 }).catch(async () =>
+    loc.evaluate((node) => (node as HTMLInputElement).value || (node as HTMLElement).innerText || "").catch(() => ""));
+  const bad = verifyFieldValue(typed, got);
+  return !bad.ok
+    ? `SUGGESTION CLICKED ("${options[best]}") but NOT VERIFIED: ${bad.reason}. Fix this field before searching.`
+    : `selected suggestion "${options[best]}" and verified the field shows "${String(got).slice(0, 60)}"`;
+}
+
 export async function runBrowser(input: {
   session?: BrowserSession | null;
   url?: string;
   ops?: BrowserOp[];
   creds?: Partial<Record<"email" | "username" | "phone" | "password" | "otp", string>>;
+  /** Owner locale: prices/language follow the owner (India = en-IN / INR), not the server. */
+  locale?: Partial<LocaleInfo> | { locale?: string; timeZone?: string; country?: string };
 }): Promise<{ snapshot: string; session: BrowserSession }> {
   const target = input.url ? normalizeUrl(input.url) : input.session?.url;
   if (!target) throw new Error("No page is open yet — give a url.");
@@ -150,9 +202,12 @@ export async function runBrowser(input: {
   const browser = await pw.launch({ args: chromium.args, executablePath: await chromium.executablePath(), headless: true });
   try {
     const saved = input.session?.storageState;
+    const loc = localeFor(input.locale ?? {});
     const ctx = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       userAgent: UA,
+      locale: loc.locale,
+      timezoneId: loc.timeZone,
       ...(saved ? { storageState: saved } : {}),
     });
     // Backward compatibility for sessions created before full storageState support.
@@ -169,7 +224,7 @@ export async function runBrowser(input: {
       await route.continue().catch(() => {});
     });
     await page.goto(target, { waitUntil: "domcontentloaded", timeout: 20_000 });
-    await page.waitForTimeout(800);
+    await settleStable(page);
     let items = (await tagAll(page)).items;
 
     const log: string[] = [];
@@ -179,18 +234,56 @@ export async function runBrowser(input: {
         items = (await tagAll(page)).items;
         const before = page.url();
         if (op.op === "click" || op.op === "click_label") {
+          await settleStable(page, 1800);
+          items = (await tagAll(page)).items;
           const id = op.op === "click" ? op.id : resolveLabel(items, op);
+          const item = items.find((i) => i.id === id);
           await el(page, id).click({ timeout: 6000 });
-          log.push(op.op === "click" ? `clicked [${id}]` : `clicked "${op.label}"`);
-          await page.waitForTimeout(1200);
+          log.push(`clicked "${String(item?.label || (op.op === "click_label" ? op.label : "the button")).slice(0, 60)}"`);
+          await settleStable(page, 1800);
           if (page.url() !== before) { log.push("page changed — remaining actions skipped, look at the new page below"); break; }
         } else if (op.op === "type" || op.op === "type_label") {
           const id = op.op === "type" ? op.id : resolveLabel(items, op);
           const item = items.find((i) => i.id === id);
-          const chk = item ? checkFill(item.field, String(op.text ?? ""), "text") : { ok: true as const };
+          let text = String(op.text ?? "");
+          // Travel dates are never in the past, whatever year was written.
+          if (item && looksLikeDateField({ ...item.field, type: item.type, label: item.label })) {
+            const fixed = resolveFutureDate(text);
+            if (fixed) {
+              if (fixed !== text) log.push(`date corrected to ${fixed} (never a past year)`);
+              text = item.type.toLowerCase() === "date" ? fixed : (text.replace(/\d{4}/, fixed.slice(0, 4)) || fixed);
+              if (!/\d{4}/.test(text)) text = fixed;
+            }
+          }
+          const chk = item ? checkFill(item.field, text, "text") : { ok: true as const };
           if (!chk.ok) { log.push(`BLOCKED type: ${chk.reason} ${chk.ask}`); break; }
-          await el(page, id).fill(String(op.text ?? ""), { timeout: 6000 });
-          log.push(op.op === "type" ? `typed into [${id}]` : `typed into "${op.label}"`);
+          const locEl = el(page, id);
+          const auto = Boolean(item && looksLikeAutocomplete({ ...item.field, label: item.label }));
+          if (auto) {
+            // Autocomplete needs real keystrokes or no suggestion list appears.
+            await locEl.click({ timeout: 4000 }).catch(() => {});
+            await page.keyboard.press("Control+A");
+            await page.keyboard.press("Backspace");
+            await page.keyboard.type(text, { delay: 18 });
+          } else {
+            await locEl.fill(text, { timeout: 6000 });
+          }
+          log.push(`typed "${text.slice(0, 60)}" into "${String(item?.label || (op.op === "type_label" ? op.label : "the field")).slice(0, 60)}"`);
+          if (auto) {
+            const sugLine = await selectSuggestion(page, locEl, text);
+            if (sugLine) log.push(sugLine);
+            else {
+              const got = await locEl.inputValue({ timeout: 1200 }).catch(() => "");
+              const bad = verifyFieldValue(text, got);
+              if (!bad.ok) log.push(`NOT VERIFIED: ${bad.reason}. Do not search yet - fix this field first.`);
+            }
+          } else {
+            const got = await locEl.inputValue({ timeout: 1200 }).catch(() => null);
+            if (got !== null) {
+              const bad = verifyFieldValue(text, got);
+              if (!bad.ok) log.push(`NOT VERIFIED: ${bad.reason} (form state checked after filling; never assume it stuck).`);
+            }
+          }
         } else if (op.op === "secret" || op.op === "secret_label") {
           const v = input.creds?.[op.field];
           if (!v) throw new Error(`no saved ${op.field} — use need_login first`);
@@ -203,7 +296,7 @@ export async function runBrowser(input: {
         } else if (op.op === "press") {
           await page.keyboard.press(String(op.key || "Enter"));
           log.push(`pressed ${op.key}`);
-          await page.waitForTimeout(1200);
+          await settleStable(page, 1500);
           if (page.url() !== before) { log.push("page changed — remaining actions skipped"); break; }
         } else if (op.op === "scroll") {
           await page.mouse.wheel(0, op.dir === "up" ? -700 : 700);

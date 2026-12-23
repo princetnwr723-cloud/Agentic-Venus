@@ -11,7 +11,7 @@ export type RunnerEvent = {
 };
 export type RunnerState = {
   status: "running" | "done" | "error" | "stopped" | "unknown";
-  step?: number; summary?: string; memories?: string[]; updatedAt?: number; crashed?: boolean;
+  step?: number; maxSteps?: number; summary?: string; memories?: string[]; updatedAt?: number; crashed?: boolean;
   /** Per-step timings the PC runner reports so the panel can show how fast the agent is moving. */
   speed?: { captureMs?: number; modelMs?: number; stepMs?: number; unchanged?: boolean };
 };

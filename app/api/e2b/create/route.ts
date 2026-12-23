@@ -31,6 +31,12 @@ export async function POST(req: Request) {
     const lang = typeof body.lang === "string" ? body.lang : undefined;
     const agent = body.agent && typeof body.agent === "object" ? { name: String((body.agent as { name?: unknown }).name ?? ""), hex: String((body.agent as { hex?: unknown }).hex ?? ""), svg: typeof (body.agent as { svg?: unknown }).svg === "string" ? String((body.agent as { svg?: string }).svg) : "" } : undefined;
     const planId = await planIdFor(String(body.uid || ""));
+    if (body.uid && (timezone || lang)) {
+      const { localeFor } = await import("@/lib/handoff-core");
+      const { getAdminDb } = await import("@/lib/firebase-admin");
+      const li = localeFor({ locale: lang, timeZone: timezone });
+      await getAdminDb().collection("users").doc(String(body.uid)).set({ locale: li.locale, timezone: li.timeZone, currency: li.currency, country: li.gl }, { merge: true }).catch(() => {});
+    }
     // Validate BEFORE creating anything: this used to run after createSandbox, so a bad
     // recovery path returned 400 with a fresh sandbox already created and orphaned
     // (the client never learned its id, and a retry created a second one).

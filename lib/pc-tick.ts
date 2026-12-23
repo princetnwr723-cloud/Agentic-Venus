@@ -11,10 +11,14 @@ import { http } from "@/lib/tools/net";
 import { unpack } from "@/lib/tools/catalog";
 import { resolveValue } from "@/lib/vault";
 import { describePay, getChannelPay, payEnabled, pendingPayments } from "@/lib/pay-channel";
+import { progressRecord } from "@/lib/always-on-core";
+import { cleanStepLines } from "@/lib/browser-stability-core";
+import { plainHandoffText } from "@/lib/handoff-core";
+import type { NotificationKind } from "@/lib/notification-core";
 
 export type Ref = FirebaseFirestore.DocumentReference;
 type Job = { id: string; sandboxId: string; offset?: number; hb?: number };
-type PcJobDoc = { running?: boolean; task?: string; startedAt?: number; job?: Job; notified?: string };
+type PcJobDoc = { running?: boolean; task?: string; startedAt?: number; job?: Job; notified?: string; maxSteps?: number };
 type Pending = { id: string; kind?: string; site?: string; question?: string; options?: string[]; message?: string };
 type PcRunState = RunnerState & { pending?: Pending | null; proof?: string | null };
 type Button = { text: string; data: string };
@@ -51,7 +55,7 @@ async function telegramTarget(userRef: Ref, chatId: string): Promise<{ token: st
 }
 
 /** Sends to every connected chat app. With `rows`, Telegram gets tappable buttons and the others get the plain text. */
-async function say(userRef: Ref, chatId: string, text: string, rows?: Button[][]) {
+async function say(userRef: Ref, chatId: string, text: string, rows?: Button[][], kind: NotificationKind = "needs_you") {
   const tg = rows ? await telegramTarget(userRef, chatId) : null;
   if (tg && rows) {
     await http(`https://api.telegram.org/bot${tg.token}/sendMessage`, {
@@ -61,9 +65,9 @@ async function say(userRef: Ref, chatId: string, text: string, rows?: Button[][]
         reply_markup: { inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text.slice(0, 60), callback_data: b.data }))) },
       }),
     }).catch(() => null);
-    await notifyOwner(userRef.id, chatId, text, OTHER_CHANNELS).catch(() => null);
+    await notifyOwner(userRef.id, chatId, text, OTHER_CHANNELS, kind).catch(() => null);
   } else {
-    await notifyOwner(userRef.id, chatId, text).catch(() => null);
+    await notifyOwner(userRef.id, chatId, text, undefined, kind).catch(() => null);
   }
 }
 
@@ -129,6 +133,15 @@ export async function processPcJob(
     const watched = Date.now() - (job.hb ?? 0) < 90_000;
 
     if (state.status === "running") {
+      // Always-on: persist live progress on the job doc, so closing the app and
+      // reopening (here or on another device) shows the real state at once.
+      await d.ref.update({
+        progress: progressRecord({
+          status: "running", pending: state.pending ?? null,
+          step: state.step, maxSteps: state.maxSteps ?? p.maxSteps,
+          startedAt: p.startedAt, label: state.pending ? "Waiting for you" : "Working on it",
+        }),
+      }).catch(() => {});
       // plan: count the time even when the tab is closed, and stop the job when the plan's time is used up
       await touchPcSeen(userRef.id, job.id).catch(() => {});
       if (pcSb && (await pcExhausted(userRef.id).catch(() => false))) {
@@ -149,14 +162,17 @@ export async function processPcJob(
     if (watched) return { pc: d.id, status: state.status, watched: true }; // the open tab will finish it
 
     const ok = state.status === "done";
-    const summary = String(state.summary || (ok ? "Done." : "Stopped."));
+    const summary = cleanStepLines(plainHandoffText(String(state.summary || (ok ? "Done." : "Stopped."))).split("\n"), 200).join("\n") || (ok ? "Done." : "Stopped.");
     let replay = "";
     if (state.proof) replay = await createSignedDownload(state.proof, 6 * 3600).catch(() => "");
     let finalized = false;
     await d.ref.firestore.runTransaction(async (tx) => {
       const c = (await tx.get(d.ref)).data() as PcJobDoc | undefined;
       if (!c?.job || c.job.id !== job.id) return;
-      tx.update(d.ref, { running: false, job: FieldValue.delete() });
+      tx.update(d.ref, {
+        running: false, job: FieldValue.delete(),
+        progress: progressRecord({ status: state.status, step: state.step, maxSteps: state.maxSteps ?? p.maxSteps, startedAt: p.startedAt }),
+      });
       finalized = true;
     });
     if (finalized) {
@@ -166,7 +182,7 @@ export async function processPcJob(
         `${ok ? "✅ Your background task finished while you were away." : "⚠️ Your background task stopped:"}\n\n**${title}**\n\n${summary}` +
         `${replay ? `\n\n🎥 [Watch the replay](${replay}) (link works for 6 hours)` : ""}\n\n🔌 The computer was switched off to save credits.`);
       // the FULL result goes to every connected chat app (long texts are split into several messages)
-      await notifyOwner(userRef.id, d.id, `${ok ? "✅" : "⚠️"} ${title}\n\n${summary}${replay ? `\n\n🎥 Replay (6 ghante chalta hai): ${replay}` : ""}`).catch(() => null);
+      await notifyOwner(userRef.id, d.id, `${ok ? "✅" : "⚠️"} ${title}\n\n${summary}${replay ? `\n\n🎥 Replay (link works for 6 hours): ${replay}` : ""}`, undefined, ok ? "update" : "needs_you").catch(() => null);
       await userRef.collection("channelState").doc(`pc_${d.id}`).set({ ask: null, awaitPin: null }, { merge: true }).catch(() => {});
       await switchOff(userRef, d.id, e2bKey, job.sandboxId);
     }

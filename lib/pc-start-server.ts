@@ -17,6 +17,9 @@ import { appBaseUrl } from "@/lib/voice-server";
 import { notifyOwner } from "@/lib/channels";
 import { cronSecret } from "@/lib/cron-auth";
 import { pickE2bKeyFor } from "@/lib/e2b-key-server";
+import { localeFor } from "@/lib/handoff-core";
+import { stepBudgetForTask } from "@/lib/browser-stability-core";
+import { progressRecord } from "@/lib/always-on-core";
 
 type DocRef = FirebaseFirestore.DocumentReference;
 type Q = {
@@ -28,6 +31,12 @@ const SETUP_TIMEOUT_MS = 25 * 60_000;
 const userRef = (uid: string) => getAdminDb().collection("users").doc(uid);
 const queue = (uid: string) => userRef(uid).collection("pcQueue");
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+/** Owner locale saved on the user doc (dashboard sends it): India = en-IN / INR, never US by default. */
+async function ownerLocale(uid: string) {
+  const u = ((await userRef(uid).get()).data() ?? {}) as { locale?: string; timezone?: string; timeZone?: string; country?: string };
+  return localeFor({ locale: u.locale, timeZone: u.timezone || u.timeZone, country: u.country });
+}
 
 async function e2bKeyOf(uid: string): Promise<string> {
   const raw = ((await userRef(uid).get()).data() as { e2bKey?: string } | undefined)?.e2bKey;
@@ -113,7 +122,8 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
       // Stable idempotency key for this queued task: if creation succeeds but the reply or
       // the chat update is lost, the watcher retry returns the same browser, not a second one.
       const idempotencyKey = ("pc-" + uid + "-" + q.chatId + "-" + q.createdAt).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 200);
-      sandboxId = (await createSandbox(e2bKey, { planId, idempotencyKey })).sandboxId;
+      const loc0 = await ownerLocale(uid);
+      sandboxId = (await createSandbox(e2bKey, { planId, idempotencyKey, timezone: loc0.timeZone, lang: loc0.locale })).sandboxId;
       sb = await connect(e2bKey, sandboxId);
       await startCodeSetup(sb).catch(() => {}); // fast core installs while the task is prepared, not after it
       await chatRef.update({ pcSandboxId: sandboxId, pcPaused: false, pcActiveAt: Date.now(), pcMachinePlan: planId });
@@ -161,7 +171,8 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
         uid, chatId: q.chatId, task: q.task + contractPrompt(contract), provider: agent.provider, model: agent.model, apiKey: agent.apiKey,
         appUrl: appBaseUrl(), proof: false,
         contract: contract.kind === "list" ? contract : undefined,
-        maxSteps: contract.kind === "list" ? Math.min(200, 70 + contract.quota) : undefined,
+        maxSteps: stepBudgetForTask(q.task, contract.kind === "list" ? contract.quota : 0),
+        locale: await ownerLocale(uid),
       });
       jobId = r.jobId;
     } catch (e) {
@@ -170,7 +181,12 @@ async function advanceOne(uid: string, ref: DocRef, q: Q) {
     }
     await openPcJob(uid, jobId, sandboxId);
     // hb: 0 = "nobody has the website open": the tick/watcher owns this job and reports to your chat apps.
-    await userRef(uid).collection("pcJobs").doc(q.chatId).set({ running: true, task: q.task.slice(0, 300), startedAt: Date.now(), via: "channel", job: { id: jobId, sandboxId, offset: 0, hb: 0 } });
+    const maxSteps = stepBudgetForTask(q.task, contract.kind === "list" ? contract.quota : 0);
+    await userRef(uid).collection("pcJobs").doc(q.chatId).set({
+      running: true, task: q.task.slice(0, 300), startedAt: Date.now(), via: "channel", maxSteps,
+      progress: progressRecord({ status: "running", step: 0, maxSteps, label: "Working on it", startedAt: Date.now() }),
+      job: { id: jobId, sandboxId, offset: 0, hb: 0 },
+    });
     await ref.update({ status: "started", jobId, updatedAt: Date.now() });
     await notifyOwner(uid, q.chatId, `🚀 Browser task started: ${clip(q.task, 140)}\n\nIt keeps running even if you close the website. Questions or approvals will arrive here. Use /status to check progress and /stop to stop it.`).catch(() => null);
   } catch (e) {

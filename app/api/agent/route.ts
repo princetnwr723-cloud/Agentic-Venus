@@ -61,6 +61,13 @@ export async function POST(req: Request) {
       if (!PROVIDER_IDS.has(provider) || !model) throw new RequestError("Pick a provider and a model for this chat.", 400);
       await assertTools(uid, chatId); // a Marketplace coworker starts only after the apps it is trained on are connected
       await touchPresence(uid); // the owner just wrote in the chat: they are around
+      // Owner locale for prices/dates (India = en-IN/INR): saved once, used by every server path.
+      const locIn = str(body.locale, 20), tzIn = str(body.timezone, 60);
+      if (locIn || tzIn) {
+        const { localeFor } = await import("@/lib/handoff-core");
+        const li = localeFor({ locale: locIn || undefined, timeZone: tzIn || undefined });
+        await getAdminDb().collection("users").doc(uid).set({ locale: li.locale, timezone: li.timeZone, currency: li.currency, country: li.gl }, { merge: true }).catch(() => {});
+      }
       const l = await latchReason(uid);
       if (l) return NextResponse.json({ ok: false, latched: true, until: l.until, error: l.text }, { status: 429 });
       const ownerUser = await isOwner(uid);

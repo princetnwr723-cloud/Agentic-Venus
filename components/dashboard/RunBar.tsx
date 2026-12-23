@@ -111,7 +111,7 @@ export default function RunBar({
           <span className="rb-dot h-[5px] w-[5px]" style={{ animationDelay: "180ms" }} />
           <span className="rb-dot h-[5px] w-[5px]" style={{ animationDelay: "360ms" }} />
         </span>
-        <span className="rb-text min-w-0 truncate text-[15px]">{cur.line}</span>
+        <span className="rb-text min-w-0 break-words text-[15px]">{cur.line}</span>
         <span className="shrink-0 text-[15px] tabular-nums text-muted">{time}</span>
         {log.length > 1 && <span className="hidden shrink-0 rounded-full bg-panel2 px-2 py-0.5 text-[11px] text-muted sm:inline">{log.length} steps</span>}
         <ChevronDown size={14} className={`shrink-0 text-muted transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />

@@ -6,6 +6,8 @@ import { PC_RUNNER_SOURCE, PC_RUNNER_VERSION } from "@/lib/pc-runner-script";
 import { PC_ENSURE_SOURCE, PC_ENSURE_VERSION, PC_ENSURE_WRAPPER } from "@/lib/pc-ensure-script";
 import { PC_TOOLBELT_PROMPT } from "@/lib/pc-toolbelt";
 import { signJob } from "@/lib/job-token";
+import { clampMaxSteps } from "@/lib/browser-stability-core";
+import { localeFor, type LocaleInfo } from "@/lib/handoff-core";
 
 const wsId = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "");
 
@@ -38,7 +40,7 @@ export async function startPcJob(
   sb: Sb,
   o: {
     uid: string; chatId: string; task: string; provider: string; model: string; apiKey: string; appUrl: string;
-    context?: string; maxSteps?: number; proof?: boolean; session?: unknown; healSnapshot?: string; startUrl?: string; contract?: unknown;
+    context?: string; maxSteps?: number; proof?: boolean; session?: unknown; healSnapshot?: string; startUrl?: string; contract?: unknown; locale?: Partial<LocaleInfo> | { locale?: string; timeZone?: string; country?: string };
   }
 ): Promise<{ jobId: string }> {
   const chat = wsId(o.chatId);
@@ -59,7 +61,10 @@ export async function startPcJob(
     [`${dir}/job.json`]: JSON.stringify({
       jobId, instruction: o.task.slice(0, 9000), provider: o.provider, model: o.model, appUrl: o.appUrl,
       token: signJob(o.uid, o.chatId, jobId), context: (PC_TOOLBELT_PROMPT + "\n\n" + (o.context ?? "")).slice(0, 9600),
-      maxSteps: Math.max(10, o.maxSteps ?? 10000), proof: o.proof === true, // unlimited practically
+      // Clamped server-side too: no caller can reintroduce the unlimited loop.
+      maxSteps: clampMaxSteps(o.maxSteps, o.task, (cleanContract(o.contract)?.quota ?? 0)),
+      locale: localeFor(o.locale ?? {}),
+      proof: o.proof === true,
       session: o.session ?? null, healSnapshot: o.healSnapshot?.slice(0, 6000), startUrl: o.startUrl,
       contract: cleanContract(o.contract),
     }),
