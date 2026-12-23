@@ -20,6 +20,7 @@
 //    into the centre of the visible area once, after the keyboard settles.
 import { useEffect } from "react";
 import { shouldPublishViewportHeight } from "@/lib/login-flow-core";
+import { isTextFieldTag, tapFocusAction } from "@/lib/keyboard-core";
 
 export default function KeyboardViewport() {
   useEffect(() => {
@@ -71,6 +72,57 @@ export default function KeyboardViewport() {
     };
     const onFocusOut = () => window.clearTimeout(focusTimer);
 
+    // Tap-to-type rescue (iPad/iPhone, 23 Dec 2026: keyboard not coming
+    // anywhere). A box focused by code (autoFocus / .focus()) gets a caret
+    // but no keyboard on iOS, and tapping it again does not raise one.
+    // Remember which boxes were focused without the user's own tap, then
+    // on their tap blur+focus inside the tap handler, which iOS honours.
+    // A tap swallowed before focus lands is rescued the same way.
+    const coarse = (() => { try { return window.matchMedia("(pointer: coarse)").matches; } catch { return false; } })();
+    let lastTapAt = 0;
+    let lastTapEl: Element | null = null;
+    const programmatic = new WeakSet<Element>();
+    const fieldOf = (t: EventTarget | null): HTMLElement | null => {
+      const el = (t as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']") as HTMLElement | null;
+      if (!el) return null;
+      const input = el as HTMLInputElement;
+      return isTextFieldTag(el.tagName, input.type || "", el.isContentEditable) ? el : null;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const el = fieldOf(e.target);
+      if (el) { lastTapAt = Date.now(); lastTapEl = el; }
+    };
+    const onFocusInMark = (e: FocusEvent) => {
+      const el = fieldOf(e.target);
+      if (!el) return;
+      if (el === lastTapEl && Date.now() - lastTapAt < 700) programmatic.delete(el);
+      else programmatic.add(el);
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!coarse) return;
+      const el = fieldOf(e.target);
+      if (!el) return;
+      const input = el as HTMLInputElement;
+      const action = tapFocusAction({
+        isTextField: true,
+        disabledOrReadOnly: Boolean(input.disabled || input.readOnly),
+        alreadyFocused: document.activeElement === el,
+        programmaticFocus: programmatic.has(el),
+        coarsePointer: coarse,
+      });
+      if (action === "none") return;
+      programmatic.delete(el);
+      if (action === "focus") { el.focus(); return; }
+      // refocus: keep the caret where it was across the blur+focus
+      let start: number | null = null, end: number | null = null;
+      try { start = input.selectionStart; end = input.selectionEnd; } catch { /* email/number boxes */ }
+      el.blur();
+      el.focus();
+      if (start !== null && end !== null) {
+        try { input.setSelectionRange(start, end); } catch { /* not a text-selection box */ }
+      }
+    };
+
     apply();
     onVisibility();
     vv?.addEventListener("resize", apply);
@@ -78,6 +130,9 @@ export default function KeyboardViewport() {
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("focusout", onFocusOut);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusInMark);
+    document.addEventListener("click", onClick);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(settle);
@@ -87,6 +142,9 @@ export default function KeyboardViewport() {
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusInMark);
+      document.removeEventListener("click", onClick);
       root.style.removeProperty("--av-vvh");
       root.classList.remove("av-keyboard-open", "av-hidden");
     };

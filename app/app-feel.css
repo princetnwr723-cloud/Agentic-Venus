@@ -169,3 +169,29 @@ html[data-standalone="1"] .vs-panel-scroll::-webkit-scrollbar { display: none; }
 /* Working buddy / pulse dots animate transform+opacity only, inside a fixed
    box, so they can never push layout around. */
 .av-stable-row { min-height: 36px; contain: layout style; }
+
+/* ---- 23 Dec 2026: keyboard must come up on EVERY iPad input ----
+   Prince: keyboard not coming anywhere on iPad (chat, login card, signup,
+   search, settings), not just Google sign-in. One real culprit: chrome
+   rules put -webkit-user-select:none on ancestors of inputs (message
+   shells wrap the login/connect cards; header/rail/panel-head wrap search
+   boxes), and iOS can refuse caret+keyboard for a box inside a
+   user-select:none subtree. Typing boxes are therefore ALWAYS selectable,
+   tappable and callout-normal, whatever wraps them. This wins over every
+   chrome rule above, on purpose. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+textarea,
+select,
+[contenteditable="true"] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+/* A message holding a typing box (login card, connect card) must not be
+   content-visibility-skipped: Safari focus/scroll into skipped content is
+   unreliable and can leave the box focused with no keyboard. */
+.vw-scroll [data-msg]:has(input, textarea, select) {
+  content-visibility: visible;
+}

@@ -48,3 +48,16 @@
   .au-show h2 { font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
   .au-show p { margin-top: 12px; color: #9292a0; line-height: 1.7; max-width: 42ch; }
 }
+
+/* iPad/iPhone keyboard: page scrolls so the focused box can sit above the
+   keyboard in portrait and landscape; safe areas on every side. Inputs are
+   already 16px (no iOS auto-zoom). */
+.au { padding-left: calc(env(safe-area-inset-left, 0px) + 12px); padding-right: calc(env(safe-area-inset-right, 0px) + 12px); overflow-x: hidden; }
+.au-frame { min-width: 0; }
+.au-main { min-width: 0; scroll-padding-bottom: 24px; }
+.au-box { max-width: min(360px, 100%); }
+.au-input { font-size: 16px; -webkit-appearance: none; appearance: none; }
+@media (max-height: 600px) {
+  /* landscape with keyboard: top-align so nothing is trapped off-screen */
+  .au-main { align-items: flex-start; padding-top: 20px; }
+}

@@ -11,6 +11,7 @@ export type { ConnectCardData } from "@/lib/connect-card-core";
 export { extractConnectCards } from "@/lib/connect-card-core";
 import type { ConnectCardData } from "@/lib/connect-card-core";
 import { friendlyErrorText } from "@/lib/friendly-error";
+import { openExternalFullPage, openExternalPage } from "@/lib/auth-providers";
 
 const BLOCK = /^```composio\n([\s\S]*?)\n```\s*$/;
 
@@ -68,11 +69,16 @@ export default function ConnectCard({ card }: { card: ConnectCardData }) {
 
   async function connect() {
     setBusy(true); setErr("");
-    const w = window.open("", "_blank");
+    // iPad/iPhone/installed app: full page, so the provider sign-in gets a
+    // working keyboard (a sheet there may never show one). Browser: new tab,
+    // opened inside the tap so it is never popup-blocked.
+    const fullPage = openExternalFullPage();
+    const w = fullPage ? null : window.open("", "_blank");
     try {
       const r = await api({ action: "connect", app: card.app, chatId: card.chatId, scope: "chat" });
       if (!r.url) throw new Error("No sign-in link came back.");
-      if (w) w.location.href = r.url; else window.location.assign(r.url);
+      if (fullPage) window.location.assign(r.url);
+      else if (w) w.location.href = r.url; else window.location.assign(r.url);
       setClicked(true);
     } catch (e) { w?.close(); setErr(friendlyErrorText(e, "Could not start the sign-in.")); }
     setBusy(false);
@@ -95,7 +101,7 @@ export default function ConnectCard({ card }: { card: ConnectCardData }) {
             {busy ? <LoaderCircle size={12} className="animate-spin" /> : <ExternalLink size={12} />} Connect {card.name}
           </button>
           <p className="mt-2 text-[11px] leading-relaxed text-muted">
-            {clicked ? "Finish signing in on the new tab. This turns green by itself when it is done." : "A new tab opens. The agent never sees your password."}
+            {clicked ? "Finish signing in, then come back here. This turns green by itself when it is done." : "The sign-in page opens. The agent never sees your password."}
           </p>
           {err && <p className="mt-1.5 text-[11px] text-red-400">{err}</p>}
         </>

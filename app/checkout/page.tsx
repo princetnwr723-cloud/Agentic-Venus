@@ -15,6 +15,7 @@ import { track } from "@/lib/analytics";
 import { signInPath } from "@/lib/app-home";
 import { isTrialPlan, trialOfferCopy, TRIAL_HOURS, TRIAL_PRICE } from "@/lib/trial-core";
 import { friendlyErrorText } from "@/lib/friendly-error";
+import { openExternalPage } from "@/lib/auth-providers";
 
 type Phase = "loading" | "paying" | "confirming" | "done" | "error";
 
@@ -120,8 +121,12 @@ export default function CheckoutPage() {
       }
       // Fallback provider: hosted checkout opens in a new tab; this page watches.
       setHostedUrl(String(d.url ?? ""));
-      const tab = window.open(String(d.url), "_blank", "noopener");
-      if (!tab) {
+      // Embedded Whop checkout above is the normal path (in-page, wallets
+      // untouched). This hosted fallback goes full page on iPad/iPhone/
+      // installed app so its card boxes get a working keyboard; Whop
+      // returns here with ?status= and the webhook still decides.
+      const opened = openExternalPage(String(d.url));
+      if (!opened) {
         setErr("Your browser blocked the checkout tab. Allow popups for this site, then tap Continue to payment below.");
         setPhase("error");
         return;

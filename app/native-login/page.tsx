@@ -1,19 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect,
-  type AuthError, type User,
-} from "firebase/auth";
+import { onAuthStateChanged, type AuthError, type User } from "firebase/auth";
 import Logo from "@/components/Logo";
 import AuthShell from "@/components/auth/AuthShell";
 import SocialSignInButtons from "@/components/auth/SocialSignInButtons";
 import { auth } from "@/lib/firebase";
 import { friendlyErrorText } from "@/lib/friendly-error";
 import {
-  SOCIAL_PROVIDER_LABELS, createSocialAuthProvider, isSocialProviderId,
-  type SocialProviderId,
+  SOCIAL_PROVIDER_LABELS, consumeSocialRedirectResult, isSocialProviderId,
+  startSocialSignIn, type SocialProviderId,
 } from "@/lib/auth-providers";
+import { friendlySocialSignInError } from "@/lib/social-signin-core";
 
 const KEY = "venus_native_challenge";
 const PROVIDER_KEY = "venus_native_provider";
@@ -34,7 +32,7 @@ export default function NativeLogin() {
     if (c && /^[A-Za-z0-9_-]{43}$/.test(c)) sessionStorage.setItem(KEY, c);
     const provider = params.get("provider");
     if (isSocialProviderId(provider)) sessionStorage.setItem(PROVIDER_KEY, provider);
-    getRedirectResult(auth).catch((e: AuthError) => setMsg(e.code || "Login failed."));
+    void consumeSocialRedirectResult(auth).then((r) => { if (r.kind === "error") setMsg(r.message); });
     return onAuthStateChanged(auth, setUser);
   }, []);
 
@@ -74,19 +72,14 @@ export default function NativeLogin() {
     setBusyProvider(provider);
     sessionStorage.setItem(PROVIDER_KEY, provider);
     try {
-      const cred = await signInWithPopup(auth, createSocialAuthProvider(provider));
-      await finish(cred.user);
+      // iPad/iPhone browser: full-page sign-in with a working keyboard;
+      // the challenge above is stashed, so the return still hands the
+      // one-time code back to the app. Desktop: popup.
+      const result = await startSocialSignIn(auth, provider);
+      if (result === "redirecting") return;
+      await finish(result);
     } catch (e) {
-      const code = (e as AuthError)?.code ?? "";
-      if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment" || code === "auth/cancelled-popup-request") {
-        await signInWithRedirect(auth, createSocialAuthProvider(provider));
-        return;
-      }
-      if (code === "auth/unauthorized-domain") setMsg("Add this domain to Authorized domains in Firebase.");
-      else if (code === "auth/operation-not-allowed") setMsg(`${label} sign-in is not enabled yet. Enable it in Firebase Authentication.`);
-      else if (code === "auth/account-exists-with-different-credential") setMsg("That email already has an account with another sign-in method. Sign in with that method first.");
-      else if (code === "auth/popup-closed-by-user") setMsg(`${label} sign-in was closed before finishing.`);
-      else setMsg(`${label} sign-in failed. Try again.`);
+      setMsg(friendlySocialSignInError((e as AuthError)?.code ?? "", label));
       setBusy(false);
       setBusyProvider(null);
     }

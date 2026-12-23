@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { useAccess } from "@/lib/billing-client";
 import { planById } from "@/lib/plans";
+import { openExternalPage } from "@/lib/auth-providers";
 
 export default function TrialBanner() {
   const access = useAccess();
@@ -20,7 +21,7 @@ export default function TrialBanner() {
     try {
       const r = await fetch("/api/billing/portal", { method: "POST" });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.url) window.open(d.url, "_blank", "noopener");
+      if (r.ok && d.url) openExternalPage(d.url);
     } catch { /* Settings → Plans has the same button */ }
     setOpening(false);
   }

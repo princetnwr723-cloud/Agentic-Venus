@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import PlanCards from "@/components/plans/PlanCards";
 import { fullName, paidPlansOpen, planById, type PlanId } from "@/lib/plans";
 import { friendlyErrorText } from "@/lib/friendly-error";
+import { openExternalPage } from "@/lib/auth-providers";
 
 type Feat = { used: number; limit: number | null; resetsAt: number | null };
 type Summary = {
@@ -79,7 +80,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
       const r = await fetch("/api/billing/portal", { method: "POST" });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.url) throw new Error(d?.error || "Could not open the billing portal.");
-      window.open(d.url, "_blank", "noopener");
+      openExternalPage(d.url);
     } catch (e) {
       setErr(friendlyErrorText(e, "Could not open the billing portal."));
     }

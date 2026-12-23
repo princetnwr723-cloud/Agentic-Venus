@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  GoogleAuthProvider, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect,
-  type AuthError, type User,
-} from "firebase/auth";
+import { onAuthStateChanged, type AuthError, type User } from "firebase/auth";
+import { consumeSocialRedirectResult, startSocialSignIn } from "@/lib/auth-providers";
+import { friendlySocialSignInError } from "@/lib/social-signin-core";
 import { auth } from "@/lib/firebase";
 import { friendlyErrorText } from "@/lib/friendly-error";
 
@@ -27,6 +26,15 @@ export default function McpAuthorize() {
       client_id: get("client_id"), redirect_uri: get("redirect_uri"), state: get("state"),
       code_challenge: get("code_challenge"), code_challenge_method: get("code_challenge_method"), resource: get("resource"),
     };
+    // A full-page Google sign-in (iPad/iPhone) returns to this page; keep the
+    // Claude request safe in case the return address drops its query string.
+    try {
+      if (query.client_id) sessionStorage.setItem("av:mcp-authorize-q", JSON.stringify(query));
+      else {
+        const saved = JSON.parse(sessionStorage.getItem("av:mcp-authorize-q") || "null") as Q | null;
+        if (saved?.client_id) Object.assign(query, saved);
+      }
+    } catch { /* private mode: query string still carries it */ }
     setQ(query);
     void fetch("/api/mcp/oauth/authorize", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -35,20 +43,17 @@ export default function McpAuthorize() {
       const j = await r.json().catch(() => ({}));
       if (r.ok) setApp(j); else setMsg(j.error || "This sign-in link is not valid. Start again from Claude.");
     }).catch(() => setMsg("Could not reach the server."));
-    getRedirectResult(auth).catch((e: AuthError) => setMsg(e.code || "Login failed."));
+    void consumeSocialRedirectResult(auth).then((r) => { if (r.kind === "error") setMsg(r.message); });
     return onAuthStateChanged(auth, (u) => { setUser(u); setReady(true); });
   }, []);
 
   async function google() {
     setMsg(""); setBusy(true);
-    try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-    catch (e) {
-      const code = (e as AuthError)?.code ?? "";
-      if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment" || code === "auth/cancelled-popup-request") {
-        await signInWithRedirect(auth, new GoogleAuthProvider());
-        return;
-      }
-      setMsg(code === "auth/unauthorized-domain" ? "Add this domain to Authorized domains in Firebase." : "Google sign-in failed.");
+    try {
+      const result = await startSocialSignIn(auth, "google");
+      if (result === "redirecting") return; // page leaving for Google, returns signed in
+    } catch (e) {
+      setMsg(friendlySocialSignInError((e as AuthError)?.code ?? "", "Google"));
     }
     setBusy(false);
   }

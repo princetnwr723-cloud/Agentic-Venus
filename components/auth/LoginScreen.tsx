@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import {
   createUserWithEmailAndPassword, sendPasswordResetEmail,
-  signInWithEmailAndPassword, signInWithPopup, type AuthError,
+  signInWithEmailAndPassword, type AuthError,
 } from "firebase/auth";
 import Logo from "@/components/Logo";
 import AuthShell from "@/components/auth/AuthShell";
@@ -15,8 +15,10 @@ import { auth } from "@/lib/firebase";
 import { useAuth, SIGNED_IN_HINT } from "@/lib/auth-context";
 import BuddyLoader from "@/components/BuddyLoader";
 import {
-  SOCIAL_PROVIDER_LABELS, createSocialAuthProvider, type SocialProviderId,
+  SOCIAL_PROVIDER_LABELS, consumeSocialRedirectResult, socialRedirectPending,
+  startSocialSignIn, type SocialProviderId,
 } from "@/lib/auth-providers";
+import { friendlySocialSignInError } from "@/lib/social-signin-core";
 import { isNativeApp, nativeProviderLogin } from "@/lib/native";
 
 type Desktop = { startLogin?: (provider: SocialProviderId) => Promise<void> };
@@ -34,7 +36,11 @@ function friendly(code: string, provider = "Email") {
     case "auth/network-request-failed": return "No internet connection. Check it and try again.";
     case "auth/unauthorized-domain": return "Add this domain to Authorized domains in Firebase.";
     case "auth/popup-closed-by-user":
-    case "auth/cancelled-popup-request": return `${provider} sign-in was closed before finishing.`;
+    case "auth/cancelled-popup-request":
+    case "auth/popup-blocked":
+    case "auth/redirect-cancelled-by-user":
+    case "auth/missing-initial-state":
+      return friendlySocialSignInError(code, provider);
     case "auth/operation-not-allowed": return provider === "Email"
       ? "Email sign-in is not enabled yet. Enable it in Firebase Authentication."
       : `${provider} sign-in is not enabled yet. Enable it in Firebase Authentication.`;
@@ -59,10 +65,25 @@ export default function LoginScreen() {
   const inFlight = useRef(false);
   // null = not checked yet. Until we know whether this device was signed in, show the buddy, never the form.
   const [wasSignedIn, setWasSignedIn] = useState<boolean | null>(null);
+  // On touch screens the user taps the password box themselves: programmatic
+  // focus on iOS can raise only the Done bar with no keyboard.
+  const [touch, setTouch] = useState(false);
+  useEffect(() => { try { setTouch(window.matchMedia("(pointer: coarse)").matches); } catch { /* keep desktop behaviour */ } }, []);
+  const scrollIntoView = (e: React.FocusEvent<HTMLInputElement>) => {
+    const el = e.currentTarget;
+    // after the keyboard settles, keep the box visible above it (portrait + landscape)
+    setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+  };
   useEffect(() => {
     let h = false;
     try { h = localStorage.getItem(SIGNED_IN_HINT) === "1"; } catch { /* private mode */ }
-    setWasSignedIn(h || isNativeApp());
+    // Back from full-page Google/Apple/GitHub sign-in (iPad/iPhone): the
+    // buddy stays until it settles, the form never flashes.
+    setWasSignedIn(h || isNativeApp() || socialRedirectPending());
+    void consumeSocialRedirectResult(auth).then((r) => {
+      if (r.kind === "error") { setNote({ text: r.message, bad: true }); setWasSignedIn(false); }
+      if (r.kind === "cancelled") setWasSignedIn(false);
+    });
   }, []);
 
   useEffect(() => { setSignup(new URLSearchParams(window.location.search).get("mode") === "signup"); }, []);
@@ -107,8 +128,14 @@ export default function LoginScreen() {
       } else {
         setBusy(true);
         setBusyProvider(provider);
-        await signInWithPopup(auth, createSocialAuthProvider(provider));
-        return; // signed in: the redirect effect takes it from here, stay busy
+        // iPad/iPhone/installed app: full-page redirect, so the provider
+        // page gets the whole screen and a working keyboard (a popup sheet
+        // there never shows one). Desktop: popup. Either way stay busy:
+        // signed in, the effect above moves to the dashboard; redirecting,
+        // the page is leaving for the provider and returns signed in.
+        const result = await startSocialSignIn(auth, provider);
+        if (result === "redirecting") setNote({ text: `Opening ${label} sign-in…` });
+        return;
       }
       // Native/desktop handed off to the real browser: allow a retry if they come back.
       inFlight.current = false;
@@ -161,11 +188,11 @@ export default function LoginScreen() {
 
         <form onSubmit={submit}>
           <label className="au-label" htmlFor="au-email">Email</label>
-          <input id="au-email" className="au-input" type="email" required autoComplete="email" maxLength={254} placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input id="au-email" className="au-input" type="email" required autoComplete="email" inputMode="email" enterKeyHint="next" maxLength={254} placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} onFocus={scrollIntoView} />
           {step === "password" && (
             <>
               <label className="au-label" htmlFor="au-password">Password</label>
-              <input id="au-password" className="au-input" type="password" required minLength={6} maxLength={1024} autoFocus autoComplete={signup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <input id="au-password" className="au-input" type="password" required minLength={6} maxLength={1024} autoFocus={!touch} enterKeyHint="go" autoComplete={signup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} onFocus={scrollIntoView} />
             </>
           )}
           <button type="submit" disabled={busy} className="au-btn au-primary">

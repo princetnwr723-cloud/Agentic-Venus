@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, type User } from "firebase/auth";
+import { onAuthStateChanged, type AuthError, type User } from "firebase/auth";
+import { consumeSocialRedirectResult, startSocialSignIn } from "@/lib/auth-providers";
+import { friendlySocialSignInError } from "@/lib/social-signin-core";
 import { auth } from "@/lib/firebase";
 import { friendlyErrorText } from "@/lib/friendly-error";
 
@@ -18,7 +20,10 @@ export default function ConnectPage() {
   const [copied, setCopied] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => onAuthStateChanged(auth, (u) => { setUser(u); setReady(true); }), []);
+  useEffect(() => {
+    void consumeSocialRedirectResult(auth).then((r) => { if (r.kind === "error") setMsg(r.message); });
+    return onAuthStateChanged(auth, (u) => { setUser(u); setReady(true); });
+  }, []);
 
   const load = useCallback(async (u: User) => {
     try {
@@ -63,7 +68,10 @@ export default function ConnectPage() {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* the address is selectable */ }
   }
   async function login() {
-    try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch { setMsg("Google sign-in failed."); }
+    // iPad/iPhone/installed app: full-page sign-in (working keyboard);
+    // desktop: popup. See lib/social-signin-core.ts.
+    try { await startSocialSignIn(auth, "google"); }
+    catch (e) { setMsg(friendlySocialSignInError((e as AuthError)?.code ?? "", "Google")); }
   }
 
   return (
