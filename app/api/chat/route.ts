@@ -21,7 +21,7 @@ export async function POST(req: Request) {
 
     // plan limit: blocks with HTTP 402 and a clear message when the window's tokens are used up
     await assertTokens(String(body.uid));
-    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // every plan may run (Free runs on its own keys)
+    if (typeof body.chatId === "string" && body.chatId) await assertCanRun(String(body.uid), body.chatId); // trial-only: paid/trial/owner only, server-side
     // a Marketplace coworker works only after the apps it is trained on are connected
     if (typeof body.chatId === "string" && body.chatId) await assertTools(String(body.uid), body.chatId);
 

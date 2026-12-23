@@ -3,6 +3,7 @@ import { readBody, requestStatus, publicError } from "@/lib/request";
 import { callProvider } from "@/lib/ai-providers-server";
 import { loadAgent } from "@/lib/voice-calls";
 import { addMemoryServer, readMem } from "@/lib/learning";
+import { hasRunAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
     if (Date.now() - (lastRun.get(key) ?? 0) < 15_000) return NextResponse.json({ saved: 0 });
     lastRun.set(key, Date.now());
 
+    if (!(await hasRunAccess(uid))) return NextResponse.json({ saved: 0 }); // trial-only: no model calls without a plan/trial
     const agent = await loadAgent(uid, chatId);
     const known = (await readMem(uid, chatId)).filter((m) => m.kind !== "lesson").slice(-60).map((m) => `- ${m.text}`).join("\n");
     const raw = await callProvider({

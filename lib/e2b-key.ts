@@ -42,4 +42,4 @@ export function pickE2bKey(stored?: string | null): string {
   return isLocalKey(k as unknown) || k.startsWith("vault:") || isOwnE2bKey(k) ? k : MANAGED_E2B_KEY;
 }
 
-export const E2B_NOT_CONFIGURED = "No cloud computer key. On the Free plan, add your own E2B API key in Settings → API keys → Computer (get one free at e2b.dev). Paid plans include the cloud computer, no key needed.";
+export const E2B_NOT_CONFIGURED = "Start your trial to run your agent: $1 for 3 days, then $29/mo. Every plan includes the cloud computer, no E2B key needed.";

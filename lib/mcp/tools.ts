@@ -13,6 +13,8 @@ import { canWrite } from "./oauth-core.ts";
 import { fromNative, isBlocked, listable, toNative } from "./names.ts";
 import { CHAT_RE, NATIVE_SPECS, WRITE_OFF, isNative, runNative } from "./native.ts";
 import { makeNativeDeps } from "./native-deps.ts";
+import { hasRunAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 
 /** Used only for tools that need no chat (web, weather ...). */
 export const MCP_CHAT = "mcp";
@@ -88,6 +90,10 @@ export async function listMcpTools(uid: string, site: Site): Promise<McpTool[]> 
 
 export async function runMcpTool(uid: string, scope: string, nativeName: string, args: Record<string, unknown>, site: Site): Promise<ToolOutcome> {
   const name = fromNative(nativeName);
+  // Trial-only: listing chats/tools stays readable; executing any tool needs a plan/trial.
+  if (name !== "venus.chats" && name !== "venus.tools" && !(await hasRunAccess(uid))) {
+    return { isError: true, text: TRIAL_ONLY_MESSAGE };
+  }
   const write = canWrite(scope);
   if (isBlocked(name, extra())) return { isError: true, text: "This tool is not available through MCP. Use the AgenticVenus app for it." };
   if (HIDDEN.has(name)) return { isError: true, text: "This engine tool is not used from Claude: do the work yourself with the other tools (computer__*, browser__run, web__*)." };

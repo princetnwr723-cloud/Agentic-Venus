@@ -10,6 +10,7 @@ import { Duo, GateDemo, Steps3 } from "@/components/landing2/Sections";
 import { Jobs, Independent, BringAI, TeamsRoutines, Integrations } from "@/components/landing2/Jobs";
 import { Pricing, Faq, Download, Closing, Footer } from "@/components/landing2/Lower";
 import SeeItWork from "@/components/landing2/SeeItWork";
+import VideoProofs from "@/components/landing2/VideoProofs";
 import { track } from "@/lib/analytics";
 import { detectDesktopOs, downloadUrlForOs } from "@/lib/download-links";
 import "@/components/landing2/landing2.css";
@@ -71,6 +72,7 @@ export default function Landing2() {
       <Hero onRun={run} />
       <div className="l5-light">
       <SeeItWork />
+      <VideoProofs />
       <Jobs />
       <Independent />
       <BringAI />

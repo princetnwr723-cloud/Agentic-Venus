@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { readBody, requestStatus, publicError } from "@/lib/request";
 import { VMAPS_TOOLS } from "@/lib/tools/vmaps";
 import { cleanArgs } from "@/lib/vmaps/ui";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
     const uid = String(b.uid);
     const tool = ALLOWED.has(String(b.tool)) ? VMAPS_TOOLS.find((t) => t.name === String(b.tool)) : undefined;
     if (!tool) return NextResponse.json({ error: "Unknown map action." }, { status: 400 });
+    await assertPaidAccess(uid); // trial-only: map/lead tools need a plan/trial
     if (tooMany(uid)) return NextResponse.json({ error: "Too many map searches. Wait a minute and try again." }, { status: 429 });
     try {
       const text = await tool.run(cleanArgs(b.args), []);

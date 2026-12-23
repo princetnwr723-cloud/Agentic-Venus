@@ -120,7 +120,7 @@ export function usageState(u: Usage, now: number): { dayCount: number; monthCoun
       ? "Today's free email limit is used up. Queued replies send automatically after midnight UTC."
       : warn
         ? `Email is near the free limit: ${dayCount} of ${FREE_DAILY} today, ${monthCount} of ${FREE_MONTHLY} this month.`
-        : `${dayCount} of ${FREE_DAILY} emails today · ${monthCount} of ${FREE_MONTHLY} this month (free plan).`;
+        : `${dayCount} of ${FREE_DAILY} emails today · ${monthCount} of ${FREE_MONTHLY} this month (included email allowance).`;
   return { dayCount, monthCount, warn, dailyFull, monthlyFull, text };
 }
 

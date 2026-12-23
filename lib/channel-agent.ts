@@ -13,6 +13,8 @@ import { actorNote, can, mayApprove, type Role } from "@/lib/orgs-core";
 import { parseProposalReply } from "@/lib/watchers-core";
 import { formatConnectedTools } from "@/lib/agent/connected-core";
 import { friendlyErrorText } from "./friendly-error";
+import { hasRunAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 
 type Turn = { role: "user" | "assistant"; content: string };
 type Pending = { name: string; args: Record<string, unknown>; summary: string };
@@ -55,6 +57,9 @@ export async function handleInbound(p: { uid: string; chatId: string; channel: s
       return;
     }
 
+    // Trial-only: channel commands above (status, stop, manage) stay open,
+    // but the agent answering/working needs a plan/trial.
+    if (!(await hasRunAccess(uid))) { await p.reply(TRIAL_ONLY_MESSAGE); return; }
     const st = ((await sref.get()).data() ?? {}) as { history?: Turn[]; pending?: Pending | null };
     const agent = await loadAgent(uid, p.chatId);
     const ctx = makeCtx(uid, p.chatId);

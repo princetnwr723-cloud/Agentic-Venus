@@ -7,6 +7,9 @@ import type { PlanId } from "@/lib/plans";
 export type Access = "free" | "paid";
 export type AccessInfo = {
   access: Access;
+  /** Trial-only: true = may run the agent (owner/paid/trial). false = upgrade screen; history/files stay readable. */
+  canRun?: boolean;
+  upgradeRequired?: boolean;
   plan: PlanId;
   renewsAt: number | null;
   cancelled: boolean;
@@ -61,7 +64,7 @@ export async function fetchAccess(uid: string, o: { fresh?: boolean; sync?: bool
     if (!r.ok) return null;
     const d = await r.json();
     const v: AccessInfo = {
-      access: d.access === "paid" ? "paid" : "free",
+      access: d.access === "paid" ? "paid" : "free", canRun: d.canRun !== false && d.access === "paid", upgradeRequired: d.access !== "paid",
       plan: d.plan, renewsAt: d.renewsAt ?? null, cancelled: Boolean(d.cancelled),
       pastDue: Boolean(d.pastDue), provider: d.provider ?? null,
       pc: d.pc, windowEndsAt: d.windowEndsAt ?? null, cloudHours: d.cloudHours ?? null, managed: Boolean(d.managed), machine: d.machine, machineConfigured: d.machineConfigured,

@@ -94,7 +94,7 @@ function PlanCard({ onUpgrade }: { onUpgrade: () => void }) {
   return (
     <section aria-label="Your plan" className="rounded-[26px] bg-panel2 px-6 py-6">
       <div className="flex items-baseline justify-between gap-4">
-        <h2 className="text-[19px] font-medium text-ink">{!access ? "Your plan" : paid ? `${plan.name} plan` : "Free plan"}</h2>
+        <h2 className="text-[19px] font-medium text-ink">{!access ? "Your plan" : paid ? `${plan.name} plan` : "No plan yet"}</h2>
         <span className="shrink-0 text-[15px] text-muted">
           {!access ? "Loading…" : pc?.limitSeconds ? `${pct}% used` : "Your own E2B key"}
         </span>

@@ -13,6 +13,7 @@ import { parseLooseJson } from "@/lib/agent/tool-repair";
 import { diagnose, retryAfterOf, backoff, scrub } from "@/lib/autorepair/core";
 import { fixTool, repairBrief, type FixDeps, type FixOutput } from "@/lib/autorepair/fixer";
 import { ledger } from "@/lib/autorepair/server";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 // The "Fix it" button talks to this route. POST { action: "fix" | "approve" | "stats", ... }.
 export const runtime = "nodejs";
@@ -145,6 +146,7 @@ export async function POST(req: Request) {
     const action = String(body.action || "");
 
     if (action === "stats") return NextResponse.json({ ok: true, stats: await ledger().stats(uid) });
+    await assertPaidAccess(uid); // trial-only: repair runs need a plan/trial (stats stay readable)
 
     if (action === "approve") {
       const p = await ledger().takeProposal(uid, str(body.repairId, 60));

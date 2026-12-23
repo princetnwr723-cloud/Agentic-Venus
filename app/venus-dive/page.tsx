@@ -157,7 +157,7 @@ export default function VenusDivePage() {
             <a className="vd-btn" href="#demo">Watch the demo</a>
           </div>
           <p className="vd-hero-note">
-            Free with your AgenticVenus account. Runs on the AI you already pay for.{" "}
+            Included with your AgenticVenus plan or trial ($1 for 3 days, then $29/mo). Runs on the AI you already pay for.{" "}
             <a href={dl.macIntel} rel="noopener noreferrer" style={{ textDecoration: "underline" }}>Intel Mac? Get that build.</a>
           </p>
           <p className="vd-hero-note">

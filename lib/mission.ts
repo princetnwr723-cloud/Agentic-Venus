@@ -12,6 +12,7 @@ import { audit } from "@/lib/audit";
 import { learnFromRun } from "@/lib/learning";
 import type { ToolSpec } from "@/lib/tools/types";
 import { formatConnectedTools } from "@/lib/agent/connected-core";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 import type { ConnectedInfo } from "@/lib/tools/registry";
 
 export type MissionStatus = "running" | "waiting_call" | "needs_approval" | "done" | "error" | "stopped";
@@ -49,6 +50,7 @@ export function kickMission(uid: string, id: string) {
 export const CALL_ME_RE = /\b(?:call|phone|ring|dial)\s+(?:me|the\s+owner|my\s+(?:phone|number))\b|\bgive\s+me\s+a\s+(?:call|ring)\b|\b(?:call|ring|phone)\s+me\s+(?:up|back)\b|\b(?:let\s+me\s+know|tell\s+me|update\s+me|notify\s+me|report\s+to\s+me)\s+(?:by|via|over|on)\s+(?:the\s+)?(?:phone|call)\b|\b(?:mujhe|mere\s+(?:number|phone)\s+(?:pe|par))\s+(?:call|phone|fone)|\bcall\s+kar(?:na|o|ke|dena|dijiye)\b|\bphone\s+kar(?:na|o|ke|dena)\b|कॉल\s*कर/i;
 
 export async function startMission(uid: string, p: { chatId: string; goal: string; maxCalls?: number; allowWrites?: boolean; notify?: string[]; maxSteps?: number; callOwner?: boolean; routine?: { id: string; runId: string } }) {
+  await assertPaidAccess(uid); // trial-only: missions (incl. routine agent runs) need a plan/trial
   const goal = String(p.goal || "").trim().slice(0, 4000);
   if (goal.length < 10) throw new Error("Give the mission a clear goal (what to do, for whom, what the result should be).");
   const maxCalls = Math.max(0, Math.min(50, Math.floor(Number(p.maxCalls) || 0)));

@@ -195,7 +195,7 @@ export default function MarketplaceHub() {
             </div>
           </div>
           <h1 className="mt-6 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">Marketplace</h1>
-          <p className="mt-1 text-sm text-muted">Ready-made coworkers, skills and routines. All free.</p>
+          <p className="mt-1 text-sm text-muted">Ready-made coworkers, skills and routines. Listings cost nothing extra; running your agent needs a plan or trial.</p>
 
           <div className="mt-5 inline-flex flex-wrap rounded-full border border-white/15 bg-white/5 p-1">
             {TABS.map(([k, l]) => (
@@ -488,7 +488,7 @@ function ShareModal({ uid, defaultAuthor, onClose, onChanged, say }: {
           </div>
         ) : (
           <div className="mt-4 space-y-3">
-            <p className="text-xs leading-relaxed text-muted">Sharing is free. Your listing is text only: it can never run code. Anyone can read it before installing, and it is scanned for secrets and for text that tries to control the agent.</p>
+            <p className="text-xs leading-relaxed text-muted">Sharing costs nothing. Your listing is text only: it can never run code. Anyone can read it before installing, and it is scanned for secrets and for text that tries to control the agent.</p>
             <div className="flex gap-2">
               {(["skill", "agent", "automation"] as const).map((k) => <button key={k} onClick={() => setKind(k)} className={`flex-1 rounded-lg border px-3 py-2 text-xs ${kind === k ? "border-gold text-gold" : "border-line text-muted"}`}>{KIND_LABEL[k]}</button>)}
             </div>
@@ -531,7 +531,7 @@ function ShareModal({ uid, defaultAuthor, onClose, onChanged, say }: {
             )}
             <input value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={40} placeholder="Shown as author (leave empty for “Community member”)" className={inputCls} />
             {err && <p className="rounded-lg border border-red-900/50 bg-red-950/40 px-3 py-2 text-xs text-red-300">{err}</p>}
-            <div className="flex justify-end"><button disabled={busy} onClick={submit} className={btnGold}>{busy ? "Publishing…" : "Publish for free"}</button></div>
+            <div className="flex justify-end"><button disabled={busy} onClick={submit} className={btnGold}>{busy ? "Publishing…" : "Publish listing"}</button></div>
           </div>
         )}
       </div>

@@ -14,6 +14,7 @@ import { autoPatch, connectedSources, freshSince, nextCheckAt, pickDue, renderEx
 import { hasAppDevice, readExtras } from "@/lib/brief-extras-server";
 import { asKeys, connected, readApps } from "@/lib/brief-connected-server";
 import { pushToOwner } from "@/lib/push-server";
+import { hasRunAccess } from "@/lib/paid-access-server";
 import { collectSignals, listProposals } from "@/lib/watchers-server";
 import { DEFAULT_SETTINGS } from "@/lib/watchers-core";
 import {
@@ -64,6 +65,7 @@ async function claimDay(uid: string, day: string): Promise<{ ok: boolean; prev?:
 }
 
 export async function runBriefForUser(uid: string, now = Date.now(), o: { force?: boolean; chatId?: string } = {}): Promise<BriefResult> {
+  if (!(await hasRunAccess(uid))) return { sent: false, why: "Start your trial to run your agent: $1 for 3 days, then $29/mo." }; // trial-only, no day claimed
   const s = await getBriefSettings(uid);
   const due = briefDue({ ...s, enabled: s.enabled || Boolean(o.force) }, now, s.lastDay);
   if (!o.force && !due.due) return { sent: false, why: due.why };

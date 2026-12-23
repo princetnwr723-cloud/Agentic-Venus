@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { readBody, requestStatus, publicError } from "@/lib/request";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 import { resolveValue, vaultDelete, vaultGet, vaultPut } from "@/lib/vault";
 import { runBrowser } from "@/lib/browser-server";
 import { loginSiteMatches, OTP_CARD_TTL_MS } from "@/lib/login-card-core";
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
   try {
     const body = await readBody(req, { allowJob: true });
     const uid = String(body.uid || "");
+    await assertPaidAccess(uid); // trial-only: cloud browser work needs a plan/trial
     const chatId = String(body.chatId || "");
     const persistProfile = body.persistProfile !== false && Boolean(uid && chatId);
     let session = body.session ?? null;

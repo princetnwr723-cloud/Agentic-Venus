@@ -100,11 +100,11 @@ export function BringAI() {
         <div>
           <p className="l2-eyebrow">No second AI bill</p>
           <h2 className="l2-h2" style={{ marginTop: 14 }}>Bring the AI you already pay for.</h2>
-          <p className="l2-lead">Plug in your own API key or the plan you already have. The Free plan runs entirely on your keys, so your first teammate costs nothing to start.</p>
+          <p className="l2-lead">Plug in your own API key or the plan you already have. Start your trial to run your agent: $1 for 3 days, then $29/mo.</p>
           <ul className="l3-checks">
-            <li><Check size={17} /> Free forever on your own keys</li>
+            <li><Check size={17} /> Your AI key or plan, your choice</li>
             <li><Check size={17} /> A different model for every teammate</li>
-            <li><Check size={17} /> Paid plans add a ready cloud computer, 30 to 100 hours a month</li>
+            <li><Check size={17} /> Every plan adds a ready cloud computer, 30 to 100 hours a month</li>
           </ul>
         </div>
         <div className="l3-panel">
@@ -141,7 +141,7 @@ export function TeamsRoutines() {
           <h2 className="l2-h2" style={{ marginTop: 14 }}>It starts on its own, at the exact minute.</h2>
           <p className="l2-lead">Every morning, every Monday, or the moment something happens. Routines run on the server and on your phone alarm clock, so they fire on time even with the app closed and your laptop shut.</p>
           <ul className="l3-checks">
-            <li><Users size={17} /> Invite your whole team for free, no per-seat fees</li>
+            <li><Users size={17} /> Invite your whole team, no per-seat fees</li>
             <li><Check size={17} /> Anyone on the team can answer a teammate that is waiting</li>
             <li><Check size={17} /> Every run is on the board, nothing happens unseen</li>
           </ul>

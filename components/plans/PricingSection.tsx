@@ -3,12 +3,12 @@
 import PlanCards from "@/components/plans/PlanCards";
 import { paidPlansOpen, type PlanId } from "@/lib/plans";
 
-/** Heading + the four plan cards + the small print. Used on the landing page, /pricing and /choose-plan. */
+/** Heading + the three trial/plan cards + the small print. Used on the landing page, /pricing and /choose-plan. */
 export default function PricingSection({ current, cancelled, loading, onFree, onPaid, freeLabel, title = "Simple pricing", id, trialOffer }: {
   current?: PlanId | null;
   cancelled?: boolean;
   loading?: boolean;
-  onFree: () => void;
+  onFree?: () => void;
   onPaid: (id: PlanId) => void;
   freeLabel?: string;
   title?: string;
@@ -22,7 +22,7 @@ export default function PricingSection({ current, cancelled, loading, onFree, on
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-gold">Pricing</p>
         <h2 className="mt-2 text-4xl font-semibold tracking-tight text-ink md:text-5xl">{title}</h2>
         <p className="mt-4 text-[15px] leading-relaxed text-muted">
-          Start free with your own AI key and your own E2B key. Paid plans add a cloud computer that is already set up for you, with 30, 60 or 100 hours every month.
+          Start your trial to run your agent: $1 for 3 days, then $29/mo. Every plan includes a cloud computer that is already set up for you, with 30, 60 or 100 hours every month.
         </p>
       </div>
 
@@ -30,7 +30,7 @@ export default function PricingSection({ current, cancelled, loading, onFree, on
 
       <p className="mx-auto mt-8 max-w-2xl text-center text-[12px] leading-relaxed text-faint">
         Every plan is bring your own AI: provider fees and limits apply on your own account.
-        {open ? " Payments are processed securely by Whop, inside the app." : " Paid plans are paused for a short while, the Free plan works today."}
+        {open ? " Payments are processed securely by Whop, inside the app. Cancel anytime." : " Plans are paused for a short while. Your chats, files and settings stay safe."}
       </p>
     </section>
   );

@@ -161,7 +161,7 @@ export default function KeysSection() {
                   <input type="password" placeholder={hasOwnE2b ? "Paste a new key to replace it" : "e2b_..."} value={e2bDraft} onChange={(e) => setE2bDraft(e.target.value)} aria-label="E2B API key" className={inputCls} />
                   <button onClick={handleSaveE2b} className={saveCls}>{savedFlash === "e2b" ? "Saved" : "Save"}</button>
                 </div>
-                <p className="mt-2.5 text-xs leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B account, so it needs your key. Paid plans include the cloud computer, no key needed.</p>
+                <p className="mt-2.5 text-xs leading-relaxed text-faint">Optional: your own E2B key runs the cloud computer on your own E2B account. Every AgenticVenus plan or trial includes the cloud computer, no key needed.</p>
               </Card>
             )
           )}

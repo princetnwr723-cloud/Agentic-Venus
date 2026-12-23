@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { callProvider } from "@/lib/ai-providers-server";
 import { readBody, requestStatus, publicError } from "@/lib/request";
 import type { ProviderId } from "@/lib/providers";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
   try {
-    const { provider, apiKey, model, task, context } = (await readBody(req)) as {
+    const body = await readBody(req);
+    await assertPaidAccess(String(body.uid || "")); // trial-only: agent planning needs a plan/trial
+    const { provider, apiKey, model, task, context } = body as {
       provider: ProviderId; apiKey: string; model: string; task: string; context?: string;
     };
     if (!provider || !apiKey || !model || !task) return NextResponse.json({ error: "Missing fields." }, { status: 400 });

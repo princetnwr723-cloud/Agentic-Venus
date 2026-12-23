@@ -5,7 +5,9 @@
 //   billingIndex/{subscriptionId | transactionId} -> uid (so later Paddle events find the user)
 //   billingUnclaimed/{transactionId}  -> paid transactions we could not tie to a user (check by hand)
 //   billingEvents/*            -> small audit log
-// Plans: Free (own AI key + own E2B key) and three paid plans (cloud computer hours included, see lib/plans.ts).
+// Plans: three paid plans with a $1/$5 first-time trial (cloud computer hours included, see lib/plans.ts).
+// Trial-only since 23 Dec 2026: an account with no plan/trial ("free" access) cannot RUN the agent
+// (assertPaidAccess in lib/paid-access-server.ts); history, files, settings and export stay readable.
 // access is "free" or "paid". Only "paid" (and the owner) may use the platform's E2B key: see managedCloudAllowed().
 import { createHmac, timingSafeEqual } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
@@ -15,6 +17,9 @@ import { fmtDuration, fullName, isPaid, machineForPlan, nextPlan, planById, type
 import { createStore, type DbLike } from "@/lib/agent/store";
 import { envFailOpen, guarded, type Lost, type Mode } from "@/lib/billing-policy";
 import { isOwner } from "@/lib/owner";
+import { assertPaidAccess, clearPaidAccessCache } from "@/lib/paid-access-server";
+
+export { assertPaidAccess } from "@/lib/paid-access-server";
 import { verifyPaddleSignature as verifyBySecret } from "@/lib/paddle-signature";
 import {
   pcLimitSeconds, trialActivationDecision, trialEligibility, trialStatus,
@@ -236,6 +241,7 @@ const tokensOf = (c: Ctx) => tokenState({
 
 export const assertTokens = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
+  await assertPaidAccess(uid); // trial-only: no plan/trial = no agent work (chat, dive, every token surface)
   await guard("gate", "assertTokens", uid, () =>
     tx(uid, (c) => {
       if (tokensOf(c).exhausted) throw new RequestError(tokenExhaustedMessage(c.plan.id, c.trialing), 402);
@@ -280,6 +286,12 @@ export async function meterDiveStep(uid: string, bucket: DiveBucket, sessionId: 
     return { ...st, limitMinutes: 0, minutesLeft: 9999, pctLeft: 100, warn1Min: false, exhausted: false, isNewSession: false };
   }
   const id = String(sessionId || "default").slice(0, 80);
+  // Trial-only: a NEW dive session needs a plan/trial. A session already
+  // running when a plan lapses finishes its current work, then stops.
+  const existingSession = await usageRef(uid).get()
+    .then((snap) => Boolean(((snap.data() as UsageDoc | undefined)?.diveSessions ?? {})[id]))
+    .catch(() => false);
+  if (!existingSession) await assertPaidAccess(uid);
   return guard("gate", "meterDiveStep", uid, () =>
     tx(uid, (c) => {
       const existing = c.n.diveSessions[id];
@@ -325,6 +337,7 @@ const freshOpen = (open: Record<string, Open>, now: number) =>
 /** Refuse a new cloud browser when the plan's parallel-browser cap is already running. */
 export const assertCloudBrowserSlot = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
+  await assertPaidAccess(uid); // trial-only: no cloud browser without a plan/trial
   await guard("gate", "assertCloudBrowserSlot", uid, () =>
     tx(uid, (c) => {
       if (freshOpen(c.n.pcOpen, c.now) >= limitsForPlan(c.plan.id).parallelCloudBrowsers) {
@@ -371,6 +384,12 @@ export const assertPcDevice = async (uid: string, deviceId: string, name?: strin
 export async function meterPcAgent(uid: string, jobId: string): Promise<{ hoursLeft: number; warn: boolean }> {
   if (await unlimitedUser(uid)) return { hoursLeft: 9999, warn: false };
   const id = String(jobId || "default").slice(0, 80);
+  // Trial-only: a NEW own-PC agent job needs a plan/trial; a job already
+  // running when a plan lapses finishes, then stops.
+  const existingJob = await usageRef(uid).get()
+    .then((snap) => Boolean(((snap.data() as UsageDoc | undefined)?.pcAgentOpen ?? {})[id]))
+    .catch(() => false);
+  if (!existingJob) await assertPaidAccess(uid);
   return guard("gate", "meterPcAgent", uid, () =>
     tx(uid, (c) => {
       const lim = limitsForPlan(c.plan.id);
@@ -406,6 +425,7 @@ export const endPcAgent = (uid: string, jobId: string) =>
 // ---------------- computer time ----------------
 export const assertPcAllowed = async (uid: string): Promise<void> => {
   if (await unlimitedUser(uid)) return;
+  await assertPaidAccess(uid); // trial-only: no cloud computer without a plan/trial (own E2B key included)
   await guard("gate", "assertPcAllowed", uid, () =>
     tx(uid, (c) => {
       if (c.pcLimit !== null && pcUsed(c) >= c.pcLimit) throw limitError("Computer agent time", c);
@@ -499,6 +519,7 @@ const FREE_REPEATS = 3;
 
 export async function consumeFeature(uid: string, kind: Feature, key: string): Promise<void> {
   if (!uid || (await unlimitedUser(uid))) return;
+  await assertPaidAccess(uid); // trial-only: no video/website generation without a plan/trial
   const id = String(key || "default").slice(0, 120);
   await guard("gate", "consumeFeature:" + kind, uid, () =>
     db().runTransaction(async (t) => {
@@ -571,6 +592,9 @@ export async function billingSummary(uid: string) {
       plan: c.plan.id,
       /** free = the Free plan (own keys) · paid = a paid plan (the owner is always paid) */
       access: (unlimited ? "paid" : c.access) as Access,
+      /** Trial-only: true = this account may run the agent (owner, paid or trial). false = upgrade screen, history/files stay readable. */
+      canRun: unlimited || c.access === "paid",
+      upgradeRequired: !unlimited && c.access !== "paid",
       /** true = the platform's cloud computer is included (paid plan or owner) */
       managed: unlimited || c.access === "paid",
       cloudHours: unlimited ? null : trial?.active ? trial.hoursCap : c.plan.cloudHours,
@@ -663,12 +687,14 @@ export async function accessFor(uid: string): Promise<Access | null> {
 
 /**
  * Called before ANY agent run starts (start button, routines, missions, channels all go through startRun).
- * Every account (Free included) may run on its own keys; the one refusal is the weekly token
- * pool at 100% (new work only — running work finishes, chats/files stay open).
- * What a Free account may NOT do is use the platform's E2B key: that is checked where the key is chosen (managedCloudAllowed).
+ * Trial-only (23 Dec 2026): an account with no plan/trial is refused here, server-side,
+ * with the calm trial message — history, files and settings stay readable.
+ * Paid/trial accounts are then checked against the weekly token pool at 100%
+ * (new work only — running work finishes, chats/files stay open). The owner is never refused.
  */
 export async function assertCanRun(uid: string, _chatId?: string): Promise<void> {
   if (!uid) return;
+  await assertPaidAccess(uid);
   // New agent work draws from the weekly token pool: at 100% it is refused here,
   // before the run starts. A run already going finishes (no mid-run re-gate).
   await assertTokens(uid);
@@ -698,6 +724,7 @@ export async function managedCloudAllowed(uid: string): Promise<boolean> {
 /** A new plan just started: lift the "limit reached" hold that was armed before, give a fresh usage window and wake tasks that were waiting. */
 async function releaseAfterUpgrade(uid: string, resetUsage: boolean): Promise<void> {
   managedCache.delete(uid);
+  clearPaidAccessCache(uid); // the trial/plan just started: the next run must not wait out the cache
   try { await base(uid).doc("latch").delete(); } catch { /* none */ }
   if (resetUsage) { try { await usageRef(uid).set({ windowStart: Date.now(), tokens: 0, pcSeconds: 0, trialTokens: 0, trialDiveSec: 0 }, { merge: true }); } catch { /* the window rolls by itself */ } }
   try {

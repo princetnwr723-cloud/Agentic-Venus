@@ -11,6 +11,8 @@ import { safeId } from "@/lib/tools/catalog";
 import { brainContext, readMem } from "@/lib/learning";
 import { hybrid } from "@/lib/bm25";
 import { accessOf, assertCanRun, effectivePlan, type PlanDoc } from "@/lib/billing-server";
+import { hasRunAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 import { TRIAL_TOKEN_CAP, limitsForPlan, parallelMessage } from "@/lib/plan-limits";
 import { RequestError } from "@/lib/request";
 import { isOwner } from "@/lib/owner";
@@ -246,6 +248,18 @@ export async function runSlice(uid: string, runId: string, o: { origin: string; 
     if (ownerRun) {
       const held = await S.readLatch(uid).catch(() => null);
       if (held && held.kind !== "provider") await S.clearLatch(uid).catch(() => {});
+    }
+    // Trial-only: a queued run that never started does not start without a
+    // plan/trial (e.g. queued before this change, or the plan just lapsed).
+    // It ends calmly with the trial message — no retry loop, no red error.
+    // A run already working (calls > 0) finishes what it started.
+    if (!ownerRun && !run.calls && !(await hasRunAccess(uid))) {
+      await emit({ kind: "error", text: TRIAL_ONLY_MESSAGE });
+      await finish({ status: "error", endedAt: Date.now(), error: { code: "trial_only", message: TRIAL_ONLY_MESSAGE } }, null);
+      await postToChat(TRIAL_ONLY_MESSAGE, Date.now()).catch(() => {});
+      await cleanup();
+      wake();
+      return { status: "error" };
     }
     const stop = await preflight({ S, run, uid, runId, startedAt, emit, finish, cleanup, maxSlices: ownerRun ? 5000 : MAX_SLICES, postToChat });
     if (stop) { wake(); return stop; }

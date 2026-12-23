@@ -1,7 +1,8 @@
 "use client";
 
-// The four plan cards (Free, Pro, Plus, Max). One component for the landing page, the public /pricing page, the plan page after sign-in
-// and Settings → Plans, so every place (website and PC / desktop app) looks the same: Free is the light card, the paid plans are dark.
+// The three trial/plan cards (Pro, Plus, Max). Trial-only since 23 Dec 2026:
+// no free card anywhere. One component for the landing page, the public
+// /pricing page, the plan page after sign-in and Settings → Plans.
 // Paid plans are bought through Gumroad (see lib/gumroad-server.ts).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, Check, ChevronLeft, ChevronRight, Cloud, Coins, Cpu, KeyRound, LifeBuoy, Plug, Smartphone, Users, Waves, X } from "lucide-react";
@@ -35,7 +36,7 @@ type Props = {
   loading?: boolean;
   /** smaller cards, for the Settings window */
   compact?: boolean;
-  onFree: () => void;
+  onFree?: () => void;
   onPaid: (id: PlanId) => void;
   freeLabel?: string;
   /**
@@ -96,7 +97,7 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
   } else if (!dark) {
     cta = lower
       ? <div className="w-full rounded-2xl border border-black/10 py-3.5 text-center text-[15px] text-black/40">Included in your plan</div>
-      : <button onClick={props.onFree} className="w-full rounded-2xl border border-black/15 bg-[#f4f4f6] py-3.5 text-[15px] font-medium text-[#0b0b10] shadow-sm transition hover:bg-[#ececf0]">{props.freeLabel ?? "Start for free"}</button>;
+      : <button onClick={props.onFree} className="w-full rounded-2xl border border-black/15 bg-[#f4f4f6] py-3.5 text-[15px] font-medium text-[#0b0b10] shadow-sm transition hover:bg-[#ececf0]">{props.freeLabel ?? "View my chats"}</button>;
   } else if (!open) {
     cta = <div aria-disabled="true" className="w-full cursor-not-allowed rounded-2xl border border-white/10 bg-white/[0.05] py-3.5 text-center text-[15px] font-medium text-white/55">Coming soon</div>;
   } else if (lower) {
@@ -126,7 +127,7 @@ function Card({ p, props, open }: { p: PlanDef; props: Props; open: boolean }) {
       ) : (
         <>
           <p className={`mt-5 flex flex-wrap items-baseline gap-x-2 font-semibold tracking-tight ${compact ? "text-5xl" : "text-5xl xl:text-6xl"}`}>${p.price}</p>
-          <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>{p.price === 0 ? "forever, on your own keys" : "per month, billed monthly"}</p>
+          <p className={`mt-1.5 ${muted} ${compact ? "text-[13px]" : "text-[15px]"}`}>{p.price === 0 ? "Billed monthly" : "per month, billed monthly"}</p>
         </>
       )}
 
@@ -181,7 +182,7 @@ export default function PlanCards(props: Props) {
         dir="ltr"
         className="flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto scroll-smooth px-1 py-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {PLANS.map((p) => (
+        {PLANS.filter((p) => p.price > 0).map((p) => (
           <div key={p.id} className={`w-full shrink-0 snap-start ${props.compact ? "" : "sm:w-[calc(50%-8px)]"}`}>
             <Card p={p} props={props} open={open} />
           </div>

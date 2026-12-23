@@ -3,6 +3,7 @@ import { authFromRequest } from "@/lib/job-token";
 import { enforceUserLimit, publicError } from "@/lib/request";
 import { looksLikeClaudeToken } from "@/lib/plan-engine-core";
 import { connectClaudePlan, disconnectPlan, finishCodexSignIn, planStatus, runPlanCommand, startCodexSignIn } from "@/lib/plan-engine-server";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
       case "codex-finish": return NextResponse.json(await finishCodexSignIn(auth.uid, String(body?.jobId ?? "")));
       case "disconnect": return NextResponse.json(await disconnectPlan(auth.uid, body?.engine === "chatgpt-plan" ? "chatgpt-plan" : "claude-plan"));
       case "run": {
+        await assertPaidAccess(auth.uid); // trial-only: running on your AI plan still needs an AgenticVenus plan/trial
         const engine = body?.engine === "chatgpt-plan" ? "chatgpt-plan" : "claude-plan";
         const r = await runPlanCommand(auth.uid, engine, String(body?.prompt ?? "").slice(0, 24_000), { model: body?.model ? String(body.model) : undefined });
         return NextResponse.json({ text: r.text, events: r.events.slice(-60), sessionId: r.sessionId ?? null });

@@ -89,6 +89,9 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
   const checkingFor = useRef("");
   useEffect(() => {
     if (forceStep || !user || keysLoading || checkedFor.current === user.uid || checkingFor.current === user.uid) return;
+    // Trial-only: the trial screen comes first. Onboarding (connect AI/tools)
+    // shows once a trial/plan is active; nothing is marked seen before that.
+    if (!access || access.access !== "paid") return;
     checkingFor.current = user.uid;
     const uid = user.uid;
     const created = user.metadata?.creationTime ? Date.parse(user.metadata.creationTime) : null;
@@ -130,7 +133,7 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
         void saveOnboardingState(uid, backfill);
       }
     })();
-  }, [user, keysLoading, keysError, apiKeys, flag, stepFlag, setupFlag, forceStep]);
+  }, [user, keysLoading, keysError, apiKeys, flag, stepFlag, setupFlag, forceStep, access]);
 
   // ChatGPT sign-in connected (it sets the provider ref): move on by itself. Only on
   // that route, so going Back to change AI does not bounce straight forward again.
@@ -350,8 +353,8 @@ export default function Onboarding({ forceStep }: { forceStep?: OnboardStep } = 
                 </>
               ) : (
                 <>
-                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Sign up free at E2B, paste your key here, and I will set up your PC myself. The key stays encrypted in your vault and the computer is billed to your own free E2B account.</p>
-                  <a href={E2B_SIGNUP_URL} target="_blank" rel="noreferrer" className={`${btn} mt-4`}>Sign up free at E2B <ExternalLink size={15} /></a>
+                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">Optional: paste your own E2B key here and I will set up your PC myself. The key stays encrypted in your vault and the computer is billed to your own E2B account. Your plan already includes a cloud computer.</p>
+                  <a href={E2B_SIGNUP_URL} target="_blank" rel="noreferrer" className={`${btn} mt-4`}>Get your E2B key <ExternalLink size={15} /></a>
                   <input type="password" value={e2b} onChange={(e) => setE2b(e.target.value)} placeholder="e2b_…" autoComplete="off" spellCheck={false} maxLength={128} className={`${input} mt-3`} />
                   <button className={`${btn} mt-3`} disabled={busy || !e2b.trim()} onClick={setupPc}>
                     {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Set up my PC

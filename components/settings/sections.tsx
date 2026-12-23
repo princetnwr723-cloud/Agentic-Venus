@@ -209,7 +209,7 @@ export function UsageSection({ chats }: { chats: Chat[] }) {
     <div>
       <SectionTitle icon={<Zap size={18} />}>Plan</SectionTitle>
       <Card>
-        <Row label={access?.access === "paid" ? `${planById(access.plan).name} plan` : "Free plan"} hint={access?.access === "paid" ? (access.renewsAt ? `${access.cancelled ? "Ends" : "Renews"} on ${new Date(access.renewsAt).toLocaleDateString()}` : undefined) : "You use your own AI keys. Paid plans add a managed cloud computer."} />
+        <Row label={access?.access === "paid" ? `${planById(access.plan).name} plan` : "No plan yet"} hint={access?.access === "paid" ? (access.renewsAt ? `${access.cancelled ? "Ends" : "Renews"} on ${new Date(access.renewsAt).toLocaleDateString()}` : undefined) : "Start your trial to run your agent: $1 for 3 days, then $29/mo. Your chats, files and settings stay readable."} />
       </Card>
 
       <div className="mt-6"><LimitsBars /></div>

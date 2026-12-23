@@ -36,7 +36,7 @@ export default function TrialBanner() {
       <p className="text-[13px] leading-relaxed">
         {trial.cancelled ? (
           <>
-            <strong>{plan.name} trial cancelled.</strong> Until {trial.chargeDate}, then Free.
+            <strong>{plan.name} trial cancelled.</strong> Until {trial.chargeDate}, then your agent pauses. Your chats and files stay safe.
           </>
         ) : (
           <>

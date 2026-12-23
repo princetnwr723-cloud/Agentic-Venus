@@ -7,6 +7,7 @@ import { buildCatalog, callTool } from "@/lib/tools/registry";
 import { makeCtx, resolveConnectorsSafe } from "@/lib/tools/connectors";
 import { safeId } from "@/lib/tools/catalog";
 import { appBaseUrl } from "@/lib/voice-server";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -63,6 +64,9 @@ export async function POST(req: Request) {
 
     if (body.action === "call") {
       const name = String(body.name || "");
+      // Trial-only: executing tools needs a plan/trial. connect.* is settings
+      // (connecting an app) and stays open; listing tools stays open above.
+      if (!name.startsWith("connect.")) await assertPaidAccess(uid);
       const owner = brokenOwner(name, broken);
       if (owner) {
         return NextResponse.json({ ok: false, text: `The saved login for "${owner}" can't be read any more (the server's encryption key changed). Tell the user: open Connectors and press Reconnect for it.` });

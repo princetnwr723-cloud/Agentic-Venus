@@ -88,7 +88,7 @@ export default function ListingPage({ id }: { id: string }) {
   ];
   const faqs: [string, string][] = [
     ["What does it need?", apps.length ? `${l.name} needs ${appNames.join(" and ")}. ${gated ? "It does nothing until they are connected, and it tells you what is missing." : "Connect them once and it can use them."}` : `Nothing extra. ${l.name} uses what your account already has.`],
-    ["Does it cost anything?", "No. Everything in the Marketplace is free. Your AI provider's own fees and limits apply on your account."],
+    ["Does it cost anything?", "Marketplace listings cost nothing extra. Running your agent needs a plan or trial ($1 for 3 days, then $29/mo), and your AI provider's own fees and limits apply on your account."],
     ["Can it do things on its own?", l.kind === "automation" || l.routine ? "Only on the schedule it shows, and only after you turn it on. You can switch it off any time." : "It works when you ask. Sending or paying always follows the autonomy level you chose for the chat."],
     ["Is it safe to add?", "A listing is only text and settings. It cannot run code by itself, and it never touches your other chats."],
   ];

@@ -10,6 +10,7 @@ import { buildCatalog, callTool } from "@/lib/tools/registry";
 import type { ToolResult, ToolSpec } from "@/lib/tools/types";
 import { getVoiceSettings, voiceSafeError } from "@/lib/voice-server";
 import { finalizeCall, loadAgent, parseSpoken, scriptHint, speakBytes, voicePrompt, voiceToolPrompt, withUserFirst, type CallDoc } from "@/lib/voice-calls";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -34,7 +35,8 @@ export async function POST(req: Request) {
     const body = await readBody(req, { maxBytes: 96 * 1024 });
     const uid = String(body.uid);
     const chatId = String(body.chatId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 160);
-    if (body.end === true) return await endCall(uid, chatId, body);
+    if (body.end === true) return await endCall(uid, chatId, body); // ending a call always works
+    await assertPaidAccess(uid); // trial-only: in-app voice agent needs a plan/trial
 
     const lang = /^[a-z]{2,3}(-[A-Za-z]{2})?$/.test(String(body.lang)) ? String(body.lang) : "en-US";
     const history = cleanHistory(body.history);

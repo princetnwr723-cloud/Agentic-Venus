@@ -15,7 +15,7 @@ export const WEBSITE_TEMPLATES: Template[] = [
     id: "aurora", kind: "website", title: "Aurora", tag: "SaaS · dark gradient",
     prompt: "Build a modern SaaS landing page in a dark theme with a violet to pink gradient glow: sticky nav, big hero with one clear button, logos row, 3 feature cards, pricing with 3 plans, FAQ and footer. Responsive. My product: ",
     html: doc("body{background:#0a0a10;color:#fff}.h{margin:70px auto 0;max-width:640px;text-align:center}.h h1{font-size:62px;line-height:1;letter-spacing:-.05em}.h p{margin:18px 0 26px;color:#aaa;font-size:18px}.g{position:absolute;left:50%;top:-80px;width:900px;height:420px;transform:translateX(-50%);background:radial-gradient(closest-side,#7c4dffaa,#ff6fae55 60%,transparent);filter:blur(30px)}.b{display:inline-block;padding:14px 28px;border-radius:99px;background:linear-gradient(135deg,#8b7cff,#ff6fae,#ffa95c);font-weight:600}",
-      `<div class="g"></div><div style="position:relative">${NAV("#ccc")}<div class="h"><h1>Ship work that runs itself</h1><p>One workspace for your whole team.</p><span class="b">Start free</span></div></div>`),
+      `<div class="g"></div><div style="position:relative">${NAV("#ccc")}<div class="h"><h1>Ship work that runs itself</h1><p>One workspace for your whole team.</p><span class="b">Get started</span></div></div>`),
   },
   {
     id: "folio", kind: "website", title: "Folio", tag: "Portfolio · editorial",
@@ -33,7 +33,7 @@ export const WEBSITE_TEMPLATES: Template[] = [
     id: "fit", kind: "website", title: "Pulse", tag: "Gym · high contrast",
     prompt: "Build a landing page for a gym or fitness studio: loud black and neon-lime hero, class schedule table, trainer cards, membership plans, before and after results and a free-trial signup. Responsive. Gym name and city: ",
     html: doc("body{background:#000;color:#fff}.h{padding:50px 40px}.h h1{font-size:112px;line-height:.86;letter-spacing:-.06em;font-weight:900;text-transform:uppercase}.h em{font-style:normal;color:#c8ff2e}.b{margin-top:26px;display:inline-block;padding:15px 30px;background:#c8ff2e;color:#000;font-weight:800;border-radius:6px}",
-      `${NAV("#fff")}<div class="h"><h1>Train<br><em>harder.</em></h1><span class="b">Free trial week</span></div>`),
+      `${NAV("#fff")}<div class="h"><h1>Train<br><em>harder.</em></h1><span class="b">Trial week</span></div>`),
   },
   {
     id: "agency", kind: "website", title: "Bold", tag: "Agency · playful",

@@ -13,6 +13,8 @@ import { wrapUntrusted } from "@/lib/shield";
 import { audit } from "@/lib/audit";
 import { readMem } from "@/lib/learning";
 import { startMission, stopMission } from "@/lib/mission";
+import { hasRunAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 import { describeSchedule, dayKey, formatLocal, inQuietHours, nextRun, safeTz, type Schedule } from "@/lib/schedule";
 import { compact, effectiveSchedule, firstRunAt, normalizePatch, type Routine } from "@/lib/routines-core";
 import type { Fallback } from "@/lib/ai-providers-server";
@@ -187,6 +189,12 @@ function agentGoal(r: Routine, payload?: string) {
 
 export async function runClaimed(c: ClaimOk, o: { deadline?: number } = {}): Promise<{ status: string; output?: string }> {
   const { uid, routine: r, runId } = c;
+  // Trial-only: routine execution (lite and agent mode) needs a plan/trial.
+  // Settle calmly with no retry: the schedule moves on, nothing is lost, and
+  // the routine runs again by itself once a trial/plan starts.
+  if (!(await hasRunAccess(uid))) {
+    return await finishRun(uid, r.id, runId, { ok: false, stopped: true, error: TRIAL_ONLY_MESSAGE });
+  }
   try {
     if (c.mode === "agent") {
       const m = await startMission(uid, {
@@ -259,7 +267,7 @@ export async function finishRun(uid: string, id: string, runId: string, o: Outco
   const release: Any = mine ? { leaseUntil: 0, activeRunId: FieldValue.delete() } : {};
 
   if (o.stopped) {
-    const patch: Any = { ...release, attempt: 0, scheduledFor: FieldValue.delete(), lastStatus: "stopped", lastResult: "Stopped.", lastRunAt: now };
+    const patch: Any = { ...release, attempt: 0, scheduledFor: FieldValue.delete(), lastStatus: "stopped", lastResult: clip(o.error || "Stopped.", 200), lastRunAt: now };
     if (advance) applyNext(patch, r, eff, Math.max(now, scheduledFor));
     if (mine) await ref.update(patch);
     await runRef.set({ status: "stopped", finishedAt: now, durationMs }, { merge: true });

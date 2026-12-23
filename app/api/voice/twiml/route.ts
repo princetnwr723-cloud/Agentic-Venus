@@ -5,6 +5,7 @@ import { resolveLanguage } from "@/lib/voice-local";
 import { chatForNumber, type TeleSettings } from "@/lib/telephony";
 import { prepareRealtime } from "@/lib/voice-rt";
 import { audit } from "@/lib/audit";
+import { hasRunAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 25;
@@ -29,6 +30,8 @@ export async function POST(req: Request) {
 
     if (claims.purpose === "inbound") {
       if (!settings.inboundEnabled) return bye("This AI assistant is not accepting calls right now.");
+      // Trial-only: the agent answers inbound calls only on a plan/trial.
+      if (!(await hasRunAccess(claims.uid))) return bye("This AI assistant needs an active plan. Please start the trial in the AgenticVenus app, then call again.");
       const from = String(form.get("From") || "").slice(0, 40);
       const to = String(form.get("To") || "").slice(0, 40);
       callId = callSid;

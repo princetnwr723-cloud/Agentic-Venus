@@ -3,6 +3,7 @@ import { browserHealth, connect, ensureBrowserOnly, SANDBOX_IDLE_MINUTES } from 
 import { codeState, startCodeSetup } from "@/lib/sandbox-core";
 import { isLocalSandboxId } from "@/lib/local-relay-core";
 import { readBody, requestStatus, publicError } from "@/lib/request";
+import { hasRunAccess } from "@/lib/paid-access-server";
 
 export const maxDuration = 60;
 export const runtime = "nodejs";
@@ -15,8 +16,13 @@ export const runtime = "nodejs";
  */
 export async function POST(req: Request) {
   try {
-    const { apiKey, sandboxId } = await readBody(req);
+    const { apiKey, sandboxId, uid } = await readBody(req);
     if (!sandboxId) return NextResponse.json({ error: "Missing browser id." }, { status: 400 });
+    // Trial-only: do not wake (and bill) a cloud browser without a plan/trial.
+    // Answer calmly with 200 so the dashboard shows no red error.
+    if (uid && !(await hasRunAccess(String(uid)))) {
+      return NextResponse.json({ ok: true, warm: false, state: "Paused", chrome: false, trialOnly: true, setup: "ready" });
+    }
     const health = await browserHealth(apiKey, sandboxId);
     // Pre-warm the setup too: if this browser was never set up, its fast core (Node + Chrome)
     // installs in the background while the user is still typing, so the first task does not wait.

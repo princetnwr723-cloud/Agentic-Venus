@@ -10,6 +10,7 @@ import { PROVIDERS, type ProviderId } from "@/lib/providers";
 import { startRun, store } from "@/lib/agent/worker";
 import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 import { notifyOwner } from "@/lib/channels";
 import { byId, CATALOG, personaOf, type Member } from "@/lib/team-catalog";
 import { canHandOver, handOverNote, handOverTask, parseReview, pickBackup, REVIEW_SYSTEM, reviewPrompt, teamBudgetMicros } from "@/lib/chief-core";
@@ -139,6 +140,7 @@ export async function wakeTeam(uid: string, chatId: string, site: string): Promi
 
 // ---------------------------------------------------------------- start / advance / stop
 export async function launchTeamRun(uid: string, a: { chatId: string; goal: string; origin: string }): Promise<string> {
+  await assertPaidAccess(uid); // trial-only: team runs need a plan/trial
   const goal = String(a.goal ?? "").trim().slice(0, 2000);
   if (!goal) throw Object.assign(new Error("A goal is required."), { status: 400 });
   const running = (await jobs().where("uid", "==", uid).where("status", "==", "running").limit(MAX_TEAM_RUNS + 1).get()).size;

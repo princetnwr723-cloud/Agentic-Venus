@@ -11,6 +11,7 @@ import type { ProviderId } from "@/lib/providers";
 import { startRun, store } from "@/lib/agent/worker";
 import { latchReason } from "@/lib/agent/latch-server";
 import { isOwner } from "@/lib/owner";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 import { planIdFor } from "@/lib/billing-server";
 import { groupMaxFor } from "@/lib/plan-limits";
 import { notifyOwner, runAfter } from "@/lib/channels";
@@ -118,6 +119,7 @@ async function route(t: Turn, members: GMember[], text: string, history: GMsg[])
 
 // ---------------------------------------------------------------- start a turn
 export async function postGroupMessage(uid: string, a: { chatId: string; text: string; origin: string }): Promise<string> {
+  await assertPaidAccess(uid); // trial-only: group runs need a plan/trial (group history stays readable)
   const text = String(a.text ?? "").trim().slice(0, 4000);
   if (!text) throw Object.assign(new Error("Write a message first."), { status: 400 });
   const running = (await turns().where("uid", "==", uid).where("status", "==", "running").limit(MAX_TURNS_PER_USER + 1).get()).docs.map((d) => d.data() as Turn);

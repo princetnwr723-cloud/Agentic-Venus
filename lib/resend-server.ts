@@ -13,6 +13,8 @@ import {
   inboundTask, isCoworkerAddress, monthKey, normalizeAddress, replyHeaders, replySubject, usageState, type Usage,
 } from "@/lib/coworker-email-core";
 import { friendlyErrorText } from "@/lib/friendly-error";
+import { hasRunAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 export { verifyResendSignature } from "@/lib/resend-signature";
 
 export type ResendConfig = { apiKey: string; webhookSecret: string; domain: string };
@@ -84,6 +86,8 @@ export async function sendCoworkerEmail(input: {
   uid: string; chatId: string; fromName: string; to: string; subject: string; body: string;
   inReplyTo?: string; references?: string;
 }): Promise<SendResult> {
+  // Trial-only: coworker email sending needs a plan/trial (the address and past mail stay readable).
+  if (!(await hasRunAccess(input.uid))) return { sent: false, queued: false, text: TRIAL_ONLY_MESSAGE };
   const cfg = resendConfig();
   if (!cfg) return { sent: false, queued: false, text: NOT_SET_UP };
   const { address } = await ensureCoworkerAddress(input.uid, input.chatId);
@@ -113,6 +117,7 @@ export async function flushEmailQueue(): Promise<{ sent: number }> {
   let sent = 0;
   for (const doc of snap?.docs ?? []) {
     const q = doc.data() as any;
+    if (q.uid && !(await hasRunAccess(String(q.uid)))) continue; // trial-only: stays queued until a plan/trial starts
     try {
       await resendFetch("/emails", { method: "POST", body: JSON.stringify({ from: q.from, to: q.to, subject: q.subject, text: q.text, headers: q.headers ?? {} }) });
       await doc.ref.set({ status: "sent", sentAt: Date.now() }, { merge: true });

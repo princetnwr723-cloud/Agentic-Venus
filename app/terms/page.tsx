@@ -33,7 +33,7 @@ export default function Terms() {
       <P>We can limit or suspend an account that breaks these rules or puts others at risk.</P>
 
       <H>5. Plans and payments</H>
-      <P>Paid plans are sold through Whop and renew until you cancel. There is a Free plan that runs on your own AI key and your own E2B key. Paid plans include a cloud computer for a set number of hours each month, shown in the app. If a paid plan lapses your account goes back to the Free plan. Refunds follow the rules shown at checkout. Prices can change for future renewals with notice.</P>
+      <P>Plans are sold through Whop and renew until you cancel. New accounts start with a trial ($1 for 3 days, then $29/mo on Pro; Plus $1 for 3 days, then $59/mo; Max $5 for 3 days, then $100/mo). Every plan includes a cloud computer for a set number of hours each month, shown in the app. If a plan lapses, the agent pauses until a plan starts again; your chats, files and settings stay readable and exportable. Refunds follow the rules shown at checkout. Prices can change for future renewals with notice.</P>
 
       <H>6. Your content</H>
       <P>You own your content. You give us the right to store and process it only to run the service for you (including sending it to the AI providers and tools you choose). We do not sell your content.</P>

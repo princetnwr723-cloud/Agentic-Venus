@@ -1,8 +1,10 @@
 // Single source of truth for plans. Safe to import from client AND server code.
 //
-// FOUR plans (limits table: lib/plan-limits.ts — tokens/week across all surfaces,
-// cloud hours, dive minutes, parallel agents, group size, uploads, storage):
-//   Free  $0    5M tokens/week · own AI key AND own E2B key · 2 vCPU + 2 GiB RAM · 5 in-chat + 10 dive minutes/month
+// THREE plans for sale (limits table: lib/plan-limits.ts — tokens/week across all surfaces,
+// cloud hours, dive minutes, parallel agents, group size, uploads, storage).
+// Trial-only since 23 Dec 2026: new accounts start with the $1/$5 trial; there is
+// no free agent usage. The internal "free" row below is only the no-plan state
+// (history/files/settings stay readable; the agent does not run).
 //   Pro   $29   20M tokens/week · 30 cloud hours/month · 4 vCPU + 4 GiB RAM · 200 dive minutes/month
 //   Plus  $59   50M tokens/week · 60 cloud hours/month · 4 vCPU + 8 GiB RAM · 600 dive minutes/month
 //   Max   $100  100M tokens/week · 100 cloud hours/month · 8 vCPU + 8 GiB RAM · 1800 dive minutes/month
@@ -47,7 +49,7 @@ export type PlanDef = {
 export const paidPlansOpen = (): boolean =>
   String((typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_PAID_PLANS_OPEN : "") ?? "").trim().toLowerCase() !== "false";
 
-export const COMING_SOON_TEXT = "Paid plans are paused for a short while. The Free plan works today with your own E2B key.";
+export const COMING_SOON_TEXT = "Plans are paused for a short while. Your chats, files and settings stay safe.";
 
 /** Plans a person can actually pay for. */
 export const sellablePlans = () => PLANS.filter((p) => p.price > 0);
@@ -61,7 +63,7 @@ const SAFETY_PER_DAY = 1000;
 type Step = { id: PlanId; name: string; price: number; tagline: string; blurb: string; badge?: string; hours: number | null; early: number; vCpu: number; ramGiB: number };
 
 const STEPS: Step[] = [
-  { id: "free", name: "Free", price: 0, tagline: "Put your first teammates to work and see what they do.", blurb: "Free to start. Bring your own AI key and your own E2B key.", hours: null, early: 0, vCpu: 2, ramGiB: 2 },
+  { id: "free", name: "No plan yet", price: 0, tagline: "Start your trial to run your agent.", blurb: "$1 for 3 days, then $29/mo. Your chats, files and settings stay safe.", hours: null, early: 0, vCpu: 2, ramGiB: 2 },
   { id: "pro", name: "Pro", price: 29, tagline: "Every teammate your business needs, working every day.", blurb: "Cloud computer included. 30 hours every month.", badge: "Recommended", hours: 30, early: 1, vCpu: 4, ramGiB: 4 },
   { id: "plus", name: "Plus", price: 59, tagline: "Run a bigger team with twice the cloud time.", blurb: "Cloud computer included. 60 hours every month.", hours: 60, early: 2, vCpu: 4, ramGiB: 8 },
   { id: "max", name: "Max", price: 100, tagline: "Work like a company. The most cloud time.", blurb: "Cloud computer included. 100 hours every month.", hours: 100, early: 3, vCpu: 8, ramGiB: 8 },

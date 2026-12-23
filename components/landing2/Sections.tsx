@@ -212,14 +212,14 @@ export function Steps3() {
     <section className="l2-sec">
       <div className="l2-wrap l6-steps">
         <div>
-          <h2 className="l2-h2">Three simple steps<br />to start for free.</h2>
+          <h2 className="l2-h2">Three simple steps<br />to start your trial.</h2>
           {steps.map(([t, d], i) => (
             <div key={t} className="l6-step">
               <button type="button" aria-expanded={step === i} onClick={() => setStep(i)}><i>{i + 1}</i>{t}</button>
               {step === i && <p>{d}</p>}
             </div>
           ))}
-          <a className="l6-cta" href="/login?mode=signup">Start now for free ›</a>
+          <a className="l6-cta" href="/login?mode=signup">Start for $1 ›</a>
         </div>
         <div className="l6-panel">
           <h3>AI providers</h3>

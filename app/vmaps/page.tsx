@@ -125,7 +125,7 @@ export default function VmapsPage() {
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         <button onClick={() => router.push("/dashboard")} className="mb-4 flex items-center gap-1.5 text-xs text-muted hover:text-ink"><ArrowLeft size={14} /> Dashboard</button>
         <h1 className="flex items-center gap-2 text-xl font-semibold text-ink"><MapPin size={20} className="text-avatar-teal" /> Vmaps</h1>
-        <p className="mt-1 text-sm text-muted">Free maps and local research for you and your agents. Built on OpenStreetMap: no Google, no key, no card.</p>
+        <p className="mt-1 text-sm text-muted">Maps and local research for you and your agents, included with your plan or trial. Built on OpenStreetMap: no Google, no key.</p>
 
         <div className="mt-5 grid grid-cols-3 sm:grid-cols-5 gap-1 rounded-xl border border-line bg-panel p-1">
           {TABS.map((t) => (

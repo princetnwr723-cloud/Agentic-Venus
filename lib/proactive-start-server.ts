@@ -7,10 +7,15 @@ import { getAdminDb } from "@/lib/firebase-admin";
 import { loadAgent } from "@/lib/voice-calls";
 import { addProposal, getSettings, listProposals, runWatchersForUser, saveSettings } from "@/lib/watchers-server";
 import { connectedMessage, pickCards, starterProposals } from "@/lib/proactive-start-core";
+import { hasRunAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 
 const label = (tool: string) => tool.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).trim() || "Tool";
 
 export async function onToolConnected(uid: string, rawTool: string, site: string): Promise<{ ok: boolean; cards: number; message: string }> {
+  // Trial-only: connecting a tool (settings) always works; the teammate
+  // starting work by itself needs a plan/trial.
+  if (!(await hasRunAccess(uid))) return { ok: true, cards: 0, message: TRIAL_ONLY_MESSAGE };
   const tool = String(rawTool ?? "").slice(0, 60);
   // A connect flow can fire twice (double click, retry, two tabs): the same tool inside a minute is
   // one event, so cards and the chat message are produced once. A later reconnect still works.

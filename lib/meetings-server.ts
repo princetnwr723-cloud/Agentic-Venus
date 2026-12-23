@@ -14,6 +14,7 @@ import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent, speakBytes, ttsBytes } from "@/lib/voice-calls";
 import { notifyOwner, runAfter } from "@/lib/channels";
 import { audit } from "@/lib/audit";
+import { assertPaidAccess, hasRunAccess } from "@/lib/paid-access-server";
 import { addProposal } from "@/lib/watchers-server";
 import { appBaseUrl, getVoiceSettings, type VoiceSettings } from "@/lib/voice-server";
 import { buildCatalog, callTool } from "@/lib/tools/registry";
@@ -139,6 +140,7 @@ async function ownerInfo(uid: string): Promise<{ name: string; names: string[] }
 
 // ---------------------------------------------------------------- sending the bot
 export async function joinMeeting(uid: string, a: { url: string; chatId?: string; title?: string; site?: string; auto?: boolean; eventId?: string; mode?: unknown; briefing?: string }): Promise<MeetingDoc> {
+  await assertPaidAccess(uid); // trial-only: the meeting bot needs a plan/trial (past transcripts stay readable)
   const m = cleanMeetingUrl(a.url);
   if (!m) throw fail("That is not a Zoom, Google Meet, Microsoft Teams or Webex meeting link.");
   if (m.platform === "webex") throw fail("The meeting bot supports Google Meet, Zoom and Microsoft Teams links.");
@@ -969,6 +971,7 @@ export async function skipUpcoming(uid: string, eventId: string, startMs: number
 }
 
 async function runAutoJoinForUser(uid: string, site: string, now: number): Promise<number> {
+  if (!(await hasRunAccess(uid))) return 0; // trial-only: no auto-join (and no "will join" reminder) without a plan/trial
   const s = await getAutoSettings(uid);
   const autoChat = (await getAutoChatId(uid)) || undefined;
   if (!autoJoinFor(s, autoChat)) return 0;

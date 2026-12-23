@@ -35,7 +35,7 @@ export default function AuthShell({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <h2>Give the work. Get it finished.</h2>
-            <p>AI teammates that keep working while you sleep, and come back only when a decision needs you. Free to start.</p>
+            <p>AI teammates that keep working while you sleep, and come back only when a decision needs you. $1 for 3 days, then $29/mo.</p>
           </div>
         </aside>
         <section className="au-main">{children}</section>

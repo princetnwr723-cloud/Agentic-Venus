@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readBody, requestStatus, publicError } from "@/lib/request";
 import { addCustomDomain, analyticsFor, checkCustomDomain, cleanSiteInput, getSettings, isProUser, listSites, publishSite, removeCustomDomain, removeSite, saveSettings, siteForArtifact, SITES_DOMAIN } from "@/lib/sites-server";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -15,6 +16,7 @@ export async function POST(req: Request) {
     const slug = String(body.slug || "");
     switch (String(body.action || "list")) {
       case "publish": {
+        await assertPaidAccess(uid); // trial-only: publishing needs a plan/trial (existing sites, list, analytics stay open)
         const a = cleanSiteInput(body.artifact);
         if (!a) return fail("There is nothing to publish.");
         return NextResponse.json({ site: await publishSite(uid, chatId, a, body.slug ? slug : undefined), domain: SITES_DOMAIN });

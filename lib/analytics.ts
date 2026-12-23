@@ -1,9 +1,9 @@
 // Privacy-light funnel analytics. No PII ever: only event name + small enums (route, tool, plan).
 // Sends to PostHog when NEXT_PUBLIC_POSTHOG_KEY is set, else to NEXT_PUBLIC_ANALYTICS_URL (POST JSON),
 // else no-ops cleanly. See docs/ANALYTICS.md.
-export type FunnelEvent = "visitor" | "login" | "ai_connected" | "tool_connected" | "first_card_yes" | "checkout_started" | "demo_yes"
+export type FunnelEvent = "visitor" | "login" | "ai_connected" | "tool_connected" | "first_card_yes" | "checkout_started" | "demo_yes" | "demo_video_play"
   | "venus_dive_view" | "venus_dive_download_click" | "download_click" | "$pageview";
-const ALLOWED = new Set<string>(["visitor","login","ai_connected","tool_connected","first_card_yes","checkout_started","demo_yes",
+const ALLOWED = new Set<string>(["visitor","login","ai_connected","tool_connected","first_card_yes","checkout_started","demo_yes","demo_video_play",
   "venus_dive_view","venus_dive_download_click","download_click","$pageview"]);
 /** PostHog ingestion host. US default; EU projects MUST set NEXT_PUBLIC_POSTHOG_HOST=https://eu.i.posthog.com
  *  (a US host silently drops an EU project's events). Trailing slash / missing scheme are forgiven. */

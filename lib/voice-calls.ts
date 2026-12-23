@@ -12,6 +12,8 @@ import type { ToolSpec } from "@/lib/tools/types";
 import { waitUntil } from "@vercel/functions";
 import { callingCodeOf, localTts, resolveLanguage, speechLanguage, warmLocalVoice } from "@/lib/voice-local";
 import { fromNumberFor, outboundToday, telRest, type TeleSettings } from "@/lib/telephony";
+import { assertPaidAccess } from "@/lib/paid-access-server";
+import { TRIAL_ONLY_MESSAGE } from "@/lib/trial-only-core";
 
 export class VoiceError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -269,6 +271,7 @@ export function normalizePhone(raw: string, defaultCode = "91"): string {
 }
 
 export async function placeOutboundCall(uid: string, p: { to: string; goal?: string; context?: string; chatId?: string; approved: boolean; req?: Request }) {
+  try { await assertPaidAccess(uid); } catch { throw new VoiceError(TRIAL_ONLY_MESSAGE, 402); } // trial-only: agent calls need a plan/trial
   const sec = await getResolvedVoiceSecrets(uid);
   const st = sec.settings as TeleSettings;
   if (!st.outboundEnabled) throw new VoiceError("Outgoing calls are off. Tell the agent in chat: \"set up calling\".");

@@ -13,8 +13,9 @@ import { paidPlansOpen } from "@/lib/plans";
 import { isNativeApp } from "@/lib/native";
 
 /**
- * The plans page for a signed-in person (Settings → Plans shows the same cards). The Free plan is a real plan now:
- * nobody is sent here any more, it is simply where you look at the plans and upgrade when paid plans are open.
+ * The trial/plan screen for a signed-in person (Settings → Plans shows the same cards).
+ * Trial-only since 23 Dec 2026: start the $1/$5 trial to run the agent.
+ * History, files and settings stay readable without a plan — "View my chats" goes back.
  */
 export default function ChoosePlan() {
   const { user, loading } = useAuth();
@@ -59,20 +60,20 @@ export default function ChoosePlan() {
         </header>
 
         <PricingSection
-          title="Choose your plan"
-          current={access?.access === "paid" ? access.plan : access ? "free" : null}
+          title="Start your trial"
+          current={access?.access === "paid" ? access.plan : null}
           cancelled={Boolean(access?.cancelled)}
           loading={!access}
           onFree={home}
           onPaid={(id) => router.push(`/checkout?plan=${id}`)}
-          freeLabel="Continue with Free"
+          freeLabel="View my chats"
           trialOffer={access?.trialEligible ? "eligible" : access ? "none" : undefined}
         />
 
         <div className="mx-auto max-w-7xl px-6">
           <div className="mx-auto max-w-xl rounded-xl border border-line bg-panel p-4 text-center">
             <p className="text-[12px] leading-relaxed text-muted">
-              Free needs your own E2B key for the cloud computer: add it in Settings → API keys → Computer.
+              Your chats, files and settings stay safe without a plan — you can view and export them anytime. Start your trial to run your agent.
             </p>
             {paidPlansOpen() && (
               <>

@@ -10,7 +10,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useAuth } from "@/lib/auth-context";
 import { useAccess } from "@/lib/billing-client";
 
-/** Public pricing page (no sign-in needed): the same four plans as the landing page. */
+/** Public pricing page (no sign-in needed): the same three trial plans as the landing page. */
 export default function PricingPage() {
   const { user } = useAuth();
   const access = useAccess();
@@ -32,7 +32,7 @@ export default function PricingPage() {
         </div>
       </header>
       <PricingSection
-        current={user ? (access?.access === "paid" ? access.plan : access ? "free" : null) : null}
+        current={user && access?.access === "paid" ? access.plan : null}
         cancelled={Boolean(access?.cancelled)}
         loading={Boolean(user) && !access}
         onFree={go}

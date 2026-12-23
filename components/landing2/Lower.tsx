@@ -22,9 +22,9 @@ export function Pricing({ current, cancelled, onFree, onPaid, trialOffer }: { cu
       <div className="l2-wrap">
         <p className="l2-eyebrow">Pricing</p>
         <h2 className="l2-h2" style={{ marginTop: 14 }}>Pick your plan.</h2>
-        <p className="l2-lead">Your AI always runs on your own key or plan. Plans only decide how much cloud computer your team gets.</p>
+        <p className="l2-lead">Start your trial to run your agent. Your AI runs on your own key or plan; plans decide how much cloud computer your team gets.</p>
         <div className="l2-plans">
-          {PLANS.map((p) => {
+          {PLANS.filter((p) => p.price > 0).map((p) => {
             const free = p.price === 0;
             const hot = !!p.badge;
             const here = current === p.id && !cancelled;
@@ -47,7 +47,7 @@ export function Pricing({ current, cancelled, onFree, onPaid, trialOffer }: { cu
                   title={locked ? COMING_SOON_TEXT : undefined}
                   onClick={() => { if (locked || here) return; free ? onFree() : onPaid(p.id); }}
                 >
-                  {here ? "Your plan" : lower ? "Included in your plan" : locked ? "Paused" : free ? "Start free" : trial ? `Start for ${trial.headline.split(" for ")[0]}` : current === p.id && cancelled ? `Renew ${p.name}` : `Get ${p.name}`}
+                  {here ? "Your plan" : lower ? "Included in your plan" : locked ? "Paused" : trial ? `Start for ${trial.headline.split(" for ")[0]}` : current === p.id && cancelled ? `Renew ${p.name}` : `Get ${p.name}`}
                 </button>
                 <div className="l2-big">{p.cloudHours === null ? "Own key" : `${p.cloudHours}h`}<small>{p.cloudHours === null ? "cloud computer on your own E2B key" : "cloud computer every month"}</small></div>
                 <ul className="l2-feat">

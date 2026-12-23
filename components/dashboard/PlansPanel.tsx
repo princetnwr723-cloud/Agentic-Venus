@@ -100,13 +100,13 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="min-w-0 break-words text-sm font-medium text-ink">{fullName(current)} <span className="ml-1 text-xs text-gold">{current.rel}</span></p>
             <span className="min-w-0 break-words text-right text-[11px] leading-relaxed text-faint">
-              {!isPaidNow ? "Free plan" : s.trial?.active ? (s.trial.cancelled ? `Trial cancelled · ends ${s.trial.chargeDate}, no charge` : `Trial · ${s.trial.daysLeft} day${s.trial.daysLeft === 1 ? "" : "s"} left`) : s.pastDue ? `Payment failed · active until ${s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
+              {!isPaidNow ? "No plan yet — start your trial to run your agent" : s.trial?.active ? (s.trial.cancelled ? `Trial cancelled · ends ${s.trial.chargeDate}, no charge` : `Trial · ${s.trial.daysLeft} day${s.trial.daysLeft === 1 ? "" : "s"} left`) : s.pastDue ? `Payment failed · active until ${s.accessUntil ? new Date(s.accessUntil).toLocaleDateString() : "the grace period ends"}` : s.cancelled ? `Cancelled · active until ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "period end"}` : `Renews ${s.renewsAt ? new Date(s.renewsAt).toLocaleDateString() : "monthly"}`}
             </span>
           </div>
           {isPaidNow && s.trial?.active && (
             <p className={`mb-3 rounded-lg border px-3 py-2 text-xs leading-relaxed ${s.trial.reminder ? "border-gold/60 bg-gold/10 text-ink" : "border-line bg-panel text-muted"}`}>
               {s.trial.cancelled
-                ? <>{current.name} trial cancelled · until {s.trial.chargeDate}, then Free.</>
+                ? <>{current.name} trial cancelled · until {s.trial.chargeDate}, then your agent pauses. Your chats and files stay safe.</>
                 : <>{s.trial.reminder ? "Reminder: " : ""}{current.name} trial · {s.trial.hoursCap} cloud hours · then ${s.trial.chargeAmount}/mo from {s.trial.chargeDate} · cancel anytime below.</>}
             </p>
           )}
@@ -123,7 +123,7 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
           ) : isPaidNow ? (
             <p className="text-[11px] text-faint">Cloud computer included, no E2B key needed.</p>
           ) : (
-            <p className="text-[11px] leading-relaxed text-faint">The Free plan runs the cloud computer on your own E2B key. Add it in Settings → API keys → Computer. Paid plans include the cloud computer and are paid securely through Whop, inside the app.</p>
+            <p className="text-[11px] leading-relaxed text-faint">Start your trial to run your agent: $1 for 3 days, then $29/mo. Every plan includes the cloud computer and is paid securely through Whop, inside the app. Your chats, files and settings stay readable without a plan.</p>
           )}
         </div>
       )}
@@ -132,10 +132,10 @@ export default function PlansPanel({ onNavigate, compact = true }: { onNavigate?
         compact={compact}
         loading={!s}
         cancelled={Boolean(s?.cancelled)}
-        current={s ? current.id : null}
+        current={isPaidNow ? current.id : null}
         onFree={() => onNavigate?.()}
         onPaid={(id) => { onNavigate?.(); router.push(`/checkout?plan=${id}`); }}
-        freeLabel="Use Free"
+        freeLabel="View my chats"
         trialOffer={s?.trialEligible ? "eligible" : s ? "none" : undefined}
       />
 

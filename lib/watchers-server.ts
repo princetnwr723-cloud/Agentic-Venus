@@ -7,6 +7,7 @@ import { callTool } from "@/lib/tools/registry";
 import { makeCtx } from "@/lib/tools/connectors";
 import { notifyOwner } from "@/lib/channels";
 import { audit } from "@/lib/audit";
+import { hasRunAccess } from "@/lib/paid-access-server";
 import {
   cleanSettings, DEFAULT_SETTINGS, parseCalendarEvents, parseGithubRows, parseGmailRows, proposalMessage, selectToSend, signalsToProposals,
   type Proposal, type Settings, type Signal,
@@ -91,6 +92,7 @@ export async function collectSignals(uid: string, s: Settings, now: number, from
 
 // ---------------------------------------------------------------- one user
 export async function runWatchersForUser(uid: string, site: string, now = Date.now(), force = false): Promise<{ found: number; sent: number }> {
+  if (!(await hasRunAccess(uid))) return { found: 0, sent: 0 }; // trial-only: no proactive scanning without a plan/trial
   const s = await getSettings(uid);
   if (!s.enabled && !force) return { found: 0, sent: 0 };
   // Claim this scan in a transaction: two overlapping ticks (or a tick + "Scan now") must not both

@@ -1,4 +1,5 @@
-// Four plans: Free (own AI + own E2B key) and Pro $29 / Plus $59 / Max $100 with 30 / 60 / 100 cloud hours a month.
+// Three plans for sale (Pro $29 / Plus $59 / Max $100, 30 / 60 / 100 cloud hours) plus the internal no-plan state.
+// Trial-only since 23 Dec 2026: no free agent usage; new accounts start with the $1/$5 trial.
 // Paid plans are "Coming soon" until NEXT_PUBLIC_PAID_PLANS_OPEN=true. Only paid plans and the owner may use the platform's E2B key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -75,7 +76,7 @@ test("a Free account can never carry the marker: request.ts strips it, every ser
   assert.equal(/MANAGED_E2B_KEY/.test(read("lib/artifact-run-server.ts")), false, "artifact runs use the person's own key on Free");
 });
 
-test("billing: Free is a real plan, gates no longer say 'choose a plan'", () => {
+test("billing: trial-only — no-plan accounts cannot run, legacy trial records give nothing", () => {
   assert.match(billing, /export type Access = "free" \| "paid";/);
   assert.equal(billing.includes("noAccess"), false);
   // legacy removed-free-trial records still count as Free; a paid $1/$5 trial (trialing) gives access
@@ -101,7 +102,7 @@ test("pricing shows on the landing page, /pricing, the plan page and Settings fr
   assert.ok(existsSync(new URL("../../app/pricing/page.tsx", import.meta.url)));
   assert.match(read("app/choose-plan/page.tsx"), /<PricingSection/);
   assert.match(read("components/dashboard/PlansPanel.tsx"), /<PlanCards/);
-  assert.equal(existsSync(new URL("../../components/AccessGate.tsx", import.meta.url)), false, "nobody is forced to the plan page any more");
+  assert.equal(existsSync(new URL("../../components/dashboard/TrialGate.tsx", import.meta.url)), true, "trial screen after signup/login, dismissible to history");
 });
 
 test("bigger cloud machine on paid plans, with honest awake cost", async () => {

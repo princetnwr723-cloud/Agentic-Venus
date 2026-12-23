@@ -8,7 +8,7 @@ function announceLimit(res: Response) {
     .json()
     .then((j) => {
       const message = String(j?.error ?? "");
-      if (/limit reached on the .+ plan|choose a plan to use/i.test(message)) {
+      if (/limit reached on the .+ plan|choose a plan to use|start your trial to run your agent/i.test(message)) {
         window.dispatchEvent(new CustomEvent("venus:limit", { detail: { message } }));
       }
     })

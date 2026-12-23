@@ -115,7 +115,7 @@ export function Hero({ onRun }: { onRun: (prompt: string) => void }) {
       <div className="l2-hero-glow" aria-hidden="true" />
       <Roamers />
       <div className="l2-wrap">
-        <span className="l2-badge"><b>NEW</b> Android app on the way · Free to start on your own AI key</span>
+        <span className="l2-badge"><b>NEW</b> Android app on the way · $1 for 3 days, then $29/mo</span>
         <h1 className="l2-h1">Meet AI <span className="l4-chip"><BotAvatar color={av("bd.cw-pink:#e6338f")} size={44} />Teammates</span><br />that get the job done.</h1>
         <p className="l2-sub">Connect Gmail. Your teammate finds the work and asks — just say yes. It runs on the AI you already pay for, and nothing sends, posts or pays without your approval.</p>
 

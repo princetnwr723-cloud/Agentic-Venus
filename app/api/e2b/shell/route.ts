@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { shellCheck, shellStart, shellStop } from "@/lib/e2b-server";
+import { assertPaidAccess } from "@/lib/paid-access-server";
 import { readBody, requestStatus, publicError } from "@/lib/request";
 
 export const runtime = "nodejs";
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
     }
 
     if (!String(command ?? "").trim()) return NextResponse.json({ error: "Missing command." }, { status: 400 });
+    await assertPaidAccess(String(body.uid || "")); // trial-only: cloud shell needs a plan/trial (check/stop stay open)
     const r = await shellStart(String(e2bKey), String(sandboxId), String(command), waitMs);
     return NextResponse.json({ jobId: r.jobId, done: r.done, exitCode: r.exitCode, output: r.output });
   } catch (err) {

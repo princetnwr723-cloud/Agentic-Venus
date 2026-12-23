@@ -6,6 +6,7 @@ import { loadAgent } from "@/lib/voice-calls";
 import { readMem } from "@/lib/learning";
 import { notifyOwner } from "@/lib/channels";
 import { splitSuggestions, withNext } from "@/lib/suggest";
+import { hasRunAccess } from "@/lib/paid-access-server";
 
 const DAY = 86_400_000;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
@@ -19,6 +20,7 @@ export async function runProactive(budgetMs = 45_000) {
 
   for (const u of users.docs) {
     if (Date.now() - t0 > budgetMs) break;
+    if (!(await hasRunAccess(u.id))) continue; // trial-only: no proactive agent messages without a plan/trial
     const chats = await u.ref.collection("chats").get();
     for (const c of chats.docs) {
       if (Date.now() - t0 > budgetMs) break;
