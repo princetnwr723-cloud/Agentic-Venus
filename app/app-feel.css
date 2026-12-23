@@ -1,0 +1,147 @@
+/* Installed-app feel (iPad / iPhone home-screen app) — 23 Dec 2026.
+   Root problem this fixes: every "app" rule in mobile.css lived inside
+   @media (max-width: 767px). An iPad is 768–1366px wide, so the installed
+   app got NONE of them: page bounce / rubber-banding, pull-to-refresh,
+   tap delay + grey tap flash, input auto-zoom, and full-strength glass
+   blur over a huge screen. These rules key off the dashboard + touch /
+   standalone instead of phone width, so tablet gets the fixed shell too.
+   Desktop (fine pointer, browser tab) keeps its normal look. */
+
+/* ---- standalone / touch detection flags are set in app/layout.tsx boot:
+   html[data-standalone="1"] = home-screen installed app
+   html[data-touch="1"]      = coarse pointer (finger, incl. iPad) ---- */
+
+/* Fixed shell: the page itself never scrolls or bounces in the app;
+   only the chat list / message pane scroll, inside the shell. */
+html[data-dash], html[data-standalone="1"] {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html[data-dash] body, html[data-standalone="1"] body {
+  overscroll-behavior: none;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Landing / docs pages in a browser tab must still scroll normally:
+   the fixed body above only applies on the dashboard (data-dash) or in
+   the installed app, whose start URL is /dashboard. */
+html[data-standalone="1"]:not([data-dash]) body {
+  position: static;
+  overflow: auto;
+}
+
+.av-app-shell {
+  overscroll-behavior: none;
+  /* dvh tracks the real visible height (keyboard / rotation) without the
+     jump 100vh gives on iOS; --av-vvh (visualViewport) wins when present. */
+  height: 100dvh;
+  height: var(--av-vvh, 100dvh);
+  padding-top: var(--sat, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+/* Header + composer are fixed rows of the shell; only the middle scrolls. */
+.av-app-shell header, .av-app-shell .av-composer { flex: none; }
+.vw-scroll {
+  min-height: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-bottom: 24px;
+  /* momentum scroll must not repaint the whole pane on iPad */
+  contain: layout style;
+}
+.vs-panel-scroll, .vs-shell .overflow-y-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+}
+
+/* Instant tap: no double-tap-zoom delay, no grey flash, no long-press
+   callout / text selection on chrome (messages stay selectable). */
+html[data-touch="1"] button,
+html[data-touch="1"] a,
+html[data-touch="1"] [role="button"],
+html[data-touch="1"] select,
+html[data-touch="1"] label {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-touch="1"] header,
+html[data-touch="1"] .vs-rail,
+html[data-touch="1"] .vs-panel-head,
+html[data-touch="1"] .av-composer {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Inputs at 16px on touch: iOS never auto-zooms the whole app on focus
+   (that zoom + unzoom was a big part of the "website, not app" feel). */
+html[data-touch="1"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html[data-touch="1"] textarea,
+html[data-touch="1"] select { font-size: 16px; }
+
+/* Composer rides above the home indicator; keyboard open = no extra gap. */
+html[data-touch="1"] .av-composer { padding-bottom: max(var(--sab, 0px), 8px); }
+html.av-keyboard-open .av-composer { padding-bottom: 8px; }
+
+/* ---- Hang fixes: paint cost on a big iPad screen ---- */
+/* Glass blur over 1024×1366 at 18–34px radius repaints on every scroll
+   frame. On touch devices keep the look, drop the radius hard. */
+html[data-touch="1"] .glass,
+html[data-touch="1"] .glass-m {
+  -webkit-backdrop-filter: blur(8px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(150%);
+}
+html[data-touch="1"] .glass-strong {
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(160%);
+}
+html[data-touch="1"] .vw-box, html[data-touch="1"] .vw-head,
+html[data-touch="1"] .vs-ws, html[data-touch="1"] .vs-search,
+html[data-touch="1"] .vw-orb, html[data-touch="1"] .vw-name {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+html[data-touch="1"] .blob { filter: blur(36px); will-change: auto; }
+
+/* Off-screen messages cost nothing to paint (browser skips them);
+   intrinsic size keeps the scrollbar honest. */
+.vw-scroll [data-msg] {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+/* Every buddy in a long chat list was animating SVG transforms forever.
+   In lists, idle buddies rest; the working buddy + hover still move.
+   Header / new-chat / loader buddies are untouched (full motion). */
+.vs-panel .bd:not(.bd-working):not(:hover) *,
+.vs-rail .bd:not(.bd-working):not(:hover) * {
+  animation-play-state: paused !important;
+}
+/* App in background / screen off: nothing animates. */
+html.av-hidden *, html.av-hidden *::before, html.av-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+/* Scrollbars are browser chrome; the installed app hides them. */
+html[data-standalone="1"] .vw-scroll,
+html[data-standalone="1"] .vs-panel-scroll { scrollbar-width: none; }
+html[data-standalone="1"] .vw-scroll::-webkit-scrollbar,
+html[data-standalone="1"] .vs-panel-scroll::-webkit-scrollbar { display: none; }
+
+/* Rotation: shell resizes in one step, no animated height chase. */
+.av-app-shell { transition: none; }
+@media (orientation: landscape) and (max-height: 600px) {
+  html[data-touch="1"] .av-composer { padding-bottom: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .av-app-shell *, .av-app-shell *::before, .av-app-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

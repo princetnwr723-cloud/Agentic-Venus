@@ -170,7 +170,7 @@ function loadWorker(overrides = {}) {
     },
     caches: {
       open: async () => shellCache,
-      keys: async () => ["av-shell-v1", "av-shell-v2", "av-static-v2", "other"],
+      keys: async () => ["av-shell-v1", "av-shell-v2", "av-static-v2", "av-shell-v3", "av-static-v3", "other"],
       delete: async (n) => { calls.deleted.push(n); return true; },
     },
     clients: {
@@ -209,7 +209,7 @@ test("sw: install precaches the shell; activate deletes old caches and claims", 
     assert.ok(w.shellCache.added.includes(u), `precaches ${u}`);
   }
   await w.fire("activate");
-  assert.deepEqual(w.calls.deleted.sort(), ["av-shell-v1", "other"]);
+  assert.deepEqual(w.calls.deleted.sort(), ["av-shell-v1", "av-shell-v2", "av-static-v2", "other"]);
   assert.equal(w.calls.claimed, 1);
   await w.fire("message", { data: { type: "SKIP_WAITING" } });
   assert.equal(w.calls.skipped, 1);

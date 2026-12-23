@@ -234,6 +234,13 @@ export default function ChatThread({
   const [menu, setMenu] = useState<MenuState>(null);
   const [selectable, setSelectable] = useState<number | null>(null); // message index whose text selection is turned back on (menu > Select)
   const [moreEmoji, setMoreEmoji] = useState(false);
+  // Render window: a long chat used to mount EVERY message (markdown parse,
+  // cards, gestures) — the main iPad hang on open/scroll. Only the latest
+  // 60 mount; "Show earlier" widens by 60. Indices stay global (menu,
+  // reactions, retry all key off the real index).
+  const [windowSize, setWindowSize] = useState(60);
+  useEffect(() => { setWindowSize(60); }, [chatId]);
+  const startIndex = Math.max(0, messages.length - windowSize);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 390, h: 700 });
   useEffect(() => {
     if (!menu) return;
@@ -313,10 +320,16 @@ export default function ChatThread({
   useEffect(() => {
     const el = scroller();
     if (!el) return;
+    let ticking = false;
     const onScroll = () => {
-      const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (!smoothing.current) stick.current = gap < 140;
-      setShowDown(smoothing.current ? false : gap > 240);
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+        if (!smoothing.current) stick.current = gap < 140;
+        setShowDown((cur) => { const next = smoothing.current ? false : gap > 240; return cur === next ? cur : next; });
+      });
     };
     onScroll();
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -346,7 +359,16 @@ export default function ChatThread({
 
   return (
     <div ref={root} className="space-y-5">
-      {messages.map((m, i) => {
+      {startIndex > 0 && (
+        <div className="flex justify-center">
+          <button type="button" onClick={() => setWindowSize((n) => n + 60)}
+            className="press rounded-full border border-line bg-panel px-4 py-2 text-xs font-medium text-muted hover:text-ink">
+            Show earlier messages ({startIndex} more)
+          </button>
+        </div>
+      )}
+      {messages.slice(startIndex).map((m, rel) => {
+        const i = startIndex + rel;
         const isAssistant = m.role === "assistant";
         if (isAssistant && /^\s*🧠\s*Learned:/.test(m.content)) return null; // internal learning note, not for the user
         const { body, next, empty, toolName } = viewOf(m);

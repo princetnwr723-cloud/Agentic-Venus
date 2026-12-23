@@ -6,7 +6,7 @@
 //    worker takes over when the page posts SKIP_WAITING (no forced reload).
 //  - Push: buddy avatar as icon, logo as badge, tap opens that chat, and the
 //    home-screen badge is set where the Badging API exists.
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL_CACHE = "av-shell-" + VERSION;
 const STATIC_CACHE = "av-static-" + VERSION;
 const SHELL_URLS = [
@@ -54,33 +54,44 @@ self.addEventListener("fetch", (event) => {
     // Network-first: a fresh dashboard whenever there is signal. Offline, the
     // last dashboard shell that loaded (its data comes from Firestore, which
     // has its own offline cache), else the branded offline page.
-    event.respondWith(
-      fetch(req)
+    const network = fetch(req)
         .then((res) => {
           if (res.ok && url.pathname === "/dashboard") {
             const copy = res.clone();
             caches.open(SHELL_CACHE).then((c) => c.put("/dashboard", copy)).catch(() => {});
           }
           return res;
-        })
-        .catch(async () => {
-          const cache = await caches.open(SHELL_CACHE);
-          return (await cache.match("/dashboard")) || (await cache.match("/offline.html"))
-            || new Response("You are offline. Reconnect and reopen AgenticVenus.", {
-              status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" },
-            });
-        })
-    );
+        });
+    // Installed app must open instantly: if the network takes >1.2s, serve
+    // the cached shell now (fresh copy still lands in cache for next open).
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      const cached = url.pathname === "/dashboard" ? await cache.match("/dashboard") : null;
+      if (!cached) {
+        return network.catch(async () =>
+          (await cache.match("/dashboard")) || (await cache.match("/offline.html"))
+          || new Response("You are offline. Reconnect and reopen AgenticVenus.", {
+            status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" },
+          }));
+      }
+      return Promise.race([
+        network.catch(() => cached),
+        new Promise((resolve) => setTimeout(() => resolve(cached), 1200)),
+      ]);
+    })());
     return;
   }
 
   const isStatic = url.pathname.startsWith("/_next/static/")
     || /\.(?:png|jpe?g|webp|svg|ico|woff2?)$/.test(url.pathname);
   if (isStatic) {
-    // Stale-while-revalidate: instant shell assets, refreshed in the background.
+    const hashed = url.pathname.startsWith("/_next/static/");
     event.respondWith(
       caches.open(STATIC_CACHE).then(async (cache) => {
         const hit = await cache.match(req);
+        // Hashed build assets never change: cache-first, zero network/CPU
+        // on repeat opens (was a background fetch for every chunk/image).
+        if (hit && hashed) return hit;
         const fresh = fetch(req).then((res) => {
           if (res.ok) cache.put(req, res.clone()).catch(() => {});
           return res;
