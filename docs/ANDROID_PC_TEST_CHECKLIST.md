@@ -4,16 +4,12 @@ Simple rule: har step ke baad tick karo. Jo fail ho, uska screenshot/video bhej 
 error ka text dikhe to woh bhi photo me aana chahiye. Koi bhi technical error
 screen par nahi aana chahiye; aaye to woh bug hai, note kar lo.
 
-App khulta hai: **https://app.agenticvnus.xyz/** par (login page `app-login` se).
-`www` landing site hai, app nahi — PC/mobile app hamesha `app` subdomain kholte hain
-(desktop: `desktop/config.json` `appUrl`, override `VENUS_APP_URL`; mobile:
-`mobile/capacitor.config.js`, override `APP_URL`).
-
-> **Prince step (DNS, ek baar):** `app.agenticvnus.xyz` subdomain abhi bana nahi hai.
-> Cloudflare DNS me `app` ka record banao aur use app host par point karo (jahan ye
-> app/agent repo deploy hoga), phir browser me `https://app.agenticvnus.xyz` khulna
-> check karo. Jab tak DNS nahi banta, naye PC/mobile build login page nahi kholenge.
-> Firebase Authentication → Authorized domains me `app.agenticvnus.xyz` bhi add karo.
+Public web teeno landing hain: **https://agenticvnus.xyz/**,
+**https://www.agenticvnus.xyz/** aur **https://agenticvnus.xyz/free**.
+App web par nahi hai — app sirf PC/Android app ke andar hai, sign in bhi
+app ke andar. Landing par **Get the app** dabane se download page khulta hai.
+Backend bridge + Firebase hai; koi app subdomain nahi banana, Firebase me
+bhi app wala domain nahi daalna (www/apex authorized pehle se hain).
 
 ---
 
@@ -110,7 +106,7 @@ npm install
 npm start
 ```
 Node.js pehle se installed hona chahiye (nodejs.org se LTS). `npm start` se
-Electron app khulega aur https://app.agenticvnus.xyz load karega.
+Electron app khulega; public web (apex/www//free) landing hai, app isi PC app ke andar hai.
 
 **Option 2 — Windows installer (.exe) banao:**
 ```powershell

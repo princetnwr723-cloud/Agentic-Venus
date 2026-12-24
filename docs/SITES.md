@@ -19,7 +19,7 @@ marketing landing page. Serving is host-agnostic: `middleware.ts` rewrites
    are treated as customer domains.
 3. Env (server environment): `SITES_DOMAIN=agenticvnus.xyz` (this is the
    default), `SITES_STATS_TZ_MIN=330` for India days,
-   `NEXT_PUBLIC_APP_URL=https://app.agenticvnus.xyz` (your app host).
+   `NEXT_PUBLIC_APP_URL=https://www.agenticvnus.xyz` (landing host; apex, www and /free are landing only, the app is native-only).
 4. Restart. These names are reserved and always stay the normal app:
    `www, app, api, admin, mail, ftp, static, assets, cdn, dashboard, login, account, support, help, blog, docs, status`.
 

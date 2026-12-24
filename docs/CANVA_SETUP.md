@@ -15,7 +15,7 @@ If `CANVA_CLIENT_ID` is not set, "connect canva" in the chat quietly falls back 
 3. Open the integration → **Scopes**. Tick these (they match `lib/tools/oauth-catalog.ts`):
    `profile:read`, `design:meta:read`, `design:content:read`, `design:content:write`, `asset:read`, `asset:write`, `folder:read`, `folder:write`.
 4. Open **Authentication** (Configuration) → **Authorized redirects** → add exactly:
-   `https://app.agenticvnus.xyz/api/connectors/oauth/callback` (your app host)
+   `https://bridge.agenticvnus.xyz/api/connectors/oauth/callback` (bridge host — public web is landing only, the app is native-only)
    (If you set `OAUTH_REDIRECT_URI` in the server environment, add that exact URL instead. For local testing add `http://127.0.0.1:3000/api/connectors/oauth/callback`.)
 5. On the same Authentication page copy the **Client ID**, then press **Generate secret** and copy the **Client Secret** immediately (Canva shows it only once).
 6. In your server / bridge environment variables, add:

@@ -102,7 +102,9 @@ Nothing changes until you approve this part — the live site stays as it is.
    list with you first.
 3. Then: Pages project → Custom domains → add `agenticvnus.xyz` + `www`.
    Worker → Settings → Domains & Routes → add `bridge.agenticvnus.xyz`.
-   App shell domain (`app.agenticvnus.xyz`) is decided in Kadam 2.
+   Apex + www + /free teeno landing hain (Pages custom domains: apex + www).
+   App sirf PC/Android app ke andar hai — koi app subdomain nahi banana,
+   Firebase me app domain nahi daalna. Backend = bridge + Firebase.
 4. Update `BRIDGE_PUBLIC_URL` secret to `https://bridge.agenticvnus.xyz`,
    redeploy the Worker, open `https://bridge.agenticvnus.xyz/health`.
 

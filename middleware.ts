@@ -10,10 +10,12 @@ export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\
 
 // Published websites: https://<name>.<SITES_DOMAIN> shows the page of that name (the same page is also at /site/<name>).
 const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_DOMAIN || "agenticvnus.xyz").toLowerCase();
-// These names are never websites: they stay the normal app (e.g. app.agenticvnus.xyz, www.agenticvnus.xyz). Keep in sync with RESERVED in lib/sites-server.ts.
+// These names are never user websites. Apex + www + /free are landing only;
+// the app lives inside the PC/Android apps, never on the web. Keep in sync
+// with RESERVED in lib/sites-server.ts.
 const RESERVED_SUBS = new Set(["www", "app", "api", "admin", "mail", "ftp", "static", "assets", "cdn", "dashboard", "login", "account", "support", "help", "blog", "docs", "status"]);
 
-// Custom domains (Pro): set APP_HOSTS=agenticvnus.xyz,www.agenticvnus.xyz,app.agenticvnus.xyz (every host of the app itself).
+// Custom domains (Pro): set APP_HOSTS=agenticvnus.xyz,www.agenticvnus.xyz (the landing hosts).
 // Any OTHER host that reaches this server is a customer domain and shows the website connected to it (/site/__domain).
 const APP_HOSTS = new Set(String(process.env.APP_HOSTS || process.env.NEXT_PUBLIC_APP_HOSTS || "").toLowerCase().split(/[\s,;]+/).filter(Boolean));
 function isCustomHost(host: string): boolean {

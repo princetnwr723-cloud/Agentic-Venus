@@ -33,7 +33,7 @@ Whop `WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_PRO`, `WHOP_PLAN_PLUS`, `WHOP_PLAN_MAX`,
 `WHOP_PLAN_PRO_TRIAL`, `WHOP_PLAN_PLUS_TRIAL`, `WHOP_PLAN_MAX_TRIAL`;
 Resend `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_DOMAIN` (optional,
 default `agents.agenticvnus.xyz`); config `BRIDGE_PUBLIC_URL`, `APP_ORIGINS`
-(optional; default allows www + apex + app.agenticvnus.xyz + localhost),
+(optional; default allows www + apex landing origins + localhost; the app itself is native-only),
 `OWNER_UIDS`, `OWNER_EMAILS` (aliases `VENUS_OWNER_UIDS`/`VENUS_OWNER_EMAILS`
 also read), `E2B_TEMPLATE`, `E2B_TEMPLATE_PRO`, `E2B_TEMPLATE_PLUS`,
 `E2B_TEMPLATE_MAX`. Optional: `JOB_KEY_SECRET` (base64 32 bytes; falls back

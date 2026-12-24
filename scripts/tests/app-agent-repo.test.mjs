@@ -44,10 +44,10 @@ test("no user Vercel deploy tool; PC/mobile point at app host", () => {
     "lib/brand-logos.ts", "lib/fount/seed.ts", "lib/tools/pack/fields.ts", "lib/skill-library.ts"])
     assert.doesNotMatch(read(f), /vercel/i, f);
   assert.match(read("lib/fount/seed.ts"), /deploy\.site/);
-  assert.equal(JSON.parse(read("desktop/config.json")).appUrl, "https://app.agenticvnus.xyz");
+  assert.equal(JSON.parse(read("desktop/config.json")).appUrl, "https://www.agenticvnus.xyz/download");
   assert.match(read("desktop/main.js"), /VENUS_APP_URL/);
-  assert.match(read("mobile/capacitor.config.js"), /process\.env\.APP_URL \|\| "https:\/\/app\.agenticvnus\.xyz"/);
-  assert.doesNotMatch(read("mobile/www/index.html"), /www\.agenticvnus/);
+  assert.doesNotMatch(read("mobile/capacitor.config.js"), /app\.agenticvnus/);
+  assert.match(read("mobile/www/index.html"), /www\.agenticvnus\.xyz\/download/);
   assert.doesNotMatch(read("mobile/android/app/src/main/assets/capacitor.config.json"), /www\.agenticvnus/);
 });
 

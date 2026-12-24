@@ -4,7 +4,7 @@
 // routine can never run twice because two schedulers called it.
 //
 // Usage:
-//   APP_URL=https://app.agenticvnus.xyz ROUTINE_RUNNER_SECRET=xxxx npm run routines:run
+//   APP_URL=https://bridge.agenticvnus.xyz ROUTINE_RUNNER_SECRET=xxxx npm run routines:run
 //
 // Optional:
 //   CHECK_INTERVAL_MS=300000   (default: every 5 minutes, minimum 1 minute)

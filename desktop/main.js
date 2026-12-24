@@ -14,7 +14,9 @@ const agents = require("./lib/cli-agents");
 const diveCore = require("./lib/venus-dive");
 const { createExecutor, validateOpenTarget } = require("./lib/dive-executor");
 
-// App host = app.agenticvnus.xyz (config.json); VENUS_APP_URL overrides it (e.g. local dev). www = landing, never the app.
+// Public web (apex + www + /free) is landing only; the app lives inside this
+// desktop app. config.json appUrl is the Get-the-app/download page, never a
+// web app host. VENUS_APP_URL overrides it only for local dev of the shell.
 const APP_URL = String(process.env.VENUS_APP_URL || cfg.appUrl).replace(/\/+$/, "");
 const API_KEY = process.env.VENUS_FIREBASE_API_KEY || cfg.firebaseApiKey;
 const APP_ORIGIN = new URL(APP_URL).origin;

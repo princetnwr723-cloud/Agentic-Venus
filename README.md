@@ -77,7 +77,8 @@ Full step-by-step: `docs/PRINCE_SETUP_CLOUDFLARE_FIREBASE.md` and
    (server/bridge only, never in the app bundle) and `E2B_TEMPLATE*`.
 4. **App env** — everything is in `.env.example`. Set
    `NEXT_PUBLIC_APP_URL` to your app host (e.g.
-   `https://app.agenticvnus.xyz`); there is no hosting-provider URL
+   `https://www.agenticvnus.xyz` — apex, www and /free are landing only;
+   the app lives inside the PC/Android apps, never on the web); there is no hosting-provider URL
    fallback any more. Payments: `docs/WHOP_SETUP.md`. Coworker email:
    `docs/RESEND_SETUP.md`. Published sites + custom domains:
    `docs/SITES.md`.

@@ -8,6 +8,9 @@
 //
 // Endpoints:
 //   GET  /health                    liveness, no auth, no secrets
+//   GET  /public-config             landing signup public Firebase config (not secret)
+//   POST /profile                   Firebase ID token -> create/merge user profile
+//   POST /checkout/start            Firebase ID token -> Whop checkout (trial if eligible)
 //   POST /jobs                      Firebase ID token -> gate -> write job -> start sandbox
 //   POST /jobs/:id/stop             Firebase ID token -> stopRequested / cancel queued
 //   POST /jobs/:id/approve          Firebase ID token -> answer waiting_approval, resume
@@ -57,7 +60,7 @@ const calm = (status, message, extraHeaders) => json(status, { ok: false, messag
 // browser then blocks the read) — auth still decides everything server-side.
 const DEFAULT_ORIGINS = [
   "https://www.agenticvnus.xyz", "https://agenticvnus.xyz",
-  "https://app.agenticvnus.xyz", "http://localhost:3000", "http://127.0.0.1:3000",
+  "http://localhost:3000", "http://127.0.0.1:3000",
 ];
 export function corsHeaders(env, req) {
   const origin = req.headers.get("origin") ?? "";
@@ -951,6 +954,61 @@ export default {
 
       if (req.method === "GET" && path === "/health") {
         return reply(200, { ok: true, service: "agenticvenus-bridge", kadam: 2 });
+      }
+
+
+      if (req.method === "GET" && path === "/public-config") {
+        return reply(200, { ok: true, firebase: {
+          apiKey: env.NEXT_PUBLIC_FIREBASE_API_KEY || env.FIREBASE_API_KEY || "",
+          authDomain: env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "",
+          projectId: env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || env.FIREBASE_PROJECT_ID || "",
+        }, bridgeUrl: env.BRIDGE_PUBLIC_URL || "" });
+      }
+
+      if (req.method === "POST" && path === "/profile") {
+        const user = await requireUser(req, env);
+        if (!user) return replyCalm(401, "Please sign in again.");
+        const body = await req.json().catch(() => ({}));
+        const existing = await fsGet(env, `users/${user.uid}`).catch(() => null);
+        const profile = { email: user.email ?? body.email ?? "", name: String(body.name ?? existing?.name ?? "").slice(0, 120),
+          createdVia: existing?.createdVia ?? "landing", updatedAt: Date.now(),
+          ...(existing ? {} : { createdAt: Date.now() }) };
+        await fsPatch(env, `users/${user.uid}`, profile);
+        const planDoc = await fsGet(env, `users/${user.uid}/billing/plan`).catch(() => null);
+        return reply(200, { ok: true, uid: user.uid, email: profile.email, name: profile.name,
+          plan: effectivePlan(planDoc), appRequired: true });
+      }
+
+      if (req.method === "POST" && path === "/checkout/start") {
+        const user = await requireUser(req, env);
+        if (!user) return replyCalm(401, "Please sign in first, then choose your plan.");
+        const body = await req.json().catch(() => ({}));
+        const plan = String(body.plan ?? "");
+        if (!isPaidPlan(plan)) return replyCalm(400, "Choose Pro, Plus or Max.");
+        if (!env.WHOP_API_KEY || !env.ROUTINE_RUNNER_SECRET) return replyCalm(503, "Payments are not set up yet.");
+        const planIds = { pro: env.WHOP_PLAN_PRO, plus: env.WHOP_PLAN_PLUS, max: env.WHOP_PLAN_MAX };
+        const trialIds = { pro: env.WHOP_PLAN_PRO_TRIAL, plus: env.WHOP_PLAN_PLUS_TRIAL, max: env.WHOP_PLAN_MAX_TRIAL };
+        const billing = await fsGet(env, `users/${user.uid}/billing/plan`).catch(() => null);
+        const trialDoc = await fsGet(env, "ops/whopTrialVariants").catch(() => null);
+        const trialId = trialIds[plan] || trialDoc?.ids?.[plan] || "";
+        const trial = Boolean(trialId && !billing?.trialUsedAt && !billing?.subscriptionId);
+        const variantId = trial ? trialId : planIds[plan];
+        if (!variantId) return replyCalm(503, "Payments are not set up yet.");
+        const sig = await hmacB64url32(env.ROUTINE_RUNNER_SECRET,
+          `checkout:${user.uid}:${plan}${trial ? ":trial" : ""}`);
+        const r = await fetch("https://api.whop.com/api/v1/checkout_configurations", {
+          method: "POST",
+          headers: { authorization: `Bearer ${env.WHOP_API_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({ variant_id: variantId,
+            metadata: { venus_uid: user.uid, venus_plan: plan, venus_sig: sig, ...(trial ? { venus_trial: "1" } : {}) },
+            redirect_url: "https://www.agenticvnus.xyz/pricing/?paid=1",
+            ...(trial ? { trial_eligibility: "once_per_variant" } : {}),
+            ...(env.WHOP_COMPANY_ID ? { account_id: env.WHOP_COMPANY_ID } : {}) }),
+        }).catch(() => null);
+        const j = r ? await r.json().catch(() => null) : null;
+        const url = j?.purchase_url ?? j?.data?.purchase_url ?? "";
+        if (!r?.ok || !url) return replyCalm(503, "Checkout could not be started. Please try again.");
+        return reply(200, { ok: true, url, plan, trial });
       }
 
       if (req.method === "POST" && path === "/jobs") {
