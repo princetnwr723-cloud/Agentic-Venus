@@ -89,8 +89,6 @@ export const USER_RULES: Array<{ test: RegExp; rule: Rule }> = [
   { test: /^\/api\/account/, rule: { name: "account", limit: 10, windowMs: HOUR } },
   // things that make the server fetch other sites
   { test: /^\/api\/skills\/(fetch|install)/, rule: { name: "skills-fetch", limit: 30, windowMs: MIN } },
-  // publishing a site: a few per minute is plenty (Venus Pro / team routes are NOT limited here: they make many small calls on purpose)
-  { test: /^\/api\/deploy(\/?$)/, rule: { name: "deploy", limit: 10, windowMs: MIN } },
   { test: /^\/api\/(chat|chat\/stream)(\/?$)/, rule: { name: "chat", limit: 240, windowMs: MIN } },
 ];
 export const DEFAULT_USER_RULE: Rule = { name: "api", limit: 900, windowMs: MIN };

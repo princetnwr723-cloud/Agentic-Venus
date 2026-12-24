@@ -54,7 +54,7 @@ test("route rules: costly ones are tight, polling ones are generous", () => {
   assert.equal(userRuleFor("/api/connectors/mcp-search").name, "mcp-search");
   assert.equal(userRuleFor("/api/connectors/catalog").name, "mcp-catalog");
   assert.equal(userRuleFor("/api/vpassword").name, "secrets");
-  assert.equal(userRuleFor("/api/deploy").name, "deploy");
+  assert.equal(userRuleFor("/api/deploy"), DEFAULT_USER_RULE); // no /api/deploy route (Vercel deploy tool removed)
   // multi-call pipelines and polling stay on the generous default
   assert.equal(userRuleFor("/api/venus/studio"), DEFAULT_USER_RULE);
   assert.equal(userRuleFor("/api/venus/run/step"), DEFAULT_USER_RULE);

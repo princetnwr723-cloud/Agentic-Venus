@@ -89,7 +89,6 @@ const ROWS: Row[] = [
   ["e2b", "E2B", "e2b", "e2b.dev", "#FF8800"],
   ["opencode", "OpenCode", "opencode", "opencode.ai", "#201D1D"],
   ["supabase", "Supabase", "supabase", "supabase.com", "#3ECF8E"],
-  ["vercel", "Vercel", "vercel", "vercel.com", "#111111"],
   ["wikipedia", "Wikipedia", "wikipedia", "wikipedia.org", "#4B4B4B"],
 ];
 

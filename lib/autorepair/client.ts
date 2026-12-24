@@ -61,7 +61,7 @@ export function dismiss(id: string) { list = list.filter((x) => x.id !== id); em
 
 // ---------- 1) the fetch wrapper ----------
 const SKIP = /^\/api\/(fix|vault|native-auth|billing|voice\/(rt|web|tts|realtime)|chat\/stream)/;
-const TOOLISH = /^\/api\/(tools|venus|code|team|missions|browser|deploy|decks|routines|watchers|business|channels|meetings|runner|marketplace|skills)/;
+const TOOLISH = /^\/api\/(tools|venus|code|team|missions|browser|decks|routines|watchers|business|channels|meetings|runner|marketplace|skills)/;
 const RETRY_STATUS = new Set([408, 425, 429, 502, 503, 504]);
 const REPORT_STATUS = (s: number) => s >= 500 || s === 408 || s === 429;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -14,7 +14,7 @@
 1. Play Console account ($25) → create app "AgenticVenus", package com.agenticvenus.app.
 2. Upload key: `keytool -genkeypair -v -keystore release.jks -alias venus -keyalg RSA -keysize 2048 -validity 10000`
    Keep release.jks + passwords safe forever. Add GitHub secrets:
-   APP_URL=https://www.agenticvnus.xyz, GOOGLE_SERVICES_JSON (Firebase Android app),
+   APP_URL=https://app.agenticvnus.xyz, GOOGLE_SERVICES_JSON (Firebase Android app),
    ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
 3. Run GitHub Actions → "Android APK" → download venus-android-playstore (.aab).
 4. Store listing: short/full description, icon + feature graphic (docs/play-store/),

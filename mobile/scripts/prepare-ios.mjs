@@ -75,6 +75,6 @@ if (!info.includes("ITSAppUsesNonExemptEncryption")) {
 // the offline screen needs the website address for its "Try again" button
 const offline = path.join(root, "www", "index.html");
 const appUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
-if (appUrl) fs.writeFileSync(offline, fs.readFileSync(offline, "utf8").replace("__APP_URL__", appUrl + "/app-login"));
+if (appUrl) fs.writeFileSync(offline, fs.readFileSync(offline, "utf8").replace(/__APP_URL__|https:\/\/(?:www\.)?agenticvnus\.xyz\/app-login|https:\/\/app\.agenticvnus\.xyz\/app-login/, appUrl + "/app-login"));
 
 console.log("iOS project prepared (login link added).");

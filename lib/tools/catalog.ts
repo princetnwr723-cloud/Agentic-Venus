@@ -98,13 +98,6 @@ export const PLUGINS: PluginMeta[] = [
       { name: "identity.read_mail", risk: "read" }, { name: "identity.wait_for_mail", risk: "read" },
     ],
   },
-  {
-    id: "vercel", label: "Vercel (deploy)",
-    note: "Lets /deploy publish your site. Not an agent tool.",
-    keysUrl: "https://vercel.com/account/tokens",
-    fields: [{ key: "token", placeholder: "Vercel token", secret: true }],
-    tools: [],
-  },
 ];
 
 export const unpack = (v: string) => v.split("::");

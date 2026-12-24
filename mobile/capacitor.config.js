@@ -1,6 +1,6 @@
-// APP_URL overrides the website if needed (no slash at the end); default is the live site,
-// so a plain local build works without setting anything.
-const url = (process.env.APP_URL || "https://www.agenticvnus.xyz").trim().replace(/\/+$/, "");
+// APP_URL overrides the app host if needed (no slash at the end); default is the app host
+// (app.agenticvnus.xyz, NOT www = landing), so a plain local build works without setting anything.
+const url = (process.env.APP_URL || "https://app.agenticvnus.xyz").trim().replace(/\/+$/, "");
 
 module.exports = {
   appId: "com.agenticvenus.app",

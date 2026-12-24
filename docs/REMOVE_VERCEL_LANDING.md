@@ -82,13 +82,16 @@ There was **no `vercel.json` and no `.vercel/`** in the repo. What existed:
 - Android (`mobile/`), desktop/PC + Venus Dive (`desktop/`), bridge
   (`services/bridge/`), E2B (`services/e2b-agent/`, `e2b-template/`),
   Firebase rules.
-- **One decision left for Prince:** the agent's *user connector* for
-  Vercel (a user connecting their own Vercel token to deploy their own
-  site) still exists in the tool catalog (`lib/tools/catalog.ts`,
-  `lib/tools/api-presets.ts`, `lib/tools/brand.ts`, `lib/brand-logos.ts`,
-  `lib/fount/seed.ts` deploy skill, risk/skill keyword lists). That is a
-  product tool like GitHub/Netlify, not our hosting — removing it would
-  cut a connector. Say the word and it goes too.
+- The agent's *user* Vercel deploy connector is also removed (Prince said
+  remove it completely): catalog card (`lib/tools/catalog.ts`), API preset
+  (`lib/tools/api-presets.ts`), provider/brand logos (`lib/tools/brand.ts`,
+  `lib/brand-logos.ts`), the `deploy.vercel` fount skill (now generic
+  `deploy.site` = Publish to `<name>.agenticvnus.xyz`), website-building
+  field text, devops skill keywords, and the dead `/api/deploy` rate-limit
+  rule. Published user websites (non-Vercel) stay. Two safety mentions stay
+  on purpose: `lib/agent/risk.ts` still flags a `vercel` CLI command on a
+  user's PC as a deploy-class risky action, and `lib/vault.ts` still treats
+  a legacy `vercelToken` field as a secret so old stored tokens never leak.
 
 ## Setup after this change
 

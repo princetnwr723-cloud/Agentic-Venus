@@ -31,7 +31,7 @@ const clean = (s: string) =>
 function iconFor(text: string): LucideIcon {
   const t = text.toLowerCase();
   if (/🔧|tool|chala raha/.test(t) && !/computer/.test(t)) return Wrench;
-  if (/deploy|vercel/.test(t)) return Rocket;
+  if (/deploy|publish/.test(t)) return Rocket;
   if (/clone|push|github|repo|commit/.test(t)) return GitBranch;
   if (/venus pro|video|render|scene|clip/.test(t)) return Film;
   if (/team|agent|@|collab|cooperat/.test(t)) return Users;

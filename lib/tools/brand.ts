@@ -34,6 +34,6 @@ export const PROVIDER_LOGO: Record<string, LogoSpec[]> = {
   // key / token apps (the plugin cards)
   github: [{ domain: "github.com" }], notion: [{ domain: "notion.so", slug: "notion" }], telegram: [{ domain: "telegram.org", slug: "telegram" }],
   whatsapp: [{ domain: "whatsapp.com" }], sms: [{ domain: "twilio.com" }], slackbot: [{ domain: "slack.com" }], email: [{ domain: "resend.com" }],
-  webhook: [{ domain: "slack.com" }, { domain: "discord.com" }], vercel: [{ domain: "vercel.com" }],
+  webhook: [{ domain: "slack.com" }, { domain: "discord.com" }],
   smtp: [{ domain: "gmail.com" }, { domain: "outlook.com", slug: "microsoftoutlook" }],
 };

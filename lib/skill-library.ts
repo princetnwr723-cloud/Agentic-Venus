@@ -23,7 +23,7 @@ backend|Backend development|code|backend,api,server,node,express|Validate input,
 mobile|Mobile apps|code|android,ios,mobile,apk,flutter|Small screens, flaky network, permissions asked in context, battery use.
 python|Python|code|python,django,flask,fastapi|Pinned dependencies, clear errors, type hints, a runnable example.
 database|Databases|data|database,sql,firestore,firebase,postgres,mongodb|Model by query pattern, index what you filter, back up before migrations.
-devops|DevOps|code|devops,docker,deploy,vercel,server setup,ci|Reproducible builds, secrets outside code, a rollback path before every change.
+devops|DevOps|code|devops,docker,deploy,server setup,ci|Reproducible builds, secrets outside code, a rollback path before every change.
 security|Cybersecurity defence|code|security,secure,vulnerability,auth|Only systems the owner controls. Least privilege, patch, verify. Defensive work only.
 ai|AI and agents|code|ai,llm,prompt,agent,chatbot|Define evals first. Treat model output as untrusted. Track cost and latency.
 data|Data analysis|data|data,csv,excel,spreadsheet,analytics,dashboard|Inspect and clean before concluding. Show method; correlation is not cause.

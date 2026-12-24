@@ -34,7 +34,6 @@ export const API_PRESETS: ApiPreset[] = [
   { id: "elevenlabs", label: "ElevenLabs", baseUrl: "https://api.elevenlabs.io/v1", header: "xi-api-key", scheme: "raw", testPath: "/user", description: "ElevenLabs voice and speech API." },
   { id: "stripe", label: "Stripe", baseUrl: "https://api.stripe.com/v1", header: "Authorization", scheme: "bearer", testPath: "/balance", description: "Stripe payments API. Use a restricted key." },
   { id: "github", label: "GitHub", baseUrl: "https://api.github.com", header: "Authorization", scheme: "bearer", headers: { "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "AgenticVenus" }, testPath: "/user", description: "GitHub REST API." },
-  { id: "vercel", label: "Vercel", baseUrl: "https://api.vercel.com", header: "Authorization", scheme: "bearer", testPath: "/v2/user", description: "Vercel API: projects and deployments." },
   { id: "netlify", label: "Netlify", baseUrl: "https://api.netlify.com/api/v1", header: "Authorization", scheme: "bearer", testPath: "/user", description: "Netlify API." },
   { id: "cloudflare", label: "Cloudflare", baseUrl: "https://api.cloudflare.com/client/v4", header: "Authorization", scheme: "bearer", testPath: "/user/tokens/verify", description: "Cloudflare API." },
   { id: "digitalocean", label: "DigitalOcean", baseUrl: "https://api.digitalocean.com/v2", header: "Authorization", scheme: "bearer", testPath: "/account", aliases: ["do"], description: "DigitalOcean API." },
