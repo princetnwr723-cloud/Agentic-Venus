@@ -5,7 +5,7 @@
 // Privacy rules, enforced here AND again on the server (cleanEvents): a password / OTP / card / key field NEVER sends its value
 // (only "this field was filled"), and the recorder never runs while the background agent is working (teach-server checks that).
 // NOTE: the source below must not contain backticks or dollar-brace sequences (it lives in a template string).
-export const TEACH_RECORDER_VERSION = "1";
+export const TEACH_RECORDER_VERSION = "2";
 
 export const TEACH_RECORDER_SOURCE = String.raw`import fs from "node:fs";
 import {spawn, spawnSync} from "node:child_process";
@@ -32,7 +32,7 @@ function pageRecorder() {
   if (window.__venusRecOn) return;
   window.__venusRecOn = true;
   var CLICKABLE = "a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[onclick]";
-  var SECRET = /(pass(word|code|wd)?|pwd|otp|one.?time|cvv|cvc|card.?(num|no)|credit|debit|\bpin\b|ssn|aadhaa?r|secret|api.?key|token)/i;
+  var SECRET = /(pass(word|code|wd)?|pwd|otp|one.?time|verification.?code|cvv|cvc|card.?(num|no)|credit|debit|expir|valid.?thru|upi|bank.?account|account.?(num|no)|ifsc|routing|sort.?code|\bpin\b|ssn|aadhaa?r|secret|api.?key|token)/i;
   var send = function (e) {
     try { e.url = location.href; e.t = Date.now(); e.frame = window !== window.top; if (window.__venusRec) window.__venusRec(e); } catch (x) {}
   };

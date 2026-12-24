@@ -1,0 +1,26 @@
+# AgenticVenus bridge Worker. Deploy: npx wrangler deploy (see README.md).
+# Secrets are NEVER written here — set them with `wrangler secret put NAME`.
+name = "agenticvenus-bridge"
+main = "src/index.mjs"
+compatibility_date = "2026-12-24"
+workers_dev = true
+
+# Non-secret config only. Fill the real values at deploy time.
+[vars]
+# FIREBASE_PROJECT_ID = ""        # same project as NEXT_PUBLIC_FIREBASE_PROJECT_ID
+# BRIDGE_PUBLIC_URL = ""          # e.g. https://bridge.agenticvnus.xyz (after DNS)
+# E2B_TEMPLATE = ""               # shared template fallback
+# E2B_TEMPLATE_PRO = ""           # agenticvenus-browser-pro (4 vCPU / 4 GiB)
+# E2B_TEMPLATE_PLUS = ""          # agenticvenus-browser-plus (4 vCPU / 8 GiB)
+# E2B_TEMPLATE_MAX = ""           # agenticvenus-browser-max (8 vCPU / 8 GiB)
+
+# Routine dispatch + lease recovery sweep, every minute.
+# Workers Free: 5 cron triggers/account, 10 ms CPU per invocation — the sweep
+# is written to stay inside that (small capped queries, waitUntil for starts).
+# If CPU errors appear in the dashboard, that is the signal to move to
+# Workers Paid ($5/mo) — see docs/PRINCE_SETUP_CLOUDFLARE_FIREBASE.md.
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true

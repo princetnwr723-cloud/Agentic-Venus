@@ -179,6 +179,31 @@ fs.writeFileSync(gradlePath, gradle);
   }
 }
 
+// 9. build-tools 35 (matches compileSdk/targetSdk 35). Without this AGP asks for
+// build-tools 34 and a machine with only 35 installed fails with a licence error.
+{
+  const rootGradle = path.join(root, "android", "build.gradle");
+  let g = fs.readFileSync(rootGradle, "utf8");
+  if (!g.includes("buildToolsVersion")) {
+    g += `\nallprojects {\n    afterEvaluate { project ->\n        if (project.hasProperty("android")) project.android.buildToolsVersion = "35.0.0"\n    }\n}\n`;
+    fs.writeFileSync(rootGradle, g);
+  }
+}
+
+// 10. VenusMessagingService extends FirebaseMessagingService, but the push plugin
+// only brings firebase-messaging as its own implementation dependency, so the app
+// module cannot compile against it. Add it to the app too (same version as plugin).
+{
+  let g = fs.readFileSync(gradlePath, "utf8");
+  if (!g.includes("firebase-messaging")) {
+    g = g.replace(
+      "dependencies {",
+      "dependencies {\n    implementation \"com.google.firebase:firebase-messaging:24.1.0\""
+    );
+    fs.writeFileSync(gradlePath, g);
+  }
+}
+
 // the offline screen needs the website address for its "Try again" button
 const offline = path.join(root, "www", "index.html");
 const appUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");

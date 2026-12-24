@@ -1,0 +1,1 @@
+{"description":"Agent loop that runs inside the user's E2B sandbox. No dependencies: Node 22 fetch + Firestore REST.","name":"agenticvenus-e2b-agent","private":true,"scripts":{"start":"node agent.mjs"},"type":"module","version":"0.1.0"}

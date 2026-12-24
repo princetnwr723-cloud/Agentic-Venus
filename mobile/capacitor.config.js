@@ -1,6 +1,6 @@
-// APP_URL = your deployed website, e.g. https://your-app.vercel.app (no slash at the end).
-const url = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
-if (!url) throw new Error("Set APP_URL (your website address) before building the app.");
+// APP_URL overrides the website if needed (no slash at the end); default is the live site,
+// so a plain local build works without setting anything.
+const url = (process.env.APP_URL || "https://www.agenticvnus.xyz").trim().replace(/\/+$/, "");
 
 module.exports = {
   appId: "com.agenticvenus.app",

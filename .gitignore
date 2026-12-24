@@ -6,6 +6,8 @@ out
 .DS_Store
 
 # secrets: never commit these
+.dev.vars
+.wrangler
 .env
 .env.*
 !.env.example

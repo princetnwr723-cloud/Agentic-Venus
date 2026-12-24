@@ -13,5 +13,11 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0"
+  },
+  "scripts": {
+    "add:android": "cap add android",
+    "prepare:android": "node scripts/prepare-android.mjs",
+    "sync:android": "cap sync android",
+    "build:apk": "cd android && ./gradlew assembleDebug --no-daemon"
   }
 }

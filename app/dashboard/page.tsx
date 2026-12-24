@@ -104,6 +104,9 @@ import { MAX_CHAT_MESSAGE_CHARS, endWork, mergeServerMessages, pushWork, setWork
 import { ensureReply, fallbackReply, isBlankReply } from "@/lib/reply-guard-core";
 import { embedConnectCards } from "@/lib/connect-card-core";
 import { signInPath } from "@/lib/app-home";
+import CloudJobDock from "@/components/dashboard/CloudJobDock";
+import { bridgeConfigured, enqueueJob, stopJob, CloudAgentUnavailable } from "@/lib/cloud-agent/client";
+import { shouldUseCloudJob } from "@/lib/cloud-agent/job-core";
 
 /** The same buddy as in the chat, as plain SVG markup, for the browser's new-tab page. */
 function buddyForBrowser(chat: { id: string; agentName: string; agentColor: AvatarColor } | undefined) {
@@ -231,6 +234,29 @@ export default function DashboardPage() {
     serverStopRef.current = stop;
     setServerWorking(working);
   }, []);
+  // a cloud job (bridge + E2B sandbox) in the open chat, same stop contract;
+  // only live when NEXT_PUBLIC_BRIDGE_URL is configured, else never set
+  const [cloudWorking, setCloudWorking] = useState(false);
+  const cloudStopRef = useRef<(() => void) | null>(null);
+  const handleCloudWorking = useCallback((working: boolean, stop: (() => void) | null) => {
+    cloudStopRef.current = stop;
+    setCloudWorking(working);
+  }, []);
+  const [cloudJobByChat, setCloudJobByChat] = useState<Record<string, string>>({});
+  const cloudJobRef = useRef<Record<string, string>>({});
+  const handleCloudTerminal = useCallback((jobId: string) => {
+    for (const [cid, jid] of Object.entries(cloudJobRef.current)) {
+      if (jid === jobId) delete cloudJobRef.current[cid];
+    }
+  }, []);
+  // reopen: remember this chat's last cloud job so a bare "stop" still finds it
+  useEffect(() => {
+    if (!activeId || cloudJobRef.current[activeId]) return;
+    try {
+      const jid = localStorage.getItem(`venus.cloudJob.${activeId}`);
+      if (jid) { cloudJobRef.current[activeId] = jid; setCloudJobByChat((cur) => ({ ...cur, [activeId]: jid })); }
+    } catch { /* private mode */ }
+  }, [activeId]);
   // conversations of one coworker: which one is open per coworker, and which one the running task belongs to
   const [threadSel, setThreadSel] = useState<Record<string, string>>({});
   const threadSelRef = useRef<Record<string, string>>({});
@@ -1990,6 +2016,13 @@ export default function DashboardPage() {
       return;
     }
     const chatId = activeChat.id;
+    // cloud job running + a bare "stop": stop that job at once, never queue it as a new task
+    if (bridgeConfigured() && cloudJobRef.current[chatId] && /^\s*(ruko|ruk\s*jao|stop|band\s*karo|bas\s*karo)\s*[.!]?\s*$/i.test(text)) {
+      appendMessages(chatId, [{ role: "user", content: text, at: Date.now() }]);
+      if (fromComposer) setDraft("");
+      void stopJob(cloudJobRef.current[chatId]).catch(() => toast("Stop could not be sent. Please try again."));
+      return;
+    }
     // group running + "ruko/stop": stop every member at once (never queued behind the run)
     if (isGroupChat(activeChat) && groupBusyRef.current.has(chatId) && /^\s*(ruko|ruk\s*jao|stop|band\s*karo|bas\s*karo)\b/i.test(text)) {
       appendMessages(chatId, [{ role: "user", content: text, at: Date.now() }]);
@@ -2045,7 +2078,7 @@ export default function DashboardPage() {
     const slash = Boolean(team || recipe);
     const analysis = e2bKey && !slash ? analyzePcMessage(text) : { pureCommand: null, compound: false, stopAfter: false };
     const key = apiKeys[chat.provider];
-    if (!analysis.pureCommand && !forget && !remember && !recipe && !cIntent && !key) { openSettings("keys"); return; }
+    if (!analysis.pureCommand && !forget && !remember && !recipe && !cIntent && !key && !bridgeConfigured()) { openSettings("keys"); return; }
 
     const files = slash || !fromComposer ? [] : attach.filter((a) => a.status === "ready");
     const payload = text + attachmentBlock(files);
@@ -2142,6 +2175,35 @@ export default function DashboardPage() {
     if (e2bKey && computerMode) {
       say(chat.id, "On it — opening the computer. You can watch it work in the panel.");
       void runPcTask(chat, text + taskExtra, false);
+      return;
+    }
+
+    // CLOUD QUEUE (bridge configured): the job runs in the user's E2B sandbox
+    // and keeps going with the app closed. Progress, the approval card and
+    // Stop live in CloudJobDock; the result is appended to this chat by the
+    // agent. Gate refusals (trial-only, limits) are calm answers shown here —
+    // never a reason to run the same work around them. Bridge NOT configured:
+    // this branch never runs and the existing path below is untouched.
+    if (shouldUseCloudJob({ bridgeConfigured: bridgeConfigured(), isGroup: isGroupChat(chat), hasVision: Boolean(vision), computerMode })) {
+      try {
+        if (!brains.current[chat.id]) await loadChatBrain(chat.id);
+        const prompt = (text + fileLinks + extraSystem + brainPrompt(brainOf(chat.id), text)).slice(0, 32_000);
+        const out = await enqueueJob({
+          chatId: chat.id, prompt, agentId: chat.id,
+          idempotencyKey: `${chat.id}:${requestId}`,
+          modelProvider: chat.provider, model: powerModel(power, chat.provider, chat.model),
+        });
+        cloudJobRef.current[chat.id] = out.jobId;
+        setCloudJobByChat((cur) => ({ ...cur, [chat.id]: out.jobId }));
+        try { localStorage.setItem(`venus.cloudJob.${chat.id}`, out.jobId); } catch { /* private mode */ }
+        clearPendingTurn(chat.id); // the job document is the durable record now
+      } catch (err) {
+        clearPendingTurn(chat.id);
+        const message = err instanceof CloudAgentUnavailable
+          ? err.message
+          : friendlyErrorText(err, "Your agent could not be started right now. Please try again in a moment.");
+        say(chat.id, `⚠️ ${message}`);
+      }
       return;
     }
 
@@ -2379,11 +2441,12 @@ export default function DashboardPage() {
   const pcMessage = pcNote && (!pcNote.chatId || pcNote.chatId === activeChat?.id) ? pcNote.text : null;
   const approval = approvalQueue[0] ?? null;
   // the blue square in the message box: shown while this chat's agent works, stops every kind of work in it
-  const composerWorking = sending || Boolean(activeWork) || serverWorking;
+  const composerWorking = sending || Boolean(activeWork) || serverWorking || cloudWorking;
   const handleComposerStop = () => {
     if (!activeChat) return;
     if (activeWork || sending) handleStop(activeChat.id);
     serverStopRef.current?.();
+    cloudStopRef.current?.();
   };
 
   return (
@@ -2435,7 +2498,7 @@ export default function DashboardPage() {
               <p className="max-w-md text-sm leading-relaxed text-ink">{loadError}</p>
               <button onClick={() => setReloadTick((n) => n + 1)} className="rounded-full bg-white px-5 py-2.5 text-sm font-medium text-bg hover:opacity-90">Try again</button>
             </div>
-          ) : !hasAnyKey && !keysLoading ? (
+          ) : !hasAnyKey && !keysLoading && !bridgeConfigured() ? (
             <FirstKeyGate />
           ) : !activeChat ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
@@ -2517,6 +2580,10 @@ export default function DashboardPage() {
                       {activeWork && <RunBar key={activeChat.id} work={activeWork} venusRun={null} codeRun={null} />}
                       {/* background agent: the same dots pill, plus its cards (approve / question / secret / take over) */}
                       <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} onWorkingChange={handleServerWorking} />
+                      {/* cloud job (bridge configured): dots pill + live progress + approval card; absent = existing path only */}
+                      {bridgeConfigured() && (
+                        <CloudJobDock uid={user.uid} chatId={activeChat.id} knownJobId={cloudJobByChat[activeChat.id] ?? null} onWorkingChange={handleCloudWorking} onTerminal={handleCloudTerminal} />
+                      )}
                       {/* secure login card IN THE CHAT FIRST, always (Prince, 23 Dec):
                           the browser panel only points here, never a second card.
                           It used to vanish from chat whenever the panel was open. */}

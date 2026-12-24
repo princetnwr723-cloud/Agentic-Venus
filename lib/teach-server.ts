@@ -104,7 +104,7 @@ export async function cancelTeach(uid: string, chatId: string): Promise<string> 
 }
 
 // ---------------------------------------------------------------- list / run
-type SkillFiles = { name: string; description: string; tags?: string[]; files?: Record<string, string>; uses?: number; wins?: number; fails?: number };
+type SkillFiles = { name: string; description: string; tags?: string[]; files?: Record<string, string>; uses?: number; wins?: number; fails?: number; disabled?: boolean };
 
 export async function listTaught(uid: string, chatId: string): Promise<string> {
   const all = (await listSkills(uid, chatId)) as SkillFiles[];
@@ -115,7 +115,7 @@ export async function listTaught(uid: string, chatId: string): Promise<string> {
     const inputs = doc?.params.length ? ` · inputs: ${doc.params.map((p) => p.name).join(", ")}` : "";
     const L = doc?.learn;
     const learned = L ? ` · replays ${L.wins}/${L.runs} ok · ${Object.values(L.hints).flat().length + L.notes.length} correction(s)${L.proposals.length ? ` · ${L.proposals.length} proposal(s) waiting (teach.review)` : ""}${doc && readyForRoutine(doc) ? " · READY: offer the owner a schedule (teach.routine)" : ""}` : "";
-    return `• ${s.name} (${doc?.steps.length ?? "?"} steps${inputs}) · ran ${s.uses ?? 0}x, ${s.wins ?? 0} ok, ${s.fails ?? 0} failed${learned}`;
+    return `• ${s.name}${s.disabled ? " (paused — teach.enable to turn it back on)" : ""} (${doc?.steps.length ?? "?"} steps${inputs}) · ran ${s.uses ?? 0}x, ${s.wins ?? 0} ok, ${s.fails ?? 0} failed${learned}`;
   }).join("\n");
 }
 
@@ -125,6 +125,7 @@ export type RunResult = { started: boolean; message: string; missing?: Param[] }
 export async function runTaught(uid: string, chatId: string, o: { name: string; values?: Record<string, unknown>; useSamples?: boolean }): Promise<RunResult> {
   const skill = (await getSkill(uid, chatId, String(o.name ?? ""))) as SkillFiles | null;
   if (!skill || !skill.tags?.includes("taught")) return { started: false, message: `No taught task called "${String(o.name ?? "").slice(0, 60)}". See teach.list.` };
+  if (skill.disabled) return { started: false, message: `The taught task "${skill.name}" is paused. Turn it back on first (teach.enable), then run it.` };
   const doc = parseStepsFile(skill.files?.[STEPS_FILE]);
   if (!doc || !doc.steps.length) return { started: false, message: `The task "${skill.name}" has no usable steps. Teach it again.` };
   const f = fillValues(doc.params, o.values, o.useSamples === true);
@@ -195,9 +196,23 @@ export async function decideTaughtProposal(uid: string, chatId: string, o: { nam
 /** "It worked 3 times, run it every Monday": a routine whose instruction only calls teach.run, so the steps, corrections and approval stops stay in the task. */
 export async function routineFromTaught(uid: string, chatId: string, o: { name: string; schedule: string; values?: Record<string, unknown> }): Promise<string> {
   const { skill, doc } = await loadTaught(uid, chatId, o.name);
+  if (skill.disabled) return `The taught task "${skill.name}" is paused. Turn it back on first (teach.enable), then schedule it.`;
   const f = fillValues(doc.params, o.values, false);
   if (f.missing.length || f.errors.length) return `A scheduled run needs fixed values for: ${[...f.missing, ...f.errors].join(", ")}. Ask the owner, then call again with values.`;
   const { createRoutineServer } = await import("@/lib/routines-server");
   const made = await createRoutineServer(uid, chatId, { name: `Taught: ${skill.name}`.slice(0, 60), instructions: routineInstructions(skill.name, f.values), schedule: String(o.schedule ?? "").slice(0, 120) });
   return `Scheduled "${skill.name}" (${String(o.schedule).slice(0, 80)}). Routine id ${made.routine.id}.${made.tzAssumed ? " The time zone was assumed to be UTC: say the owner's time zone to fix it." : ""} Steps that send, pay or delete still ask first.`;
+}
+
+/** Pause / resume a taught task. Paused tasks stay saved (steps, corrections, record) but teach.run and teach.routine refuse them. */
+export async function setTaughtDisabled(uid: string, chatId: string, o: { name: string; disabled: boolean }): Promise<string> {
+  const { skill, doc } = await loadTaught(uid, chatId, o.name);
+  await saveSkillServer(uid, chatId, {
+    name: skill.name, description: skill.description, instructions: renderInstructions(doc),
+    files: { ...(skill.files ?? {}), [STEPS_FILE]: stepsFile(doc) }, tags: skill.tags, trial: false,
+    disabled: o.disabled === true,
+  });
+  return o.disabled
+    ? `Paused "${skill.name}". It stays saved; I will not run it until you turn it back on (teach.enable).`
+    : `"${skill.name}" is back on. Run it with teach.run.`;
 }

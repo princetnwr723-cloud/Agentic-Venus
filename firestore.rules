@@ -14,6 +14,13 @@ service cloud.firestore {
     function isOwner(uid) {
       return signedIn() && request.auth.uid == uid;
     }
+    // Kadam 1 cloud agent: the agent inside ONE user's E2B sandbox signs in
+    // with a custom token whose claims pin it to that user (agent_uid).
+    // It is NOT the owner: it may only work that user's jobs and append to
+    // that user's chats (below). Billing/plan/vault/devices stay closed to it.
+    function isAgentFor(uid) {
+      return signedIn() && request.auth.token.get('agent_uid', '') == uid;
+    }
 
     // The browser may read its user document and write exactly ONE field: pcSandboxId.
     match /users/{uid} {
@@ -24,7 +31,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /users/{uid}/chats/{document=**}         { allow read, write: if isOwner(uid); }
+    // chats: owner full access; the user's own cloud agent may read a chat and
+    // append its result (update only — it can never create/delete chats).
+    match /users/{uid}/chats/{document=**} {
+      allow read: if isOwner(uid) || isAgentFor(uid);
+      allow create, delete: if isOwner(uid);
+      allow update: if isOwner(uid) || isAgentFor(uid);
+    }
     match /users/{uid}/teams/{document=**}         { allow read, write: if isOwner(uid); }
     match /users/{uid}/pcJobs/{document=**}        { allow read, write: if isOwner(uid); }
     match /users/{uid}/routines/{document=**}      { allow read, write: if isOwner(uid); }
@@ -40,11 +53,46 @@ service cloud.firestore {
     // emailRoutes / emailQueue / ops/resendUsage stay unlisted below = server only.
     match /users/{uid}/coworkerMail/{document=**}  { allow read: if isOwner(uid); allow write: if false; }
 
+    // ---- Kadam 1 cloud agent (bridge + E2B sandbox; Vercel out of the loop) ----
+    // jobs: created ONLY by the bridge (service account bypasses rules) after
+    // the plan gate. The owner watches live (dots pill / profile) and may set
+    // exactly stopRequested (Stop button) — never state, result or metering.
+    // The user's own agent claims/runs/finishes jobs (update only).
+    match /users/{uid}/jobs/{jobId} {
+      allow read: if isOwner(uid) || isAgentFor(uid);
+      allow create, delete: if false;
+      allow update: if isAgentFor(uid)
+        || (isOwner(uid)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['stopRequested', 'updatedAt']));
+    }
+    // cloudPc: the user's sandbox record (id, template, refresh-secret HASH).
+    // Bridge-only; the owner may read state, nobody client-side may write.
+    match /users/{uid}/cloudPc/{document=**} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+    // devices: FCM tokens. Written by the server/bridge only (a token belongs
+    // to one account — lib/push-server.ts moves it on login). Owner may read
+    // the list; tokens themselves are never shown in the UI.
+    match /users/{uid}/devices/{document=**} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+    // plan: read-only for the owner (Settings shows it), written ONLY by the
+    // bridge/server from verified Whop webhooks. usage and every other
+    // billing doc stay unlisted = server only.
+    match /users/{uid}/billing/plan {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
     // Server secrets, explicit: ops/vapid holds the auto-provisioned VAPID private
     // key for web push. No browser may ever read or write it (Admin SDK only).
     match /ops/{document=**} { allow read, write: if false; }
 
-    // NOT listed on purpose (server only): users/{uid}/billing/*, vault, vpass, vpay, audit,
+    // NOT listed on purpose (server only): users/{uid}/billing/usage and other billing docs,
+    // vault, vpass, vpay, audit,
     // billingIndex, billingEvents, billingUnclaimed, and every other collection.
     match /{document=**} {
       allow read, write: if false;

@@ -84,6 +84,18 @@ export const TEACH_TOOLS: Def[] = [
     },
   },
   {
+    name: "teach.disable", risk: "write",
+    params: "name:string",
+    description: "Pause a taught task: it stays saved (steps, corrections, record) but teach.run and schedules refuse it until teach.enable. Use it when the owner says pause/stop/turn off a taught task.",
+    run: async (a, _c, ctx) => { const c = need(ctx); const { setTaughtDisabled } = await import("@/lib/teach-server"); return setTaughtDisabled(c.uid, c.chatId, { name: s(a.name, 80), disabled: true }); },
+  },
+  {
+    name: "teach.enable", risk: "write",
+    params: "name:string",
+    description: "Turn a paused taught task back on so teach.run can run it again.",
+    run: async (a, _c, ctx) => { const c = need(ctx); const { setTaughtDisabled } = await import("@/lib/teach-server"); return setTaughtDisabled(c.uid, c.chatId, { name: s(a.name, 80), disabled: false }); },
+  },
+  {
     name: "teach.routine", risk: "write",
     params: "name:string, schedule:string (plain words: \"every Monday at 9am\", \"every day at 18:00\"), values?:object (fixed values for the task's inputs, when it has any)",
     description: "Turn a taught task into a routine that runs by itself on a schedule. Offer this to the owner when teach.list says READY; create it only after they agree. Anything that sends, pays or deletes still asks first.",

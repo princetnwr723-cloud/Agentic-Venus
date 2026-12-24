@@ -44,7 +44,7 @@ export function sanitizeUrl(u: unknown): string {
   } catch { return ""; }
 }
 
-const SECRET_FIELD = /(pass(word|code|wd)?|pwd|otp|one.?time|cvv|cvc|card.?(num|no)|credit|debit|pin\b|ssn|aadhaa?r|pan\b|secret|api.?key|token)/i;
+const SECRET_FIELD = /(pass(word|code|wd)?|pwd|otp|one.?time|verification.?code|cvv|cvc|card.?(num|no)|credit|debit|expir|valid.?thru|upi|bank.?account|account.?(num|no)|ifsc|routing|sort.?code|pin\b|ssn|aadhaa?r|pan\b|secret|api.?key|token)/i;
 const SECRET_VALUE = [/^\d(?:[ -]?\d){12,18}$/, /^\d{4}\s?\d{4}\s?\d{4}$/, /^(sk|pk|rk|ghp|gho|xox[abp]|AIza)[-_A-Za-z0-9]{16,}/, /^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./];
 /** A 13-19 digit run (spaces/dashes allowed) that passes the Luhn check is a card number, wherever it sits in the text. */
 export function hasCardNumber(text: string): boolean {
@@ -61,6 +61,8 @@ export function isSecret(e: Pick<RawEvent, "secret" | "label" | "name" | "ph" | 
   if (e.secret === true || e.itype === "password") return true;
   if (SECRET_FIELD.test(`${e.label ?? ""} ${e.name ?? ""} ${e.ph ?? ""}`)) return true;
   const v = String(e.value ?? "").trim();
+  // a secret written as a sentence ("my password is …", "otp: 123456") is still a secret
+  if (v && /\b(password|passcode|otp|cvv|upi pin)\b\s*[:=]/i.test(v)) return true;
   return v.length > 0 && (SECRET_VALUE.some((re) => re.test(v)) || hasCardNumber(v));
 }
 
