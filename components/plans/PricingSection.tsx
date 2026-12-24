@@ -3,7 +3,7 @@
 import PlanCards from "@/components/plans/PlanCards";
 import { paidPlansOpen, type PlanId } from "@/lib/plans";
 
-/** Heading + the three trial/plan cards + the small print. Used on the landing page, /pricing and /choose-plan. */
+/** Heading + the three trial/plan cards + the small print. Used on /choose-plan (pricing page lives on the landing site). */
 export default function PricingSection({ current, cancelled, loading, onFree, onPaid, freeLabel, title = "Simple pricing", id, trialOffer }: {
   current?: PlanId | null;
   cancelled?: boolean;

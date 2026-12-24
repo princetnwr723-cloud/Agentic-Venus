@@ -5,7 +5,7 @@ The old OAuth / MCP / API-key connectors were removed.
 
 ## Setup (one time)
 1. Create a key at <https://platform.composio.dev> (Settings → API keys).
-2. Add it to Vercel → Settings → Environment Variables as `COMPOSIO_API_KEY`, then redeploy.
+2. Add it to Your server / bridge environment variables as `COMPOSIO_API_KEY`, then redeploy.
 3. Composio managed sign-in needs nothing else. (Own OAuth app credentials are optional and live in the Composio dashboard.)
 
 ## Two places to connect

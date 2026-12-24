@@ -146,8 +146,8 @@ export default function Reliability() {
       {/* app stores require account deletion and the privacy policy to be reachable inside the app */}
       <p className="mt-4 flex justify-center gap-5 text-[13px] text-muted">
         <a href="/account" className="underline">Export or delete account</a>
-        <a href="/privacy" className="underline">Privacy</a>
-        <a href="/terms" className="underline">Terms</a>
+        <a href="https://www.agenticvnus.xyz/privacy" className="underline">Privacy</a>
+        <a href="https://www.agenticvnus.xyz/terms" className="underline">Terms</a>
       </p>
     </main>
   );

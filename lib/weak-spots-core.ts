@@ -112,7 +112,7 @@ export function meetingSpeakPlan(s: MeetingSpeakState): MeetingSpeakPlan {
     : [
         `🎙️ **Meeting speaking setup**`,
         canJoin
-          ? `The bot can join and write notes now, but it **cannot talk yet**. That is a real limit, not a setting I can switch on from chat: speaking needs an always-on bridge service (a web page host like Vercel cannot hold the call's live audio connection).`
+          ? `The bot can join and write notes now, but it **cannot talk yet**. That is a real limit, not a setting I can switch on from chat: speaking needs an always-on bridge service (a plain web page host cannot hold the call's live audio connection).`
           : `The meeting bot is not set up on this server yet, so it cannot join or talk.`,
         `**Missing:** ${missing.join("; ")}.`,
         `**One-click path:** deploy the included bridge (\`services/meeting-bridge\`, Dockerfile ready) on Railway, Render or Fly.io — one service, no code changes. Then set in the app: \`MEETING_BRIDGE_URL=wss://<your-bridge-host>\`, \`MEETING_BOT_SECRET=<same secret as the bridge>\`, \`MEETINGBAAS_API_KEY=<your key>\`, and choose a voice in Settings → Voice. Redeploy once; after that, speaking needs no setup ever again.`,

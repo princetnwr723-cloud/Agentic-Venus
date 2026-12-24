@@ -144,7 +144,7 @@ export async function joinMeeting(uid: string, a: { url: string; chatId?: string
   const m = cleanMeetingUrl(a.url);
   if (!m) throw fail("That is not a Zoom, Google Meet, Microsoft Teams or Webex meeting link.");
   if (m.platform === "webex") throw fail("The meeting bot supports Google Meet, Zoom and Microsoft Teams links.");
-  if (!meetingsConfigured()) throw fail("The meeting bot is not set up on this server: the owner must add MEETINGBAAS_API_KEY to the server environment (Vercel > Settings > Environment Variables) and redeploy.", 503);
+  if (!meetingsConfigured()) throw fail("The meeting bot is not set up on this server: the owner must add MEETINGBAAS_API_KEY to the server environment (server environment variables) and restart.", 503);
 
   // the https address MeetingBaaS reports to. Without it the bot is still sent: the app then follows it by asking MeetingBaaS for its state
   let site = "";

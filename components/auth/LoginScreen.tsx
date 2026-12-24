@@ -210,7 +210,7 @@ export default function LoginScreen() {
 
         {note && <p role="alert" className={`au-note ${note.bad ? "bad" : ""}`}>{note.text}</p>}
 
-        <p className="au-legal">By continuing you agree to our <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>.</p>
+        <p className="au-legal">By continuing you agree to our <Link href="https://www.agenticvnus.xyz/terms">Terms</Link> and <Link href="https://www.agenticvnus.xyz/privacy">Privacy Policy</Link>.</p>
       </div>
     </AuthShell>
   );

@@ -1,4 +1,4 @@
-// Server-only. A real headless Chromium (Playwright) running inside a Vercel function.
+// Server-only. A real headless Chromium (Playwright) running inside a server function.
 // The agent sees a NUMBERED list of the page's buttons/links/inputs and acts by number.
 // NEW: ops can also target an element by its visible LABEL (used by recorded recipes).
 import chromium from "@sparticuz/chromium";

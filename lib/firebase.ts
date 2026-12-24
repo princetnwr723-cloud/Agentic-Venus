@@ -3,7 +3,7 @@ import { browserLocalPersistence, browserPopupRedirectResolver, browserSessionPe
 import { getFirestore } from "firebase/firestore";
 
 // All values come from env vars so real keys never live in the repo.
-// Set these in .env.local for local dev and in Vercel → Project →
+// Set these in .env.local for local dev and in your server environment →
 // Settings → Environment Variables for deploys. See .env.local.example.
 const firebaseConfig: FirebaseOptions = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,

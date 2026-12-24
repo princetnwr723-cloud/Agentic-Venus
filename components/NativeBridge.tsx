@@ -14,7 +14,7 @@ import {
 } from "@/lib/web-notifications";
 import NotificationPrompt from "@/components/pwa/NotificationPrompt";
 
-const OPEN = ["/app-login", "/native-login", "/terms", "/privacy"];
+const OPEN = ["/app-login", "/native-login"]; // terms/privacy live on agenticvnus.xyz now
 
 /** Mounted once in the layout. On the website it only wakes due routines while the site is open; inside the Android app it wires login, push, the runner and the phone's own scheduler. */
 export default function NativeBridge() {
@@ -31,7 +31,7 @@ export default function NativeBridge() {
     return () => { dead = true; off(); };
   }, []);
 
-  // The app never shows the website: no landing page, ever. Signed in it
+  // The app never shows marketing: no landing page, ever. Signed in it
   // lives on the chat (/m); signed out, on its own login page.
   useEffect(() => {
     if (!isNativeApp() || loading) return;
@@ -41,8 +41,8 @@ export default function NativeBridge() {
     if (!user && !open) router.replace("/app-login");
   }, [user, loading, path, router]);
 
-  // The installed PWA is an app too: website-only pages (landing, pricing…)
-  // bounce to the chat or the plain login screen, never the landing page.
+  // The installed PWA is an app too: web/marketing pages bounce to the chat
+  // or the plain login screen, never marketing.
   useEffect(() => {
     if (isNativeApp() || loading || !isStandalonePwa()) return;
     const bounce = pwaBounce(path, !!user);

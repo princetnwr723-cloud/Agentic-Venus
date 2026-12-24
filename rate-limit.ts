@@ -7,7 +7,7 @@
 // How it counts: a "sliding window counter". Two neighbouring fixed windows are blended, so a burst at the end of one window
 // and the start of the next can not slip through at double speed, and it needs only two numbers per key.
 //
-// Honest limit: on a serverless host (Vercel) every warm instance has its own memory. This stops floods and loops that hit one
+// Honest limit: on a serverless host every warm instance has its own memory. This stops floods and loops that hit one
 // instance, which is what abuse looks like in practice, but it is not a global exact counter. Things that cost real money
 // (computer time, tokens, videos, websites) are ALSO limited per user in the billing database (lib/billing-server.ts).
 

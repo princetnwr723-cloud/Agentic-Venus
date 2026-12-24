@@ -7,7 +7,7 @@ approval first. Until you do this setup, the app simply shows
 "Email is not set up yet" — nothing breaks.
 
 You need: a Resend account (free), access to the DNS of `agenticvnus.xyz`,
-and the Vercel project settings.
+and the server environment settings.
 
 ## 1. Create the Resend account
 
@@ -29,7 +29,7 @@ and the Vercel project settings.
 Open the DNS settings of `agenticvnus.xyz` wherever the domain is managed:
 
 - **Cloudflare:** dash.cloudflare.com → your domain → **DNS** → **Records** → **Add record**.
-- **Vercel DNS:** vercel.com → your team → **Domains** → `agenticvnus.xyz` → **DNS Records** → **Add**.
+- **Your DNS host (Cloudflare):** `agenticvnus.xyz` → **DNS** → **Records** → **Add record**.
 - **Registrar (GoDaddy/Namecheap/etc.):** domain → **DNS** / **Manage DNS** → **Add record**.
 
 For **each** record Resend shows, add one DNS record with the same
@@ -65,9 +65,9 @@ an hour). When the domain shows **Verified**, also turn on **Receiving**
    (a sending-only key cannot read received mail, so full access is needed).
 3. Copy the key (starts with `re_`). You only see it once.
 
-## 6. Add the three values in Vercel
+## 6. Add the three values in the server / bridge environment
 
-Vercel → your project → **Settings** → **Environment Variables**. Add:
+Your server / bridge environment variables. Add:
 
 | Name | Value |
 | --- | --- |
@@ -109,13 +109,13 @@ changes only apply to a new deployment.
 
 ## If something does not work
 
-- Settings still says "not set up yet" → the Vercel env vars are missing or
+- Settings still says "not set up yet" → the server env vars are missing or
   the project was not redeployed after adding them.
 - Domain stuck on "Pending" in Resend → a DNS record was pasted with a wrong
   name (for example `agents.agenticvnus.xyz` where only `agents` was needed,
   or the other way round). Compare each record with Resend's page.
 - Mail sent but nothing in chat → check Resend → **Webhooks** → your webhook:
   it should show successful deliveries. A 401 means the
-  `RESEND_WEBHOOK_SECRET` in Vercel does not match Resend's secret.
+  `RESEND_WEBHOOK_SECRET` in the server environment does not match Resend's secret.
 - Coworker reads mail but cannot reply → the API key is probably
-  sending-only; make a **Full access** key and update Vercel.
+  sending-only; make a **Full access** key and update the server environment.

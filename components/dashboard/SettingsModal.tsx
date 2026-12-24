@@ -68,7 +68,7 @@ const GROUPS: RowDef[][] = [
   ],
   [
     { label: "Account", icon: icon(User), words: "profile name email sign in data export privacy", section: "account" },
-    { label: "Help", icon: icon(HelpCircle), words: "docs support status how it works", href: "/docs" },
+    { label: "Help", icon: icon(HelpCircle), words: "docs support status how it works", href: "https://www.agenticvnus.xyz/docs" },
     { label: "Sign out", icon: icon(LogOut), words: "logout sign out", action: "sign-out" },
     { label: "Delete account", icon: icon(Trash2), words: "delete account data remove", href: "/account", danger: true },
   ],
@@ -200,12 +200,12 @@ export default function SettingsModal({
         try {
           const started = bridge.startDive();
           if (started && typeof (started as Promise<unknown>).catch === "function") {
-            (started as Promise<unknown>).catch(() => router.push("/venus-dive"));
+            (started as Promise<unknown>).catch(() => { window.location.href = "https://www.agenticvnus.xyz/venus-dive"; });
           }
           return;
         } catch { /* fall through to the page */ }
       }
-      router.push("/venus-dive");
+      window.location.href = "https://www.agenticvnus.xyz/venus-dive";
     }
   };
 

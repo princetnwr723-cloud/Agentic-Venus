@@ -24,7 +24,7 @@ const NOTE = "Your data as stored by AgenticVenus. Passwords, card numbers, API 
 const bytes = (v: unknown): number => { try { return JSON.stringify(v).length; } catch { return 0; } };
 
 /**
- * Builds the download. A serverless response can not be huge (about 4 MB on Vercel), so when the data is bigger the NEWEST documents
+ * Builds the download. A serverless response can not be huge (about 4 MB on many hosts), so when the data is bigger the NEWEST documents
  * of each collection are kept first and the file says exactly how many were left out. Nothing is dropped silently.
  */
 export function shapeExport(uid: string, collections: Record<string, Doc[]>, maxBytes = 3_500_000, now = Date.now()): ExportFile {

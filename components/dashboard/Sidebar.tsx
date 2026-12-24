@@ -349,7 +349,7 @@ export default function Sidebar({
 
   // Venus Dive is PC-only: inside the desktop app the bridge opens the
   // overlay on this PC; on the web (or if the bridge fails) the page shows
-  // the demo + download.
+  // the landing page shows the demo + download.
   const startVenusDive = () => {
     closeMenus();
     closeDrawer();
@@ -358,12 +358,12 @@ export default function Sidebar({
       try {
         const started = bridge.startDive();
         if (started && typeof (started as Promise<unknown>).catch === "function") {
-          (started as Promise<unknown>).catch(() => router.push("/venus-dive"));
+          (started as Promise<unknown>).catch(() => { window.location.href = "https://www.agenticvnus.xyz/venus-dive"; });
         }
         return;
       } catch { /* fall through to the page */ }
     }
-    router.push("/venus-dive");
+    window.location.href = "https://www.agenticvnus.xyz/venus-dive";
   };
 
   const railItems = RAIL_ITEMS.filter((i) => i.key === "chat" || pins.includes(i.key));
@@ -405,7 +405,7 @@ export default function Sidebar({
         <span className="vs-menu-ic"><Smartphone size={18} /></span>
         <span className="vs-menu-text"><b>Get app</b></span>
       </button>
-      <button type="button" role="menuitem" className="vs-menu-item press" onClick={() => navigate("/docs")}>
+      <button type="button" role="menuitem" className="vs-menu-item press" onClick={() => { closeMenus(); closeDrawer(); window.open("https://www.agenticvnus.xyz/docs", "_blank", "noopener"); }}>
         <span className="vs-menu-ic"><CircleHelp size={18} /></span>
         <span className="vs-menu-text"><b>Support</b></span>
       </button>

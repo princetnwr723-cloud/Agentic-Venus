@@ -51,7 +51,7 @@ For each product:
 
 Dashboard → **Developer** → **Account API Keys** → **Create**.
 Name it `AgenticVenus server`. Copy the key when it is shown (starts with
-`apik_`). This key is a secret: it goes only in Vercel env, never in chat,
+`apik_`). This key is a secret: it goes only in the server / bridge environment, never in chat,
 never in the app code.
 
 ## 4. Webhook (so payment switches the plan on by itself)
@@ -75,9 +75,9 @@ Dashboard → **Developer** → **Webhooks** → **Create webhook**:
 After creating it, copy the signing secret from the **Secret** column
 (starts with `ws_`). Keep the whole value, prefix included.
 
-## 5. Server environment (Vercel)
+## 5. Server environment
 
-Vercel → your project → Settings → Environment Variables (all environments),
+Your server / bridge environment variables,
 then **redeploy**:
 
 ```
@@ -215,7 +215,7 @@ recurring price / checkout link on the **same product** with exactly:
 | AgenticVenus Max | $5 | 3 | $100 | 30 days (monthly) |
 
 Copy each new plan ID (`plan_...`, ⋯ menu → Details, same as step 2) into
-Vercel → Settings → Environment Variables, then redeploy:
+Your server / bridge environment variables, then redeploy:
 
 ```
 WHOP_PLAN_PRO_TRIAL=plan_...

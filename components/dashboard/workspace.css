@@ -1,5 +1,4 @@
-/* AgenticVenus chat workspace, in the style of the new landing page (components/landing2/landing2.css).
-   Same ideas: big pill shapes, soft glass, one violet → pink → amber gradient (used only for the main action), tight headlines.
+/* AgenticVenus chat workspace, Same ideas: big pill shapes, soft glass, one violet → pink → amber gradient (used only for the main action), tight headlines.
    Everything reads the theme variables (app/theme.css), so Night, Light and the accent colours in Settings all keep working.
    Prefixes: vs- sidebar · vw- shared pieces, Artifacts hub, new-chat screen, message box. */
 

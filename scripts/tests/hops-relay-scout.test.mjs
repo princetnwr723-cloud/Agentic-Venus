@@ -21,7 +21,7 @@ test("canKickDirect only while shallow", () => {
 });
 const TOKEN = "job:" + "a".repeat(40) + "." + "b".repeat(20);
 test("relayCommand builds a safe curl and refuses injection", () => {
-  const ok = relayCommand("https://x.vercel.app/api/venus/run/step", TOKEN, '{"pid":"abc_1"}');
+  const ok = relayCommand("https://app.agenticvnus.xyz/api/venus/run/step", TOKEN, '{"pid":"abc_1"}');
   assert.match(ok, /^nohup curl /); assert.match(ok, /&$/);
   assert.equal(relayCommand("https://x.com/api/other", TOKEN, '{"pid":"a"}'), null);
   assert.equal(relayCommand("https://x.com/api/agent/step; rm -rf /", TOKEN, '{"runId":"a"}'), null);

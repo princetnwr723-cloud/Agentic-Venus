@@ -53,8 +53,7 @@ test("trial copy stays exactly simple", () => {
   assert.match(cards, /Billed monthly/);
   assert.match(cards, /Start for \$\{trial\.headline\.split\(" for "\)\[0\]\}/, "Start for $1 / Start for $5 button");
   assert.match(cards, /PLANS\.filter\(\(p\) => p\.price > 0\)/, "no free card");
-  const lower = read("components/landing2/Lower.tsx");
-  assert.match(lower, /PLANS\.filter\(\(p\) => p\.price > 0\)/, "landing pricing shows trial plans only");
+  assert.equal(existsSync(new URL("../../components/landing2/Lower.tsx", import.meta.url)), false, "no landing pricing in app repo");
 });
 
 test("every run surface is gated server-side", () => {
@@ -143,32 +142,19 @@ test("signup/login lands on a clear trial screen; onboarding waits for the trial
 test("no free claims in marketing, pricing, FAQ, onboarding or metadata", () => {
   const claim = /free plan|start free|start for free|start now for free|free forever|free to start|continue with free|use free|is it free|forever, on your own|free with your/i;
   const files = [
-    "components/landing2/Top.tsx", "components/landing2/Jobs.tsx", "components/landing2/Sections.tsx",
-    "components/landing2/Lower.tsx", "components/landing2/data.ts", "components/landing2/VideoProofs.tsx",
     "components/plans/PlanCards.tsx", "components/plans/PricingSection.tsx",
-    "app/pricing/page.tsx", "app/choose-plan/page.tsx", "app/terms/page.tsx", "app/venus-dive/page.tsx",
+    "app/page.tsx", "app/choose-plan/page.tsx",
     "components/auth/AuthShell.tsx", "components/onboarding/Onboarding.tsx", "lib/seo.ts",
     "components/dashboard/TrialGate.tsx", "components/dashboard/PlansPanel.tsx",
     "components/dashboard/SettingsModal.tsx", "components/settings/sections.tsx",
     "components/settings/KeysSection.tsx", "components/dashboard/TrialBanner.tsx",
   ];
   for (const f of files) assert.doesNotMatch(read(f), claim, `${f} still claims free`);
-  assert.match(read("components/landing2/data.ts"), /\$1 for 3 days, then \$29\/mo/, "FAQ answers with the trial");
-  assert.match(read("lib/seo.ts"), /\$1 for 3 days, then \$29\/mo/, "metadata carries the trial");
+  assert.doesNotMatch(read("lib/seo.ts"), /free/i, "app metadata carries no free/trial marketing copy");
 });
 
-test("landing video proofs: labelled demo videos, poster + click play, no autoplay", () => {
-  const vp = read("components/landing2/VideoProofs.tsx");
-  assert.match(vp, /Video proofs/);
-  assert.match(vp, /DEMO VIDEO/);
-  assert.match(vp, /preload="none"/, "nothing downloads before tap");
-  assert.match(vp, /poster=\{v\.poster\}/);
-  assert.doesNotMatch(vp, /autoPlay|autoplay/, "no autoplay CPU");
-  assert.match(vp, /sample data/, "honest demo label, no invented results");
-  assert.match(read("components/landing2/Landing2.tsx"), /<VideoProofs \/>/);
-  for (const name of ["demo-inbox", "demo-browser", "demo-dive"]) {
-    assert.ok(existsSync(new URL(`../../public/demo/${name}.mp4`, import.meta.url)), `${name}.mp4 exists`);
-    assert.ok(existsSync(new URL(`../../public/demo/${name}-poster.jpg`, import.meta.url)), `${name} poster exists`);
-    assert.ok(vp.includes(`/demo/${name}.mp4`), `${name} is linked`);
-  }
+test("no landing video proofs in the app repo (landing site keeps its own)", () => {
+  assert.equal(existsSync(new URL("../../components/landing2/VideoProofs.tsx", import.meta.url)), false);
+  assert.equal(existsSync(new URL("../../public/demo", import.meta.url)), false);
+  assert.doesNotMatch(read("app/page.tsx"), /VideoProofs|\/demo\//);
 });

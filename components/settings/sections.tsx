@@ -103,8 +103,8 @@ export function AccountSection({ onEditProfile, onSignOut, onClose }: { onEditPr
           <ChevronRight size={16} className="shrink-0 text-muted" />
         </Link>
         <div className="mt-2 flex gap-4 border-t border-line/70 pt-3 text-sm text-muted">
-          <Link href="/privacy" onClick={onClose} className="hover:text-ink">Privacy</Link>
-          <Link href="/terms" onClick={onClose} className="hover:text-ink">Terms</Link>
+          <Link href="https://www.agenticvnus.xyz/privacy" onClick={onClose} className="hover:text-ink">Privacy</Link>
+          <Link href="https://www.agenticvnus.xyz/terms" onClick={onClose} className="hover:text-ink">Terms</Link>
         </div>
       </Card>
 
@@ -324,7 +324,7 @@ export function DownloadsSection({ onClose }: { onClose: () => void }) {
           <span className="flex items-center gap-3"><Smartphone size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Phone app</span><span className="block text-[13px] text-muted">Ask from anywhere. Open it on your phone and add it to the home screen.</span></span></span>
           <ChevronRight size={16} className="shrink-0 text-muted" />
         </Link>
-        <Link href="/docs" onClick={onClose} className="press flex items-center justify-between gap-3 border-b border-line/70 py-3.5">
+        <Link href="https://www.agenticvnus.xyz/docs" onClick={onClose} className="press flex items-center justify-between gap-3 border-b border-line/70 py-3.5">
           <span className="flex items-center gap-3"><Download size={18} className="text-gold" /><span><span className="block text-[15px] text-ink">Docs</span><span className="block text-[13px] text-muted">How AgenticVenus works, and for developers.</span></span></span>
           <ChevronRight size={16} className="shrink-0 text-muted" />
         </Link>

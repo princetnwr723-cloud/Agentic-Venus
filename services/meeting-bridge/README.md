@@ -1,6 +1,6 @@
 # Meeting bridge
 
-The small server that gives the MeetingBaaS bot **ears and a voice**. It is the only part of the meeting system that cannot run on Vercel
+The small server that gives the MeetingBaaS bot **ears and a voice**. It is the only part of the meeting system that cannot run on a plain web-page host
 (it keeps WebSockets open for the whole call), so it runs as its own service.
 
 ```

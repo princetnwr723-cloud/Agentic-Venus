@@ -18,7 +18,7 @@ import { RequestError } from "@/lib/request";
 import { isOwner } from "@/lib/owner";
 import { planById } from "@/lib/plans";
 import { signJob } from "@/lib/job-token";
-import { canKickDirect } from "@/lib/hops";
+import { canKickDirect, currentHops } from "@/lib/hops";
 import { relayKick } from "@/lib/kick-relay";
 import { audit } from "@/lib/audit";
 import { ARTIFACT_PROMPT } from "@/lib/artifact-prompt";
@@ -111,14 +111,14 @@ export function kick(uid: string, runId: string, chatId: string, origin: string)
     return;
   }
   if (!canKickDirect()) {
-    // Already deep in a chain of calls to this site (Vercel refuses the 6th with 508): start the next slice from outside instead.
+    // Already deep in a chain of calls to this server: start the next slice from outside instead.
     runAfter(relayKick(uid, chatId, `${origin}/api/agent/step`, token, JSON.stringify({ runId })).then(async (sent) => {
       if (!sent) await store().setQueue(uid, runId, "run", Date.now() + 20_000).catch(() => {}); // no computer can send it: the scheduler picks it up
     }));
     return;
   }
   runAfter(
-    fetch(`${origin}/api/agent/step`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ runId }) })
+    fetch(`${origin}/api/agent/step`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "x-venus-hops": String(currentHops() + 1) }, body: JSON.stringify({ runId }) })
       .then(async (r) => {
         // 5xx / time-outs are normal for a long slice: the scheduler and the open chat wake the run again. A 4xx means the step can never start.
         if (r.ok || r.status >= 500) return;

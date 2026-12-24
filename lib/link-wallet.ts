@@ -23,10 +23,10 @@ const userDoc = (uid: string) => getAdminDb().collection("users").doc(uid);
 const stateDoc = (uid: string) => userDoc(uid).collection("linkwallet").doc("state");
 const oauthStates = () => getAdminDb().collection("linkwallet_states"); // server only (firestore.rules denies everything not listed)
 
-/** The public address of this app: NEXT_PUBLIC_APP_URL, else Vercel's own, else the address of this request. */
+/** The public address of this app: NEXT_PUBLIC_APP_URL, else the address of this request. */
 export function appBase(req?: Request): string {
   const e = process.env;
-  return (e.NEXT_PUBLIC_APP_URL || (e.VERCEL_URL ? `https://${e.VERCEL_URL}` : req ? new URL(req.url).origin : "")).replace(/\/+$/, "");
+  return (e.NEXT_PUBLIC_APP_URL || (req ? new URL(req.url).origin : "")).replace(/\/+$/, "");
 }
 
 export type LinkStatus = {

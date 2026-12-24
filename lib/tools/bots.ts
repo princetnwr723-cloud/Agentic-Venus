@@ -33,7 +33,7 @@ export const BOT_TOOLS: Def[] = [
       }
 
       let base: string;
-      try { base = appBaseUrl(reqOf(c)); } catch (e) { throw new Error(e instanceof Error ? e.message : "NEXT_PUBLIC_APP_URL is not set in Vercel."); }
+      try { base = appBaseUrl(reqOf(c)); } catch (e) { throw new Error(e instanceof Error ? e.message : "NEXT_PUBLIC_APP_URL is not set in the server environment."); }
       const hook = await http(api("setWebhook"), {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: `${base}/api/channels/telegram?token=${encodeURIComponent(signChannelToken(c.uid, "telegram"))}`, secret_token: telegramSecret(c.uid), allowed_updates: ["message"] }),
@@ -55,7 +55,7 @@ export const BOT_TOOLS: Def[] = [
       const r = await http("https://slack.com/api/auth.test", { method: "POST", headers: { Authorization: `Bearer ${bot}` } });
       if (!r.json?.ok) throw new Error(`Slack rejected the bot token: ${r.json?.error || r.status}`);
       let base: string;
-      try { base = appBaseUrl(reqOf(c)); } catch (e) { throw new Error(e instanceof Error ? e.message : "NEXT_PUBLIC_APP_URL is not set in Vercel."); }
+      try { base = appBaseUrl(reqOf(c)); } catch (e) { throw new Error(e instanceof Error ? e.message : "NEXT_PUBLIC_APP_URL is not set in the server environment."); }
       await c.save("slackbot", `${bot}::${signing}::${owner}`);
       return `✅ Slack bot saved (${String(r.json.team ?? "workspace")}). Last step for the owner: in the Slack app → Event Subscriptions, set the Request URL to ${base}/api/channels/slack?token=${encodeURIComponent(signChannelToken(c.uid, "slack"))} and subscribe to the bot event message.im.`;
     },

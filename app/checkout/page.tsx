@@ -349,7 +349,7 @@ export default function CheckoutPage() {
 
                 <p className="flex items-start justify-center gap-2 px-2 text-xs leading-relaxed text-muted">
                   <ShieldCheck size={15} className="mt-0.5 shrink-0" />
-                  <span>Your card details never touch our servers. By paying you agree to the <a href="/terms" className="underline">Terms</a> and <a href="/privacy" className="underline">Privacy Policy</a>.</span>
+                  <span>Your card details never touch our servers. By paying you agree to the <a href="https://www.agenticvnus.xyz/terms" className="underline">Terms</a> and <a href="https://www.agenticvnus.xyz/privacy" className="underline">Privacy Policy</a>.</span>
                 </p>
 
                 <details className={`${card} p-4 lg:hidden`}>

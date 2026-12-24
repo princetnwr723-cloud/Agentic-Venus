@@ -53,7 +53,7 @@ service cloud.firestore {
     // emailRoutes / emailQueue / ops/resendUsage stay unlisted below = server only.
     match /users/{uid}/coworkerMail/{document=**}  { allow read: if isOwner(uid); allow write: if false; }
 
-    // ---- Kadam 1 cloud agent (bridge + E2B sandbox; Vercel out of the loop) ----
+    // ---- Kadam 1 cloud agent (bridge + E2B sandbox; old web host out of the loop) ----
     // jobs: created ONLY by the bridge (service account bypasses rules) after
     // the plan gate. The owner watches live (dots pill / profile) and may set
     // exactly stopRequested (Stop button) — never state, result or metering.

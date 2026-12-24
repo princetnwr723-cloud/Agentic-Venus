@@ -14,7 +14,7 @@ const rand = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
 
 /** A one-time upload link for one file. The file goes from the browser straight to storage. */
 export async function signAttachment(uid: string, chatIdRaw: string, input: { name: unknown; size: unknown; mime: unknown }): Promise<{ id: string; uploadUrl: string; path: string; kind: AttachKind }> {
-  if (!supabaseConfigured()) throw new Error("File storage is not set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy.");
+  if (!supabaseConfigured()) throw new Error("File storage is not set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment and restart.");
   const chatId = cleanId(chatIdRaw);
   if (!chatId) throw new Error("chatId is missing.");
   const size = Math.floor(Number(input.size));

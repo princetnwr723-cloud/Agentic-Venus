@@ -1,4 +1,4 @@
-// Server only. Starts the next background step from OUTSIDE Vercel, so the platform's call chain starts again at 1.
+// Server only. Starts the next background step from OUTSIDE this server, so the self-call chain starts again at 1.
 // A short curl runs inside one of the owner's own E2B computers (the hidden research browser first, then the studio / PC computer).
 // The job token it carries is bound to ONE run and expires, exactly like the one the server would send itself.
 import { getAdminDb } from "@/lib/firebase-admin";

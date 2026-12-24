@@ -59,7 +59,7 @@ The step UI shows the honest English phase ("Preparing your browser (first time 
 the client polls every 600ms instead of 1.5s.
 
 **Optional, one command:** `bash scripts/build-browser-templates.sh` builds all four plan
-templates (Chrome + Node baked in) and prints the `E2B_TEMPLATE*` env lines to set in Vercel.
+templates (Chrome + Node baked in) and prints the `E2B_TEMPLATE*` env lines to set in the server / bridge environment.
 With templates set, even the first-ever start is about 2–8s. Without them, the fast core above
 still applies; no manual template work is required for the browser to be fast.
 

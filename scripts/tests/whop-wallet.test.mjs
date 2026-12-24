@@ -81,10 +81,11 @@ test("triggers: checkout creation and /api/status, fire-and-forget, checkout nev
   // checkout kicks it off synchronously without awaiting the wallet job
   assert.match(server, /export async function createWhopCheckout[\s\S]*?ensureWalletsAuto\(\); \/\/ Apple\/Google Pay/);
   assert.doesNotMatch(server, /await ensureWalletsAuto/);
-  // driver: throttled, persisted, waitUntil, swallows failures
+  // driver: throttled, persisted, fire-and-forget, swallows failures
   assert.match(server, /walletAutoDue\(record\)/);
   assert.match(server, /collection\("ops"\)\.doc\("whopWallets"\)/);
-  assert.match(server, /waitUntil\(job\)/);
+  assert.match(server, /void Promise\.resolve\(job\)\.catch/);
+  assert.doesNotMatch(server, /@vercel\/functions/);
   assert.match(server, /wallets must never break checkout or status/);
   const status = readFileSync(new URL("../../app/api/status/route.ts", import.meta.url), "utf8");
   assert.match(status, /ensureWalletsAuto\(\);/);

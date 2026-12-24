@@ -46,7 +46,7 @@ export default function LimitsBars() {
     <section aria-label="Plan limits" className="mb-5">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold text-ink">Your plan limits</h2>
-        <Link href="/pricing" className="text-sm font-medium text-gold hover:underline">Upgrade</Link>
+        <Link href="/choose-plan" className="text-sm font-medium text-gold hover:underline">Upgrade</Link>
       </div>
       {(t.warn80 || t.exhausted) && (
         <p role="status" className={`mb-3 rounded-2xl border px-4 py-3 text-sm ${t.exhausted ? "border-red-400/50 bg-red-500/10 text-ink" : "border-amber-400/50 bg-amber-500/10 text-ink"}`}>

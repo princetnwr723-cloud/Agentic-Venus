@@ -69,7 +69,7 @@ export default function AccountPage() {
             {msg && <p className="text-xs text-muted">{msg}</p>}
           </div>
         )}
-        <div className="mt-8 flex gap-4 text-xs text-muted"><Link href="/terms" className="hover:text-ink">Terms</Link><Link href="/privacy" className="hover:text-ink">Privacy</Link></div>
+        <div className="mt-8 flex gap-4 text-xs text-muted"><Link href="https://www.agenticvnus.xyz/terms" className="hover:text-ink">Terms</Link><Link href="https://www.agenticvnus.xyz/privacy" className="hover:text-ink">Privacy</Link></div>
       </div>
     </main>
   );

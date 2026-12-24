@@ -99,7 +99,7 @@ test("installed PWA never shows the landing page", () => {
   assert.equal(pwaBounce("/dashboard", true), null);
   assert.equal(pwaBounce("/dashboard?chat=abc", true), null);
   const home = read("lib/app-home.ts");
-  assert.match(home, /isStandalonePwa\(\) \? "\/login" : "\/"/); // signInPath
+  assert.match(home, /return "\/login";/); // signInPath: plain login everywhere on web/PWA
   const bridge = read("components/NativeBridge.tsx");
   assert.match(bridge, /pwaBounce\(path, !!user\)/);
 });

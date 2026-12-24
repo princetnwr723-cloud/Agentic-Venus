@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "crypto";
-import { waitUntil } from "@vercel/functions";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { getResolvedVoiceSecrets } from "@/lib/voice-server";
 import { resolveConnectorsSafe } from "@/lib/tools/connectors";
@@ -35,10 +34,10 @@ export function verifyChannelToken(token: string, kind: ChannelKind): string | n
 }
 export const telegramSecret = (uid: string) => mac("tg:" + uid).slice(0, 48);
 
-/** Keeps working after the HTTP answer was sent (Vercel waitUntil). */
+/** Keeps working after the HTTP answer was sent (fire-and-forget in-process). */
 export function runAfter(p: Promise<unknown>) {
   const w = p.catch(() => {});
-  try { waitUntil(w); } catch { /* not on Vercel */ }
+  void Promise.resolve(w).catch(() => {}); // fire-and-forget: background work lives in the bridge/E2B, not the request
 }
 
 /** True when this message id was already handled (webhooks are retried). */

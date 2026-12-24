@@ -1,5 +1,5 @@
 // Server-only. The ONE place that talks to Composio (https://composio.dev): the app catalog, the tools of each app,
-// the sign-in links and the execution of a tool. The key lives in the environment: COMPOSIO_API_KEY (Vercel -> Settings -> Environment Variables).
+// the sign-in links and the execution of a tool. The key lives in the environment: COMPOSIO_API_KEY (server environment variables).
 // Composio's "user_id" is the AgenticVenus uid, so one sign-in per app is shared by every chat of the owner;
 // WHICH chats may use it is decided by lib/composio-store.ts (this chat only, or all chats = universal).
 

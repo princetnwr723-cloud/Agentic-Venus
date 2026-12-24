@@ -925,5 +925,3 @@ html[data-theme="light"] .cx-card { background: #fff; }
 .vw-react-btn:active { transform: scale(1.1); }
 @media (prefers-reduced-motion: reduce) { .vw-lift { animation: none; } .vw-react-btn { transition: none; } }
 
-/* PC app: the marketing home page stays hidden while the buddy checks who is signed in (components/DesktopGate.tsx) */
-html[data-desktop="1"] main.l2 { display: none; }

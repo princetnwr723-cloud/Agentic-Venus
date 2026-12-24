@@ -55,8 +55,8 @@ export function buildEnvelope(err: unknown, ctx: Ctx, dsn: { key: string; projec
     timestamp: now / 1000,
     platform: "node",
     level: ctx.level ?? "error",
-    environment: env.VERCEL_ENV || env.NODE_ENV || "production",
-    release: env.VERCEL_GIT_COMMIT_SHA || undefined,
+    environment: env.APP_ENV || env.NODE_ENV || "production",
+    release: env.GIT_COMMIT_SHA || env.RELEASE_SHA || undefined,
     server_name: "agenticvenus",
     message: redact(e.message),
     exception: { values: [{ type: e.name, value: redact(e.message), stacktrace: undefined }] },
@@ -94,7 +94,7 @@ export function alertText(err: unknown, ctx: Ctx): string {
 }
 
 /**
- * Report an error. Logs one JSON line (Vercel keeps it), sends it to Sentry when SENTRY_DSN is set and posts a short alert when
+ * Report an error. Logs one JSON line (the host keeps it), sends it to Sentry when SENTRY_DSN is set and posts a short alert when
  * ALERT_WEBHOOK_URL is set (at most once per ALERT_MIN_GAP_MIN minutes for the same error). Never throws.
  */
 export async function captureError(err: unknown, ctx: Ctx = {}, opts: { env?: Env; fetchImpl?: FetchLike; now?: number } = {}): Promise<void> {

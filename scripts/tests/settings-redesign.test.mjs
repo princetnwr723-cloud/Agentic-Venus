@@ -23,11 +23,11 @@ test("plan card uses real usage, not invented numbers", () => {
 });
 
 test("every settings row opens a real section or page", () => {
-  for (const href of ["/connectors", "/control#rules", "/control#channels", "/docs", "/account"])
+  for (const href of ["/connectors", "/control#rules", "/control#channels", "https://www.agenticvnus.xyz/docs", "/account"])
     assert.ok(modal.includes(`href: "${href}"`), `missing ${href}`);
   for (const section of ["general", "notifications", "account", "appearance", "usage", "plans", "wallet", "keys", "workspaces", "tools", "shortcuts", "downloads", "archived"])
     assert.ok(modal.includes(`view === "${section}"`), `section ${section} not reachable`);
-  for (const page of ["app/connectors/page.tsx", "app/control/page.tsx", "app/docs/page.tsx", "app/account/page.tsx", "app/venus-dive/page.tsx"])
+  for (const page of ["app/connectors/page.tsx", "app/control/page.tsx", "app/account/page.tsx"])
     assert.ok(existsSync(page), `missing page ${page}`);
 });
 

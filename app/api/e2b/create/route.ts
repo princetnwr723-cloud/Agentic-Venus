@@ -51,8 +51,9 @@ export async function POST(req: Request) {
     // are already there instead of installing while the user watches "Getting the browser ready".
     await connect(apiKey, sandboxId).then((sb) => startCodeSetup(sb)).catch(() => {});
     // The browser reports the person's own location (from the request, no permission prompt): pages that ask for it get the same place.
-    const lat = Number(req.headers.get("x-vercel-ip-latitude")), lon = Number(req.headers.get("x-vercel-ip-longitude"));
-    if (Number.isFinite(lat) && Number.isFinite(lon) && req.headers.get("x-vercel-ip-latitude")) {
+    const latH = req.headers.get("cf-iplatitude") || req.headers.get("x-geo-latitude");
+    const lat = Number(latH), lon = Number(req.headers.get("cf-iplongitude") || req.headers.get("x-geo-longitude"));
+    if (Number.isFinite(lat) && Number.isFinite(lon) && latH) {
       const gsb = await connect(apiKey, sandboxId).catch(() => null);
       if (gsb) await exec(gsb, `echo '{"latitude":${lat},"longitude":${lon}}' > /home/user/.venus-geo`, 8_000).catch(() => null);
     }

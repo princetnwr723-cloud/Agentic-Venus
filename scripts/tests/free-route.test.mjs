@@ -2,17 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 
-test("/free route opens the same landing page", () => {
-  const page = readFileSync("app/free/page.tsx", "utf8");
-  assert.match(page, /Landing2/);
-  assert.match(page, /agenticvnus\.xyz\/free/);
-  // trial-only: no free-plan promise in the route itself
-  assert.doesNotMatch(page, /free plan included|start free|free forever/i);
+// App/agent-only repo: no landing page here. /free (and the other marketing
+// paths) redirect to the landing site; the root is Get the app / Sign in.
+test("marketing routes are gone and redirect to the landing site", () => {
+  for (const d of ["app/free", "app/pricing", "app/docs", "app/venus-dive", "app/terms", "app/privacy", "apps/landing", "components/landing2"])
+    assert.equal(existsSync(d), false, `${d} must not exist in the app repo`);
+  const cfg = readFileSync("next.config.mjs", "utf8");
+  assert.match(cfg, /https:\/\/www\.agenticvnus\.xyz/);
+  for (const p of ["/pricing", "/docs", "/venus-dive", "/terms", "/privacy", "/free"])
+    assert.ok(cfg.includes(`"${p}"`), `${p} redirects to the landing site`);
 });
 
-test("static landing /free copy exists with fixed asset paths", () => {
-  assert.ok(existsSync("apps/landing/free/index.html"));
-  const html = readFileSync("apps/landing/free/index.html", "utf8");
-  assert.match(html, /\.\.\/styles\.css/);
-  assert.match(html, /\.\.\/demo\/demo-inbox\.mp4/);
+test("root is a Get the app / Sign in screen, no landing, no free-plan promise", () => {
+  const page = readFileSync("app/page.tsx", "utf8");
+  assert.match(page, /Get the app/);
+  assert.match(page, /DOWNLOAD_LINKS/);
+  assert.match(page, /href="\/login"/);
+  assert.doesNotMatch(page, /Landing2|free plan included|start free|free forever/i);
 });

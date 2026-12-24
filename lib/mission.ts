@@ -1,4 +1,3 @@
-import { waitUntil } from "@vercel/functions";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { callProvider, type ChatMsg } from "@/lib/ai-providers-server";
 import { loadAgent, placeOutboundCall, type Agent } from "@/lib/voice-calls";
@@ -43,7 +42,7 @@ export function kickMission(uid: string, id: string) {
     method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
     body: JSON.stringify({ uid, id }), signal: AbortSignal.timeout(10_000),
   }).catch(() => {});
-  try { waitUntil(p); } catch { /* not on Vercel */ }
+  void Promise.resolve(p).catch(() => {}); // fire-and-forget: background work lives in the bridge/E2B, not the request
 }
 
 /** "call me when it is done", "phone me with the result", "mujhe call karna" (any language is fine: the agent also sets call_me itself): the mission ends with a phone call to the owner. */

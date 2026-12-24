@@ -193,7 +193,7 @@ const LATEST = /^(latest|last|newest|recent|new|current|previous|pichli|pichla|a
 
 async function loadVideo(ctx: ToolCtx | undefined, a: Record<string, unknown>): Promise<VenusVideo> {
   if (!ctx) throw new Error("Videos can only be posted from a chat.");
-  if (!supabaseConfigured()) throw new Error("Video storage is not set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel.");
+  if (!supabaseConfigured()) throw new Error("Video storage is not set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment.");
   const att = await attachedVideo(ctx, a);
   if (att) return att;
   const rows = await venusRows(ctx);

@@ -17,7 +17,7 @@ Commands run from AgenticVenus, answers and tool calling happen in AgenticVenus.
 - ChatGPT Go ($8): only light Codex in the desktop app, smallest model, rolling
   out. CLI/coworker engine needs Plus ($20) or Pro. UI says this honestly.
 
-## Architecture (fits Vercel + Firebase + E2B)
+## Architecture (fits bridge + Firebase + E2B)
 - Each user gets ONE isolated cloud computer (their E2B sandbox, their HOME),
   stored as `planEngine.sandboxId`. The official CLI is installed there on
   first use (`npm install -g @anthropic-ai/claude-code` / `@openai/codex`).

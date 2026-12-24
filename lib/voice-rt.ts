@@ -2,12 +2,11 @@
 //
 // How it works
 //   phone company  <-- audio (wss) -->  BRIDGE (a small Node server on the owner's cloud PC)  <-- audio (wss) -->  OpenAI Realtime
-//   The bridge needs a long-lived WebSocket server, which a serverless host (Vercel) cannot be, so it runs on the cloud PC
+//   The bridge needs a long-lived WebSocket server, which a serverless host cannot be, so it runs on the cloud PC
 //   (the same machine and the same way as the local voice). The bridge never holds a key: it receives a short-lived one for this call.
 //   The brain stays this app: the instructions, the memory and the tools come from /api/voice/rt, and tools run here.
 //
 // If anything is not ready (no OpenAI key, PC asleep, bridge not installed yet) the call simply falls back to the normal turn-based mode.
-import { waitUntil } from "@vercel/functions";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { resolveValue } from "@/lib/vault";
 import { getExistingOpenAIKey } from "@/lib/voice-utils";
@@ -284,7 +283,7 @@ export function warmFromCallUrl(uid: string, callUrl: string): void {
       await ensureBridge(uid, doc?.chatId, appBaseUrl(), 25_000);
     } catch { /* the call falls back to normal mode */ }
   })();
-  try { waitUntil(job); } catch { /* not on Vercel */ }
+  void Promise.resolve(job).catch(() => {}); // fire-and-forget: background work lives in the bridge/E2B, not the request
 }
 
 // ---------------- what the bridge asks this app ----------------

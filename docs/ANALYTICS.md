@@ -11,7 +11,7 @@ Clicks: put `data-track="venus_dive_download_click"` on any element and clicks a
 
 ## Option A — PostHog (recommended, free tier)
 1. posthog.com → create project → copy the Project API Key (`phc_...`). Note the region you picked: **US or EU**.
-2. Vercel → your project → Settings → Environment Variables (all environments):
+2. Your server / bridge environment variables:
    - `NEXT_PUBLIC_POSTHOG_KEY=phc_...`
    - `NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com` for a US project, or
      `https://eu.i.posthog.com` for an EU project. **Wrong host = events silently dropped.**

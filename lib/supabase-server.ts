@@ -12,7 +12,7 @@ function cfg() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   if (!url || !key) {
     throw new Error(
-      "Supabase is not set up — add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy."
+      "Supabase is not set up — add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment and restart."
     );
   }
   return { url, key };

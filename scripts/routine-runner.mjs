@@ -1,10 +1,10 @@
-// AgenticVenus's own scheduler. It does not touch Vercel Cron at all: run it wherever you control
+// AgenticVenus's own scheduler. It does not touch any host cron at all: run it wherever you control
 // (a laptop left on, a cheap VPS, a Raspberry Pi, a Daytona sandbox). It calls the same four endpoints
 // as the GitHub Actions workflow, so you can run BOTH for redundancy: the server uses leases, so a
 // routine can never run twice because two schedulers called it.
 //
 // Usage:
-//   APP_URL=https://your-app.vercel.app ROUTINE_RUNNER_SECRET=xxxx npm run routines:run
+//   APP_URL=https://app.agenticvnus.xyz ROUTINE_RUNNER_SECRET=xxxx npm run routines:run
 //
 // Optional:
 //   CHECK_INTERVAL_MS=300000   (default: every 5 minutes, minimum 1 minute)

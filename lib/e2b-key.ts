@@ -1,4 +1,4 @@
-// The E2B key lives ONLY on the server (E2B_API_KEY in .env.local / Vercel env). Nobody pastes it any more:
+// The E2B key lives ONLY on the server (E2B_API_KEY in .env.local / server env). Nobody pastes it any more:
 // every user and every agent tool gets the cloud computer straight away.
 // Pure helpers, no imports besides the local-relay constants, so the browser and the tests can load it too.
 import { isLocalKey } from "@/lib/local-relay-core";

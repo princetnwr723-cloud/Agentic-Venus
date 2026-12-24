@@ -1,7 +1,7 @@
 // Shared by the browser and the server (no server-only imports).
 // An attachment is ANY file the owner puts in the chat: photo, video, audio, zip, PDF, Office file, code, text ...
 // The file itself goes straight from the browser to private storage (Supabase) with a one-time upload link, so the
-// Vercel request-size limit never applies. The chat only carries a short note with the file's id.
+// Host request-size limit never applies. The chat only carries a short note with the file's id.
 
 export type AttachKind = "image" | "video" | "audio" | "zip" | "pdf" | "doc" | "sheet" | "slides" | "text" | "other";
 

@@ -398,7 +398,7 @@ export default function InChatDive({ agentName, chatId, context, draft, members,
             </div>
           )}
           {phase === "exhausted" && (
-            <a href="/pricing" className="mt-3 inline-block rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#07131f]">
+            <a href="/choose-plan" className="mt-3 inline-block rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#07131f]">
               Start for $1
             </a>
           )}

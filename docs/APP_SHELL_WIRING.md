@@ -55,6 +55,5 @@ subscribe. That is what keeps phone/iPad/PC behaviour identical.
 Only after the bridge equivalent is live-tested with a real account:
 chat/agent run → routines cron → coworker-email webhook → Whop webhook →
 billing state reads. Each retirement is its own Prince-approved commit with
-a video proof first, per his standing rule. Vercel stays until the last
-route is gone; the landing moves to Pages first
-(`docs/LANDING_ONLY_CONVERSION_PLAN.md`).
+a video proof first, per his standing rule. The old web host stays until the last
+route is gone. Landing + Vercel removal: `docs/REMOVE_VERCEL_LANDING.md`.

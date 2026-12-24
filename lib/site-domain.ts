@@ -8,7 +8,7 @@ export function registrableLabels(host: string): number {
   return p.length >= 3 && SLD.has(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2;
 }
 
-export function dnsRecordFor(host: string, cname = "cname.vercel-dns.com", a = "76.76.21.21"): DnsRecord {
+export function dnsRecordFor(host: string, cname = "", a = ""): DnsRecord {
   const parts = host.split(".");
   const sub = parts.slice(0, Math.max(0, parts.length - registrableLabels(host))).join(".");
   return sub

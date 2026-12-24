@@ -9,7 +9,7 @@ function secret() {
 }
 const sign = (v: string) => createHmac("sha256", secret()).update(v).digest("base64url");
 
-/** True when the site owner has put this provider's app credentials into Vercel (so "Connect" can work). */
+/** True when the site owner has put this provider's app credentials into the server environment (so "Connect" can work). */
 export function oauthConfigured(providerId: string): boolean {
   const p = getOAuthProvider(providerId);
   return Boolean(p && process.env[p.clientIdEnv]);
@@ -24,7 +24,7 @@ export function buildOAuthUrl(o: { uid: string; chatId: string; providerId: stri
   const provider = getOAuthProvider(o.providerId);
   if (!provider) throw new Error("Unsupported OAuth provider.");
   const clientId = process.env[provider.clientIdEnv];
-  if (!clientId) throw new Error(`Server setup required: ${provider.clientIdEnv} is missing in Vercel.`);
+  if (!clientId) throw new Error(`Server setup required: ${provider.clientIdEnv} is missing in the server environment.`);
   const hint = (o.hint ?? "").trim().toLowerCase().slice(0, 120);
   // The account hint is only meaningful (and only checked) for providers that sign in with an e-mail address.
   const useHint = hint && (provider.id === "google" || provider.id === "microsoft" || provider.identity === "email") ? hint : "";

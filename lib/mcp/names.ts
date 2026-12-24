@@ -17,7 +17,7 @@ export function listable(name: string): boolean {
 /**
  * Tools that must never be reachable from outside the AgenticVenus app.
  * connect.* would pass API keys and tokens through another company's chat.
- * Extra prefixes: MCP_BLOCKED_TOOLS="mission.,voice." (comma separated, in Vercel).
+ * Extra prefixes: MCP_BLOCKED_TOOLS="mission.,voice." (comma separated, in the server environment).
  */
 export function isBlocked(name: string, extra = ""): boolean {
   const prefixes = ["connect.", ...extra.split(",").map((s) => s.trim()).filter(Boolean)];

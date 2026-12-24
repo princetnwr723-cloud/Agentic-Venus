@@ -3,8 +3,7 @@
 // The bridge is deliberately THIN. Workers Free allows 10 ms CPU/request, so
 // every handler does only: verify -> small Firestore reads/writes -> start or
 // resume the E2B sandbox (in ctx.waitUntil) -> reply. All agent work runs
-// inside the sandbox (services/e2b-agent/brain.mjs), never here, never on
-// Vercel. The app/phone can close or switch off: the job document in
+// inside the sandbox (services/e2b-agent/brain.mjs), never here. The app/phone can close or switch off: the job document in
 // Firestore is the source of truth, the sandbox keeps working, FCM notifies.
 //
 // Endpoints:

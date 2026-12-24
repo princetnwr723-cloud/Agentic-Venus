@@ -38,7 +38,7 @@ export default function TokenLimitBanner() {
         )}
       </p>
       <div className="mt-2 flex gap-2">
-        <Link href="/pricing" className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90">Upgrade</Link>
+        <Link href="/choose-plan" className="rounded-md bg-white px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90">Upgrade</Link>
         {!t.exhausted && (
           <button onClick={dismiss} className="rounded-md border border-line px-3 py-1.5 text-xs text-ink hover:bg-panel2">Dismiss</button>
         )}

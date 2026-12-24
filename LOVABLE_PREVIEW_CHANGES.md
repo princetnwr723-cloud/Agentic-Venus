@@ -21,5 +21,5 @@ Removed: components/artifacts/SitePanel.tsx (replaced by the windows above)
 
 ## Custom domain (Pro only)
 Owner and Pro accounts can add a domain in More > Domains. Free accounts see the Upgrade button.
-Set APP_HOSTS in Vercel (all host names of the app itself) so other hosts are served as customer websites.
-Optional VERCEL_API_TOKEN + VERCEL_PROJECT_ID add the domain to the Vercel project automatically.
+Set APP_HOSTS in the server environment (all host names of the app itself) so other hosts are served as customer websites.
+Custom domains are recorded in Firestore and served by middleware; add each domain to your host by hand (no hosting-provider API in this repo).

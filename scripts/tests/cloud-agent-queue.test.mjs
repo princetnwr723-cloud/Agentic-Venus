@@ -1,7 +1,7 @@
-// Kadam 1 — cloud-agent job queue core + bridge mirror + rules/landing guards.
+// Kadam 1 — cloud-agent job queue core + bridge mirror + rules guards.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   newJob, transition, canTransition, tryClaim, heartbeat, recoverExpired,
   withCheckpoint, requestStop, gateNewJob, countActive, nextQueued,
@@ -181,12 +181,9 @@ test("firestore rules: Kadam 1 additions present, existing grants intact, copies
   assert.ok(agentGrants.every((l) => !/billing|vault|devices|cloudPc/.test(l)));
 });
 
-test("landing: trial copy exact, videos preload=none, no free plan", () => {
-  const html = read("apps/landing/index.html");
-  for (const copy of [
-    "$1 for 3 days, then $29/mo", "$1 for 3 days, then $59/mo",
-    "$5 for 3 days, then $100/mo", "Billed monthly", "Start for $1", "Start for $5",
-  ]) assert.ok(html.includes(copy), copy);
-  assert.equal((html.match(/preload="none"/g) ?? []).length, 3);
-  assert.doesNotMatch(html, /free plan/i);
+test("no landing in app repo: trial copy lives on the landing site + plan cards", () => {
+  assert.equal(existsSync(new URL("../../apps/landing/index.html", import.meta.url)), false);
+  const cards = read("components/plans/PlanCards.tsx");
+  assert.match(cards, /Billed monthly/);
+  assert.doesNotMatch(read("app/page.tsx"), /free plan/i);
 });

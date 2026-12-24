@@ -15,7 +15,7 @@ export function cronAuthorized(req: Request): boolean {
 /** null = allowed. Otherwise the response to return. */
 export function cronDenied(req: Request): NextResponse | null {
   if (!cronSecret()) {
-    return NextResponse.json({ error: "ROUTINE_RUNNER_SECRET is not set on the server (Vercel -> Settings -> Environment Variables). Set it, then redeploy." }, { status: 500 });
+    return NextResponse.json({ error: "ROUTINE_RUNNER_SECRET is not set on the server (server environment variables). Set it, then redeploy." }, { status: 500 });
   }
   if (!cronAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized — the secret sent doesn't match ROUTINE_RUNNER_SECRET on the server." }, { status: 401 });

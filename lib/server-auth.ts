@@ -21,5 +21,5 @@ export async function verifyUser(req: Request, fallbackUid?: unknown): Promise<{
     if (!uid) throw new Error("User id missing.");
     return { uid, verified: false };
   }
-  throw new Error("Server auth is not configured: set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY in Vercel.");
+  throw new Error("Server auth is not configured: set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY in the server environment.");
 }

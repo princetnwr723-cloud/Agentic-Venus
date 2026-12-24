@@ -14,12 +14,12 @@ const SITES_DOMAIN = (process.env.SITES_DOMAIN || process.env.NEXT_PUBLIC_SITES_
 const RESERVED_SUBS = new Set(["www", "app", "api", "admin", "mail", "ftp", "static", "assets", "cdn", "dashboard", "login", "account", "support", "help", "blog", "docs", "status"]);
 
 // Custom domains (Pro): set APP_HOSTS=agenticvnus.xyz,www.agenticvnus.xyz,app.agenticvnus.xyz (every host of the app itself).
-// Any OTHER host that reaches this deployment is a customer domain and shows the website connected to it (/site/__domain).
+// Any OTHER host that reaches this server is a customer domain and shows the website connected to it (/site/__domain).
 const APP_HOSTS = new Set(String(process.env.APP_HOSTS || process.env.NEXT_PUBLIC_APP_HOSTS || "").toLowerCase().split(/[\s,;]+/).filter(Boolean));
 function isCustomHost(host: string): boolean {
   if (!APP_HOSTS.size || APP_HOSTS.has(host)) return false;
   if (host === SITES_DOMAIN || host.endsWith("." + SITES_DOMAIN)) return false;
-  return !(host === "localhost" || host.endsWith(".vercel.app") || /^[\d.]+$/.test(host) || !host.includes("."));
+  return !(host === "localhost" || /^[\d.]+$/.test(host) || !host.includes("."));
 }
 
 export function middleware(req: NextRequest) {

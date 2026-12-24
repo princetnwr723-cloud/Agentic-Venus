@@ -219,7 +219,7 @@ export const VISUAL_TOOLS: Def[] = [
       "Use it when a real photo helps (a place, product, dish, landmark, animal, object). Never invent image URLs.",
     run: async (a, _cred, ctx) => {
       if (!ctx) throw new Error("Images can only be shown from a chat.");
-      if (!supabaseConfigured()) throw new Error("Image storage is not set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel.");
+      if (!supabaseConfigured()) throw new Error("Image storage is not set up: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment.");
 
       const many = (Array.isArray(a.queries) ? a.queries : []).map((q) => s(q, 120)).filter((q) => q.length >= 2).slice(0, 6);
       if (many.length) {

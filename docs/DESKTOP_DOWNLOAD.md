@@ -26,7 +26,7 @@ app, but to serve the new app Prince must publish a new desktop release:
 4. New asset names follow `desktop/package.json` artifactName
    `AgenticVenus-${os}-${arch}.${ext}` (e.g. `AgenticVenus-win-x64.exe`,
    no version in the name). Update `DESKTOP_RELEASE_TAG` + asset names in
-   `lib/download-links.ts` (one place), or set the env overrides in Vercel
+   `lib/download-links.ts` (one place), or set the env overrides in the server environment
    and redeploy. Until then buttons keep serving v0.1.0 — they never break.
 
 ## Signing warning

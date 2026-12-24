@@ -22,7 +22,7 @@ and `E2B_TEMPLATE_MAX=agenticvenus-browser-max` (Free uses `E2B_TEMPLATE`, or `E
 Without a per-plan template, that plan falls back to the shared `E2B_TEMPLATE` size — the plan
 still works, it just does not get the bigger machine until the template is built.
 
-Then set `E2B_TEMPLATE=agenticvenus-browser` in Vercel (next to `E2B_API_KEY`) and redeploy.
+Then set `E2B_TEMPLATE=agenticvenus-browser` in the server / bridge environment (next to `E2B_API_KEY`) and restart.
 Without `E2B_TEMPLATE` the app falls back to the stock e2b desktop image and installs Chrome on first start (slow, ~1-3 min).
 
 What is inside: Google Chrome (one profile, `/home/user/.chrome-agent`), a 1920x1080 screen, no desktop (a watchdog reopens Chrome within a second if it is closed),

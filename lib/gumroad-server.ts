@@ -51,7 +51,7 @@ export function gumroadMissingEnv(plan?: PlanId): string[] {
   return missing;
 }
 export const gumroadSetupError = (plan: PlanId) =>
-  `Payments for ${planById(plan).name} are not set up yet. Owner: set ${gumroadMissingEnv(plan).join(" and ")} in Vercel (Settings -> Environment Variables), then redeploy. Guide: docs/GUMROAD_SETUP.md.`;
+  `Payments for ${planById(plan).name} are not set up yet. Owner: set ${gumroadMissingEnv(plan).join(" and ")} in the server environment, then restart. Guide: docs/GUMROAD_SETUP.md.`;
 
 /** Checkout link for one signed-in user + plan. Opens Gumroad's checkout directly (wanted=true). */
 export function gumroadCheckoutUrl(uid: string, plan: PlanId, email?: string): string {

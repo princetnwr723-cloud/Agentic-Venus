@@ -28,11 +28,11 @@
 ## 👑 Prince-only steps — exact order, exact kahan click karna hai
 
 ### 1. Deploy ZIP
-Vercel → apna project → Deployments → is code se redeploy (ya ZIP upload jo nick de).
+Server/bridge pe is code se redeploy karo (ya ZIP upload jo nick de).
 Phir `https://www.agenticvnus.xyz` kholo: site load + login check karo.
 Env badalne ke baad **har baar redeploy** — NEXT_PUBLIC_ vars build time par bake hote hain.
 
-### 2. Core env (Vercel → Settings → Environment Variables → Add, All Environments → Save → redeploy)
+### 2. Core env (Your server / bridge environment variables → Add, All Environments → Save → redeploy)
 - `NEXT_PUBLIC_FIREBASE_*` (6 vars — pehle se set hone chahiye, confirm karo)
 - `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`
 - `VAULT_KEY` (32+ random chars; **ek baar set karke kabhi mat badlo** — user secrets isse khulte hain)
@@ -49,7 +49,7 @@ Env badalne ke baad **har baar redeploy** — NEXT_PUBLIC_ vars build time par b
 3. Gumroad → Settings → Advanced → **Ping** me exact ye daalo:
    `https://www.agenticvnus.xyz/api/billing/gumroad`
 4. Gumroad → Settings → Advanced → Applications → access token banao.
-5. Vercel env: `GUMROAD_ACCESS_TOKEN`, `GUMROAD_PRODUCT_PRO`, `GUMROAD_PRODUCT_PLUS`,
+5. server env: `GUMROAD_ACCESS_TOKEN`, `GUMROAD_PRODUCT_PRO`, `GUMROAD_PRODUCT_PLUS`,
    `GUMROAD_PRODUCT_MAX` (permalinks) → redeploy.
 6. `/status` kholo — "Paid plans (Gumroad checkout)" OK dikhna chahiye.
 7. **Test purchase:** khud Pro kharido (real payment; $0/100%-off sale plan ON nahi karta, ye jaan-bujh kar hai),
@@ -57,7 +57,7 @@ Env badalne ke baad **har baar redeploy** — NEXT_PUBLIC_ vars build time par b
 
 ### 4. PostHog — key + EU/US host confirm (docs/ANALYTICS.md)
 1. posthog.com → project → Project API Key (`phc_...`) copy karo. **Region note karo: US ya EU.**
-2. Vercel env: `NEXT_PUBLIC_POSTHOG_KEY=phc_...` aur
+2. server env: `NEXT_PUBLIC_POSTHOG_KEY=phc_...` aur
    `NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com` (US) **ya** `https://eu.i.posthog.com` (EU).
    Galat host = events chup-chaap gayab. Yahi sabse common galti hai.
 3. Redeploy → site kholo, 2-3 page ghumo → PostHog → Activity me `$pageview` dikhna chahiye.

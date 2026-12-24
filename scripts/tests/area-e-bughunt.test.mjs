@@ -40,7 +40,7 @@ test("downloads: phones get the web/download section, arch copy matches the ship
   assert.equal(detectDesktopOs("Mozilla/5.0 (Macintosh; Intel Mac OS X)", "MacIntel"), "mac");
   assert.ok(!SUPPORTED_SYSTEMS.windows.includes("ARM64") && !SUPPORTED_SYSTEMS.linux.includes("ARM64"),
     "the pinned release has no Windows/Linux ARM build to promise");
-  assert.ok(!read("components/landing2/data.ts").includes("ARM64"));
+  assert.ok(!read("app/page.tsx").includes("ARM64"), "Get-the-app screen promises no ARM build");
 });
 
 test("plan machine cost follows the real machine size", () => {

@@ -1,6 +1,6 @@
-// Where "home" and "sign in" are, inside the phone app versus on the website.
-// The app must never show the website landing page: its home is the chat
-// (/m) and its sign-in page is /app-login. On the website nothing changes.
+// Where "home" and "sign in" are, inside the phone app versus on the web.
+// This repo is the app/agent only (no landing page): the app home is the chat
+// (/m), its sign-in page is /app-login, and the web root is a Get-the-app screen.
 //
 // Detection does not rely only on the Capacitor bridge: the app opens
 // /app-login?app=1, and that flag is remembered, so even if the bridge is
@@ -31,24 +31,22 @@ export function isStandalonePwa(): boolean {
     || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-/** Chat home: /m in the app, the dashboard in the installed PWA, landing on the website. */
+/** Chat home: /m in the app, the chat workspace in the installed PWA and on the web. */
 export function appHomePath(): string {
   if (isNativeShell()) return "/m";
-  return isStandalonePwa() ? "/dashboard" : "/";
+  return "/dashboard";
 }
 
-/**
- * Sign-in: the app's own login in the native app, the plain login screen in the
- * installed PWA (never the landing page), the website home on the web.
- */
+/** Sign-in: the app's own login in the native app, the plain login screen elsewhere. */
 export function signInPath(): string {
   if (isNativeShell()) return "/app-login";
-  return isStandalonePwa() ? "/login" : "/";
+  return "/login";
 }
 
-// Website-only pages. Inside the app these must bounce to the chat (signed
-// in) or the app login (signed out) — the landing page never appears in the app.
-export const WEBSITE_ONLY_PATHS = ["/", "/pricing", "/venus-dive", "/login", "/site"];
+// Web/marketing pages (now on agenticvnus.xyz, redirected by next.config).
+// Inside the app these must bounce to the chat (signed in) or the app login
+// (signed out) — marketing never appears in the app.
+export const WEBSITE_ONLY_PATHS = ["/", "/pricing", "/docs", "/venus-dive", "/terms", "/privacy", "/free", "/login", "/site"];
 
 /** Where a website-only page should go inside the app, or null to stay. Pure, for tests. */
 export function nativeBounce(path: string, signedIn: boolean): string | null {

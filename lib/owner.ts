@@ -2,7 +2,7 @@
 // The owner is never stopped by a plan: no token window, no computer-time limit, no daily video / website limit,
 // no per-task cost cap, no task-count cap, and a "plan" latch can never hold the owner's tasks.
 //
-// How it is decided (set it ONCE in Vercel -> Settings -> Environment Variables, then redeploy):
+// How it is decided (set it ONCE in the server environment, then restart):
 //   OWNER_EMAILS=you@gmail.com            the Firebase account with this email counts as owner, but ONLY when Firebase says the email is verified
 //   OWNER_UIDS=uid1,uid2                  or: the exact Firebase user ids (Firebase console -> Authentication -> Users -> "User UID")
 // The older testing switch still works too: VENUS_UNLIMITED_TEST_MODE=true + VENUS_UNLIMITED_TEST_UIDS=uid1,uid2

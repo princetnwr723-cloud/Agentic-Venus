@@ -141,8 +141,8 @@ export function verifyVoiceToken(token: string): VoiceToken | null {
 
 /** The public https address of this app. Twilio must be told exactly this host, so it is read from NEXT_PUBLIC_APP_URL first. */
 export function appBaseUrl(req?: Request) {
-  const configured = process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : req ? new URL(req.url).origin : "");
-  if (!configured) throw new Error("Set NEXT_PUBLIC_APP_URL (your https domain) in Vercel.");
+  const configured = process.env.NEXT_PUBLIC_APP_URL || (req ? new URL(req.url).origin : "");
+  if (!configured) throw new Error("Set NEXT_PUBLIC_APP_URL (your https domain) in the server environment.");
   const u = new URL(configured);
   if (u.protocol !== "https:" && process.env.NODE_ENV === "production") throw new Error("NEXT_PUBLIC_APP_URL must use HTTPS in production.");
   return u.origin;

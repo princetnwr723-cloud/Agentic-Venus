@@ -43,16 +43,16 @@ asked (it is hidden), press Enter. Where each value comes from:
 
 | Secret name | Where the value lives today |
 |---|---|
-| `FIREBASE_PROJECT_ID` | Firebase console → Project settings → Project ID (same as `NEXT_PUBLIC_FIREBASE_PROJECT_ID` in Vercel) |
-| `FIREBASE_CLIENT_EMAIL` | Vercel → Project → Settings → Environment Variables (same value) |
-| `FIREBASE_PRIVATE_KEY` | Vercel env, same value. Paste the whole `-----BEGIN PRIVATE KEY-----…` text |
+| `FIREBASE_PROJECT_ID` | Firebase console → Project settings → Project ID (same as `NEXT_PUBLIC_FIREBASE_PROJECT_ID` in the server environment) |
+| `FIREBASE_CLIENT_EMAIL` | your server environment (same value) |
+| `FIREBASE_PRIVATE_KEY` | server env, same value. Paste the whole `-----BEGIN PRIVATE KEY-----…` text |
 | `FIREBASE_API_KEY` | Firebase console → Project settings → Web API Key (public web key, same as `NEXT_PUBLIC_FIREBASE_API_KEY`) |
-| `E2B_API_KEY` | Vercel env, same value (platform key — goes ONLY on the bridge, never in the app/sandbox) |
-| `WHOP_WEBHOOK_SECRET` | Vercel env / Whop dashboard → Webhooks (same value) |
-| `WHOP_PLAN_PRO` / `WHOP_PLAN_PLUS` / `WHOP_PLAN_MAX` | Vercel env, same values |
-| `RESEND_API_KEY` | Vercel env / Resend dashboard (same value) |
+| `E2B_API_KEY` | server env, same value (platform key — goes ONLY on the bridge, never in the app/sandbox) |
+| `WHOP_WEBHOOK_SECRET` | server env / Whop dashboard → Webhooks (same value) |
+| `WHOP_PLAN_PRO` / `WHOP_PLAN_PLUS` / `WHOP_PLAN_MAX` | server env, same values |
+| `RESEND_API_KEY` | server env / Resend dashboard (same value) |
 | `RESEND_WEBHOOK_SECRET` | Resend dashboard → Webhooks → signing secret |
-| `ROUTINE_RUNNER_SECRET` | Vercel env, same value (verifies signed checkout metadata) |
+| `ROUTINE_RUNNER_SECRET` | server env, same value (verifies signed checkout metadata) |
 | `CRON_SECRET` | New: invent a long random password, save it in your notes |
 | `BRIDGE_PUBLIC_URL` | The Worker URL from step 4 (later: `https://bridge.agenticvnus.xyz`) |
 | `E2B_TEMPLATE_PRO` / `_PLUS` / `_MAX` | Template names from `e2b-template/README.md` (build them first if not built) |

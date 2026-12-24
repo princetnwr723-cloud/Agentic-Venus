@@ -116,7 +116,7 @@ arrives after the call, and the app says **"Speaking is not set up yet"** (it ne
 
 1. Deploy `services/meeting-bridge` (Node 20+ and `ffmpeg`; Dockerfile included) on Fly.io, Railway,
    Render or a VPS, so it has a public `wss://` address. Check `GET /health` answers `ok`.
-2. In the app server environment (Vercel > Settings > Environment Variables) set:
+2. In the app server environment (server environment variables) set:
    - `MEETINGBAAS_API_KEY` (MeetingBaaS account key, with credits)
    - `MEETING_BRIDGE_URL=wss://<your-bridge-host>`
    - `MEETING_BOT_SECRET=<a long random secret, the same value in the bridge environment>`

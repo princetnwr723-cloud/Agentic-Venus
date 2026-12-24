@@ -9,7 +9,6 @@ import { getExistingOpenAIKey } from "@/lib/voice-utils";
 import { resolveConnectorsSafe } from "@/lib/tools/connectors";
 import { appBaseUrl, getResolvedVoiceSecrets, getVoiceSettings, sayTag, signVoiceToken, xmlEscape, type VoiceSettings } from "@/lib/voice-server";
 import type { ToolSpec } from "@/lib/tools/types";
-import { waitUntil } from "@vercel/functions";
 import { callingCodeOf, localTts, resolveLanguage, speechLanguage, warmLocalVoice } from "@/lib/voice-local";
 import { fromNumberFor, outboundToday, telRest, type TeleSettings } from "@/lib/telephony";
 import { assertPaidAccess } from "@/lib/paid-access-server";
@@ -291,7 +290,7 @@ export async function placeOutboundCall(uid: string, p: { to: string; goal?: str
 
   // While the phone rings, the browser wakes up and the local voice loads, so the first sentence is fast.
   if (st.ttsProvider === "local") {
-    try { waitUntil(warmLocalVoice(uid, agent.chatId, resolveLanguage(st.language, to), 24_000).then(() => undefined, () => undefined)); } catch { /* not on Vercel */ }
+    void Promise.resolve(warmLocalVoice(uid, agent.chatId, resolveLanguage(st.language, to), 24_000).then(() => undefined, () => undefined)).catch(() => {}); // fire-and-forget: background work lives in the bridge/E2B, not the request
   }
 
   const callId = randomUUID().replace(/-/g, "");

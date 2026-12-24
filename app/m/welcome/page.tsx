@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import BotAvatar from "@/components/BotAvatar";
 
-// A handwriting look from the fonts the phone already has. (A downloaded Google font made the Vercel build fail: "An error occurred in next/font".)
+// A handwriting look from the fonts the phone already has. (A downloaded Google font made the build fail: "An error occurred in next/font".)
 const HAND = { fontFamily: '"Segoe Print", "Bradley Hand", "Marker Felt", "Noteworthy", "Comic Sans MS", cursive' } as const;
 
 const TEAM = [

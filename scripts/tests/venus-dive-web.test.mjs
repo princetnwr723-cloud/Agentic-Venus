@@ -54,70 +54,19 @@ test("sidebar: Venus Dive rail icon, logo + PC badge, bridge then page", () => {
   assert.doesNotMatch(sb, /PC\/Android|native-venus-dive/, "Venus Dive is PC-only");
   assert.match(sb, /venusDesktop/);
   assert.match(sb, /startDive/);
-  assert.match(sb, /router\.push\("\/venus-dive"\)/);
+  assert.match(sb, /agenticvnus\.xyz\/venus-dive/, "web fallback goes to the landing page");
   assert.match(sb, /vs-rail-btn press/, "rail button design");
 });
 
-test("landing: nav + hero Venus Dive entry with logo, linking to /venus-dive", () => {
-  const top = read("components/landing2/Top.tsx");
-  assert.ok((top.match(/\/venus-dive/g) || []).length >= 3, "nav, mobile menu and hero");
-  assert.match(top, /VenusDiveLogo/);
-  assert.match(top, /l2-dive-hero/);
-});
-
-test("page: hero, labelled demo, verbatim model copy, safety, FAQ, metadata, downloads", () => {
-  const page = read("app/venus-dive/page.tsx");
-  assert.match(page, /export const metadata/);
-  assert.match(page, /VenusDiveLogo/);
-  assert.ok(page.includes(GUIDANCE), "model guidance copy must be verbatim");
-  assert.equal(MODEL_GUIDANCE, GUIDANCE);
-  assert.match(page, /GPT-6\.3 Astra/);
-  assert.match(page, /Fable 5\.2/);
-  assert.match(page, /Recommended/);
+test("marketing page is gone: /venus-dive redirects to the landing site, feature stays", () => {
+  assert.equal(existsSync(join(root, "app/venus-dive/page.tsx")), false);
+  assert.equal(existsSync(join(root, "components/venus-dive/VenusDiveDemo.tsx")), false);
+  assert.match(read("next.config.mjs"), /"\/venus-dive"/);
+  assert.equal(MODEL_GUIDANCE, GUIDANCE, "model guidance copy stays verbatim in the core");
+  const page = read("app/page.tsx");
   assert.match(page, /DOWNLOAD_LINKS/);
-  assert.ok(!page.includes("Coming soon"), "real GitHub download links are wired, no Coming soon");
   assert.match(page, /macIntel/, "Intel Mac build linked beside Apple silicon");
-  assert.match(page, /Download for Windows/);
-  assert.match(page, /Download for Mac/);
-  assert.match(page, /Approval before it matters/);
-  assert.match(page, /STOP, any time/);
-  assert.match(page, /Live stream, nothing stored/);
-  assert.match(page, /live mic/i);
-  assert.match(page, /How live is it/);
-  assert.match(page, /Screen Recording/);
-  assert.match(page, /How it works/);
-  // no verified-availability claim for the recommended models
-  assert.doesNotMatch(page, /now available|live now|guaranteed/i);
-
-  const demo = read("components/venus-dive/VenusDiveDemo.tsx");
-  assert.match(demo, />Demo</, "demo is clearly labelled");
-  assert.match(demo, /vd-pill/, "centre-top overlay pill");
-  assert.match(demo, /STOP/);
-  assert.match(demo, /Approve &amp; send|Approve/);
-  assert.match(demo, /GPT-6\.3 Astra/);
-  assert.match(demo, /Fable 5\.2/);
-});
-
-test("page: PC-only demo, streaming prep, old-build warning, no mobile dive claims", () => {
-  const page = read("app/venus-dive/page.tsx");
-  const demo = read("components/venus-dive/VenusDiveDemo.tsx");
-  const css = read("app/venus-dive/venus-dive.css");
-  assert.doesNotMatch(demo, /vd-device-toggle|vd-phone/, "no device toggle / phone mockup");
-  assert.match(demo, /vd-window/, "PC window mockup");
-  assert.match(demo, /vd-transcript/, "interim transcript bar");
-  assert.match(demo, /interim transcript/i);
-  assert.match(demo, /safe preparation starts while you are still speaking/i, "streaming prep copy");
-  assert.match(page, /Safe preparation starts while you are still speaking/, "hero streaming copy");
-  assert.match(css, /\.vd-transcript \{/, "transcript bar styles");
-  for (const src of [page, demo]) {
-    assert.doesNotMatch(src, /Android|iPhone|APK/, "Venus Dive is PC-only");
-  }
-  assert.match(page, /title: "Venus Dive — give a command, watch it work on your PC"/);
-  assert.match(page, /Which devices does Venus Dive work on\?/);
-  assert.match(page, /Venus Dive is a PC feature/);
-  assert.match(page, /10 frames a second in Fast mode/, "new-style PC speed copy");
-  assert.match(page, /desktop v0\.1\.0 — the current\s+desktop app, without the new Venus Dive overlay yet/);
-  assert.match(page, /Current desktop build: v0\.1\.0 \(8 Nov\)/);
+  assert.ok(!page.includes("Coming soon"), "real GitHub download links are wired");
 });
 
 test("api route: existing auth pattern, vision call, frame never stored", () => {
@@ -234,24 +183,7 @@ test("safety gate: send/delete/pay needs approval, credentials are blocked", () 
   assert.equal(asked.approval.proposed.length, 1);
 });
 
-test("mobile header: brand never covered or cut (Prince's live screenshot, 19 Dec)", () => {
-  const css = read("app/venus-dive/venus-dive.css");
-  // header in its own layer above the hero glow, solid background
-  assert.match(css, /\.vd-head \{[^}]*position: relative; z-index: 10;/, "header layered above hero");
-  assert.match(css, /\.vd-head \{[^}]*background: rgb\(var\(--c-bg\)\)/, "header solid background");
-  // brand cannot shrink or wrap: full "AgenticVenus" always visible
-  assert.match(css, /\.vd-brand \{[^}]*flex: 0 0 auto; white-space: nowrap;/, "brand no shrink/wrap");
-  assert.match(css, /\.vd-brand img \{ width: 34px; height: 34px; flex: 0 0 auto;/, "brand logo fixed size");
-  // hero glow must not overlap the header, and no blur filter (iOS black tile)
-  assert.match(css, /\.vd-hero::before \{[^}]*inset: 0 0 auto;/, "glow starts below header");
-  assert.doesNotMatch(css, /\.vd-hero::before \{[^}]*filter: blur/, "no blur filter on glow");
-  assert.doesNotMatch(css, /inset: -60px/, "glow never reaches into header");
-  // box-sizing so wrap padding cannot push content past 390px
-  assert.match(css, /\.vd \*, \.vd \*::before, \.vd \*::after \{ box-sizing: border-box; \}/, "border-box everywhere");
-  // translate host fully off-screen, never a black box over the header
+test("translate host stays off-screen (never a black box over the header)", () => {
   const globals = read("app/globals.css");
   assert.match(globals, /#av-translate-host \{ position: fixed; left: -9999px; top: -9999px;/, "translate host off-screen");
-  // landing header: same fit protection at 390px
-  const landing = read("components/landing2/landing2.css");
-  assert.match(landing, /\.l2-brand \{ flex: 0 0 auto; white-space: nowrap; \}/, "landing brand no squeeze");
 });

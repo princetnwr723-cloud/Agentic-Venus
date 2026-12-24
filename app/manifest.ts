@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
 import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/seo";
 
-// Installed-app identity: opens straight into the chat (/dashboard), never the
-// landing page. id pins the installed app to that start URL across deploys.
+// Installed-app identity: opens straight into the chat (/dashboard).
+// id pins the installed app to that start URL across deploys.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/dashboard",

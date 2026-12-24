@@ -4,7 +4,7 @@ Paid plans (Pro $29, Plus $59, Max $100 per month) are sold through Gumroad.
 The app already contains all the code. This is the one-time setup on Gumroad
 and on the server. Nothing here is verified live until you do the test purchase at the end.
 If a step is missing, checkout itself tells you exactly which env names are missing
-(e.g. "Owner: set GUMROAD_ACCESS_TOKEN and GUMROAD_PRODUCT_PRO in Vercel…") — names only, never values.
+(e.g. "Owner: set GUMROAD_ACCESS_TOKEN and GUMROAD_PRODUCT_PRO in the server environment…") — names only, never values.
 The /status page also shows "Paid plans (Gumroad checkout)" OK / not set up.
 
 ## 1. Create the 3 products on Gumroad
@@ -21,7 +21,7 @@ Publish each product and note its permalink (the part after gumroad.com/l/).
 Gumroad → Settings → Advanced → **Ping**: `https://www.agenticvnus.xyz/api/billing/gumroad` (exact, copy-paste)
 
 ## 3. Server environment
-Vercel → Settings → Environment Variables (all environments), then redeploy:
+Your server / bridge environment variables, then redeploy:
 ```
 GUMROAD_ACCESS_TOKEN=...        # Gumroad Settings -> Advanced -> Applications (already saved)
 GUMROAD_PRODUCT_PRO=agenticvenus-pro

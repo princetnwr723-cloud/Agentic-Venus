@@ -184,7 +184,7 @@ export default function DashboardPage() {
   useEffect(() => { draftRef.current = draft; }, [draft]);
   useEffect(() => {
     if (draftChatRef.current === activeId) return;
-    const first = draftChatRef.current === null && draftRef.current; // a prompt carried over from the landing page
+    const first = draftChatRef.current === null && draftRef.current; // a prompt carried over from the Get-the-app screen
     draftChatRef.current = activeId;
     if (activeId && first && !draftsRef.current[activeId]) draftsRef.current[activeId] = draftRef.current;
     setDraftState(activeId ? draftsRef.current[activeId] ?? "" : "");
@@ -198,7 +198,7 @@ export default function DashboardPage() {
   const setStreamingFor = (chatId: string, v: boolean) => setStreamingByChat((cur) => (Boolean(cur[chatId]) === v ? cur : { ...cur, [chatId]: v }));
   const [attach, setAttach] = useState<Attachment[]>([]);
   useEffect(() => { setAttach((cur) => { cur.forEach(revokePreview); return []; }); }, [activeId]);
-  // a prompt typed on the landing page is waiting: put it in the message box once (never sent by itself)
+  // a prompt carried over is waiting: put it in the message box once (never sent by itself)
   useEffect(() => {
     try { const t = sessionStorage.getItem("av:landing-prompt"); if (t) { sessionStorage.removeItem("av:landing-prompt"); setDraft((d) => d || t.slice(0, 2000)); } } catch { /* storage blocked */ }
   }, []);

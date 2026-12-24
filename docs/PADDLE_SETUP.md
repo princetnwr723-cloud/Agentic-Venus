@@ -13,7 +13,7 @@ If you change a price in `lib/plans.ts`, new payments use it at once.
    transactions from the API). In live, Paddle also has to approve the domain.
 4. Developer Tools -> Notifications: new destination `https://YOUR-DOMAIN/api/billing/paddle` with the events listed in
    `.env.example`. Copy its secret key.
-5. Vercel -> Settings -> Environment Variables: set the variables from `.env.example` (section "Billing"), then redeploy.
+5. your server / bridge environment variables: set the variables from `.env.example` (section "Billing"), then redeploy.
 6. Test in Sandbox with card 4242 4242 4242 4242: pay, check the plan turns active, cancel from Settings -> Plans -> Manage subscription.
 7. For live: repeat steps 2-4 in the live dashboard, set `NEXT_PUBLIC_PADDLE_ENV=production`, and use the live keys.
 

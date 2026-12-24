@@ -237,7 +237,7 @@ export default function ComposioHub({
       {!st.configured && (
         <div className="mb-5 rounded-2xl border border-gold/40 bg-goldSoft p-4 text-sm text-ink">
           <p className="font-medium">Composio is not set up yet</p>
-          <p className="mt-1 text-muted">Add <code className="rounded bg-panel2 px-1.5 py-0.5 text-xs text-ink">COMPOSIO_API_KEY</code> in your environment variables (Vercel → Settings → Environment Variables) and redeploy. Then every app below can be connected.</p>
+          <p className="mt-1 text-muted">Add <code className="rounded bg-panel2 px-1.5 py-0.5 text-xs text-ink">COMPOSIO_API_KEY</code> in your environment variables (your server / bridge environment variables) and redeploy. Then every app below can be connected.</p>
         </div>
       )}
 

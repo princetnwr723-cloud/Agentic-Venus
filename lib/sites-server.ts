@@ -120,7 +120,7 @@ export async function removeSite(uid: string, slug: string): Promise<boolean> {
   const s = await sites().doc(cleanSlug(slug)).get();
   if (!s.exists || s.data()?.uid !== uid) return false;
   const host = String((s.data()?.settings as Partial<SiteSettings> | undefined)?.customDomain || "");
-  if (host) { await domains().doc(host).delete().catch(() => undefined); void vercelRemoveDomain(host); }
+  if (host) { await domains().doc(host).delete().catch(() => undefined); }
   await s.ref.delete();
   return true;
 }
@@ -149,35 +149,23 @@ export async function getPublicSiteByHost(rawHost: string) {
 
 /* ---------------- custom domains (Pro plan) ---------------- */
 
-export const DOMAIN_CNAME = (process.env.CUSTOM_DOMAIN_CNAME || "cname.vercel-dns.com").toLowerCase();
-export const DOMAIN_A = process.env.CUSTOM_DOMAIN_A || "76.76.21.21";
+export const DOMAIN_CNAME = (process.env.CUSTOM_DOMAIN_CNAME || "").toLowerCase();
+export const DOMAIN_A = process.env.CUSTOM_DOMAIN_A || "";
 
 /** www.mybrand.com from https://WWW.MyBrand.com/path:443, or "" when it cannot be a public domain. */
 export function cleanHost(raw: unknown): string {
   const h = String(raw ?? "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[\/?#].*$/, "").replace(/:\d+$/, "").replace(/\.+$/, "");
   if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(h)) return "";
-  if (h === SITES_DOMAIN || h.endsWith("." + SITES_DOMAIN) || h.endsWith(".vercel.app") || h.endsWith(".local")) return "";
+  if (h === SITES_DOMAIN || h.endsWith("." + SITES_DOMAIN) || h.endsWith(".local")) return "";
   return h;
 }
 export const isProUser = async (uid: string): Promise<boolean> => (await accessFor(uid)) === "paid";
 
 export const dnsFor = (host: string) => dnsRecordFor(host, DOMAIN_CNAME, DOMAIN_A);
 
-const vercelOn = () => Boolean(process.env.VERCEL_API_TOKEN && process.env.VERCEL_PROJECT_ID);
-const vercelUrl = (path: string) => `https://api.vercel.com${path}${path.includes("?") ? "&" : "?"}${process.env.VERCEL_TEAM_ID ? `teamId=${encodeURIComponent(process.env.VERCEL_TEAM_ID)}` : ""}`;
-async function vercelAddDomain(host: string): Promise<{ automatic: boolean; error?: string }> {
-  if (!vercelOn()) return { automatic: false };
-  try {
-    const r = await fetch(vercelUrl(`/v10/projects/${encodeURIComponent(process.env.VERCEL_PROJECT_ID!)}/domains`), { method: "POST", headers: { Authorization: `Bearer ${process.env.VERCEL_API_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: host }) });
-    if (r.ok || r.status === 409) return { automatic: true };
-    const d = await r.json().catch(() => ({}));
-    return { automatic: false, error: String(d?.error?.message || `Vercel said ${r.status}`).slice(0, 160) };
-  } catch (e) { return { automatic: false, error: e instanceof Error ? e.message.slice(0, 160) : "Vercel could not be reached." }; }
-}
-async function vercelRemoveDomain(host: string): Promise<void> {
-  if (!vercelOn()) return;
-  try { await fetch(vercelUrl(`/v9/projects/${encodeURIComponent(process.env.VERCEL_PROJECT_ID!)}/domains/${encodeURIComponent(host)}`), { method: "DELETE", headers: { Authorization: `Bearer ${process.env.VERCEL_API_TOKEN}` } }); } catch { /* best effort */ }
-}
+// No hosting-provider API here: the domain is recorded in Firestore and
+// served by middleware (/site/__domain) on whatever host runs this app.
+// The operator adds the domain to that host by hand (see docs/SITES.md).
 
 export async function addCustomDomain(uid: string, slug: string, rawHost: string) {
   const s = await owned(uid, slug);
@@ -187,11 +175,10 @@ export async function addCustomDomain(uid: string, slug: string, rawHost: string
   const taken = await domains().doc(host).get();
   if (taken.exists && taken.data()?.uid !== uid) throw fail("This domain is already connected to another website.", 409);
   const prev = String((s.data()!.settings as Partial<SiteSettings> | undefined)?.customDomain || "");
-  if (prev && prev !== host) { await domains().doc(prev).delete().catch(() => undefined); void vercelRemoveDomain(prev); }
+  if (prev && prev !== host) { await domains().doc(prev).delete().catch(() => undefined); }
   await domains().doc(host).set({ uid, slug: s.id, at: Date.now() });
   await s.ref.update({ "settings.customDomain": host });
-  const auto = await vercelAddDomain(host);
-  return { site: publicOf(s.id, (await s.ref.get()).data()!), dns: dnsFor(host), automatic: auto.automatic, error: auto.error ?? "" };
+  return { site: publicOf(s.id, (await s.ref.get()).data()!), dns: dnsFor(host), automatic: false, error: "" };
 }
 
 /** Is the domain pointing at us yet? (DNS can take a few minutes to hours to spread.) */
@@ -201,15 +188,15 @@ export async function checkCustomDomain(uid: string, slug: string) {
   if (!host) throw fail("No custom domain is connected yet.");
   const norm = (x: string) => x.toLowerCase().replace(/\.+$/, "");
   let pointed = false;
-  try { pointed = (await dns.resolveCname(host)).some((c) => norm(c) === DOMAIN_CNAME || norm(c).endsWith("vercel-dns.com")); } catch { /* no CNAME */ }
-  if (!pointed) { try { pointed = (await dns.resolve4(host)).includes(DOMAIN_A); } catch { /* no A record */ } }
+  try { pointed = Boolean(DOMAIN_CNAME) && (await dns.resolveCname(host)).some((c) => norm(c) === DOMAIN_CNAME); } catch { /* no CNAME */ }
+  if (!pointed && DOMAIN_A) { try { pointed = (await dns.resolve4(host)).includes(DOMAIN_A); } catch { /* no A record */ } }
   return { host, pointed, dns: dnsFor(host) };
 }
 
 export async function removeCustomDomain(uid: string, slug: string) {
   const s = await owned(uid, slug);
   const host = String((s.data()!.settings as Partial<SiteSettings> | undefined)?.customDomain || "");
-  if (host) { await domains().doc(host).delete().catch(() => undefined); void vercelRemoveDomain(host); }
+  if (host) { await domains().doc(host).delete().catch(() => undefined); }
   await s.ref.update({ "settings.customDomain": "" });
   return { site: publicOf(s.id, (await s.ref.get()).data()!) };
 }

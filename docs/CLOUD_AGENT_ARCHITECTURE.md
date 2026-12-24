@@ -1,7 +1,7 @@
 # Cloud Agent Architecture — Kadam 1 foundation
 
 **Goal (Prince, 24 Dec 2026):** chat message → agent works on a cloud PC (E2B)
-in the background → app closed / phone off, work still happens → Vercel out of
+in the background → app closed / phone off, work still happens → old web host out of
 the loop → landing page separate and static → every existing feature and
 setting preserved.
 
@@ -27,7 +27,7 @@ Firestore  ←──── job document is the source of truth ────►  
    │  claim (lease) · heartbeat · progress · checkpoint · result
 Agent loop inside the E2B sandbox (services/e2b-agent)
    │  scoped custom token (agent_uid claim) → Firestore REST
-   │  model/tools/browser work happens HERE, never in the Worker, never on Vercel
+   │  model/tools/browser work happens HERE, never in the Worker, never on the old web host
    ▼
 Done → result appended to chat + FCM push to the user's devices
 Idle 5 min → agent exits → E2B autoPause (state kept, $0 while paused)
@@ -37,7 +37,7 @@ Why this shape:
 
 - **Phone off still works:** once the job document exists, nothing depends on
   the phone, the app, or a browser tab. The sandbox claims and runs it.
-- **Vercel out:** the only always-on server piece is the Worker, which does
+- **Old web host out:** the only always-on server piece is the Worker, which does
   milliseconds of CPU per request (Workers Free = 10 ms CPU/request, 100k
   requests/day). Heavy work is in E2B, which is already paid for by the plan's
   cloud hours. The landing is static files on Cloudflare Pages.
@@ -174,6 +174,6 @@ never billing, plan, vault, devices, or another user.
    named in `e2b-template/README.md`.
 4. Full Whop/Resend/routine ports + metering fold-in, then retire the
    corresponding Next.js routes.
-5. App shell served without Vercel (static export / Capacitor / Electron —
+5. App shell served without the old web host (static export / Capacitor / Electron —
    see wiring doc) and landing on Cloudflare Pages
    (`docs/LANDING_ONLY_CONVERSION_PLAN.md`).

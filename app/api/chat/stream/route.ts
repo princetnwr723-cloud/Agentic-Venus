@@ -1,4 +1,3 @@
-import { waitUntil } from "@vercel/functions";
 import { streamProvider, STREAM_ERROR_MARK, type ChatMsg } from "@/lib/ai-providers-server";
 import { readBody, requestStatus, publicError } from "@/lib/request";
 import { addTokens, assertCanRun, assertTokens, estTokens } from "@/lib/billing-server";
@@ -47,7 +46,7 @@ export async function POST(req: Request) {
           }
         }
         const job = addTokens(uid, estTokens(inChars + outBytes), { estimated: true, surface: "chat-stream" }).catch(() => {});
-        try { waitUntil(job); } catch { /* not on Vercel */ }
+        void Promise.resolve(job).catch(() => {}); // fire-and-forget: background work lives in the bridge/E2B, not the request
       },
     })
   );
