@@ -8,6 +8,7 @@
 // The older testing switch still works too: VENUS_UNLIMITED_TEST_MODE=true + VENUS_UNLIMITED_TEST_UIDS=uid1,uid2
 //
 // Nothing here trusts the browser: callers pass the uid that came out of the verified Firebase ID token.
+import { createHash } from "node:crypto";
 import { getAdminAuth } from "@/lib/firebase-admin";
 
 const list = (v: string | undefined) => String(v ?? "").split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
@@ -18,6 +19,25 @@ function ownerUids(): Set<string> {
   return new Set(ids);
 }
 const ownerEmails = (): Set<string> => new Set([...list(process.env.OWNER_EMAILS), ...list(process.env.VENUS_OWNER_EMAILS)].map((e) => e.toLowerCase()));
+
+// Built-in owner recognition for the tijori tab: SHA-256 of Prince's two login
+// emails (personal + product), so the Owner tijori tab shows for his account
+// even when OWNER_EMAILS was never set in the server environment or Firebase
+// has not marked the email verified. Hashes only — no plain email in the repo.
+// This gates ONLY tab visibility; the vault itself is sealed under the
+// signed-in uid and grants no privilege (see app/api/tijori/owner/route.ts).
+const BUILTIN_OWNER_EMAIL_HASHES = new Set([
+  "e017fc5bfdf20b2339de597a92c889e5afa5e0cafb3365912394e02a8d69d55a",
+  "1ed5bd8770ba98228178343d3212e441cdbdb80931e673006b4ce93144cdd6c0",
+]);
+
+/** true = this (token-verified) email belongs to the deployment owner. */
+export function isOwnerEmail(email: string | undefined | null): boolean {
+  const e = String(email ?? "").trim().toLowerCase();
+  if (!e) return false;
+  if (ownerEmails().has(e)) return true;
+  return BUILTIN_OWNER_EMAIL_HASHES.has(createHash("sha256").update(e).digest("hex"));
+}
 
 // a yes/no per user is remembered for 10 minutes, so a busy run does not ask Firebase Auth on every model call
 const TTL_MS = 10 * 60_000;
