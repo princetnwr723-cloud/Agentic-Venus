@@ -14,9 +14,6 @@ const agents = require("./lib/cli-agents");
 const diveCore = require("./lib/venus-dive");
 const { createExecutor, validateOpenTarget } = require("./lib/dive-executor");
 
-// Public web (apex + www + /free) is landing only; the app lives inside this
-// desktop app. config.json appUrl is the Get-the-app/download page, never a
-// web app host. VENUS_APP_URL overrides it only for local dev of the shell.
 const APP_URL = String(process.env.VENUS_APP_URL || cfg.appUrl).replace(/\/+$/, "");
 const API_KEY = process.env.VENUS_FIREBASE_API_KEY || cfg.firebaseApiKey;
 const APP_ORIGIN = new URL(APP_URL).origin;
@@ -70,14 +67,17 @@ function openMain(url) {
   if (!win || win.isDestroyed()) {
     win = new BrowserWindow({
       width: 1280, height: 860, title: "AgenticVenus", backgroundColor: "#0f1115",
+      // Claude-like shell (Prince target): no white flash, no menu bar, window
+      // appears only when chat is painted — nobody can tell web is inside.
+      show: false, autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     // Only the AgenticVenus website may load here. Everything else (Google, links) opens in the real browser.
     win.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:\/\//i.test(u) && !isApp(u)) void shell.openExternal(u); else if (isApp(u)) return { action: "allow" }; return { action: "deny" }; });
     win.webContents.on("will-navigate", (e, u) => { if (!isApp(u)) { e.preventDefault(); if (/^https:\/\//i.test(u)) void shell.openExternal(u); } });
   }
+  win.once("ready-to-show", () => win.show());
   void win.loadURL(url || APP_URL);
-  win.show();
 }
 function openPanel() {
   if (panel && !panel.isDestroyed()) return panel.show();

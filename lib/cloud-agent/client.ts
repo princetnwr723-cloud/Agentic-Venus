@@ -1,6 +1,6 @@
 // Kadam 2 — app-side cloud-agent client (browser / Electron / Capacitor webview).
 //
-// When NEXT_PUBLIC_BRIDGE_URL is configured, the chat submit enqueues a cloud
+// When the old bridge URL is configured, the chat submit enqueues a cloud
 // job here instead of running the agent in the page/server route: the bridge
 // Worker verifies the Firebase ID token, checks the trial/plan gates, writes
 // users/{uid}/jobs/{jobId} and starts/resumes the user's E2B sandbox. The job
@@ -14,17 +14,23 @@
 // vault placeholder here; the bridge decrypts it from the vault (or uses the
 // platform key) and injects it into the sandbox only. This client sends only
 // the prompt, chat id, provider/model NAMES and the idempotency key.
-import { collection, doc, limit, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, limit, onSnapshot, query, setDoc, updateDoc, where } from "firebase/firestore";
+import { newJob } from "./job-core";
 import { auth, db } from "@/lib/firebase";
 import type { Job } from "./job-core";
 import { progressLabel } from "./job-core";
 
-/** Bridge base URL, e.g. https://bridge.agenticvnus.xyz — set NEXT_PUBLIC_BRIDGE_URL. */
-const bridgeUrl = (): string =>
-  String(process.env.NEXT_PUBLIC_BRIDGE_URL ?? "").replace(/\/$/, "");
-
-/** True only when a bridge URL is configured: the chat then uses the cloud queue. */
-export const bridgeConfigured = (): boolean => /^https?:\/\/\S+$/.test(bridgeUrl());
+/**
+ * NO BRIDGE (Prince, 25 Dec 2026): the app writes the job straight to
+ * Firestore (users/{uid}/jobs/{jobId}); Prince's agent machine polls
+ * Firestore, checks the plan gate there, and runs it. Nothing sits between.
+ * Enabled only when the machine is live: NEXT_PUBLIC_AGENT_MACHINE=1.
+ * Until then the existing path runs untouched — jobs never queue into void.
+ */
+export const agentMachineConfigured = (): boolean =>
+  String(process.env.NEXT_PUBLIC_AGENT_MACHINE ?? "") === "1";
+/** Legacy name kept for callers; now means "cloud queue via agent machine". */
+export const bridgeConfigured = agentMachineConfigured;
 
 export class CloudAgentUnavailable extends Error {
   /** HTTP status from the bridge (402/429 = a calm plan/trial gate answer, 0 = network). */
@@ -65,55 +71,44 @@ export async function enqueueJob(o: {
   modelProvider?: string;
   model?: string;
 }): Promise<EnqueueResult> {
-  const base = bridgeUrl();
-  if (!base) throw new CloudAgentUnavailable();
-  const token = await idToken();
-  let lastError: CloudAgentUnavailable | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let res: Response;
-    try {
-      res = await fetch(`${base}/jobs`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-        body: JSON.stringify(o),
-      });
-    } catch {
-      lastError = new CloudAgentUnavailable();
-      continue; // same idempotency key: safe to ask again
-    }
-    const data = (await res.json().catch(() => ({}))) as Partial<EnqueueResult> & { message?: string };
-    if (!res.ok || !data.jobId) {
-      // Bridge messages are already calm English (plan gates, trial-only…).
-      throw new CloudAgentUnavailable(data.message || undefined, res.status);
-    }
-    return { jobId: data.jobId, state: data.state ?? "queued", deduplicated: Boolean(data.deduplicated) };
+  if (!agentMachineConfigured()) throw new CloudAgentUnavailable();
+  const user = auth.currentUser;
+  if (!user) throw new CloudAgentUnavailable("Please sign in again to run your agent.", 401);
+  // Deterministic id from the idempotency key: double-tap = same doc, never twice.
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(o.idempotencyKey));
+  const jobId = "job_" + [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+  const ref = doc(db, "users", user.uid, "jobs", jobId);
+  const existing = await getDoc(ref).catch(() => null);
+  if (existing?.exists()) {
+    const d = existing.data() as Partial<Job>;
+    return { jobId, state: d.state ?? "queued", deduplicated: true };
   }
-  throw lastError ?? new CloudAgentUnavailable();
+  const job = newJob({ id: jobId, uid: user.uid, chatId: o.chatId, prompt: o.prompt,
+    agentId: o.agentId, idempotencyKey: o.idempotencyKey });
+  await setDoc(ref, { ...job,
+    ...(o.modelProvider ? { modelProvider: o.modelProvider } : {}),
+    ...(o.model ? { model: o.model } : {}) });
+  return { jobId, state: "queued", deduplicated: false };
 }
 
-/** Stop a job. Queued cancels at once; running gets stopRequested, the agent polls and stops cleanly. */
+/** Stop a job directly in Firestore: queued cancels, running gets the flag. */
 export async function stopJob(jobId: string): Promise<void> {
-  const base = bridgeUrl();
-  if (!base) throw new CloudAgentUnavailable();
-  const res = await fetch(`${base}/jobs/${encodeURIComponent(jobId)}/stop`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${await idToken()}` },
-  }).catch(() => null);
-  if (!res || !res.ok) throw new CloudAgentUnavailable("Stop could not be sent. Please try again.", res?.status ?? 0);
+  const user = auth.currentUser;
+  if (!user) throw new CloudAgentUnavailable("Please sign in again.", 401);
+  const ref = doc(db, "users", user.uid, "jobs", jobId);
+  const snap = await getDoc(ref).catch(() => null);
+  const state = snap?.data()?.state;
+  await updateDoc(ref, state === "queued"
+    ? { stopRequested: true, state: "cancelled", progress: "Stopped", updatedAt: Date.now() }
+    : { stopRequested: true, updatedAt: Date.now() });
 }
 
-/** Answer a waiting_approval job (approval card / ask_user) so the agent resumes. */
+/** Answer a waiting_approval job; the machine resumes it. */
 export async function approveJob(jobId: string, answer: string): Promise<void> {
-  const base = bridgeUrl();
-  if (!base) throw new CloudAgentUnavailable();
-  const res = await fetch(`${base}/jobs/${encodeURIComponent(jobId)}/approve`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${await idToken()}` },
-    body: JSON.stringify({ answer }),
-  }).catch(() => null);
-  if (!res || !res.ok) {
-    throw new CloudAgentUnavailable("That answer could not be sent. Please try again.", res?.status ?? 0);
-  }
+  const user = auth.currentUser;
+  if (!user) throw new CloudAgentUnavailable("Please sign in again.", 401);
+  await updateDoc(doc(db, "users", user.uid, "jobs", jobId),
+    { approvalAnswer: String(answer).slice(0, 4000), updatedAt: Date.now() });
 }
 
 export type LiveJob = Job & { label: string };

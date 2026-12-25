@@ -62,11 +62,22 @@ service cloud.firestore {
     // The user's own agent claims/runs/finishes jobs (update only).
     match /users/{uid}/jobs/{jobId} {
       allow read: if isOwner(uid) || isAgentFor(uid);
-      allow create, delete: if false;
+      // NO BRIDGE: the app creates its own queued job directly. It can only
+      // create state=queued with stopRequested=false — plan gate, claim and
+      // metering are the agent machine's (Admin SDK), never the app's.
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.state == 'queued'
+        && request.resource.data.stopRequested == false
+        && request.resource.data.tokensUsed == 0
+        && request.resource.data.cloudSecondsUsed == 0;
+      allow delete: if false;
       allow update: if isAgentFor(uid)
         || (isOwner(uid)
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['stopRequested', 'updatedAt']));
+                 .hasOnly(['stopRequested', 'approvalAnswer', 'state', 'progress', 'updatedAt'])
+            && (request.resource.data.state == resource.data.state
+                || (resource.data.state == 'queued' && request.resource.data.state == 'cancelled')));
     }
     // cloudPc: the user's sandbox record (id, template, refresh-secret HASH).
     // Bridge-only; the owner may read state, nobody client-side may write.

@@ -66,3 +66,35 @@ const server = createServer(async (req, res) => {
 });
 server.listen(Number(process.env.PORT ?? 8787), () =>
   console.log("AgenticVenus agent machine up. No bridge. Vault unlocked in memory only."));
+
+// ---- job poll: app -> Firestore -> this machine (no bridge) ----
+import { listQueuedJobs, getDoc, patchDoc } from "./firestore-rest.mjs";
+import { pickNextJob } from "./machine-core.mjs";
+import { runJob, planGate } from "./routing.mjs";
+const executors = process.env.EXECUTORS_MODULE
+  ? (await import(process.env.EXECUTORS_MODULE)).executors ?? {}
+  : {};
+let lastJobAt = null;
+async function pollOnce() {
+  const jobs = await listQueuedJobs(env).catch(() => []);
+  const job = pickNextJob(jobs.filter((j) => !j.stopRequested));
+  if (!job) return;
+  const path = job.path ?? `users/${job.uid}/jobs/${job.id}`;
+  const plan = planGate(await getDoc(env, `users/${job.uid}/billing/plan`).catch(() => null));
+  if (!plan.ok) {
+    await patchDoc(env, path, { state: "failed", error: plan.message, progress: "Stopped", updatedAt: Date.now() });
+    return;
+  }
+  await patchDoc(env, path, { state: "running", progress: "Working on it", heartbeatAt: Date.now(), updatedAt: Date.now() });
+  try {
+    const out = await runJob(job, executors, env);
+    lastJobAt = Date.now();
+    await patchDoc(env, path, { state: out.state, result: out.result ?? null, error: out.error ?? null,
+      tokensUsed: out.tokensUsed ?? 0, cloudSecondsUsed: out.cloudSecondsUsed ?? 0,
+      progress: out.state === "done" ? "Done" : "Stopped", updatedAt: Date.now() });
+  } catch {
+    await patchDoc(env, path, { state: "failed", progress: "Stopped", updatedAt: Date.now(),
+      error: "Your agent could not finish this. Please send it again." }).catch(() => {});
+  }
+}
+if (process.env.POLL_JOBS !== "0") setInterval(() => { void pollOnce(); }, Number(process.env.POLL_MS ?? 5000));

@@ -78,3 +78,23 @@ app me kabhi nahi jaati. User ki apni E2B key ho to wo user vault se.
 - Firestore plan-write helper machine par lagana baki hai (`firestore-plan.mjs`).
 - App ka job likhna seedha Firestore par hai; purana bridge rasta band karna
   app build me pakka karna baki hai (NEXT_PUBLIC_BRIDGE_URL khali rakho).
+
+## Wiring ho gayi (25 Dec, tijori band hone ke baad)
+- App seedha Firestore me job likhta hai (`lib/cloud-agent/client.ts`),
+  bridge URL wala rasta code se gaya. Machine live ho tab
+  `NEXT_PUBLIC_AGENT_MACHINE=1` lagao — usse pehle purana rasta chalta hai,
+  job khali me queue nahi hota.
+- Firestore rules: app sirf `state=queued` job bana sakta hai; plan gate,
+  claim, metering machine ke. Stop/approval bhi seedha Firestore.
+- Machine: `firestore-rest.mjs` (service-account REST), `firestore-plan.mjs`
+  (Whop webhook -> plan write), `routing.mjs` (chat/tool = cloud PC soya,
+  browser = PC jaaga), server poll loop har 5s.
+- Executor (agent engine/Composio/E2B hands) machine boot par
+  `EXECUTORS_MODULE` se lagta hai; bina executor job calm fail hota hai,
+  jhootha success kabhi nahi.
+- Firestore me tijori kahan dikhegi: `users/{Prince uid}/tijori/owner`
+  (sealed box, key naam + version, value kabhi plain nahi),
+  `users/{uid}/tijori/user` (user keys), `ops/tijoriSetup` (page band/open),
+  `users/{uid}/billing/plan` (plan detail), `users/{uid}/jobs/{jobId}`.
+- PC shell: window chat paint hone par hi dikhta hai, menu bar band.
+  Android: dark splash chat tak, keyboard native resize.
