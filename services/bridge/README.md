@@ -26,22 +26,12 @@ npm run deploy                   # wrangler deploy
 
 ## Secrets (env only, never code, never chat)
 
-`wrangler secret put NAME` for each (exact names read by `src/*.mjs`):
-core `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`,
-`FIREBASE_API_KEY`, `E2B_API_KEY`, `ROUTINE_RUNNER_SECRET`, `CRON_SECRET`;
-Whop `WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_PRO`, `WHOP_PLAN_PLUS`, `WHOP_PLAN_MAX`,
-`WHOP_PLAN_PRO_TRIAL`, `WHOP_PLAN_PLUS_TRIAL`, `WHOP_PLAN_MAX_TRIAL`;
-Resend `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_DOMAIN` (optional,
-default `agents.agenticvnus.xyz`); config `BRIDGE_PUBLIC_URL`, `APP_ORIGINS`
-(optional; default allows www + apex landing origins + localhost; the app itself is native-only),
-`OWNER_UIDS`, `OWNER_EMAILS` (aliases `VENUS_OWNER_UIDS`/`VENUS_OWNER_EMAILS`
-also read), `E2B_TEMPLATE`, `E2B_TEMPLATE_PRO`, `E2B_TEMPLATE_PLUS`,
-`E2B_TEMPLATE_MAX`. Optional: `JOB_KEY_SECRET` (base64 32 bytes; falls back
-to a key derived from `ROUTINE_RUNNER_SECRET`), `VAULT_KEY`, `VAULT_KEY_OLD`,
-`MODEL_PROVIDER`, `MODEL_API_KEY`, `MODEL`, `MODEL_BASE_URL`,
-`MODEL_BACKUP_PROVIDER`, `MODEL_BACKUP_API_KEY`, `MODEL_BACKUP`,
-`MODEL_BACKUP_BASE_URL`, `SEARCH_API_KEY`, `SEARCH_PROVIDER` (default tavily).
-Full template: `.dev.vars.example`.
+`wrangler secret put NAME` for each: `FIREBASE_PROJECT_ID`,
+`FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `FIREBASE_API_KEY`,
+`E2B_API_KEY`, `WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_PRO`, `WHOP_PLAN_PLUS`,
+`WHOP_PLAN_MAX`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`,
+`ROUTINE_RUNNER_SECRET`, `CRON_SECRET`, `BRIDGE_PUBLIC_URL`,
+`E2B_TEMPLATE`, `E2B_TEMPLATE_PRO`, `E2B_TEMPLATE_PLUS`, `E2B_TEMPLATE_MAX`.
 
 ## What is wired
 
@@ -57,3 +47,6 @@ runs untouched. Optional backup-model secrets: `MODEL_PROVIDER`,
 Still needs Prince's live setup (secrets, template, DNS) and a real-account
 test before real webhook/cron traffic points here — see
 `docs/PRINCE_SETUP_CLOUDFLARE_FIREBASE.md`.
+
+> **DEPRECATED 25 Dec 2026 — Prince ka faisla: bridge ka role hi nahi hoga.**
+> Ye code deploy mat karo. Naya bandobast: services/agent-machine + docs/NO_BRIDGE_VENUS_VAULT.md
