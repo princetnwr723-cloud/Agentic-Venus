@@ -38,6 +38,8 @@ service cloud.firestore {
       allow create, delete: if isOwner(uid);
       allow update: if isOwner(uid) || isAgentFor(uid);
     }
+    // tijori: sealed-box vault docs (ciphertext only, passphrase in browser). Owner of the profile only.
+    match /users/{uid}/tijori/{document=**}       { allow read, write: if isOwner(uid); }
     match /users/{uid}/teams/{document=**}         { allow read, write: if isOwner(uid); }
     match /users/{uid}/pcJobs/{document=**}        { allow read, write: if isOwner(uid); }
     match /users/{uid}/routines/{document=**}      { allow read, write: if isOwner(uid); }
@@ -53,7 +55,7 @@ service cloud.firestore {
     // emailRoutes / emailQueue / ops/resendUsage stay unlisted below = server only.
     match /users/{uid}/coworkerMail/{document=**}  { allow read: if isOwner(uid); allow write: if false; }
 
-    // ---- Kadam 1 cloud agent (bridge + E2B sandbox; old web host out of the loop) ----
+    // ---- Kadam 1 cloud agent (bridge + E2B sandbox; Vercel out of the loop) ----
     // jobs: created ONLY by the bridge (service account bypasses rules) after
     // the plan gate. The owner watches live (dots pill / profile) and may set
     // exactly stopRequested (Stop button) — never state, result or metering.
