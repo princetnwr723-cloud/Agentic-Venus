@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
-import { disableThisDevice, enablePush, initNativeBack, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
+import { disableThisDevice, enablePush, hideSplash, initNativeBack, initNativeLinks, isNativeApp, startRunnerLoop } from "@/lib/native";
 import { isStandalonePwa, nativeBounce, pwaBounce } from "@/lib/app-home";
 import { decideBack, runBackHandlers } from "@/lib/back-stack";
 import { clearScheduler, resyncScheduler, setupScheduler } from "@/lib/native-scheduler";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/web-notifications";
 import NotificationPrompt from "@/components/pwa/NotificationPrompt";
 
-const OPEN = ["/app-login", "/native-login"]; // terms/privacy live on agenticvnus.xyz now
+const OPEN = ["/app-login", "/native-login", "/terms", "/privacy"];
 
 /** Mounted once in the layout. On the website it only wakes due routines while the site is open; inside the Android app it wires login, push, the runner and the phone's own scheduler. */
 export default function NativeBridge() {
@@ -31,7 +31,40 @@ export default function NativeBridge() {
     return () => { dead = true; off(); };
   }, []);
 
-  // The app never shows marketing: no landing page, ever. Signed in it
+  // Splash held until auth settles and the first screen (chat or login
+  // card) has painted, then faded once. Hard cap so a slow network can
+  // never leave the buddy covering the app.
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const cap = window.setTimeout(() => void hideSplash(), 4000);
+    if (!loading) {
+      const raf = requestAnimationFrame(() => requestAnimationFrame(() => void hideSplash()));
+      return () => { window.clearTimeout(cap); cancelAnimationFrame(raf); };
+    }
+    return () => window.clearTimeout(cap);
+  }, [loading]);
+
+  // Notification tap (app open or cold start): route inside the app,
+  // never a full reload. Cold start leaves the link in sessionStorage.
+  useEffect(() => {
+    if (!isNativeApp() || loading || !user) return;
+    const go = (url: string) => {
+      if (url.startsWith("/") && !url.startsWith("//")) router.push(url);
+    };
+    try {
+      const pending = sessionStorage.getItem("av:push-url");
+      if (pending) { sessionStorage.removeItem("av:push-url"); go(pending); }
+    } catch { /* private mode */ }
+    const on = (e: Event) => {
+      const url = (e as CustomEvent<string>).detail;
+      try { sessionStorage.removeItem("av:push-url"); } catch { /* ignore */ }
+      if (typeof url === "string") go(url);
+    };
+    window.addEventListener("venus:push-url", on);
+    return () => window.removeEventListener("venus:push-url", on);
+  }, [loading, user, router]);
+
+  // The app never shows the website: no landing page, ever. Signed in it
   // lives on the chat (/m); signed out, on its own login page.
   useEffect(() => {
     if (!isNativeApp() || loading) return;
@@ -41,8 +74,8 @@ export default function NativeBridge() {
     if (!user && !open) router.replace("/app-login");
   }, [user, loading, path, router]);
 
-  // The installed PWA is an app too: web/marketing pages bounce to the chat
-  // or the plain login screen, never marketing.
+  // The installed PWA is an app too: website-only pages (landing, pricing…)
+  // bounce to the chat or the plain login screen, never the landing page.
   useEffect(() => {
     if (isNativeApp() || loading || !isStandalonePwa()) return;
     const bounce = pwaBounce(path, !!user);

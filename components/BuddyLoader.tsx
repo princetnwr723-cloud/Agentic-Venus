@@ -7,7 +7,7 @@ export default function BuddyLoader() {
     <div className="av-bl" role="status" aria-label="Loading">
       <style>{`
         .av-bl { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: #0e0e0e; }
-        .av-bl-body { position: relative; width: 93px; height: 93px; transform-origin: 50% 93%;
+        .av-bl-body { position: relative; width: 56px; height: 56px; transform-origin: 50% 93%;
           filter: drop-shadow(0 9px 20px rgba(234, 83, 4, 0.28)); animation: av-bl-body 3.58s linear infinite; }
         .av-bl-body > img { display: block; width: 100%; height: 100%; filter: hue-rotate(-9deg) saturate(1.08); }
         .av-bl-eyes { position: absolute; inset: 0; animation: av-bl-look 3.58s linear infinite; }

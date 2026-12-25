@@ -18,6 +18,12 @@ const APP_URL = String(process.env.VENUS_APP_URL || cfg.appUrl).replace(/\/+$/, 
 const API_KEY = process.env.VENUS_FIREBASE_API_KEY || cfg.firebaseApiKey;
 const APP_ORIGIN = new URL(APP_URL).origin;
 const SCHEME = "agenticvenus";
+// The app opens straight into the chat, never the website landing page.
+// Signed out it opens its own login; login is once (Firebase persistence in
+// this window + the encrypted refresh token), then chat on every open.
+const CHAT_URL = APP_URL + "/dashboard";
+const LOGIN_URL = APP_URL + "/app-login";
+let quitting = false;
 const isApp = (u) => { try { return new URL(u).origin === APP_ORIGIN; } catch { return false; } };
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -63,21 +69,72 @@ const snapshot = () => ({ signedIn: sess.signedIn, setUp: Boolean(vm && vm.isSet
 const push = () => { if (panel && !panel.isDestroyed()) panel.webContents.send("panel:state", snapshot()); if (tray) tray.setToolTip("AgenticVenus · " + (vm ? vm.state : "stopped")); };
 
 // ---- windows ----
+function savedBounds() {
+  const b = state.get().bounds;
+  if (b && [b.x, b.y, b.width, b.height].every((n) => Number.isFinite(n)) && b.width >= 800 && b.height >= 560) return b;
+  return { width: 1280, height: 860 };
+}
 function openMain(url) {
-  if (!win || win.isDestroyed()) {
-    win = new BrowserWindow({
-      width: 1280, height: 860, title: "AgenticVenus", backgroundColor: "#0f1115",
-      // Claude-like shell (Prince target): no white flash, no menu bar, window
-      // appears only when chat is painted — nobody can tell web is inside.
-      show: false, autoHideMenuBar: true,
-      webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
-    });
-    // Only the AgenticVenus website may load here. Everything else (Google, links) opens in the real browser.
-    win.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:\/\//i.test(u) && !isApp(u)) void shell.openExternal(u); else if (isApp(u)) return { action: "allow" }; return { action: "deny" }; });
-    win.webContents.on("will-navigate", (e, u) => { if (!isApp(u)) { e.preventDefault(); if (/^https:\/\//i.test(u)) void shell.openExternal(u); } });
+  if (win && !win.isDestroyed()) {
+    // Already open (maybe hidden in the tray): show the chat exactly as it
+    // was left. No reload, no loader again — instant, like a real app.
+    if (url && win.webContents.getURL() !== url) void win.loadURL(url);
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    return;
   }
-  win.once("ready-to-show", () => win.show());
-  void win.loadURL(url || APP_URL);
+  win = new BrowserWindow({
+    ...savedBounds(), minWidth: 800, minHeight: 560, title: "AgenticVenus", backgroundColor: "#0e0e0e",
+    // Claude-like shell (Prince target): no white flash, no menu bar. The
+    // small orange buddy (local loader page) paints instantly, first only,
+    // while the chat loads behind it — nobody can tell web is inside.
+    show: false, autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
+  });
+  const target = url || CHAT_URL;
+  let shown = false, retries = 0;
+  win.once("ready-to-show", () => { shown = true; win.show(); win.focus(); });
+  // Local loader first (instant), then the chat replaces it when it commits.
+  void win.loadFile(path.join(__dirname, "renderer", "loader.html"))
+    .catch(() => {})
+    .then(() => { if (win && !win.isDestroyed()) return win.loadURL(target); })
+    .catch(() => {});
+  // Offline / server hiccup: stay on the buddy and retry quietly a few times
+  // instead of showing a browser error page.
+  win.webContents.on("did-fail-load", (_e, code, _desc, failedUrl, isMainFrame) => {
+    if (!isMainFrame || code === -3 || !failedUrl.startsWith(APP_ORIGIN)) return;
+    if (retries++ < 5) setTimeout(() => { if (win && !win.isDestroyed()) void win.loadURL(target).catch(() => {}); }, 4000);
+  });
+  // Only the AgenticVenus website may load here. Everything else (Google, links) opens in the real browser.
+  win.webContents.setWindowOpenHandler(({ url: u }) => { if (/^https:\/\//i.test(u) && !isApp(u)) void shell.openExternal(u); else if (isApp(u)) return { action: "allow" }; return { action: "deny" }; });
+  win.webContents.on("will-navigate", (e, u) => { if (!isApp(u) && !u.startsWith("file://")) { e.preventDefault(); if (/^https:\/\//i.test(u)) void shell.openExternal(u); } });
+  // The window is the app, not a browser tab: fixed title, no reload /
+  // devtools / view-source shortcuts, and a small native right-click menu
+  // (cut/copy/paste only) instead of the web page menu.
+  win.on("page-title-updated", (e) => e.preventDefault());
+  win.webContents.on("before-input-event", (e, input) => {
+    if (input.type !== "keyDown") return;
+    const mod = input.control || input.meta;
+    const key = String(input.key || "").toLowerCase();
+    if (key === "f5" || key === "f12" || (mod && key === "r") || (mod && input.shift && ["i", "j", "c"].includes(key)) || (mod && key === "u")) e.preventDefault();
+  });
+  win.webContents.on("context-menu", (_e, params) => {
+    const items = [];
+    if (params.isEditable) items.push({ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" }, { role: "selectAll" });
+    else if (params.selectionText) items.push({ role: "copy" }, { role: "selectAll" });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+  // Close hides to the tray (the computer keeps working); reopening is the
+  // same chat instantly. Quit lives in the tray menu.
+  win.on("close", (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  let saveTimer = null;
+  const saveBounds = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { try { if (win && !win.isDestroyed() && !win.isMaximized() && !win.isMinimized()) state.set({ bounds: win.getBounds() }); } catch { /* ignore */ } }, 400);
+  };
+  win.on("resize", saveBounds);
+  win.on("move", saveBounds);
+  void shown;
 }
 function openPanel() {
   if (panel && !panel.isDestroyed()) return panel.show();
@@ -655,9 +712,11 @@ async function handleAuthUrl(url) {
 }
 async function afterLogin(customToken) {
   await ensureServices();
-  await relay.register(require("os").hostname()).catch(() => {});
   loginToken = customToken || null;
-  openMain(customToken ? APP_URL + "/desktop-login" : APP_URL);
+  // Paint the chat first; relay registration happens behind it, never
+  // in front of the first screen.
+  openMain(customToken ? APP_URL + "/desktop-login" : CHAT_URL);
+  await relay.register(require("os").hostname()).catch(() => {});
   relay.start();
   push();
   if (vm.isSetUp && host && host.ready) void vm.start({ info: host.info, headless: false }).catch(() => {});
@@ -763,7 +822,7 @@ ipcMain.handle("panel:act", async (_e, name) => {
   else if (name === "reset") await vm.reset();
   else if (name === "open") openMain();
   else if (name === "agents") openAgents();
-  else if (name === "logout") { relay && relay.stop(); await vm.stop(); sess.clear(); state.set({ deviceId: null }); if (win && !win.isDestroyed()) win.close(); }
+  else if (name === "logout") { relay && relay.stop(); await vm.stop(); sess.clear(); state.set({ deviceId: null }); openMain(LOGIN_URL); }
   push();
 });
 
@@ -771,11 +830,22 @@ app.on("open-url", (e, url) => { e.preventDefault(); void handleAuthUrl(url).cat
 app.on("second-instance", (_e, argv) => {
   const u = argv.find((a) => a.startsWith(SCHEME + "://"));
   if (u) void handleAuthUrl(u).catch(() => {});
-  openPanel();
+  else openMain();
 });
 
 app.whenReady().then(async () => {
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  const APP_PERMISSIONS = new Set(["notifications", "media", "clipboard-sanitized-write", "fullscreen"]);
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(isApp(wc.getURL()) && APP_PERMISSIONS.has(perm)));
+  session.defaultSession.setPermissionCheckHandler((wc, perm, origin) => Boolean(wc && isApp(origin || wc.getURL()) && APP_PERMISSIONS.has(perm)));
+  // No browser menu bar (Alt must not reveal one). macOS keeps a minimal
+  // native menu so copy/paste/quit shortcuts stay standard.
+  if (process.platform === "darwin") {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { label: "AgenticVenus", submenu: [{ role: "about" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { type: "separator" }, { label: "Quit AgenticVenus", accelerator: "Command+Q", click: () => { quitting = true; app.quit(); } }] },
+      { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
+      { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }] },
+    ]));
+  } else Menu.setApplicationMenu(null);
   const icon = nativeImage.createFromDataURL("data:image/png;base64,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");
   tray = new Tray(icon);
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -785,13 +855,17 @@ app.whenReady().then(async () => {
     { label: "Venus Dive", click: () => openDive() },
     { label: "Sign in again", click: () => startLogin() },
     { type: "separator" },
-    { label: "Quit", click: async () => { relay && relay.stop(); if (agentRun) agentRun.cancel(); agents.cancelSignIn(); if (vm) await vm.stop().catch(() => {}); app.exit(0); } },
+    { label: "Quit", click: async () => { quitting = true; relay && relay.stop(); if (agentRun) agentRun.cancel(); agents.cancelSignIn(); if (vm) await vm.stop().catch(() => {}); app.exit(0); } },
   ]));
   registerDiveShortcut();
   restoreSession();
   await ensureServices();
-  if (sess.signedIn) { await afterLogin(null).catch(() => {}); openPanel(); }
-  else openPanel();
+  // Instant chat on open (Prince, 25 Dec): signed in -> straight to the
+  // chat; signed out -> the login card first. The computer panel is a tray
+  // extra now, never the first screen.
+  if (sess.signedIn) await afterLogin(null).catch(() => openMain(CHAT_URL));
+  else openMain(LOGIN_URL);
 });
 app.on("window-all-closed", (e) => e.preventDefault()); // stays in the tray so the computer keeps working
+app.on("activate", () => openMain()); // macOS dock click: back to the same chat, no reload
 app.on("will-quit", () => { stopDive(); globalShortcut.unregisterAll(); });

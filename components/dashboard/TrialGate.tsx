@@ -79,6 +79,10 @@ export default function TrialGate() {
             : "Pick a plan to run your agent. Billed monthly, cancel anytime."}{" "}
           Your chats, files and settings stay safe — you can view and export them anytime.
         </p>
+        <p className="mt-2 text-[14.5px] leading-relaxed text-muted">
+          Next step after you start: connect your own Claude or ChatGPT plan, or your own API key.
+          The model is always yours — AgenticVenus covers your cloud computer, not model usage.
+        </p>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
           {PLANS.map((p) => (

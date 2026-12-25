@@ -13,6 +13,7 @@ import { setBuddySize, useBuddySize, type BuddySize } from "@/lib/mobile-ui";
 import { friendlyErrorText } from "@/lib/friendly-error";
 import CoworkerEmailCard from "@/components/dashboard/CoworkerEmailCard";
 import { watchChatRuns, type RunView } from "@/lib/agent/client";
+import { registerBackHandler } from "@/lib/back-stack";
 
 type MailItem = { id: string; from: string; domain: string; subject: string; at: string; intro: string; body: string; codes: string[]; links: string[] };
 type Service = { domain: string; mails: number; lastAt: string; lastSubject: string; codes: string[]; used: boolean };
@@ -78,6 +79,8 @@ export default function IdentityPanel({
   }, [call, chatId]);
 
   useEffect(() => { if (open) { setData(null); setEditing(false); setTab("activity"); setOpenRun(null); void load(); } }, [open, chatId, load]);
+  // Phone back button closes the profile first, never leaves the app under it.
+  useEffect(() => { if (!open) return; return registerBackHandler(onClose); }, [open, onClose]);
   // this chat's tasks, live: a Working row turns Complete by itself
   useEffect(() => {
     if (!open) return;

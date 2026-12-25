@@ -70,6 +70,9 @@ export async function getDoc(env, path) {
   const d = await req(env, `/${path}`);
   return d ? { id: d.name.split("/").pop(), ...fromFields(d.fields) } : null;
 }
+export async function deleteDoc(env, path) {
+  return req(env, `/${path}`, { method: "DELETE" });
+}
 export async function patchDoc(env, path, obj) {
   const mask = Object.keys(obj).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
   return req(env, `/${path}?${mask}`, { method: "PATCH", body: JSON.stringify({ fields: toFields(obj) }) });

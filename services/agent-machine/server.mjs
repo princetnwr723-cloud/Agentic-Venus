@@ -71,9 +71,11 @@ server.listen(Number(process.env.PORT ?? 8787), () =>
 import { listQueuedJobs, getDoc, patchDoc } from "./firestore-rest.mjs";
 import { pickNextJob } from "./machine-core.mjs";
 import { runJob, planGate } from "./routing.mjs";
-const executors = process.env.EXECUTORS_MODULE
-  ? (await import(process.env.EXECUTORS_MODULE)).executors ?? {}
-  : {};
+// Real executors by default (chat=user key, tool=Composio, browser=E2B);
+// EXECUTORS_MODULE can point elsewhere, EXECUTORS_MODULE=none disables.
+const executors = process.env.EXECUTORS_MODULE === "none"
+  ? {}
+  : (await import(process.env.EXECUTORS_MODULE ?? "./executors.mjs")).executors ?? {};
 let lastJobAt = null;
 async function pollOnce() {
   const jobs = await listQueuedJobs(env).catch(() => []);
@@ -91,6 +93,7 @@ async function pollOnce() {
     lastJobAt = Date.now();
     await patchDoc(env, path, { state: out.state, result: out.result ?? null, error: out.error ?? null,
       tokensUsed: out.tokensUsed ?? 0, cloudSecondsUsed: out.cloudSecondsUsed ?? 0,
+      ...(out.sandboxId ? { sandboxId: out.sandboxId } : {}),
       progress: out.state === "done" ? "Done" : "Stopped", updatedAt: Date.now() });
   } catch {
     await patchDoc(env, path, { state: "failed", progress: "Stopped", updatedAt: Date.now(),

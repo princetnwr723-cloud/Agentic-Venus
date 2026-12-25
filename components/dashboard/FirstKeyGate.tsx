@@ -43,11 +43,12 @@ export default function FirstKeyGate() {
     <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 py-8">
       <div className="my-auto w-full max-w-sm rounded-xl2 border border-line bg-panel p-6">
         <h2 className="text-sm font-medium text-ink">
-          Connect your AI to start
+          One last step: connect your AI
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          Use the Claude or ChatGPT plan you already pay for, sign in, or
-          paste an API key. You can change this anytime from Settings.
+          Your plan covers your cloud computer. The model is always yours:
+          use the Claude or ChatGPT plan you already pay for, sign in, or
+          paste your own API key. You can change this anytime from Settings.
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-2">

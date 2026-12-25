@@ -23,6 +23,7 @@ type PushPlugin = {
   addListener(ev: "pushNotificationActionPerformed", cb: (a: { notification: { data?: Record<string, unknown> } }) => void): Promise<Handle>;
 };
 type BrowserPlugin = { open(o: { url: string }): Promise<void> };
+type SplashPlugin = { hide(o?: { fadeOutDuration?: number }): Promise<void> };
 type AppPlugin = {
   addListener(ev: "appUrlOpen", cb: (e: { url: string }) => void): Promise<Handle>;
   addListener(ev: "backButton", cb: (e: { canGoBack: boolean }) => void): Promise<Handle>;
@@ -40,7 +41,7 @@ type FgPlugin = {
   stopForegroundService(): Promise<void>;
 };
 
-let cache: { push: PushPlugin; browser: BrowserPlugin; app: AppPlugin; fg: FgPlugin } | null = null;
+let cache: { push: PushPlugin; browser: BrowserPlugin; app: AppPlugin; fg: FgPlugin; splash: SplashPlugin } | null = null;
 function P() {
   if (!cache) {
     cache = {
@@ -48,6 +49,7 @@ function P() {
       browser: registerPlugin<BrowserPlugin>("Browser"),
       app: registerPlugin<AppPlugin>("App"),
       fg: registerPlugin<FgPlugin>("ForegroundService"),
+      splash: registerPlugin<SplashPlugin>("SplashScreen"),
     };
   }
   return cache;
@@ -164,7 +166,12 @@ export async function enablePush(): Promise<boolean> {
     await push.addListener("registrationError", () => {});
     await push.addListener("pushNotificationActionPerformed", (a) => {
       const url = a.notification.data?.url;
-      if (typeof url === "string" && url.startsWith("/")) window.location.assign(url);
+      if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return;
+      // App-style: hand the deep link to the router (NativeBridge listens).
+      // A full reload here replayed the loader and felt like a website.
+      // sessionStorage covers the cold-start tap, before the router is up.
+      try { sessionStorage.setItem("av:push-url", url); } catch { /* private mode */ }
+      window.dispatchEvent(new CustomEvent("venus:push-url", { detail: url }));
     });
     await push.register();
     pushOn = true;
@@ -253,4 +260,15 @@ export function startRunnerLoop(): () => void {
     document.removeEventListener("visibilitychange", onVisible);
     void hide();
   };
+}
+/**
+ * The native splash (small buddy on dark) is held until the first real
+ * screen paints, then faded out once. Called by NativeBridge when auth
+ * settles; a no-op on the website and if the plugin is absent.
+ */
+let splashHidden = false;
+export async function hideSplash(): Promise<void> {
+  if (splashHidden || !hasPlugins()) return;
+  splashHidden = true;
+  try { await P().splash.hide({ fadeOutDuration: 200 }); } catch { /* older build without the plugin */ }
 }

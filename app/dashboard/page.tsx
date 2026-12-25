@@ -184,7 +184,7 @@ export default function DashboardPage() {
   useEffect(() => { draftRef.current = draft; }, [draft]);
   useEffect(() => {
     if (draftChatRef.current === activeId) return;
-    const first = draftChatRef.current === null && draftRef.current; // a prompt carried over from the Get-the-app screen
+    const first = draftChatRef.current === null && draftRef.current; // a prompt carried over from the landing page
     draftChatRef.current = activeId;
     if (activeId && first && !draftsRef.current[activeId]) draftsRef.current[activeId] = draftRef.current;
     setDraftState(activeId ? draftsRef.current[activeId] ?? "" : "");
@@ -198,7 +198,7 @@ export default function DashboardPage() {
   const setStreamingFor = (chatId: string, v: boolean) => setStreamingByChat((cur) => (Boolean(cur[chatId]) === v ? cur : { ...cur, [chatId]: v }));
   const [attach, setAttach] = useState<Attachment[]>([]);
   useEffect(() => { setAttach((cur) => { cur.forEach(revokePreview); return []; }); }, [activeId]);
-  // a prompt carried over is waiting: put it in the message box once (never sent by itself)
+  // a prompt typed on the landing page is waiting: put it in the message box once (never sent by itself)
   useEffect(() => {
     try { const t = sessionStorage.getItem("av:landing-prompt"); if (t) { sessionStorage.removeItem("av:landing-prompt"); setDraft((d) => d || t.slice(0, 2000)); } } catch { /* storage blocked */ }
   }, []);
@@ -2508,8 +2508,12 @@ export default function DashboardPage() {
           ) : (
             <>
               {viewMessages.length === 0 ? (
-                /* a brand-new chat: the start screen with the big message box (like Claude's new chat) */
+                /* a brand-new chat: the start screen with the big message box (like Claude's new chat).
+                   A login card still comes first in the chat, even with no messages yet. */
                 <>
+                  {!activeGroup && session.request && (
+                    <div className="mx-auto w-full max-w-[820px] px-4 pt-4 sm:px-6"><RequestCard key={JSON.stringify(session.request)} request={session.request} onReply={(r) => handleReply(activeChat.id, r)} /></div>
+                  )}
                   <NewChatScreen
                     agentName={activeChat.agentName} color={activeChat.agentColor}
                     role={roleOf(activeChat.id) || PRESET_AGENTS.find((a) => a.name === activeChat.agentName)?.role}
@@ -2576,14 +2580,6 @@ export default function DashboardPage() {
                         replyingAt={replyTo?.at ?? null}
                         agentColor={activeChat.agentColor}
                       />
-                      {/* while the agent works: only the small dark dots pill, bottom-left in the chat */}
-                      {activeWork && <RunBar key={activeChat.id} work={activeWork} venusRun={null} codeRun={null} />}
-                      {/* background agent: the same dots pill, plus its cards (approve / question / secret / take over) */}
-                      <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} onWorkingChange={handleServerWorking} />
-                      {/* cloud job (bridge configured): dots pill + live progress + approval card; absent = existing path only */}
-                      {bridgeConfigured() && (
-                        <CloudJobDock uid={user.uid} chatId={activeChat.id} knownJobId={cloudJobByChat[activeChat.id] ?? null} onWorkingChange={handleCloudWorking} onTerminal={handleCloudTerminal} />
-                      )}
                       {/* secure login card IN THE CHAT FIRST, always (Prince, 23 Dec):
                           the browser panel only points here, never a second card.
                           It used to vanish from chat whenever the panel was open. */}
@@ -2596,6 +2592,14 @@ export default function DashboardPage() {
                           <RequestCard request={sessions[m.id]!.request!} onReply={(r) => handleReply(m.id, r)} />
                         </div>
                       ))}
+                      {/* while the agent works: only the small dark dots pill, bottom-left in the chat */}
+                      {activeWork && <RunBar key={activeChat.id} work={activeWork} venusRun={null} codeRun={null} />}
+                      {/* background agent: the same dots pill, plus its cards (approve / question / secret / take over) */}
+                      <AgentDock uid={user.uid} chatId={activeChat.id} onDone={onServerRunDone} onWorkingChange={handleServerWorking} />
+                      {/* cloud job (bridge configured): dots pill + live progress + approval card; absent = existing path only */}
+                      {bridgeConfigured() && (
+                        <CloudJobDock uid={user.uid} chatId={activeChat.id} knownJobId={cloudJobByChat[activeChat.id] ?? null} onWorkingChange={handleCloudWorking} onTerminal={handleCloudTerminal} />
+                      )}
                     </div>
                   </div>
                   <ChatComposer

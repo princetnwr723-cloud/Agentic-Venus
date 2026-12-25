@@ -1,12 +1,12 @@
 "use client";
 
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlarmClock, ChevronRight, Moon, Plus, Settings, Sun } from "lucide-react";
 import BotAvatar from "@/components/BotAvatar";
 import { useAuth } from "@/lib/auth-context";
 import { byRecent, lastActivity, listChats, type Chat } from "@/lib/chats";
+import { readChatsCache, writeChatsCache } from "@/lib/chat-cache";
 import { avatarFor, useAvatarStore } from "@/lib/avatar-activity";
 import { useTheme } from "@/lib/theme";
 import { isNativeApp } from "@/lib/native";
@@ -47,7 +47,10 @@ export default function MobileHome() {
       if (isNativeApp() && !localStorage.getItem("av:welcomed")) { router.replace("/m/welcome"); return; }
     } catch { /* storage blocked: skip the intro */ }
     let dead = false;
-    const load = () => listChats(user.uid).then((l) => { if (!dead) { setChats(l); setLoaded(true); setFailed(false); } }).catch(() => { if (!dead) { setLoaded(true); setFailed(true); } });
+    // Instant home: cached teammates paint first, live list replaces them.
+    const cached = readChatsCache(user.uid);
+    if (cached.length) { setChats(cached); setLoaded(true); }
+    const load = () => listChats(user.uid).then((l) => { writeChatsCache(user.uid, l); if (!dead) { setChats(l); setLoaded(true); setFailed(false); } }).catch(() => { if (!dead) { setLoaded(true); if (!cached.length) setFailed(true); } });
     void load();
     const onVis = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", onVis);
@@ -69,7 +72,6 @@ export default function MobileHome() {
       <header className="mb-4 flex items-center justify-between">
         <h1 className="text-[22px] font-semibold tracking-tight">AgenticVenus</h1>
         <div className="flex items-center gap-2">
-          <LanguageSwitcher />
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Switch Night / Light" className="press flex h-10 w-10 items-center justify-center rounded-full bg-panel2 text-ink">
             {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
           </button>
@@ -92,7 +94,7 @@ export default function MobileHome() {
       )}
 
 
-      {!loaded && <p className="py-16 text-center text-sm text-muted">Loading your bots…</p>}
+      {!loaded && <p className="py-16 text-center text-sm text-muted" role="status" aria-label="Loading">…</p>}
       {loaded && failed && <p className="py-16 text-center text-sm text-muted">Could not load your bots. Check your internet and open the app again.</p>}
 
       <ul className="divide-y divide-line/60">

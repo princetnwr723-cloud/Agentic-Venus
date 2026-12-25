@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>AgenticVenus</title>
+<style>
+  /* First paint of the PC app: the small orange buddy on the app's own dark
+     surface, nothing else. Shown once, instantly, while the chat loads —
+     no white flash, no website, no text (Prince, 25 Dec). */
+  html,body{margin:0;height:100%;background:#0e0e0e;overflow:hidden}
+  body{display:flex;align-items:center;justify-content:center}
+  .buddy{position:relative;width:56px;height:56px;border-radius:18px;
+    background:radial-gradient(circle at 35% 30%,#ffb25e,#f97316 55%,#ea580c);
+    box-shadow:0 9px 20px rgba(234,83,4,.28),inset 0 2px 6px rgba(255,255,255,.35);
+    transform-origin:50% 93%;animation:hop 3.58s linear infinite}
+  .eye{position:absolute;top:36%;width:14%;height:19%;border-radius:50%;background:#1c1005;
+    animation:blink 3.58s linear infinite}
+  .eye.l{left:28%}.eye.r{left:58%}
+  @keyframes hop{0%,52%,100%{transform:translateY(0) scale(1,1)}
+    27%{transform:translateY(0) scale(1.033,.975)}
+    37%{transform:translateY(-8px) scale(.967,1.025)}
+    47%{transform:translateY(0) scale(1.017,.983)}}
+  @keyframes blink{0%,11%,19%,100%{transform:scaleY(1)}14%{transform:scaleY(.07)}}
+  @media (prefers-reduced-motion:reduce){.buddy,.eye{animation:none}}
+</style></head>
+<body><div class="buddy" role="status" aria-label="Loading"><span class="eye l"></span><span class="eye r"></span></div></body></html>

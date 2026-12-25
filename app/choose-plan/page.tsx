@@ -24,7 +24,7 @@ export default function ChoosePlan() {
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState("");
 
-  useEffect(() => { if (!loading && !user) router.replace(isNativeApp() ? "/app-login" : "/login"); }, [loading, user, router]);
+  useEffect(() => { if (!loading && !user) router.replace(isNativeApp() ? "/app-login" : "/pricing"); }, [loading, user, router]);
 
   if (!user) return <div className="flex h-screen items-center justify-center bg-bg text-sm text-muted">Loading…</div>;
 

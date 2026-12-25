@@ -3,18 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Agentic Venus</title>
+    <title>AgenticVenus</title>
     <style>
-      body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0a0a0b; color: #f1f0ec; font-family: sans-serif; text-align: center; padding: 24px; }
-      p { color: #9292a0; line-height: 1.6; }
-      a { display: inline-block; margin-top: 12px; padding: 14px 32px; border-radius: 14px; background: #5b4cf5; color: #fff; font-weight: 600; text-decoration: none; }
+      body { margin: 0; min-height: 100dvh; display: flex; align-items: center; justify-content: center; background: #0e0e0e; color: #f1f0ec; font-family: system-ui, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+      .buddy { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 18px; position: relative;
+        background: radial-gradient(circle at 35% 30%, #ffb25e, #f97316 55%, #ea580c);
+        box-shadow: 0 9px 20px rgba(234,83,4,.28), inset 0 2px 6px rgba(255,255,255,.35); }
+      .buddy i { position: absolute; top: 36%; width: 14%; height: 19%; border-radius: 50%; background: #1c1005; }
+      .buddy i:first-child { left: 28%; } .buddy i:last-child { left: 58%; }
+      h2 { font-size: 20px; margin: 0 0 8px; }
+      p { color: #a8a29e; line-height: 1.6; margin: 0; }
+      a { display: inline-block; margin-top: 20px; padding: 14px 32px; border-radius: 999px; background: #fff; color: #111; font-weight: 600; text-decoration: none; }
     </style>
   </head>
   <body>
     <div>
-      <h2>Can’t reach Agentic Venus</h2>
-      <p>Check your internet connection, then try again.</p>
-      <a href="https://www.agenticvnus.xyz/download">Try again</a>
+      <div class="buddy" aria-hidden="true"><i></i><i></i></div>
+      <h2>You're offline</h2>
+      <p>Check your internet connection, then try again.<br />Your chats and work are safe.</p>
+      <a href="https://www.agenticvnus.xyz/app-login?app=1">Try again</a>
     </div>
+    <script>
+      // The splash is held until a real screen paints; offline, this page is
+      // that screen, so it must release the splash itself.
+      try { window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.SplashScreen && Capacitor.Plugins.SplashScreen.hide({ fadeOutDuration: 200 }); } catch (e) {}
+    </script>
   </body>
 </html>
